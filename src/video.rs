@@ -10,9 +10,9 @@ use objc2::runtime::{AnyObject, Bool};
 use objc2::{AllocAnyThread, MainThreadMarker, msg_send};
 use objc2_av_foundation::{
     AVAssetImageGenerator, AVAsynchronousKeyValueLoading, AVKeyValueStatus, AVPlayerItem, AVPlayerItemStatus, AVPlayerItemVideoOutput,
-    AVQueuePlayer, AVURLAsset,
+    AVQueuePlayer, AVURLAsset, AVVideoComposition,
 };
-use objc2_core_foundation::{CFRetained, CFString, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CFString, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
@@ -469,6 +469,8 @@ pub(crate) struct Player {
     held: bool,
     /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
     sound: bool,
+    /// Turns the frames of a video stored on its side (`turned`).
+    turned: Option<Retained<AVVideoComposition>>,
     attributes: Retained<NSDictionary<NSString, AnyObject>>,
     mtm: MainThreadMarker,
     /// The newest frame, kept so every window draws the same one.
@@ -527,7 +529,7 @@ impl Player {
         // SAFETY: plain AVFoundation calls with valid arguments, on the main thread.
         let (asset, player) = unsafe {
             let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
-            asset.loadValuesAsynchronouslyForKeys_completionHandler(&NSArray::from_slice(&[ns_string!("duration")]), None);
+            asset.loadValuesAsynchronouslyForKeys_completionHandler(&NSArray::from_slice(&[ns_string!("duration"), ns_string!("tracks")]), None);
             let player = AVQueuePlayer::new(mtm);
             player.setMuted(true);
             (asset, player)
@@ -541,6 +543,7 @@ impl Player {
             to: None,
             held: false,
             sound: true,
+            turned: None,
             attributes,
             mtm,
             frame: None,
@@ -585,6 +588,7 @@ impl Player {
                         Some(&self.attributes),
                     );
                     item.addOutput(&output);
+                    item.setVideoComposition(self.turned.as_deref());
                     if let Some(to) = self.to {
                         item.setForwardPlaybackEndTime(self.time(to));
                     }
@@ -753,17 +757,21 @@ impl Player {
         self.period.unwrap_or(1.0 / 30.0)
     }
 
-    /// Whether the file's duration has loaded. Loading it first means opening never blocks,
+    /// Whether the file's duration and tracks have loaded. Loading them first means opening never blocks,
     /// and a file that ends instantly can't make the queue spin.
     fn loaded(&mut self) -> Result<bool> {
         let mut error: Option<Retained<NSError>> = None;
         // SAFETY: statusOfValueForKey:error: (missing from the bindings) returns an AVKeyValueStatus
-        // and takes an NSError out-parameter. The duration is read only once loaded, so it doesn't block.
+        // and takes an NSError out-parameter. Duration and tracks are read only once loaded, so they don't block.
         unsafe {
+            let tracks: AVKeyValueStatus =
+                msg_send![&self.asset, statusOfValueForKey: ns_string!("tracks"), error: std::ptr::null_mut::<*mut NSError>()];
             let status: AVKeyValueStatus =
                 msg_send![&self.asset, statusOfValueForKey: ns_string!("duration"), error: &mut error];
             match status {
+                AVKeyValueStatus::Loaded if matches!(tracks, AVKeyValueStatus::Unknown | AVKeyValueStatus::Loading) => Ok(false),
                 AVKeyValueStatus::Loaded if self.asset.duration().value > 0 => {
+                    self.turned = turned(&self.asset);
                     let length = self.asset.duration();
                     let length = seconds(length.value, length.timescale);
                     let (from, to) = self.clip.span(length);
@@ -785,6 +793,26 @@ impl Drop for Player {
             self.player.pause();
             self.player.removeAllItems();
         }
+    }
+}
+
+/// Turns each frame as the file says, for a video stored on its side (one a phone filmed upright): the frames an item's
+/// output hands over are as stored. None for one stored as it is shown, which needs no such pass over each frame.
+///
+/// # Safety
+/// On the main thread, with the asset's tracks loaded.
+unsafe fn turned(asset: &AVURLAsset) -> Option<Retained<AVVideoComposition>> {
+    // SAFETY: -[AVAsset tracksWithMediaType:] holds AVAssetTracks, whose preferredTransform is a CGAffineTransform;
+    // neither is in the enabled bindings. "vide" is AVMediaTypeVideo.
+    unsafe {
+        let tracks: Retained<NSArray<AnyObject>> = msg_send![asset, tracksWithMediaType: ns_string!("vide")];
+        let on_its_side = tracks.iter().any(|track| {
+            let t: CGAffineTransform = msg_send![&*track, preferredTransform];
+            t.b != 0. || t.a < 0. || t.d < 0.
+        });
+        // Its replacement only calls back; the tracks are loaded, so this doesn't wait for the file.
+        #[allow(deprecated)]
+        on_its_side.then(|| AVVideoComposition::videoCompositionWithPropertiesOfAsset(asset))
     }
 }
 

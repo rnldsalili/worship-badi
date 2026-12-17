@@ -652,6 +652,13 @@ impl Player {
             let flags = PLAY_FLAG_VIDEO | PLAY_FLAG_SOFT_VOLUME | PLAY_FLAG_DEINTERLACE | if sound { PLAY_FLAG_AUDIO } else { 0 };
             (gst.object_set)(playbin, c"flags".as_ptr(), flags, null::<c_char>());
             (gst.object_set)(playbin, c"video-sink".as_ptr(), sink, null::<c_char>());
+            // A phone's upright video is stored on its side: this turns the frames as the file says and passes others
+            // through. It is in the good plugins; without it such a video shows as it is stored.
+            let turn = (gst.element_factory_make)(c"videoflip".as_ptr(), null());
+            if !turn.is_null() {
+                (gst.object_set)(turn, c"video-direction".as_ptr(), VIDEO_ORIENTATION_AUTO, null::<c_char>());
+                (gst.object_set)(playbin, c"video-filter".as_ptr(), turn, null::<c_char>());
+            }
             (gst.object_set)(playbin, c"mute".as_ptr(), 1 as c_int, null::<c_char>());
             (gst.object_set)(playbin, c"uri".as_ptr(), uri.as_ptr(), null::<c_char>());
             // The system's clock, not the sound card's: the sound card's stops for a moment where a looping
@@ -878,7 +885,7 @@ impl Player {
 
     /// The video's size in pixels once the file has loaded and its first frame is in; None until then.
     /// Errors if the file has no video this system can decode.
-    fn video_size(&self) -> Result<Option<(u32, u32)>> {
+    pub(crate) fn video_size(&self) -> Result<Option<(u32, u32)>> {
         if self.has_video == Some(false) {
             match self.missing.is_empty() {
                 true => bail!("it has no video"),
@@ -1242,6 +1249,8 @@ const SEEK_SEGMENT: c_int = 1 << 3;
 const SEEK_TYPE_SET: c_int = 1;
 const BUS_PASS: c_int = 1;
 const MAP_READ: c_int = 1;
+/// `GstVideoOrientationMethod`: as the file's orientation tag says.
+const VIDEO_ORIENTATION_AUTO: c_int = 8;
 const FLOW_OK: c_int = 0;
 const MESSAGE_EOS: c_uint = 1 << 0;
 const MESSAGE_ERROR: c_uint = 1 << 1;

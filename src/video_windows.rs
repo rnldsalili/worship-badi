@@ -53,7 +53,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
     MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_PIXEL_ASPECT_RATIO,
-    MF_MT_SUBTYPE, MF_RESOLUTION_MEDIASOURCE, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+    MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_RESOLUTION_MEDIASOURCE, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_VERSION, MFARGB,
     MFMediaType_Video, MFSTARTUP_LITE, MFVideoArea, MFVideoFormat_RGB32,
 };
@@ -120,7 +120,8 @@ pub fn media_video(
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
 }
 
-/// The video's first frame, as large as fits `fit` (px), its shape kept: the still thumbnails and NEXT show. Read
+/// The video's first frame, as large as fits `fit` (px), its shape kept and turned as the file says (the engine turns a
+/// playing video by itself): the still thumbnails and NEXT show. Read
 /// by a source reader of its own, which decodes and converts it on the CPU: no engine, no Direct3D, no sound. Like
 /// `length_ms`, in a COM multithreaded apartment of its own. Blocks while it decodes: run it off the main thread.
 pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
@@ -130,7 +131,7 @@ pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
     let mut raw = null_mut();
     // SAFETY: plain Media Foundation calls with valid arguments; each create function writes one interface pointer
     // into `raw`, which `take` checks before owning it. The buffer is read within its locked length, then unlocked.
-    let (mut pixels, (width, height), kind) = unsafe {
+    let (mut pixels, (width, height), kind, turn) = unsafe {
         let attributes: IMFAttributes = take((mf.create_attributes)(&mut raw, 1), raw)?;
         // Lets the reader convert the decoder's frames to RGB32.
         attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
@@ -139,6 +140,8 @@ pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
             .context("Media Foundation can't read the file")?;
         reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
         reader.SetStreamSelection(video, true).context("it has no video")?;
+        // Degrees clockwise; only the file's own type has it, not the converted one.
+        let turn = reader.GetNativeMediaType(video, 0).and_then(|t| t.GetUINT32(&MF_MT_VIDEO_ROTATION)).unwrap_or(0);
         let rgb: IMFMediaType = take((mf.create_media_type)(&mut raw), raw)?;
         rgb.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
         rgb.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
@@ -166,7 +169,7 @@ pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
         });
         _ = buffer.Unlock();
         let pixels = read.with_context(|| format!("a frame of {length} bytes for {width}×{height}"))?;
-        (pixels, (width as u32, height as u32), kind)
+        (pixels, (width as u32, height as u32), kind, turn)
     };
     // BGRX to RGBA; the X byte is undefined.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| (px[0], px[2], px[3]) = (px[2], px[0], 255));
@@ -187,9 +190,18 @@ pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
     // SAFETY: plain Media Foundation call.
     let ratio = unsafe { kind.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO) }.map_or((1, 1), |r| ((r >> 32).max(1), (r & 0xffff_ffff).max(1)));
     let shown = (f64::from(still.width()) * ratio.0 as f64 / ratio.1 as f64, f64::from(still.height()));
+    let fit = if turn % 180 == 90 { (fit.1, fit.0) } else { fit };
     let scale = (f64::from(fit.0) / shown.0).min(f64::from(fit.1) / shown.1).min(1.0);
     let to = ((shown.0 * scale).round().max(1.0) as u32, (shown.1 * scale).round().max(1.0) as u32);
-    Ok(if to == still.dimensions() { still } else { image::imageops::resize(&still, to.0, to.1, image::imageops::FilterType::Triangle) })
+    if to != still.dimensions() {
+        still = image::imageops::resize(&still, to.0, to.1, image::imageops::FilterType::Triangle);
+    }
+    Ok(match turn {
+        90 => image::imageops::rotate90(&still),
+        180 => image::imageops::rotate180(&still),
+        270 => image::imageops::rotate270(&still),
+        _ => still,
+    })
 }
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
@@ -933,7 +945,7 @@ impl Player {
 
     /// The video's size in pixels once the file has loaded; None until then. Errors if the file has no
     /// video this system can decode.
-    fn video_size(&self) -> Result<Option<(u32, u32)>> {
+    pub(crate) fn video_size(&self) -> Result<Option<(u32, u32)>> {
         if self.length.is_none() {
             return Ok(None);
         }

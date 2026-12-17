@@ -216,7 +216,7 @@ impl Operator {
             return window.push_notification(note, cx);
         };
         window.close_dialog(cx);
-        let name: String = title.chars().map(|c| if matches!(c, '/' | ':') { '-' } else { c }).collect();
+        let name = crate::songfile::for_file_name(&title);
         let name = format!("{}.pdf", if name.trim().is_empty() { "Print" } else { name.trim() });
         let printed = printed_label();
         let preview = matches!(to, To::Preview);

@@ -103,11 +103,9 @@ pub fn is_package(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
 }
 
-/// "Sunday service 2026-12-13.wbservice"; characters a file name can't hold become "-".
+/// "Sunday service 2026-12-13.wbservice", without what a file name can't hold.
 pub fn file_name(service: &str, date: &str) -> String {
-    let name: String =
-        service.trim().chars().map(|c| if matches!(c, '/' | ':') || c.is_control() { '-' } else { c }).collect();
-    format!("{name} {date}.{EXTENSION}")
+    format!("{} {date}.{EXTENSION}", crate::songfile::for_file_name(service))
 }
 
 /// A new folder in the temp directory, deleted with everything in it when dropped. Tests use it
@@ -1523,6 +1521,7 @@ mod tests {
     #[test]
     fn file_names_and_dates() {
         assert_eq!(file_name(" Sunday 12/13: AM ", "2026-12-13"), "Sunday 12-13- AM 2026-12-13.wbservice");
+        assert_eq!(file_name("Who? \"Youth\"", "2026-12-13"), "Who Youth 2026-12-13.wbservice");
         assert!(is_package(Path::new("/x/Sunday.WBSERVICE")) && !is_package(Path::new("/x/Sunday.zip")));
         assert!(is_iso_date("2026-12-13") && !is_iso_date("2026-12-1x") && !is_iso_date("13.12.2026"));
     }

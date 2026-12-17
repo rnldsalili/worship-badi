@@ -21,8 +21,9 @@ use {
     objc2::MainThreadMarker,
     objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
     objc2_core_video::{
-        CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-        CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeightOfPlane,
+        CVPixelBufferGetPixelFormatType, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     },
 };
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -58,21 +59,31 @@ fn temp_dir() -> PathBuf {
 }
 
 /// The colour of the frame `player` shows, top left: the test clips of `parts` are one colour at a time.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn colour(player: &Player) -> Option<&'static str> {
+    Some(left_edge(player)?.0)
+}
+
+/// The colours of the frame `player` shows, at its left edge: top and bottom.
+#[cfg(target_os = "macos")]
+fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
     let frame = player.frame.as_ref()?;
-    // SAFETY: the buffer is locked while its second plane's first two bytes, blue and red chroma (420f), are read.
-    let [cb, cr] = unsafe {
+    // SAFETY: the buffer is locked while the first two bytes, blue and red chroma (420f), of its second plane's first
+    // and last rows are read.
+    let edge = unsafe {
         CVPixelBufferLockBaseAddress(frame, CVPixelBufferLockFlags::ReadOnly);
-        let chroma = CVPixelBufferGetBaseAddressOfPlane(frame, 1).cast::<[u8; 2]>().read();
+        let chroma = CVPixelBufferGetBaseAddressOfPlane(frame, 1).cast::<u8>();
+        let last = (CVPixelBufferGetHeightOfPlane(frame, 1) - 1) * CVPixelBufferGetBytesPerRowOfPlane(frame, 1);
+        let edge = [0, last].map(|row| chroma.add(row).cast::<[u8; 2]>().read());
         CVPixelBufferUnlockBaseAddress(frame, CVPixelBufferLockFlags::ReadOnly);
-        chroma
+        edge
     };
-    Some(if cr > 180 { "red" } else if cb > 180 { "blue" } else { "green" })
+    let [top, bottom] = edge.map(|[cb, cr]| if cr > 180 { "red" } else if cb > 180 { "blue" } else { "green" });
+    Some((top, bottom))
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn colour(player: &Player) -> Option<&'static str> {
+fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
     // Held, the app keeps the copy it has.
     #[cfg(target_os = "windows")]
     if player.held {
@@ -81,8 +92,33 @@ fn colour(player: &Player) -> Option<&'static str> {
     if player.frames == 0 {
         return None;
     }
-    let pixel = copy(player, (320, 180)).unwrap();
-    Some(if pixel[2] > 180 { "red" } else if pixel[0] > 180 { "blue" } else { "green" })
+    let size = player.video_size().unwrap()?;
+    let pixels = copy(player, size).unwrap();
+    let name = |row: u32| {
+        let pixel = &pixels[(row * size.0 * 4) as usize..];
+        if pixel[2] > 180 { "red" } else if pixel[0] > 180 { "blue" } else { "green" }
+    };
+    Some((name(0), name(size.1 - 1)))
+}
+
+/// A video filmed upright on a phone is stored on its side, with a note of how to turn it: it plays upright, as its
+/// still shows it. Stored, the clip's left half is red and its right half blue; turned, red is at the top.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn phone_video(dir: &Path) {
+    let halves = "color=c=red:size=160x180:rate=30[l];color=c=blue:size=160x180:rate=30[r];[l][r]hstack";
+    let stored = make_clip(dir, "stored.mp4", halves, &["-pix_fmt", "yuv420p"]).unwrap();
+    let clip = dir.join("phone.mp4");
+    let turn = ["-v", "error", "-y", "-display_rotation", "-90", "-i"];
+    let made = Command::new("ffmpeg").args(turn).arg(&stored).args(["-c", "copy"]).arg(&clip).status();
+    assert!(made.unwrap().success(), "ffmpeg can't mark a clip as turned");
+
+    let still = video::poster(&clip, (160, 160)).unwrap();
+    let mut player = Player::open_here(&clip, true).unwrap();
+    run(&mut player, Duration::from_secs(5), |p| left_edge(p).is_none()).unwrap();
+    println!("video: a phone's video is {:?}, its still {:?}", left_edge(&player), still.dimensions());
+    assert_eq!(still.dimensions(), (90, 160));
+    assert!(still.get_pixel(45, 20).0[0] > 200 && still.get_pixel(45, 140).0[2] > 200, "a still on its side");
+    assert_eq!(left_edge(&player), Some(("red", "blue")), "it plays on its side");
 }
 
 /// A video that starts and ends inside its file (`Clip`): of a clip red for its first second, green for the next and
@@ -323,6 +359,7 @@ fn main() {
     assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
     assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
     parts(&dir);
+    phone_video(&dir);
 
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
@@ -477,6 +514,7 @@ fn main() {
     assert!(!on_first(&cued), "Go left the first frame up");
     drop(cued);
     parts(&dir);
+    phone_video(&dir);
 
     // Lengths for the media bin; files that can't be played fail instead of staying black forever.
     let ms = video::length_ms(&clip).unwrap();
@@ -705,6 +743,7 @@ fn main() {
     }
     stills(&dir, &clip, &garbage);
     parts(&dir);
+    phone_video(&dir);
     loop_transport_stream(&dir);
     no_network(&dir);
     fewer_plugins(&dir, &clip);

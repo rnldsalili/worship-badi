@@ -244,10 +244,16 @@ fn write_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf>
     unreachable!()
 }
 
-/// A song title as a file name: no slashes, colons or control characters, at most 100 characters.
+/// `text` as part of a file name on any system, as these files travel between computers: slashes, colons and control
+/// characters become "-", and the rest Windows refuses goes ("Is He Worthy?").
+pub fn for_file_name(text: &str) -> String {
+    let text = text.trim().replace(['*', '?', '"', '<', '>', '|'], "");
+    text.chars().map(|c| if c.is_control() || matches!(c, '/' | ':' | '\\') { '-' } else { c }).collect()
+}
+
+/// A song title as a file name (`for_file_name`), at most 100 characters.
 fn file_stem(title: &str) -> String {
-    let s: String =
-        title.trim().chars().map(|c| if c.is_control() || matches!(c, '/' | ':' | '\\') { '-' } else { c }).take(100).collect();
+    let s: String = for_file_name(title).chars().take(100).collect();
     let s = s.trim().trim_start_matches('.');
     if s.is_empty() { "Song".into() } else { s.to_string() }
 }
@@ -1696,6 +1702,8 @@ CCLI License # 1234567
         assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
         assert_eq!(file_stem(" ..hidden"), "hidden");
         assert_eq!(file_stem("  "), "Song");
+        assert_eq!([file_stem("Is He Worthy?"), file_stem(r#"<"Holy" | a\b*>"#)], ["Is He Worthy", "Holy  a-b"]);
+        assert_eq!(file_stem("???"), "Song");
     }
 
     #[test]
