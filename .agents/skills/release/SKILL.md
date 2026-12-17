@@ -3,19 +3,22 @@ name: release
 description: >
   Cut a new Worship Badi release: pick the version, bump it, pass the gates, tag and push, wait for
   the Release workflow, then publish a GitHub release with the Mac dmg, the Windows installer, the Linux
-  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums. Use when the user asks to release, ship, cut, publish or tag a new
-  version, or to finish a release whose build already ran.
+  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums, and keep a release/X.Y.Z branch for hotfixes. Use when the user asks
+  to release, ship, cut, publish or tag a new version, to hotfix a released one, or to finish a release whose
+  build already ran.
 ---
 
 # Release
 
-Facts about the build, signing, the installer and the workflow live in the [release runbook](../../../docs/release.md); this is the procedure. A request to release authorizes the push, the tag and the published release. It never authorizes signing changes or a site deploy.
+Facts about the build, signing, the installer and the workflow live in the [release runbook](../../../docs/release.md); this is the procedure. A request to release authorizes the push, the tag, the published release and its `release/X.Y.Z` branch. It never authorizes signing changes or a site deploy.
 
 ## 1. Check the start
 
+Fixing a released version without shipping what `main` has since: start at [Hotfix](#hotfix).
+
 - On `main`, in sync with `origin/main`, nothing staged or modified (untracked `.DS_Store` is fine).
 - `gh run list --workflow CI --limit 3`: CI on `HEAD` should be green or still running, not failed.
-- Last version: `git tag --sort=-creatordate | head -1`. Read what changed: `git log --no-merges --format='--- %s%n%b' <last tag>..HEAD`.
+- Last version: `git describe --tags --abbrev=0`. Read what changed: `git log --no-merges --format='--- %s%n%b' <last tag>..HEAD`.
 
 ## 2. Pick the version
 
@@ -86,9 +89,27 @@ gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file 
 
 Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all eight assets, and give the user its URL.
 
+Then keep the released commit as a branch, so a [hotfix](#hotfix) can start from it:
+
+```bash
+git push origin 'vX.Y.Z^{commit}:refs/heads/release/X.Y.Z'
+```
+
+Never name the branch `vX.Y.Z`: with a tag of the same name, git refuses to push either by its short name. Push it only now, as the tag can still move until the build passes (step 6).
+
 ## 10. Tell the user what the site needs
 
 The [landing page](../../../docs/agents/development.md#landing-page) links to `releases/latest`, so a release needs no change there by itself. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
+
+## Hotfix
+
+A fix to released version A.B.C ships as the next free patch version, from the branch `release/A.B.C`, with nothing else `main` has gained.
+
+1. Work in a separate worktree, never by switching the main checkout: `git fetch origin && git worktree add <dir> -b release/A.B.C origin/release/A.B.C`. A release from before these branches existed has none: make it first with the push in step 9.
+2. Put the fix there. If `main` already has it, `git cherry-pick -x <commit>`. **Never add a migration or raise `SCHEMA_VERSION`**: `main` may already use that number for another change, and a library that ran the hotfix's would skip it. A fix that needs one ships from `main`.
+3. Push the branch; CI runs on `release/**`. Then follow steps 1 to 9 with `release/A.B.C` in place of `main`. The new version gets its own `release/` branch in step 9, and the next hotfix starts from that one.
+4. When a higher version is already published, add `--latest=false` to `gh release create`: the site and the README send people to `releases/latest`.
+5. Merge the released commit back, so the fix and its tag are in `main`: `git merge vX.Y.Z` on `main`. In a version conflict (`Cargo.toml`, `Cargo.lock`, `PRODUCT.md`) keep the higher one. Run the gates again, then push.
 
 ## Hand-off
 
