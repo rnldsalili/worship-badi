@@ -2531,8 +2531,7 @@ def s_keys_after_a_dialog(t: Run) -> None:
         t.do(*opens, dialog=True)
         t.do('key/escape', 'key/right', dialog=False, live_ix=1)
         t.do('key/left', live_ix=0)
-    # Nobody types in an empty search box, nor in the fields of an editor that a link closes.
-    t.do('key/secondary-1', 'song/Bilingual Hymn', 'key/right', item_title='Bilingual Hymn', live_ix=0)
+    # Nobody types in the fields of an editor that a link closes.
     t.do('edit/1', 'song/Amazing Grace', 'key/right', editor=None, item_title='Amazing Grace', live_ix=0)
     t.do('key/secondary-1', 'type/Holy', 'song/Bilingual Hymn', 'key/space', item_title='Bilingual Hymn', live_ix=None, text=VERSE[0])
 
@@ -2545,6 +2544,9 @@ def s_link_while_typing(t: Run) -> None:
     t.do('key/secondary-t', 'type/Parent of', 'song/Doxology', 'type/ 12', item_title='Doxology', dialog=True, text=VERSE[0])
     t.do('bible/John 3:16', 'type/ come', item_title='John 3', live_ix=None, dialog=True, text=VERSE[0])
     t.do('key/enter', quick_text=True, text='Parent of 12 come')
+    # An empty search box keeps the keys too, or the title typed next would run as slide keys (l the logo, c the chorus).
+    t.do('next', live_ix=0)
+    t.do('key/secondary-1', 'song/Amazing Grace', 'type/lc1', item_title='Amazing Grace', live_ix=None, logo=False)
     t.do('edit/3', 'type/zz', *['item/1'] * 3, editor='item', item=None, dialog=True)
     t.do('key/enter', editor=None, item=1, dialog=False)
 

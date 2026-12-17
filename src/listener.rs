@@ -1,8 +1,7 @@
 //! Sermon Listener detection: Bible references in what the speech recognizer heard ("John three
 //! sixteen", "First Corinthians 13:4-7") and the queue the operator loads them from. Pure and
 //! tested; the speech session and the Listen tab are in `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
-use crate::bible::{ALIASES, BOOK_ABBREVIATIONS, Book, Reference, STANDARD_BOOKS, parse_reference, reference_label};
-use crate::duplicates::fold;
+use crate::bible::{ALIASES, BOOK_ABBREVIATIONS, Book, Reference, STANDARD_BOOKS, fold_name, parse_reference, reference_label};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -81,9 +80,8 @@ fn tokenize(text: &str, base: usize, mut stop: bool, out: &mut Vec<Token>) -> bo
                 chars.next();
             }
             let mut word = text[at..end].to_lowercase().replace('’', "'");
-            // As `bible::key` reads a name: "Jó" is not "Jo".
-            if !word.is_ascii() && word.chars().count() > 2 {
-                word = word.chars().map(fold).collect();
+            if !word.is_ascii() {
+                word = fold_name(word);
             }
             // "1samuel" is "1" "samuel", but "1st" stays one word.
             let digits = word.find(|c: char| !c.is_ascii_digit()).unwrap_or(word.len());

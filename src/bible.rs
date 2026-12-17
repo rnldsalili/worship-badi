@@ -745,11 +745,14 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     Ok(ParsedBible { name, copyright: String::new(), books, verses })
 }
 
-/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias". Two letters keep theirs: in
-/// Portuguese "Jó" is Job and "Jo" is short for João.
+/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias".
 fn key(s: &str) -> String {
-    let key: String = s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect();
-    if key.chars().count() > 2 { key.chars().map(fold).collect() } else { key }
+    fold_name(s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect())
+}
+
+/// A lower-case book name without its accents, but for "jó": in Portuguese that is Job, and "Jo" is short for João.
+pub(crate) fn fold_name(name: String) -> String {
+    if name == "jó" { name } else { name.chars().map(fold).collect() }
 }
 
 /// Splits off the book part (everything up to the last letter: "1 cor", "song of solomon") and
@@ -770,7 +773,11 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
         .map(|(n, _)| n)
         .or_else(|| ALIASES.iter().find(|(a, n)| *a == book && books.iter().any(|b| b.number == *n)).map(|(_, n)| *n))
         .or_else(|| names().find(|(_, name)| book == "jo" && name == "joao").map(|(n, _)| n))
-        .or_else(|| names().filter(|(_, name)| name.starts_with(&book)).map(|(n, _)| n).min())?;
+        .or_else(|| {
+            // "Jó" may begin a longer name too (Czech "Jób").
+            let start = book.replace('ó', "o");
+            names().filter(|(_, name)| name.starts_with(&start)).map(|(n, _)| n).min()
+        })?;
     Some((number, &input[split..]))
 }
 
@@ -910,11 +917,15 @@ mod tests {
 
     #[test]
     fn a_book_is_found_without_its_accents() {
-        let books = [(6, "Josué"), (18, "Jó"), (23, "Isaías"), (43, "João"), (62, "1 João")];
+        let books = [(2, "Êxodo"), (6, "Josué"), (18, "Jó"), (23, "Isaías"), (43, "João"), (62, "1 João")];
         let books = books.map(|(number, name)| Book { number, name: name.into() });
         let book = |s| parse_reference(s, &books).map(|r| r.book);
         assert_eq!(["Isaias 53:5", "isaías 53:5", "Joao 3:16", "jos 1:9"].map(book), [23, 23, 43, 6].map(Some));
         assert_eq!(["Jó 1:1", "Jo 3:16", "1 Jo 4:8"].map(book), [18, 43, 62].map(Some));
+        assert_eq!(["Êx 20:3", "ex 20:3", "Éx 20:3"].map(book), [Some(2); 3]);
+        // Czech: the same two letters begin a longer name.
+        let books = [(18, "Jób"), (43, "Jan")].map(|(number, name)| Book { number, name: name.into() });
+        assert_eq!(parse_reference("Jó 1:1", &books).map(|r| r.book), Some(18));
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>

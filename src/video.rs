@@ -495,6 +495,10 @@ pub(crate) struct Player {
 struct Copy {
     item: Retained<AVPlayerItem>,
     output: Retained<AVPlayerItemVideoOutput>,
+    /// The output is on the item. The first in the queue that turns its frames (`Player.turned`) waits until it is
+    /// `placed`, or now and then it hands over the file's first frame. Not the copies after it: having waited, a loop
+    /// starts over on the frame before its start.
+    added: bool,
     /// What waits for its tracks is done: its sound turned off (`Player.sound`), sent to the start (`Player.from`).
     ready: bool,
     /// At the start: none of it may be seen or heard before.
@@ -587,14 +591,17 @@ impl Player {
                         AVPlayerItemVideoOutput::alloc(),
                         Some(&self.attributes),
                     );
-                    item.addOutput(&output);
+                    let whole = self.from == 0.0;
+                    let added = whole || self.turned.is_none() || !self.queue.is_empty();
+                    if added {
+                        item.addOutput(&output);
+                    }
                     item.setVideoComposition(self.turned.as_deref());
                     if let Some(to) = self.to {
                         item.setForwardPlaybackEndTime(self.time(to));
                     }
                     self.player.insertItem_afterItem(&item, None);
-                    let whole = self.from == 0.0;
-                    self.queue.push(Copy { item, output, ready: self.sound && whole, placed: Arc::new(whole.into()) });
+                    self.queue.push(Copy { item, output, added, ready: self.sound && whole, placed: Arc::new(whole.into()) });
                 }
                 if !self.paused {
                     self.player.play();
@@ -613,6 +620,10 @@ impl Player {
                     let there = RcBlock::new(move |_: Bool| placed.store(true, Ordering::Release));
                     copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
                 }
+            }
+            for copy in self.queue.iter_mut().filter(|copy| !copy.added && copy.placed.load(Ordering::Acquire)) {
+                copy.added = true;
+                copy.item.addOutput(&copy.output);
             }
             if !self.queue[0].placed.load(Ordering::Acquire) {
                 if !std::mem::replace(&mut self.held, true) {

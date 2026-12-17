@@ -22,8 +22,8 @@ use {
     objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
     objc2_core_video::{
         CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeightOfPlane,
-        CVPixelBufferGetPixelFormatType, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
+        CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     },
 };
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -101,16 +101,22 @@ fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
     Some((name(0), name(size.1 - 1)))
 }
 
+/// `stored` as a phone held upright would have filmed it: on its side, with a note to turn it a quarter to the right.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn as_filmed_upright(stored: &Path) -> PathBuf {
+    let clip = stored.with_extension("turned.mp4");
+    let turn = ["-v", "error", "-y", "-display_rotation", "-90", "-i"];
+    let made = Command::new("ffmpeg").args(turn).arg(stored).args(["-c", "copy"]).arg(&clip).status();
+    assert!(made.unwrap().success(), "ffmpeg can't mark a clip as turned");
+    clip
+}
+
 /// A video filmed upright on a phone is stored on its side, with a note of how to turn it: it plays upright, as its
 /// still shows it. Stored, the clip's left half is red and its right half blue; turned, red is at the top.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn phone_video(dir: &Path) {
     let halves = "color=c=red:size=160x180:rate=30[l];color=c=blue:size=160x180:rate=30[r];[l][r]hstack";
-    let stored = make_clip(dir, "stored.mp4", halves, &["-pix_fmt", "yuv420p"]).unwrap();
-    let clip = dir.join("phone.mp4");
-    let turn = ["-v", "error", "-y", "-display_rotation", "-90", "-i"];
-    let made = Command::new("ffmpeg").args(turn).arg(&stored).args(["-c", "copy"]).arg(&clip).status();
-    assert!(made.unwrap().success(), "ffmpeg can't mark a clip as turned");
+    let clip = as_filmed_upright(&make_clip(dir, "stored.mp4", halves, &["-pix_fmt", "yuv420p"]).unwrap());
 
     let still = video::poster(&clip, (160, 160)).unwrap();
     let mut player = Player::open_here(&clip, true).unwrap();
@@ -119,6 +125,11 @@ fn phone_video(dir: &Path) {
     assert_eq!(still.dimensions(), (90, 160));
     assert!(still.get_pixel(45, 20).0[0] > 200 && still.get_pixel(45, 140).0[2] > 200, "a still on its side");
     assert_eq!(left_edge(&player), Some(("red", "blue")), "it plays on its side");
+    // `left_edge` copies a frame into whatever size the player names: a squeezed one looks the same there.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    assert_eq!(player.video_size().unwrap(), Some((180, 320)), "it plays squeezed");
+    #[cfg(target_os = "macos")]
+    assert_eq!(player.frame.as_ref().map(|f| (CVPixelBufferGetWidth(f), CVPixelBufferGetHeight(f))), Some((180, 320)));
 }
 
 /// A video that starts and ends inside its file (`Clip`): of a clip red for its first second, green for the next and
@@ -138,12 +149,13 @@ fn parts(dir: &Path) {
         }
     }
     .unwrap();
-    let open = |start_ms, end_ms, repeat| {
-        let mut player = Player::open_here(&clip, repeat).unwrap();
+    let open_file = |file: &Path, start_ms, end_ms, repeat| {
+        let mut player = Player::open_here(file, repeat).unwrap();
         player.pause();
         player.set_clip(Clip { volume: 0., start_ms, end_ms });
         player
     };
+    let open = |start_ms, end_ms, repeat| open_file(&clip, start_ms, end_ms, repeat);
     let green = |p: &Player| {
         let colour = colour(p);
         assert!(colour.is_none_or(|c| c == "green"), "{colour:?} at {} s of the green part", p.position());
@@ -189,26 +201,35 @@ fn parts(dir: &Path) {
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at once at {} s", once.position());
     drop(once);
 
+    // A phone's clip, cued: macOS, which turns it frame by frame, showed red in one opening of six or so.
+    let phone = as_filmed_upright(&clip);
+    for _ in 0..if cfg!(target_os = "macos") { 30 } else { 3 } {
+        let mut player = open_file(&phone, 1000, 2000, false);
+        run(&mut player, Duration::from_secs(5), |p| !green(p)).unwrap();
+        assert!(green(&player), "no frame of a phone's part within 5 s");
+    }
+
     // Go before it has loaded, as when nothing cued it; it goes round, only ever green.
-    let mut looped = open(1000, 2000, true);
-    looped.play();
-    run(&mut looped, Duration::from_secs(5), |p| !green(p)).unwrap();
-    let (mut loops, mut at, mut longest) = (0, looped.position(), Duration::ZERO);
-    let (mut last, mut changed) = (looped.frames, Instant::now());
-    run(&mut looped, Duration::from_millis(3600), |p| {
-        green(p);
-        loops += u32::from(p.position() < at - 0.5);
-        at = p.position();
-        if p.frames != last {
-            longest = longest.max(changed.elapsed());
-            (last, changed) = (p.frames, Instant::now());
-        }
-        true
-    })
-    .unwrap();
-    println!("video: a looping 1 s part started over {loops} times in 3.6 s, longest gap {longest:?}");
-    assert!(loops >= 2 && !looped.ended(), "{loops} loops, ended {}", looped.ended());
-    drop(looped);
+    for file in [&clip, &phone] {
+        let mut looped = open_file(file, 1000, 2000, true);
+        looped.play();
+        run(&mut looped, Duration::from_secs(5), |p| !green(p)).unwrap();
+        let (mut loops, mut at, mut longest) = (0, looped.position(), Duration::ZERO);
+        let (mut last, mut changed) = (looped.frames, Instant::now());
+        run(&mut looped, Duration::from_millis(3600), |p| {
+            green(p);
+            loops += u32::from(p.position() < at - 0.5);
+            at = p.position();
+            if p.frames != last {
+                longest = longest.max(changed.elapsed());
+                (last, changed) = (p.frames, Instant::now());
+            }
+            true
+        })
+        .unwrap();
+        println!("video: a looping 1 s part started over {loops} times in 3.6 s, longest gap {longest:?}");
+        assert!(loops >= 2 && !looped.ended(), "{loops} loops, ended {}", looped.ended());
+    }
 
     // Only a start: round from there at the file's end. Only an end: round at it from the file's start.
     for (start_ms, end_ms, expected, length) in [(2000, 0, "blue", 1.), (0, 1000, "red", 1.)] {
