@@ -4,7 +4,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # release/X.Y.Z branches take hotfixes (.agents/skills/release/SKILL.md#hotfix).
+    branches: [main, 'release/**']
   pull_request:
 
 jobs:

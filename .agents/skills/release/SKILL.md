@@ -3,19 +3,22 @@ name: release
 description: >
   Cut a new Worship Badi release: pick the version, bump it, pass the gates, tag and push, wait for
   the Release workflow, then publish a GitHub release with the Mac dmg, the Windows installer, the Linux
-  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums. Use when the user asks to release, ship, cut, publish or tag a new
-  version, or to finish a release whose build already ran.
+  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums, and keep a release/X.Y.Z branch for hotfixes. Use when the user asks
+  to release, ship, cut, publish or tag a new version, to hotfix a released one, or to finish a release whose
+  build already ran.
 ---
 
 # Release
 
-Facts about the build, signing, the installer and the workflow live in the [release runbook](../../../docs/release.md); this is the procedure. A request to release authorizes the push, the tag and the published release. It never authorizes signing changes or a site deploy.
+Facts about the build, signing, the installer and the workflow live in the [release runbook](../../../docs/release.md); this is the procedure. A request to release authorizes the push, the tag, the published release and its `release/X.Y.Z` branch. It never authorizes signing changes or a site deploy.
 
 ## 1. Check the start
 
+Fixing a released version without shipping what `main` has since: start at [Hotfix](#hotfix).
+
 - On `main`, in sync with `origin/main`, nothing staged or modified (untracked `.DS_Store` is fine).
 - `gh run list --workflow CI --limit 3`: CI on `HEAD` should be green or still running, not failed.
-- Last version: `git tag --sort=-creatordate | head -1`. Read what changed: `git log --no-merges --format='--- %s%n%b' <last tag>..HEAD`.
+- Last version: `git describe --tags --abbrev=0`. Read what changed: `git log --no-merges --format='--- %s%n%b' <last tag>..HEAD`.
 
 ## 2. Pick the version
 
@@ -70,7 +73,7 @@ Start from the last release (`gh release view <last tag> --json body -q .body`) 
 3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing or minimum systems changed. The first release with Linux files adds a Linux part (from the README's *Install*): the `.deb` for Debian 12+, Ubuntu 22.04+ and Mint 21+ (`sudo apt install ./Worship-Badi-X.Y.Z-amd64.deb`, or open it), the `.tar.gz` for other distributions (`./install.sh`, no root), x86_64 or arm64.
 4. `## Checksums (SHA-256)`: the `shasum` output in a code block.
 
-A release whose `SCHEMA_VERSION` (in `src/db.rs`) is higher than the last release's adds one bullet: after updating, going back to an older version isn't possible (it refuses the library); 0.1.0–0.1.2 must never be reinstalled, as they open it anyway.
+A release whose `SCHEMA_VERSION` (in `src/db.rs`) is higher than the last release's adds one bullet: after updating, an older version refuses the library, and going back takes the copy made before the update (the README's *Go back to an earlier version*); 0.1.0–0.1.2 must never be reinstalled, as they open it anyway.
 
 Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing the commits don't show.
 
@@ -86,16 +89,27 @@ gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file 
 
 Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all eight assets, and give the user its URL.
 
-## 10. The first release with Linux files: tell the user what the site needs
+Then keep the released commit as a branch, so a [hotfix](#hotfix) can start from it:
 
-The landing page still says Linux is coming soon, and it is deployed by hand, only when the user asks ([development](../../../docs/agents/development.md#landing-page)). After publishing the first release that carries the Linux files, list these changes for the user and make them only if asked:
+```bash
+git push origin 'vX.Y.Z^{commit}:refs/heads/release/X.Y.Z'
+```
 
-- `site/public/index.html`: the hero's `Free for Mac and Windows. Linux is coming soon.` becomes `Free for Mac, Windows and Linux.`; the `description` and `og:description` metas' `for Mac and Windows` become `for Mac, Windows and Linux`; the `og:image:alt` text's `For Mac and Windows.` follows the banner below.
-- The install section's *Download it* step adds `a .deb for Debian 12, Ubuntu 22.04 or Linux Mint 21 and later, or a .tar.gz for other Linux systems`, and *Install it* adds `On Linux, open the .deb, or run install.sh from the .tar.gz.`
-- The link-preview banner (`site/public/img/social-banner.<hash>.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it over the old file, run `python3 -I site/assets.py` to rename it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
-- `PRODUCT.md`'s systems line gains Linux with its minimums.
+Never name the branch `vX.Y.Z`: with a tag of the same name, git refuses to push either by its short name. Push it only now, as the tag can still move until the build passes (step 6).
 
-Then deploy only when the user says so.
+## 10. Tell the user what the site needs
+
+The [landing page](../../../docs/agents/development.md#landing-page) links to `releases/latest`, so a release needs no change there by itself. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
+
+## Hotfix
+
+A fix to released version A.B.C ships as the next free patch version, from the branch `release/A.B.C`, with nothing else `main` has gained.
+
+1. Work in a separate worktree, never by switching the main checkout: `git fetch origin && git worktree add <dir> -b release/A.B.C origin/release/A.B.C`. A release from before these branches existed has none: make it first with the push in step 9.
+2. Put the fix there. If `main` already has it, `git cherry-pick -x <commit>`. **Never add a migration or raise `SCHEMA_VERSION`**: `main` may already use that number for another change, and a library that ran the hotfix's would skip it. A fix that needs one ships from `main`.
+3. Push the branch; CI runs on `release/**`. Then follow steps 1 to 9 with `release/A.B.C` in place of `main`. The new version gets its own `release/` branch in step 9, and the next hotfix starts from that one.
+4. When a higher version is already published, add `--latest=false` to `gh release create`: the site and the README send people to `releases/latest`.
+5. Merge the released commit back, so the fix and its tag are in `main`: `git merge vX.Y.Z` on `main`. In a version conflict (`Cargo.toml`, `Cargo.lock`, `PRODUCT.md`) keep the higher one. Run the gates again, then push.
 
 ## Hand-off
 
