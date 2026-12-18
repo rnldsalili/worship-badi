@@ -103,10 +103,11 @@ fn main() -> anyhow::Result<()> {
             .join("worship-badi/library.db"),
     };
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
-    // worshipbadi:// URLs can arrive before the operator window exists: they wait in the channel.
+    // worshipbadi:// URLs and opened service packages can arrive before the operator window exists: they wait in
+    // the channel.
     let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
     // One running copy per library, claimed before anything opens it. Windows and Linux pass a clicked
-    // link as an argument; when a copy already runs, it gets the link and this process ends.
+    // link or file as an argument; when a copy already runs, it gets it and this process ends.
     let urls = command_url::urls_in_args(std::env::args_os().skip(1));
     if !platform::claim_instance(&path, &urls, url_tx.clone()) {
         return Ok(());

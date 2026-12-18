@@ -19,5 +19,5 @@ TryExec=worship-badi
 Icon=org.worshipbadi.WorshipBadi
 Terminal=false
 Categories=Office;Presentation;
-MimeType=x-scheme-handler/worshipbadi;
+MimeType=x-scheme-handler/worshipbadi;application/x-worshipbadi-service;
 StartupWMClass=org.worshipbadi.WorshipBadi

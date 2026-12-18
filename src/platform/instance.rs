@@ -3,7 +3,7 @@
 //! its Unix socket (docs/agents/platform.md).
 use std::path::Path;
 
-/// The most a later launch may send: its command URLs, which are short.
+/// The most a later launch may send: its command URLs and service package paths, which are short.
 pub const MESSAGE_MAX: usize = 64 * 1024;
 
 /// One name per user and library, so two accounts, or a scratch library (`WORSHIP_BADI_DB`) beside
@@ -16,12 +16,12 @@ pub fn instance_name(user: &str, library: &Path) -> String {
     format!("worship-badi-{hash:016x}")
 }
 
-/// A launch's command URLs, one per line; none just asks the running copy to come to the front.
+/// A launch's command URLs and service package paths, one per line; none just asks the running copy to come to the front.
 pub fn encode_message(urls: &[String]) -> Vec<u8> {
     urls.join("\n").into_bytes()
 }
 
-/// The lines another launch sent: untrusted text that only `command_url` parses later. None when
+/// The lines another launch sent: untrusted text that only `command_url` reads later. None when
 /// it is over `MESSAGE_MAX` or not UTF-8.
 pub fn decode_message(bytes: &[u8]) -> Option<Vec<String>> {
     if bytes.len() > MESSAGE_MAX {

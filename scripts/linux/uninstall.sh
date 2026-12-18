@@ -31,12 +31,16 @@ drop() {
 drop "$bin/worship-badi"
 drop "$data/applications/$APP_ID.desktop"
 drop "$data/metainfo/$APP_ID.metainfo.xml"
+drop "$data/mime/packages/$APP_ID.xml"
 for size in $ICON_SIZES; do
   drop "$data/icons/hicolor/${size}x${size}/apps/$APP_ID.png"
 done
 
 if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$data/applications" ]; then
   update-desktop-database -q "$data/applications" || true
+fi
+if command -v update-mime-database >/dev/null 2>&1 && [ -d "$data/mime/packages" ]; then
+  update-mime-database "$data/mime" || true
 fi
 touch "$data/icons/hicolor" 2>/dev/null || true
 

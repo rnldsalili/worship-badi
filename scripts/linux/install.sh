@@ -4,8 +4,8 @@
 #   ./install.sh
 #
 # It puts the app in ~/.local/bin (or $XDG_BIN_HOME) and its launcher entry, icons and software-centre
-# description in ~/.local/share (or $XDG_DATA_HOME), registers worshipbadi:// links, then says what this
-# system still lacks. Running it again updates the app. Your library in ~/.local/share/worship-badi is never
+# description in ~/.local/share (or $XDG_DATA_HOME), registers worshipbadi:// links and .wbservice files, then
+# says what this system still lacks. Running it again updates the app. Your library in ~/.local/share/worship-badi is never
 # touched. worship-badi-uninstall (beside the app) removes what this script put there.
 set -eu
 
@@ -70,6 +70,7 @@ for icon in "$here"/share/icons/hicolor/*/apps/$APP_ID.png; do
   put "$icon" "$data/icons/hicolor/$size/apps/$APP_ID.png" 0644
 done
 put "$here/share/metainfo/$APP_ID.metainfo.xml" "$data/metainfo/$APP_ID.metainfo.xml" 0644
+put "$here/share/mime/packages/$APP_ID.xml" "$data/mime/packages/$APP_ID.xml" 0644
 
 # worshipbadi:// links: desktops find the handler in the entry's MimeType, through this cache where they use it.
 links=yes
@@ -77,6 +78,13 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q "$data/applications" || links=no
 else
   links=no
+fi
+# .wbservice files: file managers learn the type from this cache.
+files=yes
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database "$data/mime" || files=no
+else
+  files=no
 fi
 # Tells icon caches the folder changed.
 touch "$data/icons/hicolor" 2>/dev/null || true
@@ -191,6 +199,8 @@ command -v xdg-open >/dev/null 2>&1 \
 
 [ "$links" = yes ] \
   || lack "update-desktop-database: worshipbadi:// links may not open the app (xdg-open finds their app through its cache)." "desktop-file-utils"
+[ "$files" = yes ] \
+  || lack "update-mime-database: double-clicking a .wbservice file won't open the app (Import service… still works)." "shared-mime-info"
 
 if [ "$missing" -eq 0 ]; then
   say ""

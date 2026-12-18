@@ -1,4 +1,5 @@
-/* Machine-written translation of the Info.plist usage texts in scripts/bundle.sh: native speakers should review it
+/* Machine-written translation of the Info.plist texts in scripts/bundle.sh: native speakers should review it
    (docs/agents/i18n.md). Update it whenever the English there changes. */
 "NSMicrophoneUsageDescription" = "Pinapakinggan ng Tagapakinig ng Sermon ang mga sanggunian sa Bibliya na binabanggit ng mangangaral. Sa Mac na ito lamang kinikilala ang audio; walang nire-record o ipinapadala.";
 "NSSpeechRecognitionUsageDescription" = "Ginagawang teksto ng Tagapakinig ng Sermon ang sermon sa Mac na ito para mahanap ang mga sanggunian sa Bibliya. Sa device tumatakbo ang pagkilala; walang nire-record o ipinapadala.";
+"Worship Badi service package" = "Service package ng Worship Badi";

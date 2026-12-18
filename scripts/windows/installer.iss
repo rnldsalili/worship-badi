@@ -1,4 +1,4 @@
-; Worship Badi's Windows installer, for Inno Setup 6 (docs/release.md). Per user, no admin prompt,
+﻿; Worship Badi's Windows installer, for Inno Setup 6 (docs/release.md). Per user, no admin prompt,
 ; nothing downloaded. .github/workflows/release.yml builds it after `cargo build --release`:
 ;   iscc /DAppVersion=<version in Cargo.toml> scripts\windows\installer.iss
 ; Output: target\installer\Worship-Badi-<version>-x64-setup.exe
@@ -37,6 +37,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; An upgrade closes the running copy (Restart Manager) instead of failing on its locked .exe.
 CloseApplications=force
+; Explorer learns of the .wbservice file type at once.
+ChangesAssociations=yes
 RestartApplications=no
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -54,6 +56,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
+
+[CustomMessages]
+; The type Explorer shows for a .wbservice file. This script starts with a UTF-8 BOM, which Inno Setup reads the
+; Korean by: keep it.
+en.ServicePackage=Worship Badi service package
+es.ServicePackage=Paquete de culto de Worship Badi
+ptbr.ServicePackage=Pacote de culto do Worship Badi
+ko.ServicePackage=Worship Badi 예배 패키지
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -74,10 +84,14 @@ Root: HKA; Subkey: "Software\Classes\worshipbadi"; ValueType: string; ValueName:
 Root: HKA; Subkey: "Software\Classes\worshipbadi"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\worshipbadi\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\worship-badi.exe"",0"
 Root: HKA; Subkey: "Software\Classes\worshipbadi\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\worship-badi.exe"" ""%1"""
-; No .wbservice association: the app doesn't open a package passed as an argument yet.
+; Double-clicked service packages, the same way.
+Root: HKA; Subkey: "Software\Classes\.wbservice"; ValueType: string; ValueName: ""; ValueData: "WorshipBadi.Service"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WorshipBadi.Service"; ValueType: string; ValueName: ""; ValueData: "{cm:ServicePackage}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WorshipBadi.Service\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\worship-badi.exe"",0"
+Root: HKA; Subkey: "Software\Classes\WorshipBadi.Service\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\worship-badi.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\worship-badi.exe"; Description: "{cm:LaunchProgram,Worship Badi}"; Flags: nowait postinstall skipifsilent
 
-; The uninstaller removes {app}, the shortcuts and the worshipbadi key, and nothing else: the library, media,
+; The uninstaller removes {app}, the shortcuts and the keys above, and nothing else: the library, media,
 ; backups and logs in %LOCALAPPDATA%\worship-badi stay. Never add an [UninstallDelete] entry for them.

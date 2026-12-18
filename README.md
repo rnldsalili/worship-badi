@@ -107,9 +107,9 @@ There are two kinds of package, each for 64-bit PCs (x86_64) and ARM computers (
   It installs for you only, without root, and lists anything your system still lacks; its
   `README.txt` names the packages. Remove it with `worship-badi-uninstall`.
 
-Both add Worship Badi to your app menu and make `worshipbadi://` links open it. **To update,**
-install the new package the same way. Removing the app never removes your library, media,
-backups or logs in `~/.local/share/worship-badi/`.
+Both add Worship Badi to your app menu and make `worshipbadi://` links and `.wbservice` files open
+it. **To update,** install the new package the same way. Removing the app never removes your
+library, media, backups or logs in `~/.local/share/worship-badi/`.
 
 ## Your first service
 
@@ -571,9 +571,9 @@ the file, and the operator gets it all.
 service and its date. The file holds its songs, themes, background pictures and videos, media
 files, the songs' backing tracks, and the text of its Bible passages.
 
-**Import:** *Import service…* (also in an empty Service tab), or drop the file on the window. It
-is added as a new service with its date and opened. Nothing goes on screen. A notice says what
-was added.
+**Import:** double-click the file, choose *Import service…* (also in an empty Service tab), or
+drop the file on the window. It is added as a new service with its date and opened. Nothing goes
+on screen. A notice says what was added. Opening the same file again adds the service again.
 
 - Songs already in the library (same title and lyrics) are reused. If one is there with other words,
   you are asked first, as when you [import songs](#import-songs). One without a backing track

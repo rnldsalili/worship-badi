@@ -11,6 +11,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 | *Import service…*, *Export service…*, dropped packages, the toolbar Inbox menu | [operator/packages.rs](../../src/operator/packages.rs) |
 | Services menu entries, empty-state button | `render_service` in [operator/service.rs](../../src/operator/service.rs) |
 | Drop routing (`Dropped::Package`) | `import_dropped` in [operator/commands.rs](../../src/operator/commands.rs) |
+| Double-clicked packages | `open_url` in the same file; delivery and file type: [operator-access](operator-access.md#contracts) |
 | Media-bin files (`PackedMedia`, `import_media_files`) | [package.rs](../../src/package.rs); [media](media.md#services-and-packages) |
 | Settings → Library → *Inbox folder* | `inbox_rows` in [settings/library.rs](../../src/settings/library.rs) |
 | One transaction, raw item rows, duplicate rule | `in_transaction`, `insert_service_rows`, `song_key` in [db.rs](../../src/db.rs) |

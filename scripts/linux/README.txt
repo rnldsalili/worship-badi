@@ -12,7 +12,7 @@ Install (for you only, no root, nothing downloaded)
     ./install.sh
 
 It puts the app in ~/.local/bin and its menu entry and icon in ~/.local/share, makes worshipbadi:// links
-open it, and lists anything below this system still lacks. Then open Worship Badi from your app menu.
+and .wbservice files open it, and lists anything below this system still lacks. Then open Worship Badi from your app menu.
 To update, unpack the new version and run its install.sh.
 
 Uninstall

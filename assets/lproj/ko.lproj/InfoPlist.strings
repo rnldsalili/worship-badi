@@ -1,4 +1,5 @@
-/* Machine-written translation of the Info.plist usage texts in scripts/bundle.sh: native speakers should review it
+/* Machine-written translation of the Info.plist texts in scripts/bundle.sh: native speakers should review it
    (docs/agents/i18n.md). Update it whenever the English there changes. */
 "NSMicrophoneUsageDescription" = "설교 리스너는 설교자가 말하는 성경 장절을 듣습니다. 오디오는 이 Mac에서만 인식되며, 아무것도 녹음하거나 전송하지 않습니다.";
 "NSSpeechRecognitionUsageDescription" = "설교 리스너는 성경 장절을 찾기 위해 이 Mac에서 설교를 텍스트로 변환합니다. 인식은 기기에서 이루어지며, 아무것도 녹음하거나 전송하지 않습니다.";
+"Worship Badi service package" = "Worship Badi 예배 패키지";

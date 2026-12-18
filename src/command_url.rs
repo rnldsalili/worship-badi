@@ -1,5 +1,7 @@
 //! `worshipbadi://` command URLs (Stream Deck, Shortcuts, `open` in Terminal). macOS hands them
 //! to the bundled app; `main` passes each one to the operator. Parsing only: no network.
+//! A double-clicked service package comes the same way, as a path or a `file:` URL (`package_path`).
+use std::path::{Path, PathBuf};
 
 /// What a command URL asks the operator to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,11 +38,29 @@ pub enum UrlCommand {
     Captions,
 }
 
-/// The command URLs among a launch's arguments: Windows starts the app with a clicked link as
-/// one. Anything else (a file, a flag, a path that isn't UTF-8) is ignored.
+/// The command URLs and service packages among a launch's arguments: Windows and Linux start the app with a
+/// clicked link or file as one. A package's path is made absolute, since a copy already running has another
+/// working folder. Anything else (another file, a flag, a path that isn't UTF-8) is ignored.
 pub fn urls_in_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<String> {
-    let ours = |a: &String| a.split_once(':').is_some_and(|(scheme, _)| scheme.trim().eq_ignore_ascii_case("worshipbadi"));
-    args.into_iter().filter_map(|a| a.into_string().ok()).filter(ours).collect()
+    let ours = |a: String| match package_path(&a) {
+        Some(path) => std::path::absolute(path).ok()?.into_os_string().into_string().ok(),
+        None => is_command(&a).then_some(a),
+    };
+    args.into_iter().filter_map(|a| a.into_string().ok()).filter_map(ours).collect()
+}
+
+fn is_command(arg: &str) -> bool {
+    arg.split_once(':').is_some_and(|(scheme, _)| scheme.trim().eq_ignore_ascii_case("worshipbadi"))
+}
+
+/// The service package `arg` names, as a path or as a `file:` URL (macOS hands a file over as one, and a Linux
+/// desktop may). Never from a `worshipbadi:` link: any web page can open those, and none may name a file.
+pub fn package_path(arg: &str) -> Option<PathBuf> {
+    let path = match arg.strip_prefix("file://") {
+        Some(path) => decode(path)?,
+        None => arg.to_string(),
+    };
+    (!is_command(arg) && crate::package::is_package(Path::new(&path))).then(|| path.into())
 }
 
 /// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
@@ -103,13 +123,33 @@ fn decode(s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{UrlCommand::*, parse_command_url as parse, urls_in_args};
+    use super::{UrlCommand::*, package_path, parse_command_url as parse, urls_in_args};
+    use std::path::Path;
 
     #[test]
-    fn only_command_urls_are_taken_from_arguments() {
-        let args = ["worshipbadi://next", "--flag", r"C:\Services\Sunday.wbservice", "WorshipBadi://song/1", "http://x", "worshipbadi:"];
-        assert_eq!(urls_in_args(args.map(Into::into)), ["worshipbadi://next", "WorshipBadi://song/1", "worshipbadi:"]);
+    fn only_command_urls_and_packages_are_taken_from_arguments() {
+        let args = ["worshipbadi://next", "--flag", "Sunday.wbservice", "song.txt", "WorshipBadi://song/1", "http://x", "worshipbadi:"];
+        // Absolute, for a running copy with another working folder.
+        let package = std::env::current_dir().unwrap().join("Sunday.wbservice");
+        let taken = ["worshipbadi://next", package.to_str().unwrap(), "WorshipBadi://song/1", "worshipbadi:"];
+        assert_eq!(urls_in_args(args.map(Into::into)), taken);
         assert!(urls_in_args([]).is_empty());
+    }
+
+    #[test]
+    fn packages_come_as_paths_or_file_urls() {
+        let is = |arg, path: &str| assert_eq!(package_path(arg).as_deref(), Some(Path::new(path)), "{arg}");
+        is("/home/ana/Sunday 50%25.wbservice", "/home/ana/Sunday 50%25.wbservice");
+        is(r"C:\Services\Sunday.WBSERVICE", r"C:\Services\Sunday.WBSERVICE");
+        is("file:///home/ana/Culto%20de%20a%C3%B1o.wbservice", "/home/ana/Culto de año.wbservice");
+        for arg in ["", "file:///home/ana/song.txt", "file:///home/%zz.wbservice", "/home/ana/Sunday.zip", "worshipbadi://next"] {
+            assert_eq!(package_path(arg), None, "{arg}");
+        }
+        // A link a web page opened never reaches a file.
+        for link in ["worshipbadi://song/x.wbservice", "WorshipBadi:/tmp/x.wbservice", " worshipbadi:x.wbservice"] {
+            assert_eq!(package_path(link), None, "{link}");
+            assert_eq!(urls_in_args([link.into()]), [link]);
+        }
     }
 
     #[test]

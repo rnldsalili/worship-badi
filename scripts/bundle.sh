@@ -87,7 +87,7 @@ cp "$BIN" "$APP/Contents/MacOS/$EXE"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # NOTICES.md credits the Bible and the hymns the app holds: it goes wherever the app goes.
 cp LICENSE NOTICES.md "$APP/Contents/Resources/"
-# Translated permission texts. en.lproj stays empty: English comes from Info.plist itself, and the
+# Translated permission texts and file type name. en.lproj stays empty: English comes from Info.plist itself, and the
 # folder only tells macOS that English is one of the app's languages (docs/agents/i18n.md).
 cp -R assets/lproj/. "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/en.lproj"
@@ -120,6 +120,25 @@ cat >"$APP/Contents/Info.plist" <<EOF
     <dict>
       <key>CFBundleURLName</key><string>$BUNDLE_ID.command</string>
       <key>CFBundleURLSchemes</key><array><string>worshipbadi</string></array>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Worship Badi service package</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>org.worshipbadi.service</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.worshipbadi.service</string>
+      <key>UTTypeDescription</key><string>Worship Badi service package</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>wbservice</string></array></dict>
     </dict>
   </array>
 </dict>

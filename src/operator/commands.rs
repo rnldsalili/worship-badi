@@ -1,7 +1,8 @@
-//! Commands from outside the operator window: `worshipbadi://` URLs and files dropped from Finder.
+//! Commands from outside the operator window: `worshipbadi://` URLs, double-clicked service packages and files
+//! dropped from Finder.
 use super::*;
 use crate::bible;
-use crate::command_url::{UrlCommand, parse_command_url};
+use crate::command_url::{UrlCommand, package_path, parse_command_url};
 use std::io::Read as _;
 use std::path::PathBuf;
 
@@ -65,8 +66,15 @@ fn read_head(path: &std::path::Path) -> Vec<u8> {
 }
 
 impl Operator {
-    /// A `worshipbadi://` URL: runs it, or logs it and does nothing when it isn't one.
+    /// A `worshipbadi://` URL: runs it, or logs it and does nothing when it isn't one. A service package (its path
+    /// or `file:` URL) is imported like a dropped one, in front: whoever opened the file wants to see it, unlike a link.
     pub fn open_url(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = package_path(url) {
+            if !crate::qa::behind() {
+                window.activate_window();
+            }
+            return self.import_package(path, None, window, cx);
+        }
         match parse_command_url(url) {
             Some(command) => self.run_command(command, window, cx),
             None => log::error!("unknown command URL: {url}"),

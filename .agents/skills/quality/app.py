@@ -557,9 +557,10 @@ class App:
             db.executemany('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', list(values.items()))
         db.close()
 
-    def launch(self, detach: bool = False, front: bool = False, timeout: float = 30) -> dict:
+    def launch(self, detach: bool = False, front: bool = False, timeout: float = 30, opened: str | None = None) -> dict:
         """Starts the app on this folder's library and waits until it is ready. Also relaunches a stopped one:
-        the commands start again from an empty file, the library and its logs stay."""
+        the commands start again from an empty file, the library and its logs stay. `opened` (not with `detach`):
+        the link or file it is started with, as Windows and Linux do for a clicked one."""
         for name in ('commands.txt', 'state.json', 'exit_code', 'app_pid'):
             (self.dir / name).unlink(missing_ok=True)
         (self.dir / 'commands.txt').touch()
@@ -579,7 +580,7 @@ class App:
         else:
             with open(self.log, 'ab') as log:
                 started = time.monotonic()
-                self.proc = subprocess.Popen([str(self.exe)], stdin=null, stdout=log, stderr=log, cwd=self.dir, env=env)
+                self.proc = subprocess.Popen([str(self.exe)] + [opened] * bool(opened), stdin=null, stdout=log, stderr=log, cwd=self.dir, env=env)
         hint = (
             f'no state.json after {timeout:g} s: see {self.log}; the app writes it at its window\'s first frame, '
             'which a window that is never drawn (no display, a locked screen, fully covered) never gets'
@@ -3100,6 +3101,18 @@ def s_package_import(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', tab='songs', text=VERSE[0], service_items=0)
     t.do(f'import/{ROOT / "tests" / "fixtures" / "ditto-package.wbservice"}', wait={'tab': 'service'}, service_items=0, text=VERSE[0], live_ix=0)
     t.do('key/secondary-1', tab='songs')
+
+
+def s_package_opened(t: Run) -> None:
+    """The app started with a service package (a double-click): it is imported and opened, and nothing is live."""
+    app = t.start()
+    app.stop()
+    write_package(app.dir / 'Sunday service.wbservice', 'Sunday', [{'kind': 'custom', 'title': 'Welcome', 'text': 'Welcome home'}])
+    t.step = 'launch with a package'
+    app.launch(opened='Sunday service.wbservice')  # beside the app's working folder
+    app.wait({'service_items': 1})
+    t.expect(tab='service', item_title='', live_ix=None, text='', bad=0)
+    t.do('item/1', item_title='Welcome', live_ix=None)
 
 
 def s_restart(t: Run) -> None:

@@ -89,11 +89,12 @@ normalize() {
 }
 stamp() { find "$1" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +; }
 
-# The files both packages install, under a prefix: share/applications, share/icons, share/metainfo.
+# The files both packages install, under a prefix: share/applications, share/icons, share/metainfo, share/mime.
 put_share() {
   local share=$1
   install -D -m 0644 "assets/linux/$APP_ID.desktop" "$share/applications/$APP_ID.desktop"
   install -D -m 0644 "assets/linux/$APP_ID.metainfo.xml" "$share/metainfo/$APP_ID.metainfo.xml"
+  install -D -m 0644 "assets/linux/$APP_ID.mime.xml" "$share/mime/packages/$APP_ID.xml"
   for size in $ICON_SIZES; do
     install -D -m 0644 "assets/icon/hicolor/${size}x${size}/apps/$APP_ID.png" \
       "$share/icons/hicolor/${size}x${size}/apps/$APP_ID.png"

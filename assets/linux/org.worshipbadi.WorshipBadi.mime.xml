@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The .wbservice file type, which the .desktop file's MimeType opens (docs/release.md#linux). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-worshipbadi-service">
+    <comment>Worship Badi service package</comment>
+    <comment xml:lang="fil">Service package ng Worship Badi</comment>
+    <comment xml:lang="es">Paquete de culto de Worship Badi</comment>
+    <comment xml:lang="pt_BR">Pacote de culto do Worship Badi</comment>
+    <comment xml:lang="ko">Worship Badi 예배 패키지</comment>
+    <comment xml:lang="id">Paket ibadah Worship Badi</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="org.worshipbadi.WorshipBadi"/>
+    <glob pattern="*.wbservice"/>
+  </mime-type>
+</mime-info>
