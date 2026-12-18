@@ -1289,7 +1289,7 @@ To go back:
 5. Open Worship Badi.
 
 Songs and services added since the update are only in the library in `newer`. Don't use *Restore…* in
-version 0.2.0 or earlier for this copy: those versions would put your backgrounds aside.
+version 0.2.1 or earlier for this copy: those versions would put your backgrounds aside.
 
 #### Inbox folder
 
