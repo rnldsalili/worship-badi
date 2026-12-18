@@ -60,9 +60,9 @@ Download into a new, empty scratch directory: `gh run download <id> -D <dir>`. R
 | `worship-badi-X.Y.Z-linux-x86_64` | `Worship-Badi-X.Y.Z-amd64.deb`, `Worship-Badi-X.Y.Z-linux-x86_64.tar.gz` | (same) |
 | `worship-badi-X.Y.Z-linux-arm64` | `Worship-Badi-X.Y.Z-arm64.deb`, `Worship-Badi-X.Y.Z-linux-arm64.tar.gz` | (same) |
 
-Seven files. Checksums: `shasum -a 256` on those seven (Linux: `sha256sum`), one line per file.
+Six files. Checksums: `shasum -a 256` on those six (Linux: `sha256sum`), one line per file.
 
-The four `…-debug` artifacts hold the debug files that name a user's `crash.log` frames (two `.dSYM` folders, `worship_badi.pdb`, two `.debug` files; [crash logs](../../../docs/release.md#crash-logs)). Workflow artifacts expire after 90 days, so zip their contents into `Worship-Badi-X.Y.Z-debug-files.zip` (`zip -r`, keeping the `.dSYM` folders whole) and publish it as the eighth asset, outside the checksums.
+The four `…-debug` artifacts hold the debug files that name a user's `crash.log` frames (two `.dSYM` folders, `worship_badi.pdb`, two `.debug` files; [crash logs](../../../docs/release.md#crash-logs)). Workflow artifacts expire after 90 days, so zip their contents into `Worship-Badi-X.Y.Z-debug-files.zip` (`zip -r`, keeping the `.dSYM` folders whole) and publish it as the seventh asset, outside the checksums.
 
 ## 8. Write the notes
 
@@ -87,7 +87,7 @@ gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file 
   <dir>/Worship-Badi-X.Y.Z-debug-files.zip
 ```
 
-Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all eight assets, and give the user its URL.
+Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all seven assets, and give the user its URL.
 
 Then keep the released commit as a branch, so a [hotfix](#hotfix) can start from it:
 
