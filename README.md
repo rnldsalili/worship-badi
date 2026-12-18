@@ -277,6 +277,10 @@ eBible.org has free Bibles in over a thousand languages. Open a translation ther
 licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
 window. The translation menu shows the licence line the Bible came with.
 
+**Give a Bible a short name.** Its name shows under every verse on screen, and some files come with a
+very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
+`ESV`. Passages already in your services keep working.
+
 **Add the included Bible.** The King James Version comes with the app. While you have no Bible, the tab
 has a button for it. It is in the public domain, except in the United Kingdom, where the Crown holds
 the right to print it ([details](NOTICES.md)).
@@ -576,7 +580,8 @@ was added.
   gets the one in the package.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
-- A passage whose translation isn't installed becomes a custom slide with its verses.
+- A passage whose translation isn't installed becomes a custom slide with its verses. Translations are
+  matched by name, so give a Bible the same name on every computer.
 - A file from a newer version imports what this version understands, and the notice says so.
 
 ### Inbox

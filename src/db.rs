@@ -550,8 +550,8 @@ fn next_id(table: &str) -> String {
          IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_{table}'), 0)))"
     )
 }
-/// The ids removed Bibles had, by name (JSON): the passages of services still name them, so no other Bible takes one,
-/// and the same Bible imported again gets its own back.
+/// The ids removed Bibles had, by name (JSON), and those of renamed ones by the name before: the passages of services
+/// still name them, so no other Bible takes one, and the same Bible imported again gets its own back.
 const REMOVED_BIBLES: &str = "removed_bibles";
 
 /// The columns `song_row` reads, qualified so they work in joins.
@@ -712,6 +712,16 @@ fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
              WHERE bible_id = ?1 AND {VERSE_INDEXED}"
         ),
         [bible],
+    )?;
+    Ok(())
+}
+
+/// Notes Bible `id` under its name in `REMOVED_BIBLES`, before it loses that name.
+fn note_bible_id(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) SELECT ?1, json_object(name, id) FROM bibles WHERE id = ?2
+         ON CONFLICT (key) DO UPDATE SET value = json_patch(value, excluded.value)",
+        params![REMOVED_BIBLES, id],
     )?;
     Ok(())
 }
@@ -1604,10 +1614,12 @@ impl Db {
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
         // A replaced Bible keeps its id, and one removed before gets its own back: the passages in services name it by that.
+        // Not while the one that had this name before a rename is still here under it.
         tx.execute(
             "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings,
                  json_each(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END) AS r WHERE settings.key = ?4)
-             INSERT INTO bibles (id, name, copyright) VALUES (COALESCE(?1, (SELECT id FROM removed WHERE name = ?2),
+             INSERT INTO bibles (id, name, copyright) VALUES (COALESCE(?1,
+                 (SELECT id FROM removed WHERE name = ?2 AND id NOT IN (SELECT id FROM bibles)),
                  1 + MAX(IFNULL((SELECT MAX(id) FROM bibles), 0), IFNULL((SELECT MAX(id) FROM removed), 0))), ?2, ?3)",
             params![old, bible.name, bible.copyright, REMOVED_BIBLES],
         )?;
@@ -1654,14 +1666,27 @@ impl Db {
         Ok(self.conn.query_row("SELECT copyright FROM bibles WHERE id = ?1", [id], |r| r.get(0))?)
     }
 
+    /// Renames Bible `id`. Passages keep it, as they name it by id. The name it had is noted too: its file, imported
+    /// again after the Bible was removed, still brings them back.
+    pub fn rename_bible(&self, id: i64, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("Bible name must not be empty");
+        }
+        let tx = write_tx(&self.conn)?;
+        if tx.query_row("SELECT EXISTS (SELECT 1 FROM bibles WHERE name = ?1 AND id <> ?2)", params![name, id], |r| r.get(0))? {
+            bail!(t!("There is already a Bible named \"%{name}\".", name = name).into_owned());
+        }
+        note_bible_id(&tx, id)?;
+        tx.execute("UPDATE bibles SET name = ?1 WHERE id = ?2", params![name, id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete_bible(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
         unindex_bible(&tx, id)?;
-        tx.execute(
-            "INSERT INTO settings (key, value) SELECT ?1, json_object(name, id) FROM bibles WHERE id = ?2
-             ON CONFLICT (key) DO UPDATE SET value = json_patch(value, excluded.value)",
-            params![REMOVED_BIBLES, id],
-        )?;
+        note_bible_id(&tx, id)?;
         tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -2749,6 +2774,30 @@ mod tests {
         assert!(third > second);
         assert_eq!(db.import_bible(&bible(names[0], 1, 1, "x"))?, first);
         assert_eq!(db.import_bible(&bible(names[1], 1, 1, "x"))?, second);
+        Ok(())
+    }
+
+    /// A renamed Bible is the same one to the passages that name it, also when it is removed and its file, which still
+    /// has the old name, is imported again.
+    #[test]
+    fn a_renamed_bible_keeps_its_id() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let file = bible("English ESV 2016 == The Holy Bible", 1, 1, "x");
+        let id = db.import_bible(&file)?;
+        let other = db.import_bible(&bible("KJV", 1, 1, "x"))?;
+        db.rename_bible(id, " ESV ")?;
+        assert_eq!(db.bibles()?, [(id, "ESV".to_string()), (other, "KJV".to_string())]);
+        assert_eq!(db.verses(id, 1, 1)?.len(), 1);
+        assert!(db.rename_bible(id, " ").is_err());
+        assert!(db.rename_bible(id, "KJV").unwrap_err().to_string().contains("already a Bible named \"KJV\""));
+        db.rename_bible(id, "ESV")?;
+        assert_eq!(db.bibles()?[0], (id, "ESV".to_string()));
+        db.delete_bible(id)?;
+        assert_eq!(db.import_bible(&file)?, id);
+        // While it is here under another name, its file is another Bible.
+        db.rename_bible(id, "ESV")?;
+        let again = db.import_bible(&file)?;
+        assert!(again != id && again != other);
         Ok(())
     }
 

@@ -323,6 +323,14 @@ _version: 2
   ko: "이 성경 파일에 %{verse}이(가) 두 번 있어 가져오지 않았습니다."
   id: "File Alkitab ini memuat %{verse} dua kali, jadi tidak diimpor."
 
+"There is already a Bible named \"%{name}\".":
+  en: "There is already a Bible named \"%{name}\"."
+  fil: "May Bibliya nang nagngangalang \"%{name}\"."
+  es: "Ya hay una Biblia llamada \"%{name}\"."
+  pt-BR: "Já existe uma Bíblia chamada \"%{name}\"."
+  ko: "이름이 \"%{name}\"인 성경이 이미 있습니다."
+  id: "Sudah ada Alkitab bernama \"%{name}\"."
+
 "This file has more books than a Bible.":
   en: "This file has more books than a Bible."
   fil: "Mas marami ang aklat sa file na ito kaysa sa isang Bible."
