@@ -864,7 +864,7 @@ def seed_video(app: App, seconds: float = 5) -> None:
 
 
 def seed_old_library(app: App) -> None:
-    """The library as 0.2.0 left it: what migrations 3 and 4 add taken out again (MIGRATE_V3, MIGRATE_V4 in src/db.rs),
+    """The library as 0.2.0 left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:

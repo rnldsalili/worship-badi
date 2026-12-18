@@ -308,7 +308,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -466,7 +466,8 @@ PRAGMA user_version = 2;
 /// - `songs.changed`: when the song's text was last saved, in unix seconds (0 = before this version).
 /// - `songs.track_id`: the `media` audio file that starts with the song (NULL = none).
 /// - `bibles.copyright`: the publisher's licence line, shown with the translation.
-/// - `media.volume` (1 = as recorded).
+/// - `media.volume` (1 = as recorded); `media.start_ms` and `end_ms`: where a video starts and ends, in ms from the start
+///   of its file (0 and 0: all of it, as every video played before).
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
 ///   song's service items and usage fit again; also a song as it was before an import gave it new words, so one song can
 ///   have several rows. Their own ids are never used again: a notice's *Undo* may still hold one. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
@@ -479,6 +480,8 @@ ALTER TABLE songs ADD COLUMN track_id INTEGER;
 ALTER TABLE bibles ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
 ALTER TABLE verses ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE media ADD COLUMN volume REAL NOT NULL DEFAULT 1;
+ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE deleted_songs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     song_id INTEGER NOT NULL,
@@ -500,16 +503,8 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
 PRAGMA user_version = 3;
 ";
 
-/// Where a video of the media bin starts and ends, in ms from the start of its file (0 and 0: all of it, as every video
-/// played before).
-const MIGRATE_V4: &str = "
-ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
-PRAGMA user_version = 4;
-";
-
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
+const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
 
 /// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
 /// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
@@ -3724,7 +3719,7 @@ mod tests {
         Ok(())
     }
 
-    /// A file from any version before plays as it did: whole, at the volume it had.
+    /// A file from any version before plays as it did: whole, as loud as recorded.
     #[test]
     fn media_from_before_plays_as_it_did() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-old-media")?;
@@ -3732,13 +3727,9 @@ mod tests {
             let path = dir.join(format!("v{version}.db"));
             let old = Db::open_at_version(&path, version)?;
             old.conn.execute("INSERT INTO media (name, file, kind, duration_ms) VALUES ('Clip', 'clip.mp4', 'video', 90000)", [])?;
-            let volume = if version < 3 { 1. } else { 0.35 };
-            if version >= 3 {
-                old.conn.execute("UPDATE media SET volume = 0.35", [])?;
-            }
             drop(old);
             let media = Db::open(&path)?.media()?;
-            assert_eq!((media[0].duration_ms, media[0].clip), (90_000, Clip { volume, ..Clip::default() }), "from version {version}");
+            assert_eq!((media[0].duration_ms, media[0].clip), (90_000, Clip::default()), "from version {version}");
         }
         Ok(())
     }
