@@ -126,6 +126,24 @@ impl Operator {
         .detach();
     }
 
+    /// Rename… in the translation menu: the Bible tab's translation. An empty name keeps the old one.
+    fn rename_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
+        let labels = (tk!("Rename Bible"), tk!("Name"), tk!("Rename"));
+        self.ask_text(labels, name.clone(), move |this, new, window, cx| {
+            if new.is_empty() || new == name || this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
+                return;
+            }
+            // A heard verse it doesn't have says so by its name.
+            this.forget_heard_texts();
+            // The list is sorted by name; a phone may have picked another one meanwhile.
+            let selected = this.bibles.get(this.bible_ix).map(|b| b.0);
+            this.reload_bibles(selected, window, cx);
+            // The loaded passage's captions, also on screen.
+            this.restyle(cx);
+        }, window, cx);
+    }
+
     fn confirm_remove_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let this = cx.entity().downgrade();
@@ -418,10 +436,13 @@ impl Operator {
                         });
                     }))
                 });
-                let (import, remove) = (entity.clone(), entity.clone());
+                let (import, rename, remove) = (entity.clone(), entity.clone(), entity.clone());
                 menu.separator()
                     .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
+                    }))
+                    .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
+                        _ = rename.update(cx, |this, cx| this.rename_bible(window, cx));
                     }))
                     .item(PopupMenuItem::new(t!("Remove \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
                         _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));

@@ -20,6 +20,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference look
 - Translation name: Zefania `biblename` or first title, OSIS work title, Beblia `translation`, else the file name.
 - Encodings: UTF-8 with or without BOM, UTF-16 with a BOM, Latin-1 and any encoding named in the XML declaration (`decode`, shared with song import).
 - Bible names are unique in the library. Removing a translation cascade-deletes its books and verses.
+- **Rename…** (translation menu, `rename_bible` in both files): the app never shortens a file's name itself, as two editions cut to one name would replace each other. Passages name a Bible by id, so they keep it. What goes by name sees another Bible: the file imported again while the renamed one is here adds a second, and packages match by the new name. The caption on screen changes at once, but that of a passage behind another loaded item only with the next slide, as its look does.
 - The selected translation is remembered in the `bible` setting.
 
 ## References
@@ -49,4 +50,4 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 
 ## Tests
 
-`bible.rs` tests cover each format (inline synthetic fixtures, no bundled Bibles), OSIS milestones, book-id mapping, rejection, UTF-16 and other encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import and verse search.
+`bible.rs` tests cover each format (inline synthetic fixtures, no bundled Bibles), OSIS milestones, book-id mapping, rejection, UTF-16 and other encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import, renaming and verse search.

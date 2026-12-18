@@ -423,6 +423,15 @@ _version: 2
   ko: "예배 \"%{name}\""
   id: "ibadah \"%{name}\""
 
+# db.rs: renaming a Bible.
+"There is already a Bible named \"%{name}\".":
+  en: "There is already a Bible named \"%{name}\"."
+  fil: "May Bibliya nang nagngangalang \"%{name}\"."
+  es: "Ya hay una Biblia llamada \"%{name}\"."
+  pt-BR: "Já existe uma Bíblia chamada \"%{name}\"."
+  ko: "이름이 \"%{name}\"인 성경이 이미 있습니다."
+  id: "Sudah ada Alkitab bernama \"%{name}\"."
+
 # layers.rs: the two example saved messages, shown until the list is first saved. Keep the `{}`.
 "Nursery":
   en: "Nursery"

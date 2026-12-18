@@ -230,6 +230,10 @@ Open the *Bible* tab with ⌘2.
 **Import a translation.** Choose *Import Bible…* in the translation menu. It reads Zefania, OSIS,
 Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
 
+**Give a Bible a short name.** Its name shows under every verse on screen, and some files come with a
+very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
+`ESV`. Passages already in your services keep working.
+
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
 | You type | It finds |
@@ -411,7 +415,8 @@ was added.
 - Songs already in the library (same title and lyrics) are reused.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
-- A passage whose translation isn't installed becomes a custom slide with its verses.
+- A passage whose translation isn't installed becomes a custom slide with its verses. Translations are
+  matched by name, so give a Bible the same name on every computer.
 - A file from a newer version imports what this version understands, and the notice says so.
 
 ### Inbox

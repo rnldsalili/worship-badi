@@ -1105,6 +1105,21 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Renames Bible `id`. Passages keep it, as they name it by id.
+    pub fn rename_bible(&self, id: i64, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("Bible name must not be empty");
+        }
+        let tx = write_tx(&self.conn)?;
+        if tx.query_row("SELECT EXISTS (SELECT 1 FROM bibles WHERE name = ?1 AND id <> ?2)", params![name, id], |r| r.get(0))? {
+            bail!(t!("There is already a Bible named \"%{name}\".", name = name).into_owned());
+        }
+        tx.execute("UPDATE bibles SET name = ?1 WHERE id = ?2", params![name, id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete_bible(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
         unindex_bible(&tx, id)?;
@@ -1786,6 +1801,26 @@ mod tests {
         assert!(db.verses(kjv, 2, 3)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))?;
         assert_eq!(n, 2);
+        Ok(())
+    }
+
+    /// A renamed Bible is the same one to the passages that name it.
+    #[test]
+    fn a_renamed_bible_keeps_its_id() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let file = bible("English ESV 2016 == The Holy Bible", 1, 1, "x");
+        let id = db.import_bible(&file)?;
+        let other = db.import_bible(&bible("KJV", 1, 1, "x"))?;
+        db.rename_bible(id, " ESV ")?;
+        assert_eq!(db.bibles()?, [(id, "ESV".to_string()), (other, "KJV".to_string())]);
+        assert_eq!(db.verses(id, 1, 1)?.len(), 1);
+        assert!(db.rename_bible(id, " ").is_err());
+        assert!(db.rename_bible(id, "KJV").unwrap_err().to_string().contains("already a Bible named \"KJV\""));
+        db.rename_bible(id, "ESV")?;
+        assert_eq!(db.bibles()?[0], (id, "ESV".to_string()));
+        // While it is here under another name, its file is another Bible.
+        let again = db.import_bible(&file)?;
+        assert!(again != id && again != other);
         Ok(())
     }
 
