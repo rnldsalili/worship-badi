@@ -12,7 +12,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Installs the toolchain rust-toolchain.toml names.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -38,13 +38,13 @@ jobs:
           $mb = [math]::Round($setup.Length / 1MB, 1)
           "$($setup.Name): $mb MB (exe: $([math]::Round((Get-Item target\release\worship-badi.exe).Length / 1MB, 1)) MB)" >> $env:GITHUB_STEP_SUMMARY
           if ($setup.Length -gt 25MB) { "::warning::the installer is $mb MB, over the 25 MB target" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
           path: target/installer/*.exe
           if-no-files-found: error
       # The debug files that name crash.log's frames (docs/release.md#crash-logs); the .exe has no symbols.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64-debug
           path: target/release/worship_badi.pdb
@@ -64,7 +64,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # GPUI's Linux backend links xcb and xkbcommon (ALSA, FreeType, fontconfig and Wayland through pkg-config).
       # dpkg-dev gives dpkg-shlibdeps. GStreamer and Poppler are never linked, so they are not needed here.
       - run: |
@@ -91,14 +91,14 @@ jobs:
           set -o pipefail
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) scripts/linux/package.sh | tee package.log
           sed -n '/^-----/,$p' package.log >>"$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}
           path: |
             target/linux/*.deb
             target/linux/*.tar.gz
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}-debug
           path: target/linux/*.debug
@@ -108,17 +108,17 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # Adds the two Rust targets, builds both and joins them with lipo.
       - run: scripts/bundle.sh --universal
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-macos-universal
           path: target/bundle/*.dmg
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-macos-universal-debug
           path: target/bundle/*.dSYM

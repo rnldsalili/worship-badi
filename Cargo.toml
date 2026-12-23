@@ -16,7 +16,7 @@ cpal = "0.15.3"
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 # Already in the tree via GPUI; diag.rs installs the logger GPUI reports errors through.
 log = "0.4.35"
-quick-xml = { version = "0.42.0", features = ["encoding"] }
+quick-xml = { version = "0.43.0", features = ["encoding"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
