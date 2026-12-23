@@ -2356,7 +2356,7 @@ def s_window_text_size(t: Run) -> None:
     t.step = 'after a restart'
     app.wait({'rem_sizes': [20, None, None, None]})
     t.do('key/secondary-,', wait={'settings_open': True})
-    t.do('window/settings', 'resize/820/560', 'click/left/666/291', 'window/operator')
+    t.do('window/settings', 'resize/820/560', 'click/left/657/316', 'window/operator')
     t.do('resize/980/600', wait={'rem_sizes': [16, 16, None, None]})
     normal = on_output()
     t.check(large == normal, f'the output drew {large} with large text, {normal} with normal')

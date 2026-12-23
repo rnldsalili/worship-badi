@@ -901,7 +901,7 @@ async fn inhibit_idle() -> Result<ashpd::desktop::Request<()>, ashpd::Error> {
     use ashpd::desktop::inhibit::{InhibitFlags, InhibitOptions, InhibitProxy};
     let proxy = InhibitProxy::new().await?;
     let options = InhibitOptions::default().set_reason("An output is showing");
-    let request = proxy.inhibit(None, InhibitFlags::Idle.into(), options).await?;
+    let request = proxy.inhibit(None, InhibitFlags::IDLE, options).await?;
     request.response()?;
     Ok(request)
 }
@@ -924,7 +924,7 @@ pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
 }
 
 /// Waits for GPUI's `wgpu-atlas-reclaim` thread to exit after windows drop and before the Wayland display
-/// disconnects: in gpui-pre 0.3.16 `WgpuAtlas::drop` sets `stopped = true` without joining it, and its
+/// disconnects: in gpui_renderer_wgpu 0.3.0 `WgpuAtlas::drop` sets `stopped = true` without joining it, and its
 /// `Arc<wgpu::Device>` otherwise runs `eglTerminate` on a freed `wl_display` (SIGSEGV). Deliberately blocks
 /// synchronously up to 500 ms (past GPUI's 200 ms `SHUTDOWN_TIMEOUT`, since the reclaim thread backs off up to
 /// 250 ms and an async timer would be cut off), so other `on_app_quit` handlers must stay ready on their first

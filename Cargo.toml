@@ -8,7 +8,7 @@ license = "MIT"
 anyhow = "1.0.105"
 dirs = "7.0.0"
 # `speech`: on-device SFSpeechRecognizer for the Sermon Listener (src/listener.rs); audio never leaves the Mac.
-gpui-kit = { version = "0.13.0", features = ["speech"] }
+gpui-kit = { version = "1.1.0", features = ["speech"] }
 # Already in the tree via gpui-kit's `speech` (same version): the Sermon Listener's microphone gathers 100 ms of audio on
 # Core Audio's thread before waking the main thread (src/operator/listener.rs `Microphone`).
 cpal = "0.15.3"
@@ -89,9 +89,9 @@ raw-window-handle = "0.6.2"
 jiff = "1.1.1"
 libc = "0.2.191"
 wayland-client = "0.31.15"
-# Already in the tree via GPUI's Linux backend, with these features and more: platform::DisplayAwake asks the desktop
+# Already in the tree via gpui-kit on Linux, with these features and more: platform::DisplayAwake asks the desktop
 # portal (the session's D-Bus, a local socket) to keep the display awake while an output shows.
-ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "inhibit"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "inhibit"] }
 
 # Print hand-outs where there is no Core Text (src/operator/print/pdf_portable.rs): cosmic-text (already in the
 # lockfile via GPUI's Linux backend) shapes and wraps with the system's fonts and their fallbacks, krilla writes the

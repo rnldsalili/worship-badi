@@ -127,13 +127,13 @@ mod tests {
     /// Only GPUI's/wgpu's own debug-build graphics probes are left out, and only in a debug build.
     #[test]
     fn harmless_debug_probes_are_ignored() {
-        let asked = Some(r"C:\registry\gpui-pre-d3d11-0.3.16\src\directx_devices.rs");
+        let asked = Some(r"C:\registry\gpui_renderer_d3d11-0.3.0\src\directx_devices.rs");
         let missing = "The application requested an operation that depends on an SDK component that is missing or mismatched. (0x887A002D)";
-        assert_eq!(harmless_debug_probe("gpui_d3d11", asked, missing), cfg!(debug_assertions));
-        assert_eq!(harmless_debug_probe("gpui_d3d11", Some("gpui-pre-d3d11-0.3.16/src/directx_devices.rs"), missing), cfg!(debug_assertions));
-        assert!(!harmless_debug_probe("gpui_d3d11", Some("src/directx_renderer.rs"), missing));
-        assert!(!harmless_debug_probe("gpui_d3d11", None, missing));
-        assert!(!harmless_debug_probe("gpui_d3d11", asked, "The GPU device instance has been suspended. (0x887A0005)"));
+        assert_eq!(harmless_debug_probe("gpui_renderer_d3d11", asked, missing), cfg!(debug_assertions));
+        assert_eq!(harmless_debug_probe("gpui_renderer_d3d11", Some("gpui_renderer_d3d11-0.3.0/src/directx_devices.rs"), missing), cfg!(debug_assertions));
+        assert!(!harmless_debug_probe("gpui_renderer_d3d11", Some("src/directx_renderer.rs"), missing));
+        assert!(!harmless_debug_probe("gpui_renderer_d3d11", None, missing));
+        assert!(!harmless_debug_probe("gpui_renderer_d3d11", asked, "The GPU device instance has been suspended. (0x887A0005)"));
 
         let no_vk = "GENERAL [Loader Message (0x0)]\n\tvkCreateInstance: Found no drivers!";
         let vk_obj = "\tobjects: (type: INSTANCE, hndl: 0x1, name: ?)";

@@ -24,7 +24,7 @@ For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.gi
 
 ## Constraints
 
-- **Minimum macOS 12.0.** GPUI registers the `worshipbadi` URL scheme only on 12.0 or later. Its Metal shaders set no version: gpui-kit turns on `gpui-pre`'s `runtime_shaders`, so the binary carries the shader source and Metal compiles it on the user's Mac when a window opens (Metal caches the result). The script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
+- **Minimum macOS 12.0.** GPUI registers the `worshipbadi` URL scheme only on 12.0 or later. Its Metal shaders set no version: gpui-kit turns on `gpui_platform`'s `runtime_shaders`, so the binary carries the shader source and Metal compiles it on the user's Mac when a window opens (Metal caches the result). The script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
 - **Permissions:** the Info.plist carries `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` (on-device only, nothing recorded or sent). macOS asks the first time the Sermon Listener starts; denied permissions are changed in System Settings → Privacy & Security. A `cargo run` binary has no Info.plist, so the listener refuses there with a notice ([listener](features/listener.md#recognition)).
 - **Languages:** `CFBundleLocalizations` lists the six interface languages, so macOS offers the app a per-app language. The two usage descriptions stay English in the Info.plist; `assets/lproj/<code>.lproj/InfoPlist.strings` translate them (`en.lproj` is created empty), linted by `plutil` ([i18n](agents/i18n.md)).
 - **URL scheme** `worshipbadi`: the Info.plist's `CFBundleURLTypes` registers it (name `<bundle id>.command`) for Stream Deck, Shortcuts and `open worshipbadi://next`. macOS learns it when the app is first opened or copied to Applications; a `cargo run` binary never receives URLs ([operator-access](features/operator-access.md)).
@@ -45,7 +45,7 @@ Built on GitHub only: GPUI's Windows release build compiles shaders with `fxc.ex
 What the `.exe` carries:
 
 - **Resources** from [build.rs](../build.rs) (Windows targets only, through `embed-resource`): `assets/icon/app.ico` (16 to 256 px) as icon 1, which Explorer shows and GPUI loads for its windows, and version info from `Cargo.toml`. A release build fails without a resource compiler; a debug build warns.
-- **Manifest** from GPUI (`gpui-pre`'s `windows-manifest` feature): per-monitor-v2 DPI awareness, common controls 6, `asInvoker`, segment heap. An `.exe` takes one manifest, so the app adds none. Not declared: long-path awareness and the UTF-8 code page; Rust's std and SQLite use the wide Win32 APIs and std adds the `\\?\` prefix for long paths itself.
+- **Manifest** from GPUI (`gpui`'s `windows-manifest` feature): per-monitor-v2 DPI awareness, common controls 6, `asInvoker`, segment heap. An `.exe` takes one manifest, so the app adds none. Not declared: long-path awareness and the UTF-8 code page; Rust's std and SQLite use the wide Win32 APIs and std adds the `\\?\` prefix for long paths itself.
 - **No console window** (`windows_subsystem` in release), the C runtime linked statically (no VC++ redistributable), nothing downloaded at install or run time.
 
 What the installer does:

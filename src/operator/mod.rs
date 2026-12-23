@@ -40,6 +40,7 @@ use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
@@ -140,8 +141,8 @@ pub fn bind_keys(cx: &mut App) {
     enter_presses_button(cx);
 }
 
-/// In a dialog, Enter presses the button reached with Tab, as Space does. The kit confirms the dialog instead, so Enter on
-/// *Cancel* would delete. Until Tab is pressed Enter confirms: the kit focuses the first button as a dialog opens.
+/// In a dialog, Enter presses the button reached with Tab, as Space does. Until Tab is pressed Enter confirms: the kit
+/// focuses the first button, often *Cancel*, as a dialog opens, and would press that.
 fn enter_presses_button(cx: &mut App) {
     let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
     cx.intercept_keystrokes(move |event, window, cx| {
@@ -151,16 +152,17 @@ fn enter_presses_button(cx: &mut App) {
             // Once this key has moved the focus.
             return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
         }
-        // A field's own context is deeper than the dialog's.
-        let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("Dialog"));
+        // A field's own context is deeper than the dialog's content.
+        let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("DialogContent"));
         if stroke.key != "enter" || stroke.modifiers.modified() || !in_dialog {
             return;
         }
-        if window.focused(cx).is_none_or(|focus| reached.borrow().as_ref() != Some(&focus.downgrade())) {
-            return;
-        }
         cx.stop_propagation();
-        press_focused(window, cx);
+        if window.focused(cx).is_some_and(|focus| reached.borrow().as_ref() == Some(&focus.downgrade())) {
+            press_focused(window, cx);
+        } else {
+            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+        }
     })
     .detach();
 }
