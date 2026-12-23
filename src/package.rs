@@ -1391,7 +1391,7 @@ mod tests {
         let mut layout = vec![];
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).unwrap();
-            layout.push((entry.name().to_owned(), entry.compression() == zip::CompressionMethod::Stored));
+            layout.push((entry.name().unwrap().into_owned(), entry.compression() == zip::CompressionMethod::Stored));
         }
         // As every earlier version wrote it: the top's names sorted, `media/` flat and sorted, a clash
         // numbered; already-compressed kinds stored, by extension.

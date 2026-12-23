@@ -402,7 +402,7 @@ pub(crate) fn checked<R: Read + std::io::Seek>(
     let mut entries = Vec::with_capacity(archive.len());
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i)?;
-        let name = std::str::from_utf8(entry.name_raw()).map_or_else(|_| entry.name().to_owned(), str::to_owned);
+        let name = entry.name()?;
         let parts = entry_parts(&name)?;
         if entry.is_symlink() {
             return Err(refused(&name));
@@ -1128,8 +1128,8 @@ mod tests {
         zip_dir(&src, true, &zip)?;
         // Flagged UTF-8: any reader gets the names back, not CP437.
         let archive = ZipArchive::new(File::open(&zip)?)?;
-        let names: Vec<&str> = archive.file_names().collect();
-        assert!(names.contains(&"Worship Badi backup/media/찬양.mp4") && names.contains(&"Worship Badi backup/"), "{names:?}");
+        let names = archive.file_names().collect::<std::result::Result<Vec<_>, _>>()?;
+        assert!(names.iter().any(|n| n == "Worship Badi backup/media/찬양.mp4") && names.iter().any(|n| n == "Worship Badi backup/"), "{names:?}");
         unzip(&zip, &base.join("out"), 1 << 20, 100)?;
         assert_eq!(tree(&base.join("out/Worship Badi backup")), tree(&src));
         // Without the parent folder, the contents are at the top.
@@ -1145,7 +1145,7 @@ mod tests {
         let mut layout = vec![];
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).unwrap();
-            layout.push((entry.name().to_owned(), entry.compression() == CompressionMethod::Stored));
+            layout.push((entry.name().unwrap().into_owned(), entry.compression() == CompressionMethod::Stored));
         }
         layout
     }
@@ -1259,14 +1259,14 @@ mod tests {
             assert!(!out.exists());
         }
         unzip(&zip, &out, 1200, 2).unwrap();
-        // A header that lies: the central directory says 1 byte, the data unpacks to 600.
+        // A header that lies: the central directory says 1 byte, the data unpacks to 600: zip stops there.
         let mut bytes = fs::read(&zip).unwrap();
         let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         bytes[central + 24..central + 28].copy_from_slice(&1u32.to_le_bytes());
         fs::write(&zip, bytes).unwrap();
         fs::remove_dir_all(&out).unwrap();
         let e = unzip(&zip, &out, 1000, 10).unwrap_err();
-        assert!(format!("{e:#}").contains("unpacks to more than"), "{e:#}");
+        assert!(format!("{e:#}").contains("larger than its declared"), "{e:#}");
     }
 
     fn names(names: &[&str]) -> Vec<String> {

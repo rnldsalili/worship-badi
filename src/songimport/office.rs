@@ -187,14 +187,14 @@ mod tests {
         let total: usize = parts.iter().map(|(_, xml)| xml.len()).sum();
         let mut bytes = office_bytes(&parts);
         assert!(parse_within("x.pptx", &bytes, total as u64).is_ok());
-        // Every central directory entry claims 1 byte unpacked: the declared total passes, what is read doesn't.
+        // Every central directory entry claims 1 byte unpacked: the declared total passes, but zip stops reading past it.
         let mut at = 0;
         while let Some(i) = bytes[at..].windows(4).position(|w| w == b"PK\x01\x02") {
             bytes[at + i + 24..at + i + 28].copy_from_slice(&1u32.to_le_bytes());
             at += i + 4;
         }
         let e = parse_within("x.pptx", &bytes, total as u64 - 1).unwrap_err();
-        assert!(e.to_string().contains("unpacks to more than"), "{e:#}");
+        assert!(format!("{e:#}").contains("larger than its declared"), "{e:#}");
     }
 
     #[test]

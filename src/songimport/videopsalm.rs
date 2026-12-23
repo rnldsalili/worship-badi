@@ -26,8 +26,8 @@ pub fn unzip(bytes: &[u8], max: u64) -> Result<Vec<u8>> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
     // Names, links, entry count and declared size, as for every zip; media beside the text may be larger than it.
     crate::backup::checked(&mut zip, 1 << 30, MAX_ENTRIES)?;
-    let songbook = |n: &&str| n.to_lowercase().ends_with(".json") && !n.starts_with("__MACOSX/");
-    let name = zip.file_names().find(songbook).context("no songbook in the zip")?.to_owned();
+    let songbook = |n: &std::borrow::Cow<str>| n.to_lowercase().ends_with(".json") && !n.starts_with("__MACOSX/");
+    let name = zip.file_names().flatten().find(songbook).context("no songbook in the zip")?.into_owned();
     let mut text = Vec::new();
     zip.by_name(&name)?.take(max + 1).read_to_end(&mut text)?;
     if text.len() as u64 > max {

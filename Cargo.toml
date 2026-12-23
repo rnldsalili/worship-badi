@@ -33,7 +33,7 @@ getrandom = "0.3.4"
 qrcodegen = "1.8.0"
 # Backups, .wbservice packages and .docx/.pptx (src/backup.rs `zip_to`/`unzip`), the same on every OS in place of
 # macOS's ditto. Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
-zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The same flate2 zip builds: the local-network server gzips its pages and scripts once (src/remote/http.rs).
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # Already in the tree via GPUI (same features), which wraps text by its line-break rules: balanced slide rows and caption

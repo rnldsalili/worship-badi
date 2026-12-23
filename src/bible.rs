@@ -409,7 +409,7 @@ pub fn is_usfx(path: &Path) -> bool {
     if path.is_dir() {
         return usfx_in(path).is_some();
     }
-    open_zip(path).is_some_and(|zip| zip.file_names().any(is_usfx_name))
+    open_zip(path).is_some_and(|zip| zip.file_names().flatten().any(|n| is_usfx_name(&n)))
 }
 
 fn usfx_in(dir: &Path) -> Option<std::path::PathBuf> {
@@ -462,7 +462,7 @@ pub fn read_bible(path: &Path) -> anyhow::Result<ParsedBible> {
     };
     // The checks every zip gets, though nothing is written: names, links, entry count, declared size.
     crate::backup::checked(&mut zip, MAX_UNPACKED, MAX_ENTRIES)?;
-    let name = zip.file_names().find(|n| is_usfx_name(n)).map(str::to_owned).ok_or_else(not_a_bible)?;
+    let name = zip.file_names().flatten().find(|n| is_usfx_name(n)).map(|n| n.into_owned()).ok_or_else(not_a_bible)?;
     let mut bible = parse_bible(&read_capped(zip.by_name(&name)?, MAX_BIBLE)?, &stem(path))?;
     let details = format!("{}metadata.xml", name.trim_end_matches(USFX));
     if let Ok(entry) = zip.by_name(&details) {
