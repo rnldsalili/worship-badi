@@ -281,6 +281,7 @@ impl Operator {
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
         state.dialog = window.has_active_dialog(cx);
+        state.intel_notice = self.intel_notice.is_some();
         state.logo = matches!(self.over, Some(controls::Override::Logo { .. }));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);

@@ -56,6 +56,12 @@ pub fn pdf_missing() -> Option<String> {
     None
 }
 
+/// Whether this is a build for another processor that the system translates (an Intel build on Apple silicon).
+#[cfg(not(target_os = "macos"))]
+pub fn translated() -> bool {
+    false
+}
+
 /// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread before the Wayland display drops.
 #[cfg(not(target_os = "linux"))]
 pub fn finish_quit() {}

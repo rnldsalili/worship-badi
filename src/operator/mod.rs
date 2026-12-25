@@ -2,6 +2,7 @@ mod arrangements;
 mod chord_chart;
 mod commands;
 mod controls;
+mod intel_mac;
 mod listener;
 mod media;
 mod order;
@@ -326,6 +327,8 @@ pub struct Operator {
     qa_check: Option<Vec<String>>,
     /// The passages the notes saved last name, and their service item (`sermon::show_passages`).
     passages: Option<(i64, Vec<Item>)>,
+    /// While the notice that this is the Intel version is up: what takes it down.
+    intel_notice: Option<[Subscription; 2]>,
 }
 
 impl Operator {
@@ -522,6 +525,7 @@ impl Operator {
             qa_slow_search: Default::default(),
             qa_check: None,
             passages: None,
+            intel_notice: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -533,6 +537,8 @@ impl Operator {
         this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
         this.offer_resume(window, cx);
+        // The window's notification layer isn't up while the operator is being built.
+        cx.defer_in(window, |this, window, cx| this.offer_apple_silicon(crate::platform::translated(), window, cx));
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
         let operator = cx.entity().downgrade();

@@ -49,6 +49,7 @@
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
+//! | `intel_notice/<launch or ok>` | What a launch does when the Intel version runs on a Mac with Apple silicon: the notice, if it is time for it; or *OK* on it |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
 //! `quit`, `add_passages`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
@@ -100,6 +101,7 @@
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `practice` | Practice mode is on |
 //! | `dialog` | A dialog or question is open in the operator window |
+//! | `intel_notice` | The notice that this is the Intel version is up |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, or 20 in the first two with Settings' *Text size* at *Large*; null for a window that isn't open |
@@ -291,6 +293,8 @@ enum Command {
     AddPassages,
     CheckService,
     AutoBackup,
+    /// Its button, else what a launch does.
+    IntelNotice(bool),
 }
 
 /// `os` says what `secondary-` is. The names here are tried first and never reach the URL parser, so no link can
@@ -351,6 +355,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "header" => Command::Header(match arg.trim() {
             "restart" => true,
             "add" => false,
+            _ => return None,
+        }),
+        "intel_notice" => Command::IntelNotice(match arg.trim() {
+            "ok" => true,
+            "launch" => false,
             _ => return None,
         }),
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
@@ -501,6 +510,12 @@ impl Channel {
                 let Some(song) = deleted.into_iter().find(|s| s.title == title) else { return false };
                 self.window.update(cx, |_, window, cx| crate::settings::restore_song(song.id, window, cx)).is_ok()
             }),
+            Command::IntelNotice(ok) => cx.update(|cx| {
+                self.operate(cx, |operator, window, cx| match ok {
+                    true => operator.qa_dismiss_intel_notice(window, cx),
+                    false => operator.offer_apple_silicon(true, window, cx),
+                })
+            }),
             Command::AutoBackup => cx.update(|cx| {
                 let allowed = !crate::settings::backup_folder_chosen(cx);
                 if allowed {
@@ -628,6 +643,7 @@ pub struct State {
     pub cleared: bool,
     pub logo: bool,
     pub dialog: bool,
+    pub intel_notice: bool,
     pub quick_text: bool,
     pub test_pattern: bool,
     pub locked: bool,
@@ -895,13 +911,14 @@ mod tests {
         assert_eq!(parse("video_times/Clip 1/2"), Some(Command::VideoTimes("Clip 1/2".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
+        assert_eq!(["intel_notice/launch", "intel_notice/ok"].map(parse), [false, true].map(|ok| Some(Command::IntelNotice(ok))));
         assert_eq!(parse("add_passages"), Some(Command::AddPassages));
         let path = std::env::temp_dir().join("Guide.pdf");
         assert_eq!(parse(&format!("print/guide/{}", path.display())), Some(Command::Print(4, path)));
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -912,7 +929,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -955,7 +972,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume",

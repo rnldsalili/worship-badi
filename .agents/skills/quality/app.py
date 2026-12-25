@@ -3153,6 +3153,34 @@ def s_auto_backup(t: Run) -> None:
         t.check(not (app.dir / 'backups').exists() and not (app.dir / 'chosen').exists(), 'a backup was written')
 
 
+def s_intel_notice(t: Run) -> None:
+    """On a Mac with Apple silicon the Intel version says so until *OK*, in another version again; the notice goes when
+    an output opens or a slide goes up, and doesn't come then."""
+    app = t.start('window,service')
+    dismissed = lambda: query(app.library, "SELECT value FROM settings WHERE key = 'intel_notice'")
+    t.expect(intel_notice=False)
+    t.do('intel_notice/launch', intel_notice=True)
+    t.do('output', wait={'outputs_open': 1, 'intel_notice': False})
+    t.do('intel_notice/launch', intel_notice=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('intel_notice/launch', intel_notice=True)
+    t.do('item/1', intel_notice=True)
+    t.do('next', live_ix=0, intel_notice=False)
+    t.step = 'start again'
+    app.stop()
+    t.check(dismissed() is None, 'a notice taken down for the service counts as dismissed')
+    app.launch()
+    t.do('intel_notice/launch', intel_notice=True)
+    t.do('intel_notice/ok', wait={'intel_notice': False})
+    t.check(dismissed() is not None, 'OK is not remembered')
+    t.do('intel_notice/launch', intel_notice=False)
+    t.step = 'another version'
+    app.stop()
+    app.settings(intel_notice='0.0.1')
+    app.launch()
+    t.do('intel_notice/launch', intel_notice=True)
+
+
 def s_bad_command(t: Run) -> None:
     """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
     t.start('songs')
