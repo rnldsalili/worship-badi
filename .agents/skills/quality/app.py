@@ -1633,6 +1633,20 @@ def s_rename_bible(t: Run) -> None:
     t.do('previous', 'next', live_ix=1, caption='John 3:17 (Newer / Short)')
 
 
+def s_remove_bible(t: Run) -> None:
+    """*Remove…* in the translation menu takes the chosen Bible away in the background: the words on screen stay, the
+    next Bible is chosen, and its verses are found."""
+    app = t.start('bible')
+    seed_bible(app, 'Second', [(43, 'John', 3, {16: 'Second sixteen'})])
+    t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2}, bible='Second')
+    t.do('bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen')
+    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', dialog=True, bibles=2)
+    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, text='Second sixteen')
+    t.do('bible/jn 3:16', 'next', caption='John 3:16 (QAV)', text=VERSES[2][3][16])
+    left = query(app.library, 'SELECT COUNT(*) FROM verses JOIN bibles ON bibles.id = bible_id WHERE text LIKE \'Second%\'')
+    t.check(left == 0, f'{left} of its verses are still in the library')
+
+
 def s_song_files(t: Run) -> None:
     """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
     breaks) brings its sections, chords and order, and an OnSong file its own section labels, also one letter long."""

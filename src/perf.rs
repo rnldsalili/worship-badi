@@ -529,6 +529,27 @@ fn perf_bible_import() {
         db.import_bible(&ParsedBible { name: name.into(), ..parsed.clone() }).unwrap();
     }
     bench("bible_replace_31102", "ms", || db.import_bible(&parsed).unwrap());
+    measure("bible_delete_31102", "ms", || db.import_bible(&parsed).unwrap(), |id| db.delete_bible(id).unwrap());
+    assert_eq!(db.bibles().unwrap().len(), 2);
+}
+
+/// The real text, whose words the made-up Bible has not: at each letter of a verse typed into ⌘K, with three
+/// translations.
+#[test]
+#[ignore]
+fn perf_bible_typing() {
+    calibrate("bible_typing");
+    const VERSE: &str = "the lord is my shepherd i shall";
+    let kjv = bible::read_bible(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/starter/kjv.xml.gz").as_path()).unwrap();
+    let db = Db::open_in_memory().unwrap();
+    for name in ["First", "Second", "Third"] {
+        db.import_bible(&ParsedBible { name: name.into(), ..kjv.clone() }).unwrap();
+    }
+    let id = db.bibles().unwrap()[1].0;
+    let found = bench("bible_search_typing_3_bibles", "ms", || {
+        (3..=VERSE.len()).map(|to| db.search_verses(id, &VERSE[..to], 8).unwrap()).last().unwrap()
+    });
+    assert_eq!((found[0].book, found[0].chapter, found[0].verse), (19, 23, 1));
 }
 
 /// A library from before the search indexes lost their text copies (schema version 1: 3,000 songs and five Bibles)
@@ -1028,10 +1049,10 @@ fn import_bible_before_v2(db: &Db, bible: &ParsedBible) -> i64 {
     id
 }
 
-/// The verse search's first version, one sorted query on the index at schema version 1: the exact phrase first,
-/// then Bible order, the limit applied last.
+/// The verse search's first version, one sorted query on the index at schema version 1, with today's words: the exact
+/// phrase first, then Bible order, the limit applied last.
 fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Vec<bible::Verse> {
-    let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
+    let words = [crate::db::verse_query(query), crate::db::fts_prefix_query(query)].into_iter().flatten();
     let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
     let mut stmt = db
         .conn()
@@ -1042,10 +1063,13 @@ fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Ve
         )
         .unwrap();
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
-        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, last: r.get(2)?, text: r.get(3)? })
-    });
-    rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    let found = |words: String| {
+        let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
+            Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, last: r.get(2)?, text: r.get(3)? })
+        });
+        rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    };
+    words.map(found).find(|verses| !verses.is_empty()).unwrap_or_default()
 }
 
 const VERSE_QUERIES: [(&str, usize); 15] = [

@@ -492,6 +492,9 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
 
 const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
 
+/// Named, or SQLite reads the songs themselves, lyrics and all.
+const SONG_TAGS: &str = "SELECT id, tags FROM songs INDEXED BY songs_by_title WHERE tags != ''";
+
 fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
     let in_lyrics = r.get::<_, i64>(5)? > 2;
     Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
@@ -658,14 +661,27 @@ fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
-/// Each word is quoted, so no user text is read as FTS syntax; words without a letter or digit would be empty phrases.
+/// Each word finds every word it begins.
 pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
-    let words: Vec<String> = query
-        .split_whitespace()
-        .filter(|w| w.chars().any(char::is_alphanumeric))
-        .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
-        .collect();
-    (!words.is_empty()).then(|| words.join(" "))
+    fts_query(query, |_| true)
+}
+
+/// Short words before the last find only themselves: `the*` is in nearly nine of ten verses, all read again at each
+/// key. Not in other scripts, where so few letters are often a stem.
+pub(crate) fn verse_query(query: &str) -> Option<String> {
+    fts_query(query, |word| word.len() > 3 || !word.is_ascii())
+}
+
+/// Each word is quoted, so no user text is read as FTS syntax; words without a letter or digit would be empty phrases.
+/// `prefix`: whether a word before the last also finds the words it begins, as the last, still being typed, does.
+fn fts_query(query: &str, prefix: impl Fn(&str) -> bool) -> Option<String> {
+    let mut words = query.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).peekable();
+    let mut quoted = vec![];
+    while let Some(word) = words.next() {
+        let star = if words.peek().is_none() || prefix(word) { "*" } else { "" };
+        quoted.push(format!("\"{}\"{star}", word.replace('"', "\"\"")));
+    }
+    (!quoted.is_empty()).then(|| quoted.join(" "))
 }
 
 /// In this connection's temp schema, so nothing is written to the library. Before `query_only`, which refuses it.
@@ -1017,11 +1033,13 @@ impl Db {
 
     /// The oldest song's spelling wins, case ignored.
     pub fn song_tags(&self) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != '' ORDER BY id")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut stmt = self.conn.prepare(SONG_TAGS)?;
+        let mut rows: Vec<(i64, String)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        rows.sort_unstable_by_key(|row| row.0);
         let (mut tags, mut seen) = (Vec::new(), std::collections::HashSet::new());
-        for row in rows {
-            let song = Song { tags: row?, ..Song::default() };
+        for (_, tagged) in rows {
+            let song = Song { tags: tagged, ..Song::default() };
             for tag in song.tag_list() {
                 if seen.insert(tag.to_lowercase()) {
                     tags.push(tag.to_string());
@@ -1639,7 +1657,7 @@ impl Db {
     }
 
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
-        let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
+        let (Some(words), Some(loose)) = (verse_query(query), fts_prefix_query(query)) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
         let Some((low, high)) = verse_rowids(bible) else { return Ok(vec![]) };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -1661,16 +1679,21 @@ impl Db {
             stmt.query_map(params![phrase, bible, limit, low, high], verse)?.collect::<rusqlite::Result<_>>()?;
         let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
         let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
-        if (found.len() as i64) < limit {
-            // `limit` rows hold every one still missing, whichever phrase verses come among them.
-            for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
-                let (rowid, verse) = row?;
-                if found.len() as i64 == limit {
-                    break;
+        for words in [Some(&words), Some(&loose).filter(|loose| **loose != words)].into_iter().flatten() {
+            if (found.len() as i64) < limit {
+                // `limit` rows hold every one still missing, whichever phrase verses come among them.
+                for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
+                    let (rowid, verse) = row?;
+                    if found.len() as i64 == limit {
+                        break;
+                    }
+                    if !taken.contains(&rowid) {
+                        found.push(verse);
+                    }
                 }
-                if !taken.contains(&rowid) {
-                    found.push(verse);
-                }
+            }
+            if !found.is_empty() {
+                break;
             }
         }
         Ok(found)
@@ -3729,6 +3752,7 @@ mod tests {
         let db = Db::open_in_memory()?;
         let mut b = bible("KJV", 2, 3, "x");
         b.verses.push(Verse { book: 1, chapter: 2, verse: 4, last: 4, text: "For God so LOVED the world".into() });
+        b.verses.push(Verse { book: 1, chapter: 2, verse: 5, last: 5, text: "them lovely".into() });
         b.verses.push(Verse { book: 1, chapter: 1, verse: 4, last: 4, text: "the world was loved by God".into() });
         b.verses.push(Verse { book: 1, chapter: 1, verse: 5, last: 5, text: "100% of the_world".into() });
         let id = db.import_bible(&b)?;
@@ -3741,6 +3765,9 @@ mod tests {
         assert_eq!(refs("world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
         assert_eq!(refs("god sheep", 10)?, []);
         assert_eq!(refs("wor LOV", 10)?, [(1, 1, 4), (1, 2, 4)]);
+        assert_eq!(refs("love wor", 10)?, [(1, 1, 4), (1, 2, 4)], "a longer word finds what it begins");
+        assert_eq!(refs("the lov", 10)?, [(1, 1, 4), (1, 2, 4)], "a short word is that word, not \"them\"");
+        assert_eq!(refs("th lov", 10)?, [(1, 1, 4), (1, 2, 4), (1, 2, 5)], "unless nothing has it");
         assert_eq!(refs("100%", 10)?, [(1, 1, 5)]);
         assert_eq!(refs("the_world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
         assert!(refs("%", 10)?.is_empty());
@@ -3984,9 +4011,12 @@ mod tests {
     /// The blank search reads `songs_by_title` alone: a column added to `HEAD_COLUMNS` and not to the index (a new
     /// migration) brings back the sort and the read of every song's row.
     #[test]
-    fn the_blank_song_search_reads_only_its_index() -> Result<()> {
+    fn the_blank_song_search_and_the_tags_read_only_the_title_index() -> Result<()> {
         let db = Db::open_in_memory()?;
         let sql = format!("EXPLAIN QUERY PLAN SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT 9");
+        let plan: Vec<String> = db.conn.prepare(&sql)?.query_map([], |r| r.get(3))?.collect::<rusqlite::Result<_>>()?;
+        assert_eq!(plan, ["SCAN songs USING COVERING INDEX songs_by_title"]);
+        let sql = format!("EXPLAIN QUERY PLAN {SONG_TAGS}");
         let plan: Vec<String> = db.conn.prepare(&sql)?.query_map([], |r| r.get(3))?.collect::<rusqlite::Result<_>>()?;
         assert_eq!(plan, ["SCAN songs USING COVERING INDEX songs_by_title"]);
         Ok(())

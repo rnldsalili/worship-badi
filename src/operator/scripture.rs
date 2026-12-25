@@ -199,26 +199,42 @@ impl Operator {
                 .ok_text(t!("Remove"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        if this.report(this.db.delete_bible(id), window, cx).is_some() {
-                            if this.chapter.as_ref().is_some_and(|c| c.bible == id) {
-                                this.unload(cx);
-                            } else if let Some(ch) =
-                                this.chapter.as_mut().filter(|c| c.second.as_ref().is_some_and(|s| s.0 == id))
-                            {
-                                // The loaded passage's second translation: it goes on in one language.
-                                ch.second = None;
-                                // The words on screen stay until the next slide.
-                                this.live_waits |= this.live_ix.is_some();
-                                this.build_slides(cx);
-                            }
-                            this.live_waits |= this.places.bible_removed(id);
-                            this.reload_bibles(None, window, cx);
-                        }
-                    });
+                    _ = this.update(cx, |this, cx| this.remove_bible(id, window, cx));
                     true
                 })
         });
+    }
+
+    /// Off this thread, through a connection of its own, as `import_read_bible`: its words leave the search index one
+    /// verse at a time.
+    fn remove_bible(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let file = self.db.file();
+        cx.spawn_in(window, async move |this, cx| {
+            let removed = cx
+                .background_spawn(async move {
+                    crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?.delete_bible(id)
+                })
+                .await;
+            _ = this.update_in(cx, |this, window, cx| {
+                if this.report(removed, window, cx).is_none() {
+                    return;
+                }
+                if this.chapter.as_ref().is_some_and(|c| c.bible == id) {
+                    this.unload(cx);
+                } else if let Some(ch) = this.chapter.as_mut().filter(|c| c.second.as_ref().is_some_and(|s| s.0 == id)) {
+                    // The loaded passage's second translation: it goes on in one language.
+                    ch.second = None;
+                    // The words on screen stay until the next slide.
+                    this.live_waits |= this.live_ix.is_some();
+                    this.build_slides(cx);
+                }
+                this.live_waits |= this.places.bible_removed(id);
+                // Another may have been chosen meanwhile.
+                let chosen = this.bibles.get(this.bible_ix).map(|b| b.0).filter(|&chosen| chosen != id);
+                this.reload_bibles(chosen, window, cx);
+            });
+        })
+        .detach();
     }
 
     fn lookup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
