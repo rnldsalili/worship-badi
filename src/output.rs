@@ -279,8 +279,6 @@ const RISE: f32 = 0.03;
 /// Shares of the text's own size.
 const ZOOM: f32 = 0.92;
 const ZOOM_OUT: f32 = 1.04;
-/// Steps per size: a zoom draws at most 25 sizes, the same every time. GPUI keeps the glyphs of every size drawn until
-/// the window's scale changes, so sizes off this grid would add more at each Zoom, all service long.
 const ZOOM_STEPS: f32 = 200.0;
 /// The old text is gone by this share of the length, so it and the new are never both strongly visible.
 const LEAVE: f32 = 0.25;
@@ -302,6 +300,9 @@ struct Moment {
 struct Pose {
     opacity: f32,
     rise: f32,
+/// Every size text is drawn at is a power of this. GPUI keeps the glyphs of every size drawn until the window's scale
+/// changes, so sizes of their own for each slide, and for each step of its zoom, would add more all service long.
+const SIZE_STEP: f32 = 1.005;
     scale: f32,
 }
 
@@ -1154,7 +1155,16 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     if small < size * 0.99 {
         small = shrunk(small);
     }
-    Fit { size: small, text, share: size / h }
+    Fit { size: on_grid(small, f32::floor), text, share: size / h }
+}
+
+fn on_grid(size: f32, round: fn(f32) -> f32) -> f32 {
+    if size <= 0.0 {
+        return size;
+    }
+    let step = SIZE_STEP.ln();
+    // The slack keeps a size already on the grid from flooring to the one below.
+    (round(size.ln() / step + 0.01) * step).exp()
 }
 
 fn marked(line: &str) -> (&str, &str) {
@@ -1272,7 +1282,7 @@ fn slide_text(
     let posed = |d: Div, p: Pose| d.relative().top(px(p.rise * h)).opacity(p.opacity);
     let whole = moment.pose(0, 1);
     let by_line = moment.by_line();
-    let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
+    let (second, second_color) = (on_grid(size * secondary_scale(t), f32::floor), t.secondary_color.map_or(color, |c| rgb(c).into()));
     if whole.scale != 1.0 && !by_line {
         // GPUI can't scale glyphs, so Zoom draws a size on its grid. Each line keeps its place at
         // rest, wrapped where it wraps at rest, in a box of the rest height: no re-wrapping, no wobble.
@@ -1291,7 +1301,7 @@ fn slide_text(
         let block = div().w_full().h(px(height)).flex().flex_col().justify_center().items_center();
         return posed(
             block.children(rows.into_iter().map(|(piece, is_second)| {
-                let (size, color) = (at(is_second) * scale, if is_second { second_color } else { color });
+                let (size, color) = (on_grid(at(is_second) * scale, f32::round), if is_second { second_color } else { color });
                 let line = with_effects(piece, size, t, t.align, h, color, whole.opacity).text_size(px(size));
                 let line = line.line_height(line_spacing).when(is_second && t.secondary_italic, |d| d.italic());
                 div().flex_none().w(relative(scale)).h(px(rest(is_second) * scale)).whitespace_nowrap().child(line)
@@ -1494,7 +1504,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 mod tests {
     use super::{
         Cue, Live, Moment, Motion, OutputView, Pieces, Pose, SECONDARY, effect_copies, faded_copy, fades, fit_font, footer_room, fraction,
-        holds, line_progress, media_change, motion, plain_text, sound, standing, transition, videos,
+        holds, line_progress, media_change, motion, on_grid, plain_text, sound, standing, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -1828,7 +1838,7 @@ mod tests {
         let themed = |live: &Live, t: Theme| Live { theme: Arc::new(t), ..live.clone() };
         let captioned = Live { caption: "John 3:16".into(), ..tall.clone() };
         let changes = [
-            (wide.clone(), Live { text: "Was blind but now I see".into(), ..wide.clone() }),
+            (wide.clone(), Live { text: "Was blind but now I see, and I will sing it".into(), ..wide.clone() }),
             (wide.clone(), Live { group: Arc::from(["one long line of a hymn that goes on and on and on".into()]), ..wide.clone() }),
             (Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), ..wide.clone() },
              Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), prose: true, ..wide.clone() }),
@@ -2000,13 +2010,39 @@ mod tests {
         let long = "Death could not hold You, the veil tore before You\nYou silenced the boast";
         let group: Arc<[gpui_kit::SharedString]> = ["What a beautiful Name it is".into(), long.into(), "Jesus".into()].into();
         let sizes = |one_size| {
+    #[test]
+    fn slides_share_their_text_sizes() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let words = "Twas grace that taught my heart to fear and grace my fears relieved how precious did that grace appear";
+        let (mut fitted, mut drawn) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for (len, lines) in (8..words.len()).flat_map(|len| (1..=8).map(move |lines| (len, lines))) {
+            let live = Live { text: vec![&words[..len]; lines].join("\n").into(), ..Live::default() };
+            let size = super::fit_text(&live, (1920.0, 1080.0), width).size;
+            assert_eq!(on_grid(size, f32::floor), size);
+            fitted.insert(size.to_bits());
+            drawn.extend((184..=208).map(|step| on_grid(size * step as f32 / super::ZOOM_STEPS, f32::round).to_bits()));
+        }
+        assert!(fitted.len() > 40, "{} sizes: too few to show anything", fitted.len());
+        // Without the grid they would be up to 25 times the sizes that fit.
+        assert!(drawn.len() < fitted.len() * 4, "{} sizes fit, {} are drawn", fitted.len(), drawn.len());
+    }
+
+    #[test]
+    fn a_text_size_never_grows_onto_the_grid() {
+        for size in (1..4000).map(|n| n as f32 * 0.05) {
+            let floored = on_grid(size, f32::floor);
+            assert!(floored <= size * 1.0001 && floored > size / 1.0051, "{size} to {floored}");
+        }
+        assert_eq!(on_grid(0.0, f32::floor), 0.0);
+    }
+
             let theme = Arc::new(Theme { one_size, max_text_size: 18.0, ..Theme::default() });
             let slide = |text: &gpui_kit::SharedString| Live { text: text.clone(), group: group.clone(), theme: theme.clone(), ..Live::default() };
             group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width).size).collect::<Vec<_>>()
         };
         let (own, one) = (sizes(false), sizes(true));
         assert!(own[1] < own[0] && own[0] < own[2], "{own:?}");
-        assert!((own[2] - 1080.0 * 0.18).abs() < 0.01, "{own:?}");
+        assert_eq!(own[2], on_grid(1080.0 * 0.18, f32::floor), "{own:?}");
         assert_eq!(one, [own[1]; 3]);
     }
 
