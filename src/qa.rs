@@ -112,6 +112,7 @@
 //! | `media_details` | What each row of the Media tab says under its file's name, in the bin's order, whatever is searched for: `Video · 0:12–1:05 of 3:20` |
 //! | `media_times` | The line under LIVE: the live video's time left, the slide show's next slide, the audio's time left; empty with none |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
+//! | `audio_slider` | The middle of the audio's position slider as drawn last, for `click`: `[x, y]`; null with no audio |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `inbox` | The files the Inbox menu offers, by name, newest first |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
@@ -675,6 +676,7 @@ pub struct State {
     pub audio_playing: bool,
     pub audio_at: u64,
     pub audio_volume: Option<f32>,
+    pub audio_slider: Option<[u16; 2]>,
     pub message: Option<String>,
     pub overlay: bool,
     pub hide_background: bool,
@@ -992,7 +994,7 @@ mod tests {
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
-            "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume",
+            "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
             "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
