@@ -22,7 +22,7 @@ Worship Badi is a desktop app for macOS, Windows and Linux that projects song ly
 
 ## Positioning
 
-- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones on the church's own Wi-Fi can run the slides or show the words, and screens can show the stage display, off until turned on, and the app only answers them.
+- The app works without the internet: no telemetry, no account, no update checks. It connects only when the user presses Download for the King James Version, only to fetch that one file, and sends nothing about them. A neighbouring product with cloud sync or licence checks cannot say this. Its only other network use is optional and local: phones on the church's own Wi-Fi can run the slides or show the words, and screens can show the stage display, off until turned on, and the app only answers them.
 - No auto-update, by design, so nothing interrupts a live service.
 - The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: the listener and live captions are hidden on Windows and Linux); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
@@ -47,7 +47,7 @@ Confirmed in the repository ([README.md](README.md)):
 - Command palette (⌘K, Ctrl+K on Windows and Linux), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
 - macOS 12 or later, with one file for Apple silicon and one for Intel; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.xz` for other distributions with glibc 2.35 or later). Version 0.2.1. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
-- The app holds the King James Version and a sample service of 17 public-domain hymns, added only when the user asks; the user imports their own songs and other Bibles.
+- The app holds a sample service of 17 public-domain hymns and downloads the King James Version, both only when the user asks; the site offers the same Bible file for a computer that is never online. The user imports their own songs and other Bibles.
 
 The site says Mac, Windows and Linux since 0.2.0, the first release with Linux packages. Linux has had little use on real desktops, so the site asks people to try it with their projector before a service.
 
@@ -69,7 +69,7 @@ Absent, never to be invented: testimonials, user counts, church names, press, be
 ## Product Principles
 
 1. Nothing interrupts a live service.
-2. Nothing goes to the internet.
+2. It works without the internet: it connects only for the one download the user presses, and sends nothing about them.
 3. A volunteer can run it: plain words, obvious next step.
 4. Say only what the app does today.
 

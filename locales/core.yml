@@ -744,7 +744,7 @@ _version: 2
   pt-BR: "Texto maior"
   ko: "글자 크게"
   id: "Teks lebih besar"
-# The included Bible's rights (src/samples.rs)
+# The King James Version and its download (src/download.rs)
 
 "King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent).":
   en: "King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent)."
@@ -753,6 +753,70 @@ _version: 2
   pt-BR: "King James Version: domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
   ko: "King James Version: 퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
   id: "King James Version: domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."
+
+"%{size} from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch this one file, and sends nothing about you.":
+  en: "%{size} from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch this one file, and sends nothing about you."
+  fil: "%{size} mula sa %{site}. Kumokonekta lang sa internet ang Worship Badi kapag pinindot mo ang I-download, para lang kunin ang isang file na ito, at walang ipinapadalang anuman tungkol sa iyo."
+  es: "%{size} desde %{site}. Worship Badi se conecta a internet solo cuando pulsas Descargar, solo para traer este único archivo, y no envía nada sobre ti."
+  pt-BR: "%{size} de %{site}. O Worship Badi se conecta à internet só quando você clica em Baixar, só para buscar este único arquivo, e não envia nada sobre você."
+  ko: "%{site}에서 %{size}. Worship Badi는 다운로드를 누를 때만, 이 파일 하나를 받기 위해서만 인터넷에 연결하며, 사용자에 관한 정보는 아무것도 보내지 않습니다."
+  id: "%{size} dari %{site}. Worship Badi terhubung ke internet hanya saat Anda menekan Unduh, hanya untuk mengambil satu berkas ini, dan tidak mengirim apa pun tentang Anda."
+
+"This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how.":
+  en: "This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how."
+  fil: "Hindi nakakonekta sa internet ang computer na ito. Ikonekta ito at subukan ulit, o dalhin ang file mula sa ibang computer: ipinapakita ng download page kung paano."
+  es: "Este equipo no está conectado a internet. Conéctalo e inténtalo de nuevo, o trae el archivo desde otro equipo: la página de descarga explica cómo."
+  pt-BR: "Este computador não está conectado à internet. Conecte-o e tente de novo, ou traga o arquivo de outro computador: a página de download mostra como."
+  ko: "이 컴퓨터가 인터넷에 연결되어 있지 않습니다. 연결한 뒤 다시 시도하거나 다른 컴퓨터에서 파일을 가져오세요. 방법은 다운로드 페이지에 있습니다."
+  id: "Komputer ini tidak terhubung ke internet. Hubungkan lalu coba lagi, atau bawa berkasnya dari komputer lain: halaman unduhan menunjukkan caranya."
+
+"%{site} can't be reached right now. Try again in a few minutes.":
+  en: "%{site} can't be reached right now. Try again in a few minutes."
+  fil: "Hindi maabot ang %{site} sa ngayon. Subukan ulit pagkalipas ng ilang minuto."
+  es: "No se puede acceder a %{site} en este momento. Inténtalo de nuevo en unos minutos."
+  pt-BR: "Não foi possível acessar %{site} agora. Tente de novo em alguns minutos."
+  ko: "지금 %{site}에 연결할 수 없습니다. 몇 분 뒤에 다시 시도하세요."
+  id: "%{site} tidak dapat dijangkau saat ini. Coba lagi beberapa menit lagi."
+
+"No safe connection to %{site}. A Wi-Fi login page may be in the way: open a web browser and sign in. Also check this computer's date and time.":
+  en: "No safe connection to %{site}. A Wi-Fi login page may be in the way: open a web browser and sign in. Also check this computer's date and time."
+  fil: "Walang ligtas na koneksyon sa %{site}. Baka may nakaharang na login page ng Wi-Fi: magbukas ng web browser at mag-sign in. Tingnan din ang petsa at oras ng computer na ito."
+  es: "No hay conexión segura con %{site}. Puede que se interponga la página de acceso de una red Wi-Fi: abre un navegador e inicia sesión. Revisa también la fecha y la hora de este equipo."
+  pt-BR: "Não há conexão segura com %{site}. A página de login do Wi-Fi pode estar no caminho: abra um navegador e entre. Verifique também a data e a hora deste computador."
+  ko: "%{site}에 안전하게 연결할 수 없습니다. Wi-Fi 로그인 페이지가 막고 있을 수 있습니다. 웹 브라우저를 열어 로그인하세요. 이 컴퓨터의 날짜와 시간도 확인하세요."
+  id: "Tidak ada koneksi aman ke %{site}. Halaman login Wi-Fi mungkin menghalangi: buka peramban web dan masuk. Periksa juga tanggal dan waktu komputer ini."
+
+"What came back isn't the Bible file, so nothing was added. Usually a Wi-Fi login page answered instead: open a web browser, sign in, then try again.":
+  en: "What came back isn't the Bible file, so nothing was added. Usually a Wi-Fi login page answered instead: open a web browser, sign in, then try again."
+  fil: "Hindi ang file ng Bibliya ang dumating, kaya walang idinagdag. Kadalasan, login page ng Wi-Fi ang sumagot: magbukas ng web browser, mag-sign in, saka subukan ulit."
+  es: "Lo que llegó no es el archivo de la Biblia, así que no se agregó nada. Casi siempre es que respondió la página de acceso de una red Wi-Fi: abre un navegador, inicia sesión y vuelve a intentarlo."
+  pt-BR: "O que chegou não é o arquivo da Bíblia, então nada foi adicionado. Em geral, quem respondeu foi a página de login do Wi-Fi: abra um navegador, entre e tente de novo."
+  ko: "받은 것이 성경 파일이 아니어서 아무것도 추가하지 않았습니다. 대개 Wi-Fi 로그인 페이지가 대신 응답한 경우입니다. 웹 브라우저를 열어 로그인한 뒤 다시 시도하세요."
+  id: "Yang diterima bukan berkas Alkitab, jadi tidak ada yang ditambahkan. Biasanya halaman login Wi-Fi yang menjawab: buka peramban web, masuk, lalu coba lagi."
+
+"This system has no program to download with. Install curl or wget and try again, or get the file from the download page in a web browser.":
+  en: "This system has no program to download with. Install curl or wget and try again, or get the file from the download page in a web browser."
+  fil: "Walang program na pang-download ang system na ito. Mag-install ng curl o wget at subukan ulit, o kunin ang file sa download page gamit ang web browser."
+  es: "Este sistema no tiene ningún programa para descargar. Instala curl o wget e inténtalo de nuevo, o baja el archivo de la página de descarga con un navegador."
+  pt-BR: "Este sistema não tem um programa para baixar arquivos. Instale o curl ou o wget e tente de novo, ou pegue o arquivo na página de download com um navegador."
+  ko: "이 시스템에는 다운로드에 쓸 프로그램이 없습니다. curl 또는 wget을 설치한 뒤 다시 시도하거나 웹 브라우저로 다운로드 페이지에서 파일을 받으세요."
+  id: "Sistem ini tidak punya program untuk mengunduh. Pasang curl atau wget lalu coba lagi, atau ambil berkasnya dari halaman unduhan dengan peramban web."
+
+"This computer's disk is full, so nothing was added. Free some space, then try again.":
+  en: "This computer's disk is full, so nothing was added. Free some space, then try again."
+  fil: "Puno na ang disk ng computer na ito, kaya walang idinagdag. Magbakante ng espasyo, saka subukan ulit."
+  es: "El disco de este equipo está lleno, así que no se agregó nada. Libera espacio e inténtalo de nuevo."
+  pt-BR: "O disco deste computador está cheio, então nada foi adicionado. Libere espaço e tente de novo."
+  ko: "이 컴퓨터의 디스크가 가득 차서 아무것도 추가하지 않았습니다. 공간을 비운 뒤 다시 시도하세요."
+  id: "Disk komputer ini penuh, jadi tidak ada yang ditambahkan. Kosongkan sebagian ruang, lalu coba lagi."
+
+"The Bible couldn't be added to your library: %{error}":
+  en: "The Bible couldn't be added to your library: %{error}"
+  fil: "Hindi naidagdag ang Bibliya sa library mo: %{error}"
+  es: "No se pudo agregar la Biblia a tu biblioteca: %{error}"
+  pt-BR: "Não foi possível adicionar a Bíblia à sua biblioteca: %{error}"
+  ko: "성경을 라이브러리에 추가하지 못했습니다: %{error}"
+  id: "Alkitab tidak dapat ditambahkan ke pustaka Anda: %{error}"
 
 "new words for 1 song":
   en: "new words for 1 song"

@@ -387,6 +387,7 @@ impl SettingsView {
                 }
             }),
             cx.observe_global_in::<crate::remote::Status>(window, |_, _, cx| cx.notify()),
+            cx.observe_global_in::<crate::download::Download>(window, |_, _, cx| cx.notify()),
             cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     library::save_keep(&input.read(cx).value(), window, cx);

@@ -1443,13 +1443,11 @@ mod tests {
         assert!(is_iso_date("2026-12-13") && !is_iso_date("2026-12-1x") && !is_iso_date("13.12.2026"));
     }
 
-    /// The files `scripts/starter.py` builds in `assets/starter/`.
+    /// The files `scripts/starter.py` builds.
     #[test]
     fn the_starter_pack_is_sound() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/starter");
-        let mut xml = vec![];
-        flate2::read::GzDecoder::new(File::open(dir.join("kjv.xml.gz")).unwrap()).read_to_end(&mut xml).unwrap();
-        let kjv = crate::bible::parse_bible(&xml, "").unwrap();
+        let kjv = crate::bible::parse_bible(&crate::bible::unzipped(crate::download::tests::file()).unwrap(), "").unwrap();
         assert_eq!((kjv.name.as_str(), kjv.books.len(), kjv.verses.len()), ("King James Version", 66, 31_102));
         let names: Vec<&str> = kjv.books.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, crate::bible::STANDARD_BOOKS);

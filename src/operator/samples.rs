@@ -32,14 +32,10 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| {
                 cx.set_global(Adding(false));
                 cx.refresh_windows();
-                // Also after a failure: the Bible may be in.
-                let bible = this.bibles.get(this.bible_ix).map(|b| b.0);
-                this.reload_bibles(bible, window, cx);
                 let (service, new) = match added {
                     Ok(added) => added,
-                    Err(e) => return this.tell(Err(e), window, cx),
+                    Err(e) => return tell_samples(Err(e), window, cx),
                 };
-                this.forget_heard_texts();
                 this.db.wrote_songs();
                 // The prefs observer reads the songs again.
                 this.prefs.update(cx, |_, cx| cx.notify());
@@ -62,7 +58,7 @@ impl Operator {
                     true => t!("The sample service is ready. To remove it later: Settings → Library → Samples."),
                     false => t!("The samples are already in your library."),
                 };
-                this.tell(Ok(done.into()), window, cx);
+                tell_samples(Ok(done.into()), window, cx);
             });
         })
         .detach();
@@ -82,7 +78,7 @@ impl Operator {
         let service = self.service_id.filter(|_| item == Some(0) || window.has_active_dialog(cx));
         let removed = match samples::remove(&self.db, song, service, item) {
             Ok(removed) => removed,
-            Err(e) => return self.tell(Err(e), window, cx),
+            Err(e) => return tell_samples(Err(e), window, cx),
         };
         if self.editor.as_ref().is_some_and(|ed| removed.songs.contains(&ed.original.id)) {
             self.editor = None;
@@ -102,20 +98,25 @@ impl Operator {
             (true, true) => t!("The samples were removed, except what you changed or use in a service."),
             (false, _) => t!("Nothing was removed: you changed the samples that are left, or use them in a service."),
         };
-        self.tell(Ok(done.into()), window, cx);
+        tell_samples(Ok(done.into()), window, cx);
     }
+}
 
-    fn tell(&self, done: anyhow::Result<SharedString>, window: &mut Window, cx: &mut App) {
-        let note = match done {
-            Ok(done) => Notification::success(done),
-            Err(e) => {
-                log::error!("samples: {e:#}");
-                Notification::error(format!("{e:#}"))
-            }
-        };
-        match settings::window(cx).filter(|settings| cx.active_window() == Some(*settings)) {
-            Some(settings) => _ = settings.update(cx, |_, window, cx| window.push_notification(note, cx)),
-            None => window.push_notification(note, cx),
+fn tell_samples(done: anyhow::Result<SharedString>, window: &mut Window, cx: &mut App) {
+    let note = match done {
+        Ok(done) => Notification::success(done),
+        Err(e) => {
+            log::error!("samples: {e:#}");
+            Notification::error(format!("{e:#}"))
         }
+    };
+    tell(note, window, cx);
+}
+
+/// In Settings when its button was pressed there, else in the operator's `window`.
+pub(super) fn tell(note: Notification, window: &mut Window, cx: &mut App) {
+    match settings::window(cx).filter(|settings| cx.active_window() == Some(*settings)) {
+        Some(settings) => _ = settings.update(cx, |_, window, cx| window.push_notification(note, cx)),
+        None => window.push_notification(note, cx),
     }
 }

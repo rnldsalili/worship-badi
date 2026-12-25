@@ -30,8 +30,8 @@ For a release both dmgs come from GitHub: the `macos` job of [release.yml](../.g
 - **File type** `.wbservice`: the Info.plist exports the type `org.worshipbadi.service` (`UTExportedTypeDeclarations`) and opens it (`CFBundleDocumentTypes`, rank Owner); macOS draws its icon from the app's. It names the type in the Mac's language from `InfoPlist.strings`, by the English text. Trap: LaunchServices never offers an app in a temp folder (`launch-disabled in-temp-dir` in `lsregister -dump`), so try it from elsewhere, with a `BUNDLE_ID` of its own and a scratch library.
 - **Two builds, one app:** both have the same name and bundle id, so either replaces the other, or the universal app of 0.2.1 and earlier, and the library stays. The Intel build also runs on Apple silicon through Rosetta, up to macOS 27 ([Apple](https://support.apple.com/en-us/102527)); there the app says which file to install instead, at each launch until that is dismissed (`src/operator/intel_mac.rs`, which names the file as `bundle.sh` does).
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
-- **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
-- **`NOTICES.md`** credits the Bible and hymns in the binary, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
+- **No auto-update**, by design: an update must never interrupt a live service, and the app never looks for one: its only connection is the Bible download the user presses ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
+- **`NOTICES.md`** credits the hymns in the binary and the Bible it downloads, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.
 
 ## Windows
@@ -46,7 +46,7 @@ What the `.exe` carries:
 
 - **Resources** from [build.rs](../build.rs) (Windows targets only, through `embed-resource`): `assets/icon/app.ico` (16 to 256 px) as icon 1, which Explorer shows and GPUI loads for its windows, and version info from `Cargo.toml`. A release build fails without a resource compiler; a debug build warns.
 - **Manifest** from GPUI (`gpui`'s `windows-manifest` feature): per-monitor-v2 DPI awareness, common controls 6, `asInvoker`, segment heap. An `.exe` takes one manifest, so the app adds none. Not declared: long-path awareness and the UTF-8 code page; Rust's std and SQLite use the wide Win32 APIs and std adds the `\\?\` prefix for long paths itself.
-- **No console window** (`windows_subsystem` in release), the C runtime linked statically (no VC++ redistributable), nothing downloaded at install or run time.
+- **No console window** (`windows_subsystem` in release), the C runtime linked statically (no VC++ redistributable), nothing downloaded at install.
 
 What the installer does:
 

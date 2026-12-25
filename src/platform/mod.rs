@@ -4,16 +4,28 @@
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "macos")]
+mod macos_fetch;
+#[cfg(target_os = "macos")]
+pub use macos_fetch::fetch;
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
 pub use self::windows::*;
+#[cfg(target_os = "windows")]
+mod windows_fetch;
+#[cfg(target_os = "windows")]
+pub use windows_fetch::fetch;
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+#[cfg(target_os = "linux")]
+mod linux_fetch;
+#[cfg(target_os = "linux")]
+pub use linux_fetch::fetch;
 
 // Compiled in tests on every OS too, so the fallback a new OS starts from keeps building. Nothing calls
 // it there, so a function missing from it fails only the build on another OS (a BSD).
@@ -25,6 +37,10 @@ pub use other::*;
 
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod instance;
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), allow(dead_code))]
+mod fetch;
+pub use fetch::FetchError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateStyle {

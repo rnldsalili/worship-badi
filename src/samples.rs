@@ -1,17 +1,11 @@
-//! `remove` takes only what is still exactly as `add` put it in (the `samples` setting): never a song, a service or a
-//! Bible the church made, changed or uses elsewhere.
-use crate::bible::{self, ParsedBible};
+//! `remove` takes only what is still exactly as `add` put it in (the `samples` setting): never a song or a service the
+//! church made, changed or uses elsewhere.
 use crate::db::{Db, ServiceItem, Song, song_key};
 use crate::operator::unique_name;
 use crate::package::{self, Package};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
-use std::io::Read as _;
 
-const BIBLE: &[u8] = include_bytes!("../assets/starter/kjv.xml.gz");
-/// As in its file, and as the sample service's passage names it.
-const BIBLE_NAME: &str = "King James Version";
 const SERVICE: &[u8] = include_bytes!("../assets/starter/sample.wbservice");
 const SETTING: &str = "samples";
 
@@ -45,17 +39,6 @@ pub fn added(db: &Db) -> bool {
     db.setting(SETTING).ok().flatten().is_some_and(|json| !json.is_empty())
 }
 
-pub fn bible_rights() -> Cow<'static, str> {
-    t!("King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it \
-        (letters patent).")
-}
-
-pub fn bible() -> Result<ParsedBible> {
-    let mut xml = Vec::new();
-    flate2::read::GzDecoder::new(BIBLE).read_to_end(&mut xml)?;
-    bible::parse_bible(&xml, BIBLE_NAME)
-}
-
 fn sample_service() -> Result<Package> {
     let tmp = package::TempDir::new("samples")?;
     let path = tmp.join("sample.wbservice");
@@ -63,14 +46,10 @@ fn sample_service() -> Result<Package> {
     package::read(&path)
 }
 
-/// Returns the service's id, and false when all of it was there. Slow (a whole Bible): not for the main thread.
+/// Returns the service's id, and false when all of it was there. Its passage is a custom slide in a library without the
+/// King James Version (`crate::download`).
 pub fn add(db: &Db) -> Result<(i64, bool)> {
-    // The Bible first: without it the service's passage becomes a custom slide. One of that name stays as it is.
-    let mut new = !db.bibles()?.iter().any(|b| b.1 == BIBLE_NAME);
-    if new {
-        // Reading it takes a while: the church's own may have come in meanwhile.
-        new = db.add_bible(&bible()?)?.1;
-    }
+    let mut new = false;
     let package = sample_service()?;
     db.in_transaction(|| {
         let mut added = Added::load(db)?;
@@ -188,11 +167,12 @@ pub fn forget_service(db: &Db, id: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bible::{self, ParsedBible};
     use crate::db::Item;
+    use crate::download::{self, BIBLE};
 
     fn with_samples() -> Result<(Db, i64)> {
         let db = Db::open_in_memory()?;
-        // A small one under its name: the real one takes a debug build a while, and is tested below.
         db.import_bible(&little_bible())?;
         let (service, new) = add(&db)?;
         assert!(new && service != 0 && added(&db));
@@ -202,7 +182,7 @@ mod tests {
     fn little_bible() -> ParsedBible {
         let verse = bible::Verse { book: 43, chapter: 3, verse: 16, last: 16, text: "The church's own words".into() };
         let books = vec![bible::Book { number: 43, name: "John".into() }];
-        ParsedBible { name: BIBLE_NAME.into(), books, verses: vec![verse], copyright: String::new() }
+        ParsedBible { name: BIBLE.into(), books, verses: vec![verse], copyright: String::new() }
     }
 
     fn hymn(db: &Db, title: &str) -> Song {
@@ -221,9 +201,10 @@ mod tests {
     fn the_samples_go_in_whole_and_come_out_whole() -> Result<()> {
         let db = Db::open_in_memory()?;
         let themes = db.themes()?.len();
+        db.import_bible(&bible::parse_bible(&bible::unzipped(download::tests::file())?, "")?)?;
         let (service, new) = add(&db)?;
         let bibles = db.bibles()?;
-        assert!(new && bibles.len() == 1 && bibles[0].1 == BIBLE_NAME, "{bibles:?}");
+        assert!(new && bibles.len() == 1 && bibles[0].1 == BIBLE, "{bibles:?}");
         assert_eq!(db.books(bibles[0].0)?.len(), 66);
         assert_eq!(db.chapter_counts(bibles[0].0)?.values().sum::<u32>(), 1189);
         let john = db.verse_text(bibles[0].0, (43, 3, 16))?.unwrap_or_default();
@@ -250,7 +231,6 @@ mod tests {
         assert_eq!((db.bibles()?, db.deleted_songs()?.len()), (bibles.clone(), 17), "the Bible stays");
         assert_eq!(remove(&db, None, None, None)?, Removed::default());
 
-        db.delete_bible(bibles[0].0)?;
         assert!(add(&db)?.1);
         assert_eq!((db.song_keys()?.len(), db.deleted_songs()?.len(), db.bibles()?), (17, 0, bibles));
         assert!(ids.iter().all(|id| matches!(db.song(*id), Ok(Some(_)))));
@@ -260,6 +240,26 @@ mod tests {
         db.purge_deleted_songs()?;
         add(&db)?;
         assert_eq!((db.song_keys()?.len(), db.deleted_songs()?.len()), (17, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn without_the_bible_the_passage_is_a_slide_with_its_words() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let (service, new) = add(&db)?;
+        assert!(new && db.bibles()?.is_empty());
+        let items = db.service_items(service)?;
+        let slide = items.iter().find_map(|it| match &it.item {
+            Item::Custom { title, text, .. } if title.starts_with("John 3:16") => Some((title.as_str(), text.as_str())),
+            _ => None,
+        });
+        let (title, text) = slide.expect("the passage");
+        assert_eq!(title, "John 3:16–17 (King James Version)");
+        assert!(text.contains("For God so loved the world"), "{text}");
+        assert_eq!((items.len(), db.song_keys()?.len()), (7, 17));
+        assert_eq!(add(&db)?, (service, false));
+        let removed = remove(&db, None, None, None)?;
+        assert_eq!((removed.songs.len(), removed.service, removed.kept), (17, true, false));
         Ok(())
     }
 

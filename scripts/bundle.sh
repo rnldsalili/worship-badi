@@ -71,7 +71,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXE"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# NOTICES.md credits the Bible and the hymns the app holds: it goes wherever the app goes.
+# NOTICES.md credits the hymns the app holds and the Bible it downloads: it goes wherever the app goes.
 cp LICENSE NOTICES.md "$APP/Contents/Resources/"
 # en.lproj stays empty: English comes from Info.plist itself, and the folder only tells macOS that English is one
 # of the app's languages.

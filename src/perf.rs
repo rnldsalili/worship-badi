@@ -540,7 +540,7 @@ fn perf_bible_import() {
 fn perf_bible_typing() {
     calibrate("bible_typing");
     const VERSE: &str = "the lord is my shepherd i shall";
-    let kjv = bible::read_bible(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/starter/kjv.xml.gz").as_path()).unwrap();
+    let kjv = bible::parse_bible(&bible::unzipped(crate::download::tests::file()).unwrap(), "").unwrap();
     let db = Db::open_in_memory().unwrap();
     for name in ["First", "Second", "Third"] {
         db.import_bible(&ParsedBible { name: name.into(), ..kjv.clone() }).unwrap();

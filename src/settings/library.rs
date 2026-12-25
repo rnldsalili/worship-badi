@@ -2,9 +2,9 @@ use super::{group, library, report, scaled, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
-use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples};
+use crate::operator::{AddSamples, DownloadBible, Operator, RemoveSamples, adding_samples, download_status};
 use crate::songfile::{self, Imported};
-use crate::{backup, samples};
+use crate::{backup, download, samples};
 use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputState, NumberInput};
@@ -107,6 +107,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
             ),
         ))
         .child(section(t!("Recently deleted"), deleted_rows(cx)))
+        .child(section(t!("Bible"), bible_rows(cx)))
         .child(section(t!("Samples"), sample_rows(cx)))
         .child(section(
             t!("Backup"),
@@ -134,6 +135,27 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         .child(section(t!("Inbox"), inbox_rows(cx)))
 }
 
+fn bible_rows(cx: &App) -> Div {
+    let here = library(cx).0.bibles().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+    let here = here.iter().any(|b| b.1 == download::BIBLE);
+    let status = download_status(cx);
+    let control = match (here, &status) {
+        (true, _) => div().text_xs().text_color(cx.theme().muted_foreground).child(t!("In your library")).into_any_element(),
+        // It has the buttons.
+        (false, Some(_)) => div().into_any_element(),
+        (false, None) => Button::new("download-bible")
+            .label(t!("Download"))
+            .small()
+            .outline()
+            .accessibility_label(t!("Download the %{name}", name = download::BIBLE))
+            .tooltip(download::rights())
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(DownloadBible), cx))
+            .into_any_element(),
+    };
+    let row = setting_row(download::BIBLE, download::about(), control, cx).into_any_element();
+    group([row].into_iter().chain(status.map(|status| status.px_4().py_3().into_any_element())), cx)
+}
+
 fn sample_rows(cx: &App) -> Div {
     let adding = adding_samples(cx);
     let button = |id: &'static str, label: Cow<'static, str>| Button::new(id).label(label).small().outline();
@@ -141,7 +163,6 @@ fn sample_rows(cx: &App) -> Div {
         .gap_2()
         .child(
             button("add-samples", t!("Add"))
-                .tooltip(samples::bible_rights())
                 .loading(adding)
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(AddSamples), cx)),
         )
@@ -150,8 +171,8 @@ fn sample_rows(cx: &App) -> Div {
                 .disabled(adding || !samples::added(&library(cx).0))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(RemoveSamples), cx)),
         );
-    let about = t!("A short service, 17 hymns and the King James Version, to try the app with. Remove takes out the service \
-        and the hymns, but nothing you changed or use in another service. The Bible stays: the Bible tab removes it.");
+    let about = t!("A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use \
+        in another service.");
     group([setting_row(t!("Sample service"), about, buttons, cx).into_any_element()], cx)
 }
 

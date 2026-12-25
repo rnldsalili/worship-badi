@@ -12,7 +12,9 @@ Every command but e2e, measure and selftest takes --session NAME. As a library: 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
+import http.server
 import io
 import itertools
 import json
@@ -29,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 import zipfile
@@ -3009,15 +3012,131 @@ def s_logo(t: Run) -> None:
     t.do('next', quick_text=False, live_ix=1, text=VERSE[1])
 
 
+KJV = 'King James Version'
+
+
+def kjv_file() -> Path:
+    """The file the app downloads, as the site has it."""
+    return ROOT / 'site' / 'public' / re.search(r'bibles/kjv-[0-9a-f]{8}\.xml\.gz', (ROOT / 'src/download.rs').read_text('utf-8')).group()
+
+
+class BibleSite:
+    """A server on this computer in place of the site. `answers` are used in turn, the last one again and again:
+    (status, body), or (status, body, 'half') to send the second half only once `go` is set."""
+
+    def __init__(self, *answers: tuple):
+        self.answers, self.requests, self.go = list(answers), [], threading.Event()
+
+    def __enter__(self) -> BibleSite:
+        site = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                site.requests.append((self.path, {name.lower(): value for name, value in self.headers.items()}))
+                status, body, *half = site.answers.pop(0) if len(site.answers) > 1 else site.answers[0]
+                self.send_response(status)
+                self.send_header('Content-Length', str(len(body)))
+                if status == 302:
+                    self.send_header('Location', '/login')
+                self.end_headers()
+                # Whoever cancels hangs up.
+                with contextlib.suppress(OSError):
+                    if half:
+                        self.wfile.write(body[:len(body) // 2])
+                        site.go.wait(30)
+                        body = body[len(body) // 2:]
+                    self.wfile.write(body)
+
+            def log_message(self, *_) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.address = f'http://127.0.0.1:{self.server.server_address[1]}/bibles/{kjv_file().name}'
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.go.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def s_bible_download(t: Run) -> None:
+    """*Download* fetches the King James Version only when pressed, once however often it is pressed, and says nothing
+    about who asks. Cancel ends it. The slide on screen, the locked output and another Bible in use stay."""
+    t.start('songs')
+    download, cancel = 'action/operator::DownloadBible', 'action/operator::CancelDownload'
+    shown = dict(live_ix=0, text=VERSE[0], locked=True, item_title='Amazing Grace')
+    file = kjv_file().read_bytes()
+    with BibleSite((200, file, 'half')) as site:
+        t.do(f'download_from/{site.address}', 'song/Amazing Grace', 'next', 'lock', 'key/secondary-2', 'action/settings::ShowSettings',
+             wait={'settings_open': True}, bibles=0, bible_download='idle', **shown)
+        t.check(not site.requests, 'it connected before anyone pressed Download')
+        t.do(download, download, bibles=0, bible_download='running', **shown)
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        t.do(cancel, bibles=0, bible_download='idle')
+        t.do(download, bible_download='running')
+        t.eventually(lambda: len(site.requests) == 2, 'a second Download after Cancel asked for nothing')
+        site.go.set()
+        t.do(wait={'bibles': 1, 'bible_download': 'idle'}, bible=KJV, tab='bible', **shown)
+        t.do(download, bibles=1, bible_download='idle')
+        t.check(len(site.requests) == 2, f'{len(site.requests)} requests for two downloads')
+        for path, headers in site.requests:
+            t.check(path == f'/bibles/{kjv_file().name}', f'it asked for {path}')
+            said = {name: value for name, value in headers.items() if name not in ('host', 'connection', 'accept')}
+            t.check(said.pop('user-agent', None) == 'Worship-Badi', f'the User-Agent: {headers}')
+            t.check(said.pop('accept-encoding', 'identity') == 'identity', f'Accept-Encoding: {headers}')
+            t.check(said.pop('accept-language', '*') == '*' and not said, f'the request says more than it should: {headers}')
+    t.do('lock', 'bible/jn 3:16', 'next', locked=False, caption='John 3:16 (King James Version)')
+
+    t.app.stop()
+    t.start('songs,bible')
+    with BibleSite((200, file)) as site:
+        before = t.do(f'download_from/{site.address}', 'bible/jn 3:16', 'next', live_ix=0, bibles=1)
+        stay = dict(bible=before['bible'], text=before['text'], live_ix=0)
+        t.do(download, wait={'bibles': 2, 'bible_download': 'idle'}, **stay)
+
+
+def s_bible_download_fails(t: Run) -> None:
+    """A download that brings anything but the file adds nothing and says why; *Try again* then works."""
+    t.start()
+    t.expected_log = ["the Bible wasn't downloaded"]
+    download = 'action/operator::DownloadBible'
+    file = kjv_file().read_bytes()
+    altered = bytearray(file)
+    altered[len(file) // 2] ^= 1
+    # A driven app that was given no server asks nobody.
+    t.do(download, wait={'bible_download': 'offline'}, bibles=0)
+    t.do('download_from/http://127.0.0.1:1/kjv.xml.gz', download, wait={'bible_download': 'site'}, bibles=0)
+    page = b'<!doctype html><title>Sign in to Church Wi-Fi</title>'
+    answers = [((200, page), 'wrong'), ((200, page.ljust(len(file))), 'wrong'), ((302, page), 'wrong'), ((200, bytes(altered)), 'wrong'),
+               ((200, file + b' '), 'wrong'), ((200, file[:-1]), 'wrong'), ((404, page), 'site'), ((503, page), 'site')]
+    for answer, problem in answers:
+        with BibleSite(answer) as site:
+            t.do('action/operator::CancelDownload', f'download_from/{site.address}', bible_download='idle')
+            t.do(download, wait={'bible_download': problem}, bibles=0)
+            t.check(len(site.requests) == 1, f'{answer[0]}: {len(site.requests)} requests, a redirect or a retry nobody asked for')
+    with BibleSite((200, file)) as site:
+        t.do(f'download_from/{site.address}', download, wait={'bibles': 1, 'bible_download': 'idle'}, bible=KJV)
+
+
 def s_samples(t: Run) -> None:
-    """The sample service on a new library: the Bible, the hymns and the service go in with nothing loaded or on
-    screen, once however often they are asked for, and come out again except the Bible."""
+    """The sample service on a new library: the hymns and the service go in with nothing loaded or on screen, once
+    however often they are asked for, and come out again. Its passage is a slide with the words, or a passage of the King
+    James Version once the library has it."""
     app = t.start()
     add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
     dark = dict(item=None, slides=0, live_ix=None, cue_ix=None, text='', outputs_open=0)
     t.expect(songs=0, bibles=0, service_items=0)
-    added = dict(bibles=1, songs=17, service_items=5, tab='service')
-    t.do(add, wait=added, bible='King James Version', **dark)
+    added = dict(songs=17, service_items=5, tab='service')
+    t.do(add, wait=added, bibles=0, **dark)
+    words = t.do('item/4', 'next', live_ix=0, caption='', item_title='John 3:16–17 (King James Version)')['text']
+    t.check('God so loved the world' in words, f'the passage without the Bible: {words!r}')
+    t.do('clearall', remove, songs=0, service_items=0)
+
+    t.do(f'import/{kjv_file()}', wait={'bibles': 1}, bible=KJV)
+    t.do(add, wait=added, bibles=1)
     t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
     t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)
     up = t.do('item/4', 'next', live_ix=15)['text']

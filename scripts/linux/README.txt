@@ -56,6 +56,7 @@ Recommended
   - Noto Sans (fonts-noto-core; Arch: noto-fonts), the font printed hand-outs use.
   - A Korean font (fonts-noto-cjk; Arch: noto-fonts-cjk), for the Korean language.
   - xdg-utils, so a printed PDF opens in your PDF viewer.
+  - curl or wget, to download the King James Version from inside the app.
 
 Package names differ between distributions; your package manager's search finds them.
 
@@ -66,5 +67,6 @@ Where things are
 Library, media and backups  ~/.local/share/worship-badi/  (or $XDG_DATA_HOME/worship-badi/)
 Logs                        crash.log and errors.log in the same folder
 
-Worship Badi sends nothing anywhere: no network calls, telemetry or update checks, and it never
-updates itself in the middle of a service. The Sermon Listener and live captions need a Mac.
+Worship Badi works without the internet: no telemetry, no update checks, and it never updates itself in
+the middle of a service. It connects only when you press Download for the King James Version, only to
+fetch that one file, and sends nothing about you. The Sermon Listener and live captions need a Mac.

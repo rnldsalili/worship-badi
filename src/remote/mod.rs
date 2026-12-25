@@ -1,10 +1,12 @@
-//! It only accepts connections; nothing here connects anywhere. All of the app's network code is in this folder: the
-//! guard test below keeps it there.
+//! It only accepts connections; nothing here connects anywhere. All of the app's network code is in this folder, except
+//! the one download (`crate::download`): the guard test below keeps it so.
 pub mod command;
 pub mod guard;
 pub mod http;
 pub mod search;
 mod server;
+#[cfg(test)]
+pub(crate) mod test_site;
 pub mod wire;
 
 pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server, screens_only};
@@ -148,11 +150,57 @@ mod tests {
         assert_eq!(a - ms(now - Duration::from_secs(5)), 5_000);
     }
 
-    /// Linux's single-instance socket (a Unix socket, not the network) may shut down.
+    /// Ways out, lowercase, and the only file each may be named in. Words of letters are matched whole.
+    const WAYS_OUT: [(&str, &str); 16] = [
+        ("nsurlsession", "src/platform/macos_fetch.rs"),
+        ("nsurlconnection", ""),
+        ("nwconnection", ""),
+        ("cfnetwork", ""),
+        ("winhttp", "src/platform/windows_fetch.rs"),
+        ("web::http", ""),
+        ("wininet", ""),
+        ("urldownloadto", ""),
+        ("curl", "src/platform/linux_fetch.rs"),
+        ("wget", "src/platform/linux_fetch.rs"),
+        ("platform::fetch", "src/download.rs"),
+        ("download::get", "src/operator/download.rs"),
+        ("tcpstream::connect", ""),
+        ("http_client", ""),
+        ("reqwest", ""),
+        ("ureq", ""),
+    ];
+
+    /// The lines of `text`, the source file `name`, with network code that isn't allowed there.
+    fn network_code(name: &str, text: &str) -> Vec<String> {
+        const NETWORK: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
+        const LINES: [(&str, &str); 2] = [
+            // The single-instance socket: a Unix one, not the network.
+            ("src/platform/linux.rs", "stream.shutdown(std::net::Shutdown::Write)?;"),
+            ("src/download.rs", "Problem::NoDownloader => t!(\"This system has no program to download with. Install curl or wget and try again, or get \\"),
+        ];
+        let inside = name.starts_with("src/remote/");
+        let mut in_tests = false;
+        let mut found = vec![];
+        for (ix, line) in text.lines().map(str::trim).enumerate() {
+            in_tests |= line == "#[cfg(test)]";
+            let lower = line.to_lowercase();
+            let names = |way: &str| {
+                lower.match_indices(way).any(|(at, _)| {
+                    let letter = |c: Option<char>| c.is_some_and(char::is_alphabetic);
+                    way.len() > 4 || !letter(lower[..at].chars().next_back()) && !letter(lower[at + way.len()..].chars().next())
+                })
+            };
+            let out = WAYS_OUT.iter().any(|(way, file)| *file != name && names(way)) && !(inside && in_tests);
+            let listens = !inside && NETWORK.iter().any(|n| line.contains(n));
+            if (out || listens) && !LINES.contains(&(name, line)) {
+                found.push(format!("{name}:{}: {line}", ix + 1));
+            }
+        }
+        found
+    }
+
     #[test]
     fn network_code_stays_in_remote() {
-        const NEEDLES: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
-        const LINES: [(&str, &str); 1] = [("src/platform/linux.rs", "stream.shutdown(std::net::Shutdown::Write)?;")];
         let mut found = vec![];
         let mut stack = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
         while let Some(dir) = stack.pop() {
@@ -161,29 +209,46 @@ mod tests {
                 let name = path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_string_lossy().replace('\\', "/");
                 if path.is_dir() {
                     stack.push(path);
-                    continue;
-                }
-                if !name.ends_with(".rs") {
-                    continue;
-                }
-                let inside = name.starts_with("src/remote/");
-                let text = std::fs::read_to_string(&path).unwrap();
-                let mut in_tests = false;
-                for (ix, line) in text.lines().map(str::trim).enumerate() {
-                    in_tests |= line == "#[cfg(test)]";
-                    let allowed = LINES.contains(&(name.as_str(), line));
-                    let named = !inside && !allowed && NEEDLES.iter().any(|n| line.contains(n));
-                    // Spelled in two pieces, or this line would be a hit.
-                    let connects = inside && !in_tests && line.contains(&format!("{}::connect", "TcpStream"));
-                    if named || connects {
-                        found.push(format!("{name}:{}: {line}", ix + 1));
-                    }
+                } else if name.ends_with(".rs") {
+                    found.extend(network_code(&name, &std::fs::read_to_string(&path).unwrap()));
                 }
             }
         }
         let found = found.join("\n");
-        let why = "the app never connects to the internet: network code belongs in src/remote/, which only listens \
-            for local devices, and makes no outgoing connection outside tests";
+        let why = "the app connects to the internet only when someone presses Download, through src/download.rs and its \
+            src/platform/*_fetch.rs; all other network code belongs in src/remote/, which only listens for local devices";
         assert!(found.is_empty(), "{why}:\n{found}");
+    }
+
+    #[test]
+    fn the_guard_sees_every_way_out() {
+        let planted = [
+            ("src/song.rs", "let session = NSURLSession::sharedSession();"),
+            ("src/platform/macos.rs", "let session = NSURLSession::sharedSession();"),
+            ("src/platform/windows.rs", "use Win32::Networking::WinHttp::*;"),
+            ("src/platform/windows_fetch.rs", "let client = Web::Http::HttpClient::new()?;"),
+            ("src/platform/linux.rs", "Command::new(\"curl\")"),
+            ("src/platform/linux_media.rs", "Command::new(\"/usr/bin/wget\")"),
+            ("src/operator/mod.rs", "let bytes = platform::fetch(url, size, &mut |_| true)?;"),
+            ("src/main.rs", "std::thread::spawn(|| download::get(&stop, &mut |_| {}));"),
+            ("src/download.rs", "let stream = TcpStream::connect(address)?;"),
+            ("src/remote/server.rs", "let stream = TcpStream::connect(address)?;"),
+            ("src/remote/server.rs", "Command::new(\"curl\")"),
+            ("src/backup.rs", "cx.http_client().get(url, body, true)"),
+            ("src/bible.rs", "use std::net::ToSocketAddrs;"),
+        ];
+        for (file, line) in planted {
+            assert_eq!(network_code(file, &format!("fn x() {{\n    {line}\n}}")), [format!("{file}:2: {line}")]);
+        }
+        let fine = [
+            ("src/platform/macos_fetch.rs", "let session = NSURLSession::sharedSession();"),
+            ("src/download.rs", "let fetched = platform::fetch(url, SIZE, &mut |got| {"),
+            ("src/remote/server.rs", "use std::net::{TcpListener, TcpStream};"),
+            ("src/remote/server.rs", "#[cfg(test)]\nlet stream = TcpStream::connect(address)?;"),
+            ("src/output.rs", "let curls = curly(text);"),
+        ];
+        for (file, text) in fine {
+            assert_eq!(network_code(file, text), [""; 0]);
+        }
     }
 }

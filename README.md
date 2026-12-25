@@ -8,8 +8,8 @@
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
 It is a free, cross-platform app for **macOS, Windows and Linux**, made for volunteers: you find a song
-or a verse, press a key, and the room sees it. It works without the internet, needs no account and
-never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
+or a verse, press a key, and the room sees it. It works without the internet and needs no account.
+Built with Rust and [GPUI](https://gpui-kit.com).
 
 ![The Worship Badi window during the song Amazing Grace: the service order on the left, the song's slides in the middle with verse 2 marked Live, and the live and next slides on the right.](site/public/img/operator-service-1280.f9f00f3c.webp)
 
@@ -50,8 +50,8 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
-Worship Badi comes with one Bible, the King James Version, and a sample service with 17 old hymns to
-try it with. Nothing is added until you ask for it. Your own songs and Bibles you bring yourself.
+Worship Badi comes with a sample service and 17 old hymns to try it with, and downloads one Bible, the
+King James Version. Nothing is added until you ask for it. Your own songs and Bibles you bring yourself.
 
 ## Install
 
@@ -137,13 +137,13 @@ This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Al
 is Ctrl+Shift+O.
 
 **New here? Try it first.** On an empty library, the middle of the window offers *Try a sample service*.
-It adds the King James Version, 17 old hymns and a short service, and opens that service. Nothing goes
-on screen. Double-click an item to load it and press → to show a slide. When you are done, remove the
+It adds 17 old hymns and a short service, and opens that service. This works without the internet. Nothing
+goes on screen. Double-click an item to load it and press → to show a slide. When you are done, remove the
 samples in [*Settings → Library → Samples*](#samples).
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2) and click *Add the included Bible* for the King James Version,
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* for the King James Version (1.3 MB),
    or *Import Bible…* for one you have ([formats](#bible)).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
@@ -291,9 +291,16 @@ window. The translation menu shows the licence line the Bible came with.
 very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
 `ESV`. Passages already in your services keep working.
 
-**Add the included Bible.** The King James Version comes with the app. While you have no Bible, the tab
-has a button for it. It is in the public domain, except in the United Kingdom, where the Crown holds
-the right to print it ([details](NOTICES.md)).
+**Download the King James Version.** While you have no Bible, the tab has a *Download* button for it. Later
+it is in the translation menu and in *Settings → Library → Bible*. The file is 1.3 MB and comes from
+`worship.tellbadi.com`. Worship Badi connects only when you press *Download*, only to fetch that one file,
+and sends nothing about you. It adds the Bible only if the file is exactly the expected one. This Bible is
+in the public domain, except in the United Kingdom, where the Crown holds the right to print it
+([details](NOTICES.md)).
+
+**A computer that is never online.** On another computer, save the same file from the
+[website](https://worship.tellbadi.com/#bible) to a USB stick. Then choose *Import Bible…* on the church
+computer and pick it.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -1234,12 +1241,13 @@ puts the old words back, and the newer ones take their place in the list.
 
 #### Samples
 
-*Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
-you already have stays as it is. Nothing appears on screen. While a slide is up or you are typing, the
+*Add* puts the sample service and its 17 hymns in your library. A hymn you already have stays as it is. The
+service's Bible passage comes from the King James Version if you have it, and is a plain slide with the same
+words if you don't. Nothing appears on screen. While a slide is up or you are typing, the
 service you have open stays open, and *Sample service* waits in your list of services.
 
 *Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
-edited or use in another service stays, and so does the Bible. The removed hymns wait in
+edited or use in another service stays. The removed hymns wait in
 [Recently deleted](#recently-deleted) for 30 days.
 
 #### Export songs
@@ -1425,7 +1433,9 @@ attach `library.db` or a backup: they hold your whole library.
 
 ## Privacy and diagnostics
 
-Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
+Worship Badi connects to the internet for one thing: the King James Version. It connects only when you press
+*Download*, only to fetch that one file, and sends nothing about you. There is no telemetry and no update
+check. Its only other network use is optional: with *Let phones and
 screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display
 and the words for a video stream, people's phones can read the words if you turn that on too, and a phone with the
 PIN can run the slides; the app only answers them. The Sermon Listener (Mac only) recognizes speech on the Mac itself
@@ -1503,5 +1513,5 @@ and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ic
 
 ## License
 
-[MIT](LICENSE). The included Bible and hymns are in the public domain, except that the Crown holds the
-right to print the King James Version in the United Kingdom: [NOTICES.md](NOTICES.md).
+[MIT](LICENSE). The included hymns and the Bible the app downloads are in the public domain, except that the
+Crown holds the right to print the King James Version in the United Kingdom: [NOTICES.md](NOTICES.md).

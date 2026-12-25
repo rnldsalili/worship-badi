@@ -1,13 +1,23 @@
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
-use crate::samples;
+use super::download::{download_status, rights};
+use crate::download;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::menu::ContextMenuExt;
 
 pub(super) const MAX_SLIDE_CHARS: usize = 320;
+
+pub(super) struct AddedBible {
+    id: i64,
+    /// False: one of that name was there and stayed.
+    new: bool,
+    name: String,
+    licence: String,
+    verses: usize,
+}
 
 pub(super) struct Chapter {
     pub bible: i64,
@@ -127,47 +137,49 @@ impl Operator {
     }
 
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.import_read_bible(move || bible::read_bible(&path), true, window, cx);
-    }
-
-    /// Imports the Bible `read` gives, on a background thread, and selects it. One here under its name is replaced, or
-    /// with `replace` off only selected.
-    fn import_read_bible(
-        &mut self,
-        read: impl FnOnce() -> anyhow::Result<bible::ParsedBible> + Send + 'static,
-        replace: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let file = self.db.file();
+        let written = self.write_bible(move || bible::read_bible(&path), true, cx);
         cx.spawn_in(window, async move |this, cx| {
-            // Read and written off this thread, through a connection of its own: the outputs draw on this one.
-            let imported = cx
-                .background_spawn(async move {
-                    let parsed = read()?;
-                    let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
-                    let added = if replace { (db.import_bible(&parsed)?, true) } else { db.add_bible(&parsed)? };
-                    anyhow::Ok((added, parsed))
-                })
-                .await;
+            let written = written.await;
             _ = this.update_in(cx, |this, window, cx| {
-                let Some(((id, new), parsed)) = this.report(imported, window, cx) else { return };
-                if !new {
-                    return this.reload_bibles(Some(id), window, cx);
+                if let Some(added) = this.report(written, window, cx) {
+                    this.bible_added(added, None, window, cx);
                 }
-                // It may have replaced one under its id: the Listen tab's verses are read again.
-                this.forget_heard_texts();
-                let (name, licence) = (parsed.name, parsed.copyright);
-                let imported = match parsed.verses.len() {
-                    1 => t!("Imported %{name} (1 verse)", name = name),
-                    n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
-                };
-                let done = Notification::success(if licence.is_empty() { imported.clone() } else { licence.clone().into() });
-                window.push_notification(if licence.is_empty() { done } else { done.title(imported) }, cx);
-                this.reload_bibles(Some(id), window, cx);
             });
         })
         .detach();
+    }
+
+    /// Puts the Bible `read` gives into the library. One here under its name is replaced, or with `replace` off stays.
+    pub(super) fn write_bible(
+        &self,
+        read: impl FnOnce() -> anyhow::Result<bible::ParsedBible> + Send + 'static,
+        replace: bool,
+        cx: &App,
+    ) -> Task<anyhow::Result<AddedBible>> {
+        let file = self.db.file();
+        // Read and written off this thread, through a connection of its own: the outputs draw on this one.
+        cx.background_spawn(async move {
+            let parsed = read()?;
+            let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
+            let (id, new) = if replace { (db.import_bible(&parsed)?, true) } else { db.add_bible(&parsed)? };
+            Ok(AddedBible { id, new, name: parsed.name, licence: parsed.copyright, verses: parsed.verses.len() })
+        })
+    }
+
+    /// Selects it, or `stay` instead.
+    pub(super) fn bible_added(&mut self, added: AddedBible, stay: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let AddedBible { id, new, name, licence, verses } = added;
+        if new {
+            // It may have replaced one under its id: the Listen tab's verses are read again.
+            self.forget_heard_texts();
+            let imported = match verses {
+                1 => t!("Imported %{name} (1 verse)", name = name),
+                n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
+            };
+            let done = Notification::success(if licence.is_empty() { imported.clone() } else { licence.clone().into() });
+            super::samples::tell(if licence.is_empty() { done } else { done.title(imported) }, window, cx);
+        }
+        self.reload_bibles(stay.or(Some(id)), window, cx);
     }
 
     fn rename_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -205,7 +217,7 @@ impl Operator {
         });
     }
 
-    /// Off this thread, through a connection of its own, as `import_read_bible`: its words leave the search index one
+    /// Off this thread, through a connection of its own, as `write_bible`: its words leave the search index one
     /// verse at a time.
     fn remove_bible(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let file = self.db.file();
@@ -477,18 +489,29 @@ impl Operator {
 
     pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
-            let add = Button::new("add-included-bible")
-                .icon(IconName::BookOpen)
-                .label(t!("Add the included Bible"))
-                .on_click(cx.listener(|this, _, window, cx| this.import_read_bible(samples::bible, false, window, cx)));
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
-            let body = t!("Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.");
-            let rights = div().text_xs().text_color(cx.theme().muted_foreground).child(samples::bible_rights());
-            let empty = super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, vec![add, import], cx);
-            return v_flex().flex_1().child(empty.child(rights));
+            let title = t!("No Bibles yet");
+            let empty = match download_status(cx) {
+                Some(status) => super::songs::library_empty(IconName::BookOpen, title, "", vec![], cx)
+                    .child(status.text_left().child(h_flex().child(import.small().outline()))),
+                None => {
+                    let download = Button::new("download-bible")
+                        .icon(IconName::Download)
+                        .label(t!("Download"))
+                        .accessibility_label(t!("Download the %{name}", name = download::BIBLE))
+                        .tooltip(download::about())
+                        .on_click(cx.listener(|this, _, window, cx| this.download_bible(window, cx)));
+                    let body = t!("Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from \
+                        eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.",
+                        name = download::BIBLE, size = download::size(), site = download::SITE);
+                    super::songs::library_empty(IconName::BookOpen, title, body, vec![download, import], cx)
+                }
+            };
+            // Scrolls: the longest message in Large text is taller than a small window.
+            return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(empty.child(rights(cx))));
         }
 
         let entity = cx.entity().downgrade();
@@ -498,6 +521,7 @@ impl Operator {
         let second = self.second_for(self.bibles[current].0);
         let others: Vec<(i64, String)> = bibles.iter().filter(|b| b.0 != bibles[current].0).cloned().collect();
         let picker = entity.clone();
+        let offer_download = !bibles.iter().any(|b| b.1 == download::BIBLE);
         // Whole in the menus: a button keeps its label's width, and the panel may be 270 pt wide.
         let short = |name: &str| super::palette::excerpt(name, 30);
         let second_translation = Button::new("second-translation")
@@ -532,13 +556,19 @@ impl Operator {
                         });
                     }))
                 });
-                let (import, rename, remove) = (entity.clone(), entity.clone(), entity.clone());
+                let (import, rename, remove, ask) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
                 // The selected translation's licence line: many free ones must be shown with it.
                 let menu = if copyright.is_empty() { menu } else { menu.separator().label(copyright.clone()) };
                 menu.separator()
                     .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
                     }))
+                    .when(offer_download, |menu| {
+                        let label = t!("Download the %{name}…", name = download::BIBLE);
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                            _ = ask.update(cx, |this, cx| this.ask_download(window, cx));
+                        }))
+                    })
                     .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
                         _ = rename.update(cx, |this, cx| this.rename_bible(window, cx));
                     }))
@@ -583,6 +613,7 @@ impl Operator {
                 v_flex()
                     .px_2()
                     .gap_1()
+                    .children(download_status(cx).map(|status| status.px_1().pb_1()))
                     .child(
                         h_flex().flex_wrap().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
                     )

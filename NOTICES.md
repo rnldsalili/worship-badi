@@ -4,7 +4,7 @@ Worship Badi's own code is under the [MIT License](LICENSE). The texts below are
 
 ## King James Version
 
-[assets/starter/kjv.xml.gz](assets/starter/kjv.xml.gz) holds the King James (Authorized) Version of the Bible in the standard text of 1769: 66 books, 31,102 verses.
+The app downloads this Bible when you ask for it; it is not in the app itself. [site/public/bibles/kjv-0be9af1f.xml.gz](site/public/bibles/kjv-0be9af1f.xml.gz) holds the King James (Authorized) Version of the Bible in the standard text of 1769: 66 books, 31,102 verses.
 
 - **Source:** the USFX file of `eng-kjv2006` at [eBible.org](https://ebible.org/find/details.php?id=eng-kjv2006), dated 15 November 2026, "brought to you courtesy of the Crosswire Bible Society and eBible.org".
 - **What we changed:** only the file format. Strong's numbers, footnotes, headings, psalm titles, the notes at the end of the letters, paragraph marks and the marks around added words are left out. The words of the verses are unchanged.
@@ -24,4 +24,4 @@ Worship Badi's own code is under the [MIT License](LICENSE). The texts below are
 
 ## Rebuilding these files
 
-To correct a hymn, edit its text file and run `python3 -I scripts/starter.py`. To rebuild the Bible too, download the USFX zip from eBible.org yourself and add its path to that command; the script downloads nothing.
+To correct a hymn, edit its text file and run `python3 -I scripts/starter.py`. To rebuild the Bible too, download the USFX zip from eBible.org yourself and add its path to that command; the script downloads nothing. A changed Bible gets a new file name, and the older files stay as they are: released apps still ask for them.
