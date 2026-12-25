@@ -181,7 +181,8 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
         }
         Source::Audio(_) => None,
     };
-    div().size_full().relative().overflow_hidden().bg(black()).children(content)
+    let bare = motion == Motion::Under && shown.is_video();
+    div().size_full().relative().overflow_hidden().when(!bare, |d| d.bg(black())).children(content)
 }
 
 /// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
