@@ -3,9 +3,9 @@ use super::fetch::{Event, FetchError, LONGEST, PATIENCE, USER_AGENT, address, co
 use std::ffi::c_void;
 use std::sync::mpsc::{Sender, channel};
 use windows::Win32::Networking::WinHttp::{
-    ERROR_WINHTTP_NAME_NOT_RESOLVED, ERROR_WINHTTP_SECURE_FAILURE, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_COOKIES,
-    WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_DISABLE_FEATURE,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    ERROR_WINHTTP_NAME_NOT_RESOLVED, ERROR_WINHTTP_SECURE_CHANNEL_ERROR, ERROR_WINHTTP_SECURE_FAILURE,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_COOKIES, WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, w};
@@ -29,7 +29,7 @@ fn failure(error: Error) -> FetchError {
     let is = |code: u32| error.code() == HRESULT::from_win32(code);
     if is(ERROR_WINHTTP_NAME_NOT_RESOLVED) {
         FetchError::Offline
-    } else if is(ERROR_WINHTTP_SECURE_FAILURE) {
+    } else if is(ERROR_WINHTTP_SECURE_FAILURE) || is(ERROR_WINHTTP_SECURE_CHANNEL_ERROR) {
         FetchError::Insecure(error.to_string())
     } else {
         FetchError::Unreachable(error.to_string())
@@ -76,7 +76,8 @@ fn request(url: &str, tell: &Sender<Event>) -> Result<(), FetchError> {
         let into = Some((&raw mut code).cast());
         WinHttpQueryHeaders(request.0, what, PCWSTR::null(), into, &mut len, std::ptr::null_mut()).map_err(failure)?;
         status(code)?;
-        let mut buffer = vec![0u8; 64 << 10];
+        // Small: a read returns once it is full, and on a slow line that must be well within `PATIENCE`.
+        let mut buffer = vec![0u8; 8 << 10];
         while started.elapsed().as_secs() < u64::from(LONGEST) {
             let mut read = 0;
             WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read).map_err(failure)?;

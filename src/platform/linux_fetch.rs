@@ -64,6 +64,8 @@ impl Tool {
             // More than `--max-filesize`.
             (Tool::Curl, Some(63)) => Err(FetchError::Unexpected(what())),
             (Tool::Wget, Some(4)) if said.contains("resolve") => Err(FetchError::Offline),
+            // Its answer was no TLS at all.
+            (Tool::Wget, Some(4)) if said.contains("SSL") => Err(FetchError::Insecure(what())),
             (Tool::Wget, Some(8)) if said.contains("redirections exceeded") => Err(FetchError::Unexpected(what())),
             _ => Err(FetchError::Unreachable(what())),
         }
@@ -120,7 +122,8 @@ fn run(
 ) -> Option<Result<Vec<u8>, FetchError>> {
     let mut command = Command::new(tool.name());
     command.args(tool.arguments(url, size)).env("LC_ALL", "C");
-    if let Some(proxy) = proxy {
+    // wget knows no SOCKS proxies: given one, it ends without trying.
+    if let Some(proxy) = proxy.filter(|proxy| tool == Tool::Curl || !proxy.starts_with("socks")) {
         command.env("https_proxy", proxy);
     }
     let mut child = match command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
@@ -192,6 +195,7 @@ mod tests {
         assert_eq!(wget(0, ""), Ok(()));
         assert_eq!(wget(4, "wget: unable to resolve host address 'example.org'"), Err(FetchError::Offline));
         assert!(matches!(wget(4, "failed: Connection refused."), Err(FetchError::Unreachable(_))));
+        assert!(matches!(wget(4, "Unable to establish SSL connection."), Err(FetchError::Insecure(_))));
         assert!(matches!(wget(5, ""), Err(FetchError::Insecure(_))));
         assert!(matches!(wget(8, "0 redirections exceeded."), Err(FetchError::Unexpected(_))));
         assert!(matches!(wget(8, "ERROR 404: Not Found."), Err(FetchError::Unreachable(_))));
