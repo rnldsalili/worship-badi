@@ -926,6 +926,8 @@ impl Operator {
             state.audio_playing = !audio.player.paused() && !audio.player.ended();
             state.audio_at = audio.player.position() as u64;
             state.audio_volume = Some(audio.volume.read(cx).value().start());
+            let middle = audio.position.read(cx).bounds().center();
+            state.audio_slider = Some([middle.x, middle.y].map(|at| f32::from(at).round() as u16));
         }
     }
 

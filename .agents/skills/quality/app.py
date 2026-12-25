@@ -3061,11 +3061,19 @@ def s_audio_lock(t: Run) -> None:
     import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
                    media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
     t.do('item/1', 'next', wait={'audio_playing': True})
-    middle = ('quiet/300', 'click/left/1107/708', 'quiet/600')
-    state = t.do('lock', *middle, locked=True, audio_playing=True)
-    t.check(state['audio_at'] < 20, f'the lock let the audio jump to {state["audio_at"]} s')
-    state = t.do('lock', *middle, locked=False, audio_playing=True)
-    t.check(25 <= state['audio_at'] < 40, f'the slider left the audio at {state["audio_at"]} s')
+    # The line with the time left, which comes once the length is known, moves the slider.
+    t.eventually(lambda: t.app.state()['media_times'], 'the audio has no length')
+
+    def click_middle() -> int:
+        x, y = t.do('quiet/300')['audio_slider']
+        return t.do(f'click/left/{x}/{y}', 'quiet/600', audio_playing=True)['audio_at']
+
+    t.do('lock', locked=True)
+    at = click_middle()
+    t.check(at < 20, f'the lock let the audio jump to {at} s')
+    t.do('lock', locked=False)
+    at = click_middle()
+    t.check(25 <= at < 40, f'the slider left the audio at {at} s')
 
 
 def s_item_notes(t: Run) -> None:
