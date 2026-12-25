@@ -151,38 +151,58 @@ mod tests {
     }
 
     /// Ways out, lowercase, and the only file each may be named in. Words of letters are matched whole.
-    const WAYS_OUT: [(&str, &str); 16] = [
+    const WAYS_OUT: [(&str, &str); 27] = [
         ("nsurlsession", "src/platform/macos_fetch.rs"),
         ("nsurlconnection", ""),
         ("nwconnection", ""),
         ("cfnetwork", ""),
+        ("cfstream", ""),
+        ("nsstream", ""),
+        ("contentsofurl", ""),
         ("winhttp", "src/platform/windows_fetch.rs"),
+        ("networking::", "src/platform/windows_fetch.rs"),
+        ("winsock", ""),
         ("web::http", ""),
         ("wininet", ""),
         ("urldownloadto", ""),
         ("curl", "src/platform/linux_fetch.rs"),
         ("wget", "src/platform/linux_fetch.rs"),
+        ("powershell", ""),
         ("platform::fetch", "src/download.rs"),
         ("download::get", "src/operator/download.rs"),
-        ("tcpstream::connect", ""),
+        ("super::fetch(", ""),
+        ("::connect(", ""),
+        ("::connect_timeout(", ""),
+        (".connect(", ""),
+        ("send_to(", ""),
+        ("socket(", ""),
         ("http_client", ""),
         ("reqwest", ""),
         ("ureq", ""),
     ];
 
+    /// (module, its way out, the only file that may import it).
+    const IMPORTS: [(&str, &str, &str); 2] =
+        [("platform", "fetch", "src/download.rs"), ("download", "get", "src/operator/download.rs")];
+
     /// The lines of `text`, the source file `name`, with network code that isn't allowed there.
     fn network_code(name: &str, text: &str) -> Vec<String> {
         const NETWORK: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
-        const LINES: [(&str, &str); 2] = [
+        const LINES: [(&str, &str); 4] = [
             // The single-instance socket: a Unix one, not the network.
+            ("src/platform/linux.rs", "let mut stream = UnixStream::connect(sock)?;"),
             ("src/platform/linux.rs", "stream.shutdown(std::net::Shutdown::Write)?;"),
+            // `lan_ip` sends nothing.
+            ("src/remote/mod.rs", "socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;"),
             ("src/download.rs", "Problem::NoDownloader => t!(\"This system has no program to download with. Install curl or wget and try again, or get \\"),
         ];
         let inside = name.starts_with("src/remote/");
-        let mut in_tests = false;
+        let (mut in_tests, mut above) = (false, "");
         let mut found = vec![];
-        for (ix, line) in text.lines().map(str::trim).enumerate() {
-            in_tests |= line == "#[cfg(test)]";
+        for (ix, raw) in text.lines().enumerate() {
+            let line = raw.trim();
+            in_tests = raw != "}" && (in_tests || above == "#[cfg(test)]" && line.ends_with("mod tests {"));
+            above = line;
             let lower = line.to_lowercase();
             let names = |way: &str| {
                 lower.match_indices(way).any(|(at, _)| {
@@ -190,7 +210,16 @@ mod tests {
                     way.len() > 4 || !letter(lower[..at].chars().next_back()) && !letter(lower[at + way.len()..].chars().next())
                 })
             };
-            let out = WAYS_OUT.iter().any(|(way, file)| *file != name && names(way)) && !(inside && in_tests);
+            let imports = line.starts_with("use ") || line.starts_with("pub") && line.contains(" use ");
+            let import = if imports { text.lines().skip(ix).collect::<Vec<_>>().join(" ") } else { String::new() };
+            let import = import.split(';').next().unwrap_or_default();
+            let words: Vec<&str> = import.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
+            // Under another name, or all at once, the way out itself couldn't be seen.
+            let hidden = words.contains(&"as") || import.contains('*');
+            let imported = IMPORTS.iter().any(|(module, way, file)| {
+                *file != name && words.contains(module) && (hidden || words.contains(way))
+            });
+            let out = (imported || WAYS_OUT.iter().any(|(way, file)| *file != name && names(way))) && !(inside && in_tests);
             let listens = !inside && NETWORK.iter().any(|n| line.contains(n));
             if (out || listens) && !LINES.contains(&(name, line)) {
                 found.push(format!("{name}:{}: {line}", ix + 1));
@@ -236,15 +265,36 @@ mod tests {
             ("src/remote/server.rs", "Command::new(\"curl\")"),
             ("src/backup.rs", "cx.http_client().get(url, body, true)"),
             ("src/bible.rs", "use std::net::ToSocketAddrs;"),
+            ("src/platform/macos.rs", "let data = NSData::dataWithContentsOfURL(&url);"),
+            ("src/platform/linux.rs", "let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };"),
+            ("src/platform/linux.rs", "let fetched = super::fetch(url, size, &mut |_| true)?;"),
+            ("src/platform/windows.rs", "use Win32::Networking::WinSock::{WSAStartup, connect};"),
+            ("src/platform/windows.rs", "use Networking::Sockets::StreamSocket;"),
+            ("src/platform/windows.rs", "Command::new(\"PowerShell.exe\")"),
+            ("src/remote/server.rs", "socket.send_to(&bytes, address)?;"),
+            ("src/remote/mod.rs", "socket.connect(address)?;"),
+            ("src/remote/server.rs", "let stream = TcpStream::connect_timeout(&address, PATIENCE)?;"),
+            ("src/remote/server.rs", "let stream = Async::<TcpStream>::connect(address).await?;"),
+            ("src/song.rs", "use crate::platform::{self, fetch};"),
+            ("src/song.rs", "use crate::{db::Db, download::{self, get}};"),
+            ("src/song.rs", "use crate::platform as os;"),
+            ("src/song.rs", "pub(crate) use crate::download::*;"),
         ];
         for (file, line) in planted {
             assert_eq!(network_code(file, &format!("fn x() {{\n    {line}\n}}")), [format!("{file}:2: {line}")]);
         }
+        let wrapped = "use crate::platform::{\n    self,\n    fetch,\n};";
+        assert_eq!(network_code("src/song.rs", wrapped), ["src/song.rs:1: use crate::platform::{"]);
+        // Only the tests themselves may connect, not what stands around them.
+        let around = "#[cfg(test)]\nmod test_site;\na::connect(b);\n#[cfg(test)]\nmod tests {\n    a::connect(b);\n}\na::connect(c);";
+        let found = ["src/remote/server.rs:3: a::connect(b);", "src/remote/server.rs:8: a::connect(c);"];
+        assert_eq!(network_code("src/remote/server.rs", around), found);
         let fine = [
             ("src/platform/macos_fetch.rs", "let session = NSURLSession::sharedSession();"),
             ("src/download.rs", "let fetched = platform::fetch(url, SIZE, &mut |got| {"),
             ("src/remote/server.rs", "use std::net::{TcpListener, TcpStream};"),
-            ("src/remote/server.rs", "#[cfg(test)]\nlet stream = TcpStream::connect(address)?;"),
+            ("src/song.rs", "use crate::{download::{self, Download}, platform};"),
+            ("src/operator/output_window.rs", "match send_to_running(&name, urls) {"),
             ("src/output.rs", "let curls = curly(text);"),
         ];
         for (file, text) in fine {
