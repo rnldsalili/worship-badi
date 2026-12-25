@@ -49,6 +49,8 @@ TITLES = {'operator': 'Worship Badi', 'settings': 'Settings', 'stage': 'Stage di
 WINDOW_OUTPUT = json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Full'}])
 # With one display it opens as a 960×540 window on it, with none of a capture window's extra drawing.
 DISPLAY_OUTPUT = json.dumps([{'name': TITLES['output'], 'target': {'display': None}, 'enabled': True, 'look': 'Full'}])
+# `grab` reads a window's pixels here. An output doesn't draw per video frame here either: the system shows the video.
+PIXELS = sys.platform in ('darwin', 'win32')
 
 
 class QaError(Exception):
@@ -226,6 +228,11 @@ def windows(pid: int) -> list[dict]:
         ids = run(['xdotool', 'search', '--onlyvisible', '--pid', str(pid)], ok=(0, 1)).split()  # 1: none matched
         return [{'id': i, 'title': run(['xdotool', 'getwindowname', i]).strip(), 'x': 0, 'y': 0, 'w': 0, 'h': 0} for i in ids]
     raise QaError('no way to list windows here: needs a Hyprland session with hyprctl, or xdotool (X11)')
+
+
+def hidden(pid: int, which: str, title: str | None = None) -> str | None:
+    """Why a window may not be drawn (`windows`): asked on macOS only, elsewhere a covered one is drawn too."""
+    return pick_window(windows(pid), which, title)['hidden'] if sys.platform == 'darwin' else None
 
 
 def hyprland() -> bool:
@@ -723,6 +730,8 @@ class App:
         if self.turn:
             self.turn.close()
         lines = [f'{name}: {line}' for name in ('errors.log', 'crash.log') for line in new_lines(self.dir / name, self.marks.get(name, 0))]
+        if os.name == 'nt':  # as the app quits, the window under the pointer gets a last mouse message, which GPUI logs
+            lines = [line for line in lines if not re.search('dispatching input for window .*: app was released', line)]
         return {'exit_code': self.exit_code(), 'killed': killed, 'log_lines': lines}
 
     # -- kept between CLI calls --
@@ -1162,9 +1171,9 @@ def s_video_stills(t: Run) -> None:
     t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
     if sys.platform == 'darwin':
         t.check(1 <= drawn['preview'] <= 6, f'the LIVE preview is not drawn about once a second (2 in 2 s): {drawn}')
-        live_plays(t, 'a video background in LIVE')
     else:
         t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
+    live_plays(t, 'a video background in LIVE')
 
 
 def s_editor_stills(t: Run) -> None:
@@ -1231,10 +1240,85 @@ def stills() -> set[Path]:
     return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
+def win32() -> tuple:
+    """Windows' user32 and gdi32, for this thread in real pixels, as the app draws. A handle goes in as a c_void_p."""
+    import ctypes
+
+    user, gdi = ctypes.WinDLL('user32'), ctypes.WinDLL('gdi32')
+    for function in (user.FindWindowExW, user.CreateWindowExW, user.GetDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap,
+                     gdi.SelectObject):
+        function.restype = ctypes.c_void_p
+    user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # per monitor, v2
+    return user, gdi
+
+
+def window_handle(pid: int, title: str) -> int:
+    """Windows: the app's window with that title. `windows` takes a second, for PowerShell to start."""
+    import ctypes
+
+    user, owner, found = win32()[0], ctypes.c_uint32(), None
+    while owner.value != pid:
+        found = user.FindWindowExW(None, ctypes.c_void_p(found), None, title)
+        if not found:
+            raise QaError(f'no window titled {title!r}')
+        user.GetWindowThreadProcessId(ctypes.c_void_p(found), ctypes.byref(owner))
+    return found
+
+
+def print_window(pid: int, title: str) -> list[bytes]:
+    """Windows: a window's content shrunk to 64×36, 3 bytes a pixel, rows from the top. PrintWindow with full content
+    gives what a window capture records: also a video on a swap chain, and a window under others."""
+    import ctypes
+
+    user, gdi = win32()
+    handle, box = ctypes.c_void_p, (ctypes.c_int32 * 4)()
+    window = handle(window_handle(pid, title))
+    user.GetClientRect(window, box)
+    screen = handle(user.GetDC(None))
+    dcs = [handle(gdi.CreateCompatibleDC(screen)) for _ in range(2)]
+    bitmaps = [handle(gdi.CreateCompatibleBitmap(screen, *size)) for size in ((box[2], box[3]), (64, 36))]
+    before = [handle(gdi.SelectObject(dc, bitmap)) for dc, bitmap in zip(dcs, bitmaps)]
+    drawn = user.PrintWindow(window, dcs[0], 3)  # PW_CLIENTONLY | PW_RENDERFULLCONTENT
+    gdi.SetStretchBltMode(dcs[1], 4)  # HALFTONE: the mean of the pixels that become one
+    gdi.StretchBlt(dcs[1], 0, 0, 64, 36, dcs[0], 0, 0, box[2], box[3], 0x00CC0020)  # SRCCOPY
+    for dc, bitmap in zip(dcs, before):
+        gdi.SelectObject(dc, bitmap)
+    pixels = ctypes.create_string_buffer(36 * 64 * 3)
+    header = ctypes.create_string_buffer(struct.pack('<IiiHHIIiiII', 40, 64, -36, 1, 24, 0, 0, 0, 0, 0, 0))
+    read = gdi.GetDIBits(screen, bitmaps[1], 0, 36, pixels, header, 0)
+    for dc, bitmap in zip(dcs, bitmaps):
+        gdi.DeleteDC(dc)
+        gdi.DeleteObject(bitmap)
+    user.ReleaseDC(None, screen)
+    if not drawn or read != 36:
+        raise QaError(f'{title!r} could not be read')
+    return [pixels.raw[y * 64 * 3:][:64 * 3] for y in range(36)]
+
+
+@contextlib.contextmanager
+def cover(pid: int, title: str):
+    """Windows: a window of this process over all of that one, as another app's would be."""
+    import ctypes
+
+    user, box = win32()[0], (ctypes.c_int32 * 4)()
+    user.GetWindowRect(ctypes.c_void_p(window_handle(pid, title)), box)
+    x, y, right, bottom = box
+    # WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP | WS_VISIBLE
+    over = ctypes.c_void_p(user.CreateWindowExW(0x08000088, 'STATIC', 'QA cover', 0x90000000, x, y, right - x, bottom - y,
+                                                None, None, None, None))
+    user.UpdateWindow(over)  # its first paint, which it would else wait for: this thread takes no messages
+    try:
+        yield
+    finally:
+        user.DestroyWindow(over)
+
+
 def grab(app: App, name: str, title: str | None = None, window: str = 'output') -> list[bytes]:
-    """A window (the one with that title, if given) shrunk to 64×36, as rows of pixels from the top (macOS:
-    `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its
-    height is negative)."""
+    """A window (the one with that title, if given) shrunk to 64×36, as rows of pixels from the top (Windows:
+    `print_window`; macOS: `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows
+    bottom-up unless its height is negative)."""
+    if sys.platform == 'win32':
+        return print_window(app.pid, title or TITLES[window])
     png, _ = app.shot(window, out=HOME / 'shots' / f'{name}.png', title=title)
     bmp = png.with_suffix('.bmp')
     run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
@@ -1248,8 +1332,8 @@ def grab(app: App, name: str, title: str | None = None, window: str = 'output') 
 
 def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> None:
     """The output shows the video and it moves: the top of the picture (above the slide text) isn't black, and two
-    grabs `wait` apart differ. macOS only (`sips`); elsewhere nothing is checked."""
-    if sys.platform != 'darwin':
+    grabs `wait` apart differ. Where there are no `PIXELS` nothing is checked."""
+    if not PIXELS:
         return
     first = grab(t.app, 'video-1', title)
     time.sleep(wait)
@@ -1262,8 +1346,8 @@ def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> N
 
 
 def live_plays(t: Run, what: str) -> None:
-    """LIVE's video moves in the operator window: its right third changes between two grabs. macOS only."""
-    if sys.platform != 'darwin' or pick_window(windows(t.app.pid), 'operator')['hidden']:
+    """LIVE's video moves in the operator window: its right third changes between two grabs. `PIXELS` only."""
+    if not PIXELS or hidden(t.app.pid, 'operator'):
         return
     grabs = []
     for i in range(2):
@@ -1274,11 +1358,13 @@ def live_plays(t: Run, what: str) -> None:
 
 
 def smooth(t: Run, what: str, grabs: int = 30) -> None:
-    """The output's video never stands still: back-to-back grabs (about 0.2 s apart) all differ. macOS only."""
-    if sys.platform != 'darwin':
+    """The output's video never stands still: grabs about 0.2 s apart all differ. `PIXELS` only."""
+    if not PIXELS:
         return
     last = b''.join(grab(t.app, 'smooth-0'))
     for i in range(1, grabs + 1):
+        if sys.platform == 'win32':  # a grab takes that long on macOS, here a few ms
+            time.sleep(0.2)
         now = b''.join(grab(t.app, f'smooth-{i % 2}'))
         moved = sum(abs(x - y) for x, y in zip(last, now)) / len(now)
         t.check(moved > 0.1, f'{what}, grab {i}: the same picture as the grab before (mean change {moved:.2f})')
@@ -1287,9 +1373,9 @@ def smooth(t: Run, what: str, grabs: int = 30) -> None:
 
 def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
-    output: it shows and moves (macOS: grabs of the window), and on
-    macOS it plays on a layer under the output's text (`video::video_plane`), so the output draws about once a second,
-    not per video frame (unless another app covers it: `video_covered`). Elsewhere the draws are not checked. In front."""
+    output: it shows and moves (grabs of the window), and it plays on the system's layer or swap chain under the
+    output's text (`video::video_plane`), so the output draws about once a second, not per video frame (on macOS unless
+    another app covers it: `video_covered`). On Linux neither is checked. In front."""
     app = t.start('window,songs,video', front=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
@@ -1300,9 +1386,9 @@ def s_video_background(t: Run) -> None:
         time.sleep(3.0)
         n = app.state()['output_renders'] - before
         t.check(n > 0, f'{what}: the output stopped drawing, so its player would be dropped')
-        # Covered by another app's window after all, it draws per frame on purpose (`video_covered`).
-        if sys.platform == 'darwin' and not pick_window(windows(app.pid), 'output')['hidden']:
-            t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: the video is drawn per frame, not on its layer')
+        # Covered by another app's window after all, macOS draws it per frame on purpose (`video_covered`).
+        if PIXELS and not hidden(app.pid, 'output'):
+            t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: it draws the video per frame')
 
     draws('a video background under text')
     playing(t, 'a video background under text')
@@ -1323,7 +1409,8 @@ def s_video_background(t: Run) -> None:
 def s_video_item(t: Run) -> None:
     """A video as a service item plays once on the output and in LIVE, keeps its last picture at its end, under Black and
     in an output opened then, and plays from the start again. On macOS it is on a layer (`video::video_plane`), so
-    neither draws per frame; a part of a video (its own start) is drawn per frame and plays too. In front."""
+    neither draws per frame, and on Windows the output's is on a swap chain, so only LIVE does, at about 15 a second. A
+    part of a video (its own start) plays too; macOS draws it per frame. In front."""
     app = t.start('songs,window', front=True)
     clip = app.dir / 'seed' / 'clip.mp4'
     make_clip(clip, 9)
@@ -1335,7 +1422,7 @@ def s_video_item(t: Run) -> None:
 
     def held(what: str) -> None:
         """The picture there doesn't change, and isn't black."""
-        if sys.platform != 'darwin':
+        if not PIXELS:
             return
         first = b''.join(grab(app, 'held-1')[2:])
         time.sleep(0.3)
@@ -1348,19 +1435,21 @@ def s_video_item(t: Run) -> None:
     before = app.state()
     time.sleep(3.0)
     drawn = counted(before, app.state())
-    if sys.platform == 'darwin' and not any(pick_window(windows(app.pid), w)['hidden'] for w in ('output', 'operator')):
-        t.check(1 <= drawn['output'] <= 8 and 1 <= drawn['preview'] <= 12, f'a video item is drawn per frame: {drawn}')
+    if PIXELS and not any(hidden(app.pid, w) for w in ('output', 'operator')):
+        live = range(1, 13) if sys.platform == 'darwin' else range(15, 61)
+        t.check(1 <= drawn['output'] <= 8, f'the output draws a video item per frame: {drawn} in 3 s')
+        t.check(drawn['preview'] in live, f'LIVE drew a video item {drawn["preview"]} times in 3 s, not {live}')
     playing(t, 'a video item')
     live_plays(t, 'a video item in LIVE')
     app.wait({'media_times': 'Video 0:00 left'}, 15)
-    time.sleep(0.5)
+    time.sleep(1.0)  # rounded, it says so from half a second before the end
     held('a video at its end')
     t.do('black', black=True)
     time.sleep(6.0)  # past the idle sweep (3 s, twice)
     t.do('black', black=False)
     time.sleep(0.6)
     held('a video at its end after Black')
-    last = b''.join(grab(app, 'ended')[2:]) if sys.platform == 'darwin' else b''
+    last = b''.join(grab(app, 'ended')[2:]) if PIXELS else b''
     t.do('output', wait={'outputs_open': 0})
     t.do('output', wait={'outputs_open': 1})
     time.sleep(1.5)
@@ -1444,10 +1533,10 @@ def s_gif_background(t: Run) -> None:
 
 
 def s_two_video_outputs(t: Run) -> None:
-    """Two outputs that both show, with one video background: each has a layer of its own on the one player
-    (`video::video_plane`), and both show it moving, on the next slide and after Black too. macOS only (`playing`). In
+    """Two outputs that both show, with one video background: each has a layer or swap chain of its own on the one
+    player (`video::video_plane`), and both show it moving, on the next slide and after Black too. `PIXELS` only. In
     front."""
-    if sys.platform != 'darwin':
+    if not PIXELS:
         return
     app = t.start('pair,songs,video', front=True)
     t.do('output', wait={'outputs_open': 2})
@@ -1462,9 +1551,8 @@ def s_two_video_outputs(t: Run) -> None:
         for title in titles:
             playing(t, f'{what}, {title}', title=title)
         rate = (app.state()['output_renders'] - before) / (time.monotonic() - start)
-        found = windows(app.pid)
-        if not any(pick_window(found, 'output', title)['hidden'] for title in titles):
-            t.check(rate <= 8, f'{what}: the outputs drew {rate:.0f} times a second: the video is not on their layers')
+        if not any(hidden(app.pid, 'output', title) for title in titles):
+            t.check(rate <= 8, f'{what}: the outputs drew {rate:.0f} times a second: they draw the video per frame')
 
     both('two outputs')
     t.do('next', text=VERSE[1])
@@ -1543,35 +1631,45 @@ def s_video_under_media(t: Run) -> None:
 
 
 def s_video_covered(t: Run) -> None:
-    """A capture window covered, with the rest of the app, by another app's windows (OBS in front) plays its video
-    background smoothly, as window capture records it: macOS draws it in the app there, not on a layer the window
-    server then updates only now and then (`video::video_plane`). Grabs about 0.2 s apart all differ. Checked only
-    when another app's window covers it (the app starts behind whoever works on the machine)."""
-    if sys.platform != 'darwin':
+    """A capture window covered by another app's window (OBS in front) plays its video background smoothly, as window
+    capture records it: macOS draws it in the app there, not on a layer the window server then updates only now and then
+    (`video::video_plane`). Grabs about 0.2 s apart all differ. On Windows a window of the driver covers it; on macOS it
+    is checked only when another app's window covers the whole app (which starts behind whoever works on the machine)."""
+    if not PIXELS:
         return
     app = t.start('window,songs,video', turn=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
-    if (pick_window(windows(app.pid), 'output').get('hidden') or '').startswith('covered'):
+    if sys.platform == 'win32':
+        with cover(app.pid, TITLES['output']):
+            playing(t, 'the covered output')
+            smooth(t, 'the covered output')
+    elif (hidden(app.pid, 'output') or '').startswith('covered'):
         smooth(t, 'the covered output')
 
 
 def s_video_short_loop(t: Run) -> None:
     """A half-second looping background on an output that shows (a display output, over everything) while the
-    operator, minimised, draws no LIVE preview: the output polls its player often enough to keep the two queued copies
-    coming (`video::video_plane`), so its layer never runs dry and shows black. Checked only so (minimising takes the
-    Accessibility permission for System Events)."""
-    if sys.platform != 'darwin':
+    operator, minimised, draws no LIVE preview: on macOS the output polls its player often enough to keep the two queued
+    copies coming (`video::video_plane`), so its layer never runs dry and shows black. There it is checked only when the
+    operator could be minimised, which takes the Accessibility permission for System Events."""
+    if not PIXELS:
         return
     app = t.start('display,songs,short_video')
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
-    minimise = (f'tell application "System Events" to set value of attribute "AXMinimized" of (first window whose name '
-                f'is "{TITLES["operator"]}") of (first process whose unix id is {app.pid}) to true')
-    minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
+    if sys.platform == 'win32':
+        import ctypes
+
+        win32()[0].ShowWindow(ctypes.c_void_p(window_handle(app.pid, TITLES['operator'])), 7)  # SW_SHOWMINNOACTIVE
+        minimised = True
+    else:
+        minimise = (f'tell application "System Events" to set value of attribute "AXMinimized" of (first window whose '
+                    f'name is "{TITLES["operator"]}") of (first process whose unix id is {app.pid}) to true')
+        minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
     time.sleep(1.5)
-    if minimised and not pick_window(windows(app.pid), 'output')['hidden']:
+    if minimised and not hidden(app.pid, 'output'):
         smooth(t, 'a half-second loop')
 
 
