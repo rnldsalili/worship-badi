@@ -3,6 +3,8 @@ fn main() {
     println!("cargo:rerun-if-changed=locales");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resources();
+        // The main thread's stack, as large as on macOS and Linux: a debug build overflows Windows' 1 MB as it starts.
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
     }
 }
 
