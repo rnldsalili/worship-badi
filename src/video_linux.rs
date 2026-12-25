@@ -42,6 +42,11 @@ const NO_DECODER: &str = "this system has no decoder for it";
 const INSTALL: &str =
     "install GStreamer's good, bad and libav plugins; with those, convert it to an MP4 with H.264 video and AAC audio";
 
+/// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
+pub fn goes_under(_video: bool, _window: &mut Window, _cx: &mut App) -> bool {
+    false
+}
+
 pub fn video_plane(
     path: &Path,
     take: u64,
