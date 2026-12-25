@@ -20,6 +20,7 @@ Read when: judging a change by `bench --only app` (`app.py measure`), or adding 
 | `app_idle_capture_cpu_pct`, `app_idle_capture_wakeups_per_s` | 10 s idle with a capture window open behind your windows and a song live (`keep_drawing` pumps it only while something moves) | The channel (quiet) |
 | `app_idle_display_cpu_pct`, `app_idle_display_wakeups_per_s` | 10 s idle, app in front, a display output and a song live: a projector service at rest | Stage display, timers, the server |
 | `app_idle_memory_mb` | Resident memory at the end of the capture idle window | GPU memory; shared pages are in it |
+| `app_service_memory_mb` | Memory with its graphics part (macOS: the footprint Activity Monitor shows; elsewhere resident) after five 12-megapixel photo backgrounds, 60 slides coming in with Zoom, no two at one text size, and 8 s at rest | What macOS takes back only when memory runs short |
 | `app_idle_output_draws` | Output draws in the capture idle window (a ratchet: an idle output draws nothing) | |
 | `app_capture_transition_frames`, `_ms`, `_max_gap_ms` | A Next's fade on the capture window behind your windows (median of 12): at the display's rate, as `keep_drawing` pumps it | A visible output's pacing |
 | `app_display_transition_frames` | Output draws of one fade on the visible display output (median of 12) | |

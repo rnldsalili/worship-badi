@@ -61,6 +61,7 @@ CATALOG = {
     'app_startup_ms': 0.20,
     'app_startup_wall_ms': 0.15,
     'app_idle_memory_mb': 0.05,
+    'app_service_memory_mb': 0.10,
     'app_idle_output_draws': 'ratchet',  # an idle output asks for no frames: more is a redraw loop
     'app_first_frame_ms': 0.20,
     'app_startup_3000_ms': 0.20,

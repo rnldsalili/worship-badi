@@ -40,6 +40,10 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
+| `photos` | Five themes, each with a 12-megapixel picture of one colour as its background (*Red photo*…); not in `all` |
+| `gif` | A theme *GIF* with a moving 1280×720 GIF (needs `ffmpeg`) as its background; not in `all` |
+| `zoom` | The song theme's slides come in with Zoom; not in `all` |
+| `long_service` | 15 songs of four verses, *Long 00* to *Long 14*, no two lines alike; not in `all` |
 | `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
 | `stream` | One output window, *QA Output*, with a look that draws songs in *Lower third* and passages in *Light*, in at most two lines; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |

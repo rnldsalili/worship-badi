@@ -18,6 +18,7 @@ import itertools
 import json
 import math
 import os
+import random
 import re
 import shutil
 import signal
@@ -159,18 +160,29 @@ def usage(pid: int) -> tuple[float, float, float | None]:
             raise QaError(f'process {pid} is gone') from None
         ticks, pages = int(stat[11]) + int(stat[12]), int(stat[21])
         return ticks / os.sysconf('SC_CLK_TCK'), pages * os.sysconf('SC_PAGE_SIZE') / 2**20, switches
-    # macOS: proc_pid_rusage (libproc), exact to the nanosecond where ps gives hundredths of a second.
     import ctypes
 
-    lib = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
-    info = (ctypes.c_uint64 * 20)()  # rusage_info_v2: a 16-byte uuid, then 64-bit counters
-    if lib.proc_pid_rusage(pid, 2, ctypes.byref(info)) != 0:  # RUSAGE_INFO_V2
-        raise QaError(f'process {pid} is gone')
     timebase = (ctypes.c_uint32 * 2)()  # its times are in mach ticks (on arm64 not nanoseconds): numer, denom
-    lib.mach_timebase_info(ctypes.byref(timebase))
-    # After the uuid's two words: user time, system time, idle wake-ups, interrupt wake-ups, pageins, wired, resident.
-    user, system, idle_wakeups, interrupt_wakeups, _, _, resident = info[2:9]
+    ctypes.CDLL('/usr/lib/libSystem.B.dylib').mach_timebase_info(ctypes.byref(timebase))
+    user, system, idle_wakeups, interrupt_wakeups, _, _, resident, _ = rusage(pid)
     return (user + system) * timebase[0] / timebase[1] / 1e9, resident / 2**20, idle_wakeups + interrupt_wakeups
+
+
+def rusage(pid: int) -> list[int]:
+    """macOS: proc_pid_rusage (libproc), exact to the nanosecond where ps gives hundredths of a second. User time, system
+    time, idle wake-ups, interrupt wake-ups, pageins, wired, resident and physical footprint."""
+    import ctypes
+
+    info = (ctypes.c_uint64 * 20)()  # rusage_info_v2: a 16-byte uuid, then 64-bit counters
+    if ctypes.CDLL('/usr/lib/libSystem.B.dylib').proc_pid_rusage(pid, 2, ctypes.byref(info)) != 0:  # RUSAGE_INFO_V2
+        raise QaError(f'process {pid} is gone')
+    return info[2:10]
+
+
+def footprint(pid: int) -> float:
+    """Memory in MB with the graphics memory that resident memory leaves out (macOS: what Activity Monitor shows).
+    Elsewhere resident memory."""
+    return rusage(pid)[7] / 2**20 if sys.platform == 'darwin' else usage(pid)[1]
 
 
 def windows(pid: int) -> list[dict]:
@@ -850,6 +862,57 @@ def seed_video(app: App, seconds: float = 5) -> None:
     edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
 
 
+PHOTOS = {'Red photo': (190, 40, 40), 'Green photo': (40, 150, 60), 'Blue photo': (50, 70, 190), 'Gold photo': (200, 160, 40),
+          'Violet photo': (130, 60, 170)}
+
+
+def seed_photos(app: App) -> None:
+    """A theme for each of `PHOTOS`: a 12-megapixel picture of one colour as its background."""
+    media = app.dir / 'media'
+    media.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(app.library)
+    with db:
+        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
+        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
+        for name, rgb in PHOTOS.items():
+            (media / f'{name}.png').write_bytes(png(4032, 3024, rgb))
+            look = json.loads(data) | {'background': {'Image': f'{name}.png'}}
+            db.execute('INSERT INTO themes (name, data) VALUES (?, ?)', (name, json.dumps(look)))
+    db.close()
+
+
+def seed_gif(app: App) -> None:
+    """A theme with a moving GIF behind the words: 60 frames of 1280×720, 211 MB decoded."""
+    media = app.dir / 'media'
+    media.mkdir(parents=True, exist_ok=True)
+    try:
+        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '6', str(media / 'QA.gif')],
+            timeout=60)
+    except QaError as e:
+        raise QaError(f'the test GIF needs ffmpeg: {e}') from None
+    db = sqlite3.connect(app.library)
+    with db:
+        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
+        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
+        look = json.loads(data) | {'background': {'Image': 'QA.gif'}}
+        db.execute('INSERT INTO themes (name, data) VALUES (?, ?)', ('GIF', json.dumps(look)))
+    db.close()
+
+
+def seed_long_service(app: App) -> None:
+    """15 songs of four verses, no two lines alike, so nearly every slide sets its text at a size of its own."""
+    words = ('grace holy river morning light mercy hope a the of and shepherd wonderful everlasting song sing Lord my our to in '
+             'we glory').split()
+    pick = random.Random(7)
+    folder = app.dir / 'seed' / 'long'
+    folder.mkdir(parents=True, exist_ok=True)
+    line = lambda: ' '.join(pick.choices(words, k=pick.randint(4, 11)))
+    for i in range(15):
+        verses = ('\n'.join([f'[Verse {k}]', *(line() for _ in range(pick.randint(2, 4)))]) for k in range(1, 5))
+        (folder / f'Long {i:02}.txt').write_text(f'Long {i:02}\n\n' + '\n\n'.join(verses) + '\n', encoding='utf-8')
+    app.send(f'import/{folder}', wait={'songs': app.state()['songs'] + 15})
+
+
 def seed_old_library(app: App) -> None:
     """The library as 0.2.0 left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
     with a song and a file in the media folder."""
@@ -891,6 +954,10 @@ SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
     'display': ({'outputs': DISPLAY_OUTPUT}, None),
     'video': (seed_video, None),
+    'photos': (seed_photos, None),
+    'gif': (seed_gif, None),
+    'zoom': (lambda app: edit_song_theme(app, transition_style='Zoom', transition_ms=250), None),
+    'long_service': (None, seed_long_service),
     'short_video': (lambda app: seed_video(app, 0.5), None),
     # The output is opened last, so it covers QA Second.
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
@@ -1173,6 +1240,59 @@ def s_video_background(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
     playing(t, 'the video background back after Clear background')
+
+
+def show_photos(app: App) -> None:
+    """Gives every song each photo theme in turn, and shows a slide of it."""
+    for name in PHOTOS:
+        app.send(f'song_themes/{name}', wait={'dialog': True})
+        app.send('key/enter', wait={'dialog': False})
+        app.send('song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        time.sleep(0.7)  # its decode and the fade
+
+
+def s_photo_backgrounds(t: Run) -> None:
+    """Five themes with a 12-megapixel photo behind the words: the output shows each (macOS: a grab of the window), the
+    first again after the others, and memory stays far under the five photos whole (49 MB each, twice: decoded and in
+    the output window's graphics memory)."""
+    app = t.start('window,songs,photos')
+
+    def shows(rgb: tuple[int, int, int]) -> bool:
+        row = grab(app, 'photo')[4]  # above the text
+        bgr = row[len(row) // 2 // 4 * 4:][:3]
+        return max(abs(a - b) for a, b in zip(bgr[::-1], rgb)) < 40
+
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    time.sleep(1.0)
+    before = footprint(app.pid)
+    show_photos(app)
+    for name in [list(PHOTOS)[-1], list(PHOTOS)[0]]:
+        if app.state()['output_themes'] != [name]:
+            t.do(f'song_themes/{name}', wait={'dialog': True})
+            t.do('key/enter', wait={'dialog': False})
+            t.do('song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        if sys.platform == 'darwin':
+            app._poll(lambda _: shows(PHOTOS[name]), 20, f'{name}: the output does not show {PHOTOS[name]} behind the words')
+    grew = footprint(app.pid) - before
+    t.check(grew < 250, f'five photo backgrounds took {grew:.0f} MB more')
+
+
+def s_gif_background(t: Run) -> None:
+    """A GIF behind the words shows its first frame (macOS: a grab of the window) without keeping all 60 decoded."""
+    app = t.start('window,songs,gif')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    time.sleep(1.0)
+    before = footprint(app.pid)
+    t.do('song_themes/GIF', wait={'dialog': True})
+    t.do('key/enter', wait={'dialog': False})
+    t.do('song/Amazing Grace', 'next', wait={'output_themes': ['GIF']})
+    if sys.platform == 'darwin':
+        app._poll(lambda _: max(grab(app, 'gif')[4]) > 60, 20, 'the output shows no GIF behind the words')
+    time.sleep(1.0)
+    grew = footprint(app.pid) - before
+    t.check(grew < 100, f'a GIF background took {grew:.0f} MB more')
 
 
 def s_cued_unseen(t: Run) -> None:
@@ -4397,6 +4517,30 @@ def suite_app(release: bool = True) -> dict:
             metrics[f'app_renders_search_{view}'] = [search[view], 'count']
             metrics[f'app_renders_timer_{view}_per_s'] = [round(timer[view] / TIMER_S, 1), 'per_s']
         ended(app, 'the render count launch')
+
+        # A service's memory: five photo backgrounds, then 60 slides coming in with Zoom, then at rest.
+        app = App.start(dir, seed='window,zoom,songs,photos,long_service', exe=exe)
+        app.send('output', wait={'outputs_open': 1})
+        app.send('song/Amazing Grace', 'next')
+        time.sleep(SETTLE_S)
+        marks = [footprint(app.pid)]
+        show_photos(app)
+        marks.append(footprint(app.pid))
+        app.send('song_themes/', wait={'dialog': True})
+        app.send('key/enter', wait={'dialog': False})
+        for i in range(15):
+            app.send(f'song/Long {i:02}')
+            for _ in range(4):
+                app.send('next')
+                time.sleep(0.27)
+        marks.append(footprint(app.pid))
+        app.send('quiet/9000')
+        time.sleep(8.0)
+        marks.append(footprint(app.pid))
+        app.send('')
+        notes.append(f'memory in MB: one slide, five photo themes, 60 slides with Zoom, 8 s later: {[round(m, 1) for m in marks]}')
+        metrics['app_service_memory_mb'] = [round(marks[-1], 1), 'mb']
+        ended(app, 'the long service launch')
 
         # A video background playing on the display output.
         try:
