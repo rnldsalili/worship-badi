@@ -60,10 +60,20 @@ Download the file for your system from the
 
 ### Mac
 
-1. Open `Worship-Badi-<version>-macos-universal.dmg`.
+There are two files, one for each kind of Mac. To see which Mac you have, open the Apple menu and choose
+*About This Mac*:
+
+| *About This Mac* says | Download |
+| --- | --- |
+| *Chip*, such as Apple M1 | `Worship-Badi-<version>-macos-apple-silicon.dmg` |
+| *Processor*, such as Intel Core i5 | `Worship-Badi-<version>-macos-intel.dmg` |
+
+1. Open the file you downloaded.
 2. Drag *Worship Badi* to *Applications*.
 
-It needs macOS 12 or later.
+It needs macOS 12 or later. If your Mac says it doesn't support the app, you have the file for the other
+kind of Mac. The Intel file can also run on a Mac with Apple silicon, but
+[only up to macOS 27](https://support.apple.com/en-us/102527). The app tells you if you have it there.
 
 **macOS warns the first time you open it**, because the app isn't signed with a Developer ID.
 Close the warning, go to *System Settings → Privacy & Security*, scroll down and click *Open
@@ -103,7 +113,7 @@ There are two kinds of package, each for 64-bit PCs (x86_64) and ARM computers (
   driver, GStreamer for video and audio, Poppler's tools for PDF slides, and the file dialogs.
   Remove it with `sudo apt remove worship-badi`.
 - **Other distributions** (glibc 2.35 or later): unpack
-  `Worship-Badi-<version>-linux-x86_64.tar.gz` (or `-arm64`) and run `./install.sh` in its folder.
+  `Worship-Badi-<version>-linux-x86_64.tar.xz` (or `-arm64`) and run `./install.sh` in its folder.
   It installs for you only, without root, and lists anything your system still lacks; its
   `README.txt` names the packages. Remove it with `worship-badi-uninstall`.
 
@@ -1458,12 +1468,14 @@ comes from `Cargo.toml`. Details: [docs/release.md](docs/release.md).
 #### macOS
 
 ```sh
-scripts/bundle.sh               # this Mac's architecture
-scripts/bundle.sh --universal   # Apple silicon and Intel (adds the Rust targets if missing)
+scripts/bundle.sh                 # for this Mac
+scripts/bundle.sh --arch arm64    # for Apple silicon
+scripts/bundle.sh --arch x86_64   # for Intel
 ```
 
-This writes `target/bundle/Worship Badi.app` and `target/bundle/Worship Badi <version>.dmg`,
-using only the Xcode command-line tools and rustup.
+This writes `Worship Badi.app` and `Worship-Badi-<version>-macos-apple-silicon.dmg` (or `-intel.dmg`) to
+`target/bundle/`, using only the Xcode command-line tools and rustup. Either kind of Mac can build both: the
+script adds the Rust target if it is missing.
 
 Optional environment variables:
 
@@ -1481,7 +1493,7 @@ The tag builds a per-user installer (no admin prompt). It can only be built on W
 
 #### Linux
 
-`scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this machine's architecture in
+`scripts/linux/package.sh` builds the `.deb` and the `.tar.xz` for this machine's architecture in
 `target/linux/` (needs `dpkg-dev`); the tag builds both architectures ([steps](docs/release.md#linux)).
 
 #### Icon

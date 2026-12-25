@@ -2660,6 +2660,16 @@ _version: 2
   ko: "직접 배치하는 출력 창이나 무대 화면 창에서: 화면 채우기, 또는 창으로 돌아가기"
   id: "Di jendela output atau layar panggung yang Anda tempatkan sendiri: penuhi layarnya, atau kembali ke jendela"
 
+# The Intel version on a Mac with Apple silicon (src/operator/intel_mac.rs)
+
+"This is the Intel version of Worship Badi. On this Mac, which has Apple silicon, it stops working after macOS 27. When you have time, install the file that ends in %{file} instead. Your library stays.":
+  en: "This is the Intel version of Worship Badi. On this Mac, which has Apple silicon, it stops working after macOS 27. When you have time, install the file that ends in %{file} instead. Your library stays."
+  fil: "Ito ang bersyon ng Worship Badi para sa Intel. Sa Mac na ito, na may Apple silicon, hindi na ito gagana pagkatapos ng macOS 27. Kapag may oras ka, i-install na lang ang file na nagtatapos sa %{file}. Mananatili ang iyong library."
+  es: "Esta es la versión de Worship Badi para Intel. En esta Mac, que tiene un chip de Apple, dejará de funcionar después de macOS 27. Cuando tengas tiempo, instala en su lugar el archivo que termina en %{file}. Tu biblioteca se conserva."
+  pt-BR: "Esta é a versão do Worship Badi para Intel. Neste Mac, que tem um chip da Apple, ela deixará de funcionar depois do macOS 27. Quando tiver tempo, instale no lugar dela o arquivo que termina em %{file}. Sua biblioteca continua como está."
+  ko: "Intel용 Worship Badi입니다. Apple 칩이 탑재된 이 Mac에서는 macOS 27 이후 버전부터 작동하지 않습니다. 시간이 있을 때 이름이 %{file}로 끝나는 파일을 대신 설치하세요. 라이브러리는 그대로 남습니다."
+  id: "Ini versi Worship Badi untuk Intel. Di Mac ini, yang memakai chip Apple, versi ini berhenti berfungsi setelah macOS 27. Saat Anda sempat, pasang file yang berakhiran %{file} sebagai gantinya. Pustaka Anda tetap ada."
+
 # The samples (src/operator/samples.rs)
 
 "The sample service is ready. To remove it later: Settings → Library → Samples.":

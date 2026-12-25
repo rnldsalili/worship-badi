@@ -2,7 +2,7 @@
 # Removes what install.sh put in your folders, and nothing else. No root.
 #
 #   worship-badi-uninstall      (install.sh puts this script beside the app)
-#   ./uninstall.sh              (from the unpacked .tar.gz)
+#   ./uninstall.sh              (from the unpacked .tar.xz)
 #
 # Never removed: your library, media, backups and logs in ~/.local/share/worship-badi (or $XDG_DATA_HOME's,
 # or wherever WORSHIP_BADI_DB points). Delete that folder yourself if you want them gone.

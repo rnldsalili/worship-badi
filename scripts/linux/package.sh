@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the two Linux packages for this machine's architecture in target/linux/:
 #   Worship-Badi-<version>-<amd64|arm64>.deb                 Debian, Ubuntu, Mint: apt installs what it needs
-#   Worship-Badi-<version>-linux-<x86_64|arm64>.tar.gz       any distribution: install.sh / uninstall.sh per user
+#   Worship-Badi-<version>-linux-<x86_64|arm64>.tar.xz       any distribution: install.sh / uninstall.sh per user
 #
 #   scripts/linux/package.sh             cargo build --release --locked, then both packages
 #   scripts/linux/package.sh --no-build  packages the release binary this script built before
@@ -10,7 +10,7 @@
 # target/linux/Worship-Badi-<version>-linux-<arch>.debug, which names crash.log's frames.
 # Environment (optional): CARGO_TARGET_DIR; DEB_MAINTAINER ("Name <address>"); SOURCE_DATE_EPOCH, every file's
 # time in both packages (default: the last commit's), so the same binary always gives the same packages.
-# Needs dpkg-deb and dpkg-shlibdeps (Debian's dpkg and dpkg-dev, on every GitHub Ubuntu runner), GNU tar, gzip.
+# Needs dpkg-deb and dpkg-shlibdeps (Debian's dpkg and dpkg-dev, on every GitHub Ubuntu runner), GNU tar, gzip, xz.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -30,7 +30,7 @@ esac
 step() { printf '\n==> %s\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
 
-for tool in dpkg-deb dpkg-shlibdeps tar gzip objcopy; do
+for tool in dpkg-deb dpkg-shlibdeps tar gzip xz objcopy; do
   command -v "$tool" >/dev/null || die "$tool is missing (Debian/Ubuntu: apt install dpkg-dev)"
 done
 tar --version | grep -q 'GNU tar' || die "needs GNU tar (for --sort and --owner)"
@@ -54,9 +54,9 @@ TARGET_DIR=${CARGO_TARGET_DIR:-target}
 BIN="$TARGET_DIR/release/$EXE"
 OUT=target/linux
 DEB="$OUT/Worship-Badi-$VERSION-$DEB_ARCH.deb"
-TGZ_NAME="Worship-Badi-$VERSION-linux-$TAR_ARCH"
-TGZ="$OUT/$TGZ_NAME.tar.gz"
-DEBUG="$OUT/$TGZ_NAME.debug"
+TAR_NAME="Worship-Badi-$VERSION-linux-$TAR_ARCH"
+TAR="$OUT/$TAR_NAME.tar.xz"
+DEBUG="$OUT/$TAR_NAME.debug"
 
 if $build; then
   step "Building release for $(uname -m)"
@@ -191,8 +191,8 @@ mkdir -p "$OUT"
 rm -f "$DEB"
 dpkg-deb --root-owner-group -Zxz --build "$root" "$DEB" >/dev/null
 
-step "Assembling $TGZ"
-dir="$stage/tar/$TGZ_NAME"
+step "Assembling $TAR"
+dir="$stage/tar/$TAR_NAME"
 mkdir -p "$dir"
 cp "$BIN" "$dir/$EXE"
 cp scripts/linux/install.sh scripts/linux/uninstall.sh "$dir/"
@@ -202,9 +202,10 @@ put_share "$dir/share"
 normalize "$dir"
 chmod 0755 "$dir/$EXE" "$dir/install.sh" "$dir/uninstall.sh"
 stamp "$stage/tar"
-rm -f "$TGZ"
+rm -f "$TAR"
+# One thread: with more, xz cuts the file into blocks, and the same binary could give other bytes.
 tar -C "$stage/tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-  --format=gnu -cf - "$TGZ_NAME" | gzip -9n >"$TGZ"
+  --format=gnu -cf - "$TAR_NAME" | xz -9 -T1 >"$TAR"
 
 mb() { awk -v b="$(stat -c %s "$1")" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
 cat <<EOF
@@ -212,7 +213,7 @@ cat <<EOF
 ---------------------------------------------------------------
  Worship Badi $VERSION for $(uname -m)
  .deb        $DEB ($(mb "$DEB"))
- .tar.gz     $TGZ ($(mb "$TGZ"))
+ .tar.xz     $TAR ($(mb "$TAR"))
  Binary      $(mb "$BIN"), stripped; debug file $DEBUG ($(mb "$DEBUG"))
  glibc       $(objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1) or later
  Depends     $DEPENDS

@@ -191,6 +191,26 @@ pub fn raise_file_limit() {
     }
 }
 
+/// Whether Rosetta runs this process: the Intel build on a Mac with Apple silicon.
+pub fn translated() -> bool {
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const std::ffi::c_char,
+            old: *mut std::ffi::c_void,
+            old_len: *mut usize,
+            new: *mut std::ffi::c_void,
+            new_len: usize,
+        ) -> i32;
+    }
+    let (mut value, mut len) = (0i32, size_of::<i32>());
+    // SAFETY: the name is a C string, and `old` has room for the `int` this name holds, as `len` says.
+    let found = unsafe {
+        sysctlbyname(c"sysctl.proc_translated".as_ptr(), (&raw mut value).cast(), &mut len, std::ptr::null_mut(), 0)
+    };
+    // An Intel Mac doesn't know the name.
+    found == 0 && value == 1
+}
+
 /// macOS keeps one copy of the app running and hands it `worshipbadi://` links itself (GPUI's
 /// `on_open_urls`), so this process is always the running copy.
 pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {

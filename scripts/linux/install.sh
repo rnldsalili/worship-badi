@@ -16,7 +16,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'Not installed: %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "run this as yourself, not as root or with sudo: it installs for one user."
-[ -f "$here/worship-badi" ] || die "worship-badi isn't beside this script. Unpack the whole .tar.gz and run it from there."
+[ -f "$here/worship-badi" ] || die "worship-badi isn't beside this script. Unpack the whole .tar.xz and run it from there."
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME isn't set to a folder."
 
 # XDG base directories: a relative path is invalid and ignored (XDG Base Directory Specification).
@@ -123,7 +123,7 @@ if command -v ldd >/dev/null 2>&1; then
   out=$(ldd "$bin/worship-badi" 2>&1 || true)
   case "$out" in
     *"not a dynamic executable"* | *"wrong ELF class"*)
-      lack "this app is built for another processor ($(uname -m) here)." "Download the .tar.gz for $(uname -m)." ;;
+      lack "this app is built for another processor ($(uname -m) here)." "Download the .tar.xz for $(uname -m)." ;;
   esac
   notfound=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
   [ -z "$notfound" ] || lack "libraries the app can't start without: $notfound" \

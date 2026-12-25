@@ -70,6 +70,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `video_times/<name>` opens *Start and end…* for that video in the Media tab, its first field focused: `type/0:12`, `key/tab`, `type/1:05`, `key/enter`; `media_details` has each row's words.
 - `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
 - `replace/<row>` is *Replace with…* on that row of the open service, headers counted: `type/` and `key/enter` pick.
+- `intel_notice/launch` is a launch of the Intel version on a Mac with Apple silicon, whichever build runs: its notice comes if it is time for it (state `intel_notice`). `intel_notice/ok` is its button.
 - `add_passages` is *Add to service* in the notice after sermon notes are saved.
 - `usage/<from>/<to>/<all or services>/<absolute path>` saves the song usage report of those days, without its dialog and save panel.
 - `print/<run, lyrics, song, index or guide>/<absolute path>` writes that PDF, without the Print dialog.

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Builds "Worship Badi.app", a .dmg and the debug files (Worship-Badi-<version>-<target>.dSYM) in target/bundle/.
+# Builds "Worship Badi.app", its .dmg and its debug files (Worship-Badi-<version>-<target>.dSYM) in target/bundle/,
+# for one kind of processor a run:
 #
-#   scripts/bundle.sh               host architecture
-#   scripts/bundle.sh --universal   Apple silicon + Intel in one binary
+#   scripts/bundle.sh                 this Mac's
+#   scripts/bundle.sh --arch arm64    Worship-Badi-<version>-macos-apple-silicon.dmg
+#   scripts/bundle.sh --arch x86_64   Worship-Badi-<version>-macos-intel.dmg
 #
 # Environment (all optional):
 #   BUNDLE_ID       bundle identifier (default org.worshipbadi.WorshipBadi; changing it later
@@ -24,11 +26,17 @@ BUNDLE_ID=${BUNDLE_ID:-org.worshipbadi.WorshipBadi}
 MIN_MACOS=12.0
 export MACOSX_DEPLOYMENT_TARGET=$MIN_MACOS
 
-universal=false
-case "${1:-}" in
-  "") ;;
-  --universal) universal=true ;;
-  *) echo "usage: $0 [--universal]" >&2; exit 2 ;;
+HOST=$(rustc -vV | sed -n 's/^host: //p')
+case "$*" in
+  "") TARGET=$HOST ;;
+  "--arch arm64") TARGET=aarch64-apple-darwin ;;
+  "--arch x86_64") TARGET=x86_64-apple-darwin ;;
+  *) echo "usage: $0 [--arch arm64|x86_64]" >&2; exit 2 ;;
+esac
+# src/operator/intel_mac.rs names the Apple silicon file to the operator.
+case $TARGET in
+  aarch64-*) FOR_MAC=macos-apple-silicon ;;
+  *) FOR_MAC=macos-intel ;;
 esac
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -40,43 +48,23 @@ HOLDER=$(sed -n 's/^Copyright (c) //p' LICENSE | head -n1)
 
 OUT=target/bundle
 APP="$OUT/$NAME.app"
-DMG="$OUT/$NAME $VERSION.dmg"
+DMG="$OUT/Worship-Badi-$VERSION-$FOR_MAC.dmg"
 
-if $universal; then
-  targets=(aarch64-apple-darwin x86_64-apple-darwin)
-  installed=$(rustup target list --installed)
-  for t in "${targets[@]}"; do
-    if ! grep -qx "$t" <<<"$installed"; then
-      step "Adding Rust target $t to the pinned toolchain (rustup target add)"
-      rustup target add "$t"
-    fi
-  done
-  bins=()
-  for t in "${targets[@]}"; do
-    step "Building release for $t"
-    cargo build --release --target "$t"
-    bins+=("target/$t/release/$EXE")
-  done
-  BIN="$OUT/$EXE.universal"
-  mkdir -p "$OUT"
-  lipo -create -output "$BIN" "${bins[@]}"
-else
-  step "Building release for $(uname -m)"
+step "Building release for $TARGET"
+if [[ $TARGET == "$HOST" ]]; then
+  # Not with --target: this way `cargo build --release` and this script share one build.
   cargo build --release
   BIN="target/release/$EXE"
-  bins=("$BIN")
+else
+  rustup target add "$TARGET"
+  cargo build --release --target "$TARGET"
+  BIN="target/$TARGET/release/$EXE"
 fi
 # The binary has no symbol names; crash.log's frames are named from these.
 mkdir -p "$OUT"
-dsyms=()
-for bin in "${bins[@]}"; do
-  t=$(basename "$(dirname "$(dirname "$bin")")")
-  [[ $t == *-apple-darwin ]] || t=$(rustc -vV | sed -n 's/^host: //p')
-  dsym="$OUT/Worship-Badi-$VERSION-$t.dSYM"
-  rm -rf "$dsym"
-  cp -RL "$bin.dSYM" "$dsym"
-  dsyms+=("$dsym")
-done
+DSYM="$OUT/Worship-Badi-$VERSION-$TARGET.dSYM"
+rm -rf "$DSYM"
+cp -RL "$BIN.dSYM" "$DSYM"
 
 step "Assembling $APP"
 rm -rf "$APP"
@@ -165,7 +153,7 @@ trap 'rm -rf "$stage"' EXIT
 cp -R "$APP" "$stage/"
 ln -s /Applications "$stage/Applications"
 rm -f "$DMG"
-hdiutil create -quiet -volname "$NAME" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$DMG"
+hdiutil create -quiet -volname "$NAME" -srcfolder "$stage" -fs HFS+ -format ULMO -ov "$DMG"
 if [[ -n ${SIGN_IDENTITY:-} ]]; then
   codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 fi
@@ -195,8 +183,8 @@ cat <<EOF
  $NAME $VERSION ($BUILD_NUMBER)
  App           $APP
  Disk image    $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))
- Debug files   ${dsyms[*]}
- Architectures $(lipo -archs "$APP/Contents/MacOS/$EXE")
+ Debug files   $DSYM
+ Architecture  $(lipo -archs "$APP/Contents/MacOS/$EXE")
  Bundle id     $BUNDLE_ID
  Min macOS     $MIN_MACOS
  Signed        $signed_as

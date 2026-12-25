@@ -2,8 +2,8 @@
 name: release
 description: >
   Cut a new Worship Badi release: pick the version, bump it, pass the gates, tag and push, wait for
-  the Release workflow, then publish a GitHub release with the Mac dmg, the Windows installer, the Linux
-  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums, and keep a release/X.Y.Z branch for hotfixes. Use when the user asks
+  the Release workflow, then publish a GitHub release with the two Mac dmgs (Apple silicon, Intel), the Windows installer, the Linux
+  .deb and .tar.xz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums, and keep a release/X.Y.Z branch for hotfixes. Use when the user asks
   to release, ship, cut, publish or tag a new version, to hotfix a released one, or to finish a release whose
   build already ran.
 ---
@@ -51,18 +51,19 @@ The tag starts [release.yml](../../../.github/workflows/release.yml), which fail
 
 ## 7. Collect the files
 
-Download into a new, empty scratch directory: `gh run download <id> -D <dir>`. Rename the files to the published names:
+Download into a new, empty scratch directory: `gh run download <id> -D <dir>`. The files are published under the names they have:
 
-| Artifact | File it holds | Published as |
-|---|---|---|
-| `worship-badi-macos-universal` | `Worship Badi X.Y.Z.dmg` | `Worship-Badi-X.Y.Z-macos-universal.dmg` |
-| `worship-badi-X.Y.Z-windows-x64` | `Worship-Badi-X.Y.Z-x64-setup.exe` | (same) |
-| `worship-badi-X.Y.Z-linux-x86_64` | `Worship-Badi-X.Y.Z-amd64.deb`, `Worship-Badi-X.Y.Z-linux-x86_64.tar.gz` | (same) |
-| `worship-badi-X.Y.Z-linux-arm64` | `Worship-Badi-X.Y.Z-arm64.deb`, `Worship-Badi-X.Y.Z-linux-arm64.tar.gz` | (same) |
+| Artifact | Files it holds |
+|---|---|
+| `worship-badi-macos-apple-silicon` | `Worship-Badi-X.Y.Z-macos-apple-silicon.dmg` |
+| `worship-badi-macos-intel` | `Worship-Badi-X.Y.Z-macos-intel.dmg` |
+| `worship-badi-X.Y.Z-windows-x64` | `Worship-Badi-X.Y.Z-x64-setup.exe` |
+| `worship-badi-X.Y.Z-linux-x86_64` | `Worship-Badi-X.Y.Z-amd64.deb`, `Worship-Badi-X.Y.Z-linux-x86_64.tar.xz` |
+| `worship-badi-X.Y.Z-linux-arm64` | `Worship-Badi-X.Y.Z-arm64.deb`, `Worship-Badi-X.Y.Z-linux-arm64.tar.xz` |
 
-Six files. Checksums: `shasum -a 256` on those six (Linux: `sha256sum`), one line per file.
+Seven files. Checksums: `shasum -a 256` on those seven (Linux: `sha256sum`), one line per file.
 
-The four `…-debug` artifacts hold the debug files that name a user's `crash.log` frames (two `.dSYM` folders, `worship_badi.pdb`, two `.debug` files; [crash logs](../../../docs/release.md#crash-logs)). Workflow artifacts expire after 90 days, so zip their contents into `Worship-Badi-X.Y.Z-debug-files.zip` (`zip -r`, keeping the `.dSYM` folders whole) and publish it as the seventh asset, outside the checksums.
+The five `…-debug` artifacts hold the debug files that name a user's `crash.log` frames (two `.dSYM` folders, `worship_badi.pdb`, two `.debug` files; [crash logs](../../../docs/release.md#crash-logs)). Workflow artifacts expire after 90 days, so zip their contents into `Worship-Badi-X.Y.Z-debug-files.zip` (`zip -r`, keeping the `.dSYM` folders whole) and publish it as the eighth asset, outside the checksums.
 
 ## 8. Write the notes
 
@@ -70,7 +71,7 @@ Start from the last release (`gh release view <last tag> --json body -q .body`) 
 
 1. One sentence on what this version means for a worship team.
 2. `## What's changed`, grouped under bold headings (**Faster**, **Smoother output**, **New**, **Fixed**…), one plain-language bullet per change people will notice. Merge related commits; leave out refactors, docs, tests and site changes. Mark platform-only changes (`Windows:`).
-3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing or minimum systems changed. The first release with Linux files adds a Linux part (from the README's *Install*): the `.deb` for Debian 12+, Ubuntu 22.04+ and Mint 21+ (`sudo apt install ./Worship-Badi-X.Y.Z-amd64.deb`, or open it), the `.tar.gz` for other distributions (`./install.sh`, no root), x86_64 or arm64.
+3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing, minimum systems or the files changed. The first release with two Mac files or a `.tar.xz` rewrites those parts from the README's *Install*: how to tell the two kinds of Mac apart (Apple menu → *About This Mac*: *Chip* is Apple silicon, *Processor* is Intel), that either file replaces the universal app and keeps the library, and the `.tar.xz` in place of the `.tar.gz`.
 4. `## Checksums (SHA-256)`: the `shasum` output in a code block.
 
 A release whose `SCHEMA_VERSION` (in `src/db.rs`) is higher than the last release's adds one bullet: after updating, an older version refuses the library, and going back takes the copy made before the update (the README's *Go back to an earlier version*); 0.1.0–0.1.2 must never be reinstalled, as they open it anyway.
@@ -81,13 +82,14 @@ Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing 
 
 ```bash
 gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file <notes.md> \
-  <dir>/Worship-Badi-X.Y.Z-macos-universal.dmg <dir>/Worship-Badi-X.Y.Z-x64-setup.exe \
+  <dir>/Worship-Badi-X.Y.Z-macos-apple-silicon.dmg <dir>/Worship-Badi-X.Y.Z-macos-intel.dmg \
+  <dir>/Worship-Badi-X.Y.Z-x64-setup.exe \
   <dir>/Worship-Badi-X.Y.Z-amd64.deb <dir>/Worship-Badi-X.Y.Z-arm64.deb \
-  <dir>/Worship-Badi-X.Y.Z-linux-x86_64.tar.gz <dir>/Worship-Badi-X.Y.Z-linux-arm64.tar.gz \
+  <dir>/Worship-Badi-X.Y.Z-linux-x86_64.tar.xz <dir>/Worship-Badi-X.Y.Z-linux-arm64.tar.xz \
   <dir>/Worship-Badi-X.Y.Z-debug-files.zip
 ```
 
-Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all seven assets, and give the user its URL.
+Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all eight assets, and give the user its URL.
 
 Then keep the released commit as a branch, so a [hotfix](#hotfix) can start from it:
 
