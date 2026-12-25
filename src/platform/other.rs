@@ -129,11 +129,11 @@ impl DisplayAwake {
     }
 }
 
-pub fn keep_drawing<T: 'static>(
+pub fn keep_drawing<V: 'static>(
     _window: &Window,
     _cx: &mut App,
-    _source: &Entity<T>,
-    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+    _view: &Entity<V>,
+    _moving: impl Fn(&V, &App) -> bool + 'static,
 ) {
 }
 

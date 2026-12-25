@@ -1812,9 +1812,9 @@ impl Operator {
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
         let (next, _) = next.unwrap_or_else(|| self.nothing_next());
-        // What Go shows next (a cue, a loaded item's first slide, the next item's): its picture is
-        // decoded for the outputs now, so it goes up sharp in the first frame.
-        crate::media::warm(next.media.as_deref(), cx);
+        // What Go shows next (a cue, a loaded item's first slide, the next item's): its pictures are
+        // decoded for the outputs now, so they go up sharp in the first frame.
+        crate::media::warm(next.media.as_deref(), output::picture_behind(&next), cx);
         self.wait_for_transition(&live, cx);
         let settled = self.coming_in.is_none();
         if settled {

@@ -459,11 +459,11 @@ fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
 
 /// Nothing to do: GPUI's Windows backend reports a covered window as visible (no occlusion event) and keeps
 /// presenting its frames, as PrintWindow (PW_RENDERFULLCONTENT, what window capture reads) showed.
-pub fn keep_drawing<T: 'static>(
+pub fn keep_drawing<V: 'static>(
     _window: &Window,
     _cx: &mut App,
-    _source: &Entity<T>,
-    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+    _view: &Entity<V>,
+    _moving: impl Fn(&V, &App) -> bool + 'static,
 ) {
 }
 

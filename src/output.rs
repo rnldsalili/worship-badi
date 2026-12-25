@@ -53,6 +53,7 @@ pub struct OutputView {
     /// None = there was none. Set only when the media changes, so the same picture or video never dips.
     prev_media: Option<(Option<Arc<Shown>>, Instant)>,
     media_changed: Instant,
+    bg_changed: Instant,
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
     black_fade: Option<(f32, Instant)>,
     /// No background at all, not even black: a Transparent look's clear window.
@@ -156,11 +157,14 @@ impl OutputView {
             let (text, background) = fades(&this.shown, &new);
             if background {
                 this.prev_bg = Some((backdrop(&this.shown), now));
+                this.bg_changed = now;
             }
             if new.media != this.shown.media {
                 this.prev_media = Some((this.shown.media.clone(), now));
                 this.media_changed = now;
-                media::on_air(cx.entity_id(), new.media.clone(), cx);
+            }
+            if new.media != this.shown.media || picture_behind(&new) != picture_behind(&this.shown) {
+                media::on_air(cx.entity_id(), new.media.clone(), picture_behind(&new), cx);
             }
             if new.layers.message != this.shown.layers.message {
                 this.prev_message = Some((this.shown.layers.message.clone(), now));
@@ -192,7 +196,7 @@ impl OutputView {
         .detach();
         let (shown, feed) = (live.read(cx).clone(), live.entity_id());
         let view = cx.entity_id();
-        media::on_air(view, shown.media.clone(), cx);
+        media::on_air(view, shown.media.clone(), picture_behind(&shown), cx);
         cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
@@ -205,6 +209,7 @@ impl OutputView {
             prev_bg: None,
             prev_media: None,
             media_changed: Instant::now(),
+            bg_changed: Instant::now(),
             prev_message: None,
             black_fade: None,
             clear,
@@ -216,6 +221,21 @@ impl OutputView {
 
     pub fn placed_by_hand(self, by_hand: ByHand) -> Self {
         Self { by_hand: Some(by_hand), ..self }
+    }
+
+    /// `draw` drops each when it is done.
+    fn changing(&self) -> bool {
+        let moving = self.arriving.is_some() || !self.leaving.is_empty();
+        let fading = self.prev_bg.is_some() || self.prev_media.is_some() || self.prev_message.is_some();
+        moving || fading || self.black_fade.is_some()
+    }
+
+    /// Whether its next frame differs from its last with nothing new to show. A covered capture window is drawn only
+    /// while this holds, `video::frames_wanted` asks, or the view is notified (`platform::keep_drawing`): anything else
+    /// that moves would stream frozen.
+    pub fn moving(&self, reduce_motion: bool) -> bool {
+        let ticker = self.shown.layers.message.as_ref().is_some_and(|m| m.style.ticker);
+        self.changing() || (ticker && !self.shown.black && !reduce_motion)
     }
 
     fn arrival(&self, reduce_motion: bool) -> Moment {
@@ -280,6 +300,9 @@ const RISE: f32 = 0.03;
 const ZOOM: f32 = 0.92;
 const ZOOM_OUT: f32 = 1.04;
 const ZOOM_STEPS: f32 = 200.0;
+/// Every size text is drawn at is a power of this. GPUI keeps the glyphs of every size drawn until the window's scale
+/// changes, so sizes of their own for each slide, and for each step of its zoom, would add more all service long.
+const SIZE_STEP: f32 = 1.005;
 /// The old text is gone by this share of the length, so it and the new are never both strongly visible.
 const LEAVE: f32 = 0.25;
 
@@ -300,9 +323,6 @@ struct Moment {
 struct Pose {
     opacity: f32,
     rise: f32,
-/// Every size text is drawn at is a power of this. GPUI keeps the glyphs of every size drawn until the window's scale
-/// changes, so sizes of their own for each slide, and for each step of its zoom, would add more all service long.
-const SIZE_STEP: f32 = 1.005;
     scale: f32,
 }
 
@@ -430,6 +450,14 @@ fn videos(live: &Live) -> impl Iterator<Item = (&std::path::Path, u64, bool)> {
     background_video(live).into_iter().chain(live.media.as_deref().and_then(Shown::video))
 }
 
+/// The theme's picture, where it has one and it shows.
+pub fn picture_behind(live: &Live) -> Option<&std::path::Path> {
+    match &live.theme.background {
+        Background::Image(path) if !live.layers.hide_background => Some(path),
+        _ => None,
+    }
+}
+
 fn background_video(live: &Live) -> Option<(&std::path::Path, u64, bool)> {
     match &live.theme.background {
         Background::Video(path) if !live.layers.hide_background => Some((path.as_path(), 0, true)),
@@ -514,14 +542,22 @@ impl OutputView {
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let size = window.viewport_size();
         let fade = transition(&self.shown.theme);
-        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
         let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
         let black_level = self.black_level();
+        let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
+        media::output_drawn(cx.entity_id(), px, cx);
+        // As for a new picture below. Under media it isn't drawn, so it asks for no decode.
+        if let Some((_, start)) = &mut self.prev_bg
+            && self.bg_changed.elapsed() < PICTURE_WAIT
+            && self.shown.media.is_none()
+            && picture_behind(&self.shown).is_some_and(|path| !media::ready_file(path, px, true, cx))
+        {
+            *start = Instant::now();
+        }
+        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
         if bg_t >= 1.0 {
             self.prev_bg = None;
         }
-        let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
-        media::output_drawn(cx.entity_id(), px, cx);
         // A new picture not decoded sharp for this output yet (a slide that wasn't cued): the old media
         // stays fully up until it is, rather than fading to black or a soft copy. Drawn unseen meanwhile,
         // it asks for its decode.
@@ -557,9 +593,7 @@ impl OutputView {
             keep_videos(&self.shown, window, cx);
             return root.child(layer(div().bg(black())));
         }
-        let moving = self.arriving.is_some() || !self.leaving.is_empty();
-        let fading = self.prev_bg.is_some() || self.prev_media.is_some() || self.prev_message.is_some();
-        let animating = moving || fading || self.black_fade.is_some();
+        let animating = self.changing();
         if animating {
             window.request_animation_frame();
         }
@@ -882,7 +916,7 @@ pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx:
     let base = div().size_full().relative().overflow_hidden();
     let media = match &theme.background {
         Background::Color(color) => return base.bg(Hsla::from(rgb(*color))),
-        Background::Image(path) => media::picture(path.clone(), ObjectFit::Cover).into_any_element(),
+        Background::Image(path) => media::picture_file(path.clone(), ObjectFit::Cover),
         Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, window, cx),
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
         Background::Video(path) if motion == Motion::Plane => crate::video::video_plane(path, window, cx),
@@ -1670,25 +1704,58 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rapid_stepping_never_piles_up() {
+    fn at_rest(shown: Live) -> OutputView {
         use std::time::Instant;
-        let theme = Arc::new(Theme { transition_style: TransitionStyle::Slide, ..Theme::default() });
-        let slide = |text: &str| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
-        let mut view = OutputView {
-            shown: slide("one"),
-            arriving: Some((Instant::now() - Duration::from_millis(250), [0.0; 2])),
+        OutputView {
+            shown,
+            arriving: None,
             leaving: vec![],
             prev_bg: None,
             prev_media: None,
             media_changed: Instant::now(),
+            bg_changed: Instant::now(),
             prev_message: None,
             black_fade: None,
             clear: false,
             by_hand: None,
             parts: None,
             feed: gpui_kit::EntityId::from(0),
-        };
+        }
+    }
+
+    #[test]
+    fn a_covered_capture_window_is_drawn_through_every_change_and_while_a_ticker_scrolls() {
+        use crate::layers::{Message, MessageStyle};
+        use std::time::Instant;
+        let changes: [fn(&mut OutputView); 6] = [
+            |view| view.arriving = Some((Instant::now(), [0.0; 2])),
+            |view| view.hand_over(&Live::default(), Instant::now(), false),
+            |view| view.prev_bg = Some((None, Instant::now())),
+            |view| view.prev_media = Some((None, Instant::now())),
+            |view| view.prev_message = Some((None, Instant::now())),
+            |view| view.black_fade = Some((1.0, Instant::now())),
+        ];
+        for (n, change) in changes.into_iter().enumerate() {
+            let mut view = at_rest(Live::default());
+            assert!(!view.moving(false));
+            change(&mut view);
+            assert!(view.moving(false) && view.moving(true), "change {n}");
+        }
+        let style = MessageStyle { ticker: true, ..MessageStyle::default() };
+        let mut ticker = at_rest(Live::default());
+        ticker.shown.layers.message = Some(Arc::new(Message { text: "Welcome".into(), style, since: Instant::now() }));
+        assert!(ticker.moving(false) && !ticker.moving(true));
+        ticker.shown.black = true;
+        assert!(!ticker.moving(false));
+    }
+
+    #[test]
+    fn rapid_stepping_never_piles_up() {
+        use std::time::Instant;
+        let theme = Arc::new(Theme { transition_style: TransitionStyle::Slide, ..Theme::default() });
+        let slide = |text: &str| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
+        let mut view = at_rest(slide("one"));
+        view.arriving = Some((Instant::now() - Duration::from_millis(250), [0.0; 2]));
         let at = view.arrival(false);
         view.hand_over(&slide("two"), Instant::now(), false);
         view.shown = slide("two");
@@ -1944,6 +2011,32 @@ mod tests {
     }
 
     #[test]
+    fn slides_share_their_text_sizes() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let words = "Twas grace that taught my heart to fear and grace my fears relieved how precious did that grace appear";
+        let (mut fitted, mut drawn) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for (len, lines) in (8..words.len()).flat_map(|len| (1..=8).map(move |lines| (len, lines))) {
+            let live = Live { text: vec![&words[..len]; lines].join("\n").into(), ..Live::default() };
+            let size = super::fit_text(&live, (1920.0, 1080.0), width).size;
+            assert_eq!(on_grid(size, f32::floor), size);
+            fitted.insert(size.to_bits());
+            drawn.extend((184..=208).map(|step| on_grid(size * step as f32 / super::ZOOM_STEPS, f32::round).to_bits()));
+        }
+        assert!(fitted.len() > 40, "{} sizes: too few to show anything", fitted.len());
+        // Without the grid they would be up to 25 times the sizes that fit.
+        assert!(drawn.len() < fitted.len() * 4, "{} sizes fit, {} are drawn", fitted.len(), drawn.len());
+    }
+
+    #[test]
+    fn a_text_size_never_grows_onto_the_grid() {
+        for size in (1..4000).map(|n| n as f32 * 0.05) {
+            let floored = on_grid(size, f32::floor);
+            assert!(floored <= size * 1.0001 && floored > size / 1.0051, "{size} to {floored}");
+        }
+        assert_eq!(on_grid(0.0, f32::floor), 0.0);
+    }
+
+    #[test]
     fn a_limited_slide_never_takes_more_rows() {
         let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
         let words = "Hallelujah unto everlasting lovingkindness abounding righteousness and peace unto all generations";
@@ -2010,32 +2103,6 @@ mod tests {
         let long = "Death could not hold You, the veil tore before You\nYou silenced the boast";
         let group: Arc<[gpui_kit::SharedString]> = ["What a beautiful Name it is".into(), long.into(), "Jesus".into()].into();
         let sizes = |one_size| {
-    #[test]
-    fn slides_share_their_text_sizes() {
-        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
-        let words = "Twas grace that taught my heart to fear and grace my fears relieved how precious did that grace appear";
-        let (mut fitted, mut drawn) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-        for (len, lines) in (8..words.len()).flat_map(|len| (1..=8).map(move |lines| (len, lines))) {
-            let live = Live { text: vec![&words[..len]; lines].join("\n").into(), ..Live::default() };
-            let size = super::fit_text(&live, (1920.0, 1080.0), width).size;
-            assert_eq!(on_grid(size, f32::floor), size);
-            fitted.insert(size.to_bits());
-            drawn.extend((184..=208).map(|step| on_grid(size * step as f32 / super::ZOOM_STEPS, f32::round).to_bits()));
-        }
-        assert!(fitted.len() > 40, "{} sizes: too few to show anything", fitted.len());
-        // Without the grid they would be up to 25 times the sizes that fit.
-        assert!(drawn.len() < fitted.len() * 4, "{} sizes fit, {} are drawn", fitted.len(), drawn.len());
-    }
-
-    #[test]
-    fn a_text_size_never_grows_onto_the_grid() {
-        for size in (1..4000).map(|n| n as f32 * 0.05) {
-            let floored = on_grid(size, f32::floor);
-            assert!(floored <= size * 1.0001 && floored > size / 1.0051, "{size} to {floored}");
-        }
-        assert_eq!(on_grid(0.0, f32::floor), 0.0);
-    }
-
             let theme = Arc::new(Theme { one_size, max_text_size: 18.0, ..Theme::default() });
             let slide = |text: &gpui_kit::SharedString| Live { text: text.clone(), group: group.clone(), theme: theme.clone(), ..Live::default() };
             group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width).size).collect::<Vec<_>>()

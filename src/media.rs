@@ -161,9 +161,8 @@ const PICTURE_BOX_RATIO: f32 = 1000.;
 
 pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     let fit = || if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
-    let picture = |path: PathBuf| picture_file(path, fit());
     let content = match &shown.source {
-        Source::Image(path) => Some(picture(path.clone())),
+        Source::Image(path) => Some(picture_file(path.clone(), fit())),
         Source::Page(pdf, page) => {
             let thumb = f32::from(size.width) <= THUMB.0;
             // The next page decoded now at this size, so a key press shows it at once.
@@ -171,7 +170,7 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
                 let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
                 picture_at(&next, px, shown.fill, None, false, cx);
             }
-            page_image(pdf, *page, thumb, window, cx).map(picture)
+            page_image(pdf, *page, thumb, window, cx).map(|path| picture_file(path, fit()))
         }
         Source::Video(_) => {
             shown.video().map(|(path, take, repeat)| match motion.still(take) {
@@ -198,10 +197,16 @@ struct Pictures {
     bytes: usize,
     /// Counts draws, to find the copy drawn longest ago.
     clock: u64,
-    on_air: HashMap<EntityId, Arc<Shown>>,
+    on_air: HashMap<EntityId, OnAir>,
     /// Device pixels, as last drawn.
     outputs: HashMap<EntityId, (f32, f32)>,
-    cued: Option<PathBuf>,
+    cued: Vec<PathBuf>,
+}
+
+/// What an output shows: its media and its theme's picture.
+struct OnAir {
+    media: Option<Arc<Shown>>,
+    behind: Option<PathBuf>,
 }
 
 impl Global for Pictures {}
@@ -235,11 +240,8 @@ fn stepped(need: u32, own: u32) -> u32 {
 }
 
 /// Decoded at the size its box needs, in a bounded cache, never through `img`, which keeps every file decoded whole for
-/// the session (a 12-megapixel photo is 49 MB). A GIF goes through `img`, which plays it.
+/// the session (a 12-megapixel photo is 49 MB, a GIF that much for every few frames, though only the first shows).
 pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
-    if is_gif(&path) {
-        return picture(path, fit).into_any_element();
-    }
     let cover = matches!(fit, ObjectFit::Cover);
     canvas(
         move |bounds, window, cx| {
@@ -363,14 +365,11 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
     .detach();
 }
 
-/// What output `view` shows now (None: nothing). Its picture's copies are never dropped: a still
+/// What output `view` shows now, `behind` its theme's picture. Their copies are never dropped: a still
 /// output doesn't draw again, so they would look unused.
-pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
-    let on_air = &mut cx.default_global::<Pictures>().on_air;
-    match media {
-        Some(media) => on_air.insert(view, media),
-        None => on_air.remove(&view),
-    };
+pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, behind: Option<&Path>, cx: &mut App) {
+    let shown = OnAir { media, behind: behind.map(Path::to_path_buf) };
+    cx.default_global::<Pictures>().on_air.insert(view, shown);
 }
 
 pub fn output_drawn(view: EntityId, px: (f32, f32), cx: &mut App) {
@@ -383,30 +382,34 @@ pub fn output_closed(view: EntityId, cx: &mut App) {
     pictures.outputs.remove(&view);
 }
 
-/// Decoded now at the largest output's size, not waiting for a turn, and kept while cued, so Go draws it sharp in its
-/// first frame.
-pub fn warm(shown: Option<&Shown>, cx: &mut App) {
-    let path = shown.and_then(|shown| picture_path(shown, cx));
+/// Decoded now at the largest output's size, not waiting for a turn, and kept while cued, so Go draws them sharp in
+/// its first frame. `behind`: the theme's picture.
+pub fn warm(shown: Option<&Shown>, behind: Option<&Path>, cx: &mut App) {
+    let media = shown.and_then(|shown| Some((picture_path(shown, cx)?, shown.fill)));
+    let behind = behind.map(|path| (path.to_path_buf(), true));
+    let cued = [media, behind].into_iter().flatten();
     let pictures = cx.default_global::<Pictures>();
-    if pictures.cued != path {
-        pictures.cued.clone_from(&path);
-    }
+    pictures.cued = cued.clone().map(|(path, _)| path).collect();
     let largest = pictures.outputs.values().copied().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
-    if let (Some(path), Some(px), Some(shown)) = (path, largest, shown) {
-        picture_at(&path, px, shown.fill, None, false, cx);
+    let Some(px) = largest else { return };
+    for (path, cover) in cued {
+        picture_at(&path, px, cover, None, false, cx);
     }
 }
 
 /// One that can't be decoded is ready: it never will be.
 pub fn ready(shown: &Shown, px: (f32, f32), cx: &App) -> bool {
-    let Some(path) = picture_path(shown, cx) else { return true };
-    let picture = cx.try_global::<Pictures>().and_then(|pictures| pictures.files.get(&path));
-    picture.is_some_and(|picture| picture.ready(px, shown.fill))
+    picture_path(shown, cx).is_none_or(|path| ready_file(&path, px, shown.fill, cx))
+}
+
+pub fn ready_file(path: &Path, px: (f32, f32), cover: bool, cx: &App) -> bool {
+    let picture = cx.try_global::<Pictures>().and_then(|pictures| pictures.files.get(path));
+    picture.is_some_and(|picture| picture.ready(px, cover))
 }
 
 fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
     match &shown.source {
-        Source::Image(path) if !is_gif(path) => Some(path.clone()),
+        Source::Image(path) => Some(path.clone()),
         Source::Page(pdf, page) => {
             let pdf = cx.try_global::<Pages>()?.0.get(pdf)?;
             pdf.dir.as_ref().filter(|_| (1..=pdf.done).contains(page)).map(|dir| page_file(dir, *page, false))
@@ -415,15 +418,12 @@ fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
     }
 }
 
-fn is_gif(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
-}
-
 /// Spares what the outputs show and what is cued. The copy just decoded is the newest, so it stays.
 fn evict_pictures(cx: &mut App) {
     let pictures = cx.global::<Pictures>();
-    let on_air = pictures.on_air.values().filter_map(|shown| picture_path(shown, cx));
-    let kept: HashSet<PathBuf> = on_air.chain(pictures.cued.clone()).collect();
+    let media = pictures.on_air.values().filter_map(|shown| picture_path(shown.media.as_ref()?, cx));
+    let behind = pictures.on_air.values().filter_map(|shown| shown.behind.clone());
+    let kept: HashSet<PathBuf> = media.chain(behind).chain(pictures.cued.iter().cloned()).collect();
     for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);
     }

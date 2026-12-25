@@ -198,16 +198,6 @@ fn display_awake() -> Rc<crate::platform::DisplayAwake> {
     })
 }
 
-/// Whether an output showing `live` may still be moving `since` it last changed: during the longest fade a change
-/// starts (the theme's transition, or the 400 ms of Black and messages) and a little after, so its last frame is drawn
-/// too; and while a ticker scrolls. A covered capture window is drawn only while this holds (`platform::keep_drawing`)
-/// or `video::frames_wanted` asks: anything else that moves without a `Live` change would stream frozen.
-fn moving(live: &Live, since: Duration, reduce_motion: bool) -> bool {
-    let fade = crate::output::transition(&live.theme).max(Duration::from_millis(400)) + Duration::from_millis(250);
-    let ticker = live.layers.message.as_ref().is_some_and(|m| m.style.ticker) && !live.black && !reduce_motion;
-    since < fade || ticker
-}
-
 /// Run `platform::keep_aspect` once it opens.
 fn capture_window(title: &str, cx: &App) -> WindowOptions {
     WindowOptions {
@@ -524,13 +514,14 @@ impl Operator {
                 .detach();
             } else if capture {
                 crate::platform::keep_aspect(window);
-                crate::platform::keep_drawing(window, cx, &live, |live, since, cx| moving(live, since, cx.reduce_motion()));
             }
             let view = cx.new(|cx| {
                 let view = OutputView::new(live, sound, clear, cx);
                 if by_hand { view.placed_by_hand(ByHand::new(to, operator, sync, window, cx)) } else { view }
             });
-            if !capture {
+            if capture {
+                crate::platform::keep_drawing(window, cx, &view, |view, cx| view.moving(cx.reduce_motion()));
+            } else {
                 let awake = display_awake();
                 cx.observe_release(&view, move |_, _| drop(awake)).detach();
             }
@@ -659,12 +650,7 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fix, assign, moving};
-    use crate::layers::{Message, MessageStyle};
-    use crate::output::Live;
-    use crate::theme::Theme;
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use super::{Fix, assign};
 
     #[test]
     fn outputs_on_displays_share_one_hold_on_the_display_and_let_go_with_the_last() {
@@ -673,24 +659,6 @@ mod tests {
         let held = std::rc::Rc::downgrade(&first);
         drop((first, second));
         assert!(held.upgrade().is_none(), "the last output closed and the display is still held awake");
-    }
-
-    #[test]
-    fn a_covered_capture_window_is_drawn_through_a_fade_and_while_a_ticker_scrolls() {
-        let ms = Duration::from_millis;
-        let fade = |transition_ms| Live { theme: Arc::new(Theme { transition_ms, ..Theme::default() }), ..Live::default() };
-        // The theme's fade and a little after, so its last frame is drawn; Black's and messages' 400 ms at least.
-        assert!(moving(&fade(400), ms(600), false) && !moving(&fade(400), ms(700), false));
-        assert!(moving(&fade(2000), ms(2200), false) && !moving(&fade(2000), ms(2300), false));
-        assert!(moving(&fade(0), ms(600), false) && !moving(&fade(0), ms(700), false));
-        let style = MessageStyle { ticker: true, ..MessageStyle::default() };
-        let message = Some(Arc::new(Message { text: "Welcome".into(), style, since: Instant::now() }));
-        let mut ticker = fade(400);
-        ticker.layers.message = message;
-        assert!(moving(&ticker, ms(60_000), false));
-        assert!(!moving(&ticker, ms(60_000), true));
-        ticker.black = true;
-        assert!(!moving(&ticker, ms(60_000), false));
     }
 
     fn displays(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {

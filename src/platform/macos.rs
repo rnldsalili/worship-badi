@@ -15,10 +15,8 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
-use std::cell::Cell;
 use std::path::Path;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SPEECH: bool = true;
 pub const VIDEO: bool = true;
@@ -307,23 +305,19 @@ pub fn keep_aspect(window: &Window) {
 
 /// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a capture window
 /// behind the operator's would stream a frozen slide. While it is covered, ask AppKit to draw it (GPUI draws on its
-/// request even then): once for each change of `source`, then at the display's rate while
-/// `busy(source, time since it changed)` says it may still move or a video plays in it, and once a second while a
-/// video is only kept or paused in it (so its player stays). Otherwise, as when it shows, nothing wakes for it.
-pub fn keep_drawing<T: 'static>(
+/// request even then): each time `view` asks to be redrawn, at the display's rate while `moving(view)` or a video plays
+/// in it, and once a second while a video is only kept or paused in it (so its player stays). Otherwise, as when it
+/// shows, nothing wakes for it.
+pub fn keep_drawing<V: 'static>(
     window: &Window,
     cx: &mut App,
-    source: &Entity<T>,
-    busy: impl Fn(&T, Duration, &App) -> bool + 'static,
+    view: &Entity<V>,
+    moving: impl Fn(&V, &App) -> bool + 'static,
 ) {
     let (kick, mut kicks) = futures::channel::mpsc::unbounded::<()>();
-    let changed = Rc::new(Cell::new(Instant::now()));
-    cx.observe(source, {
-        let (kick, changed) = (kick.clone(), changed.clone());
-        move |_, _| {
-            changed.set(Instant::now());
-            _ = kick.unbounded_send(());
-        }
+    cx.observe(view, {
+        let kick = kick.clone();
+        move |_, _| _ = kick.unbounded_send(())
     })
     .detach();
     // Opened already covered: no visibility change will say so.
@@ -335,7 +329,7 @@ pub fn keep_drawing<T: 'static>(
             }
         })
         .detach();
-    let (source, id) = (source.downgrade(), window.window_handle().window_id());
+    let (view, id) = (view.downgrade(), window.window_handle().window_id());
     window
         .spawn(cx, async move |cx| {
             while kicks.next().await.is_some() {
@@ -348,8 +342,8 @@ pub fn keep_drawing<T: 'static>(
                         if let Ok(handle) = HasWindowHandle::window_handle(window)
                             && let RawWindowHandle::AppKit(handle) = handle.as_raw()
                             // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-                            && let view = objc2::Message::retain(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
-                            && let Some(ns_window) = view.window()
+                            && let ns_view = objc2::Message::retain(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
+                            && let Some(ns_window) = ns_view.window()
                         {
                             // Drawn at once, outside GPUI's update, never only marked for Core Animation's flush at the
                             // end of the turn: a close in between left GPUI a frame request for a removed window.
@@ -357,7 +351,7 @@ pub fn keep_drawing<T: 'static>(
                                 // SAFETY: NSView's `layer` and CALayer's `display` (which calls GPUI's displayLayer),
                                 // on the main thread.
                                 unsafe {
-                                    let layer: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![&*view, layer];
+                                    let layer: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![&*ns_view, layer];
                                     if let Some(layer) = layer {
                                         let _: () = objc2::msg_send![&*layer, display];
                                     }
@@ -365,13 +359,21 @@ pub fn keep_drawing<T: 'static>(
                             });
                         }
                         let refresh = window.refresh_interval(cx).unwrap_or(Duration::from_micros(16_667));
-                        if source.upgrade().is_some_and(|source| busy(source.read(cx), changed.get().elapsed(), cx)) {
-                            return Some(refresh);
-                        }
-                        crate::video::frames_wanted(id, cx).map(|every| every.max(refresh))
+                        let every = if view.upgrade().is_some_and(|view| moving(view.read(cx), cx)) {
+                            Some(refresh)
+                        } else {
+                            crate::video::frames_wanted(id, cx)
+                        };
+                        every.map(|every| (refresh, every.saturating_sub(refresh)))
                     });
                     match wait {
-                        Ok(Some(wait)) => cx.background_executor().timer(wait).await,
+                        Ok(Some((refresh, more))) => {
+                            cx.background_executor().timer(refresh).await;
+                            if !more.is_zero() {
+                                let more = cx.background_executor().timer(more);
+                                futures::future::select(kicks.next(), more).await;
+                            }
+                        }
                         Ok(None) => break,
                         Err(_) => return,
                     }
