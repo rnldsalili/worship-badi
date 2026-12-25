@@ -37,6 +37,11 @@ const RETRY: Duration = Duration::from_millis(8);
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
+/// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
+pub fn goes_under(_video: bool, _window: &mut Window, _cx: &mut App) -> bool {
+    false
+}
+
 /// Every caller showing the same file shares one player. Players nobody has drawn for `IDLE` are dropped.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)

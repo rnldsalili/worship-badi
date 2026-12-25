@@ -554,12 +554,16 @@ fn under_media(live: &Live, motion: Motion, window: &mut Window, cx: &mut App) -
     if live.media.is_none() {
         return false;
     }
-    if motion.plays()
-        && let Some((path, take, repeat)) = background_video(live)
-    {
-        crate::video::keep(path, take, repeat, window, cx);
+    if motion.plays() {
+        keep_background(live, window, cx);
     }
     true
+}
+
+fn keep_background(live: &Live, window: &mut Window, cx: &mut App) {
+    if let Some((path, take, repeat)) = background_video(live) {
+        crate::video::keep(path, take, repeat, window, cx);
+    }
 }
 
 /// Silent and undrawn, so they are where they should be when Black lifts rather than dropped as unseen and started
@@ -645,43 +649,7 @@ impl OutputView {
         }
 
         let layer = |el: Div| el.absolute().inset_0();
-        let root = div().size_full().relative().overflow_hidden().when(!self.clear, |d| d.bg(black()));
-        // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
-        // its videos play on undrawn, so they are where they should be when Black lifts. Anything under Black
-        // must stay right without being drawn. `qa::frame` counts every draw, this return's too.
-        if self.shown.black && self.black_fade.is_none() {
-            crate::qa::frame(false, cx);
-            keep_videos(&self.shown, window, cx);
-            return root.child(layer(div().bg(black())));
-        }
-        let animating = self.changing();
-        if animating {
-            window.request_animation_frame();
-        }
-        crate::qa::frame(animating, cx);
-
         let video = |live: &Live| background_video(live).is_some();
-        // A video ignores opacity (GPUI's `surface`, or `video::video_plane`'s layer), so it goes underneath while
-        // the old background fades out, and video to video dips through black.
-        let mut root = match &self.prev_bg {
-            // A clear look's background never changes (`Look::apply`), so it never fades either.
-            _ if self.clear => root,
-            // Media at rest hides the background, fading or not; while it comes or goes, it shows.
-            _ if self.prev_media.is_none() && under_media(&self.under, Motion::Plane, window, cx) => root,
-            None => root.child(layer(render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx))),
-            Some((old, _)) => {
-                let new_bg = layer(render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx));
-                let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_backdrop(backdrop(old).as_deref(), Motion::Plane, window, cx));
-                if !video(&self.under) {
-                    root.child(old_bg).child(new_bg.opacity(fade))
-                } else if !video(old) {
-                    root.child(new_bg).child(old_bg.opacity(1.0 - fade))
-                } else {
-                    root.child(new_bg).child(layer(div().bg(black())).opacity(1.0 - fade))
-                }
-            }
-        };
         let new_media = self.media.as_deref();
         let sheets = match &self.prev_media {
             Some((old, _)) => {
@@ -694,9 +662,57 @@ impl OutputView {
             }
             None => new_media.map(|m| (Sheet::Media(m), 1.0)).into_iter().collect(),
         };
+        let all_black = self.shown.black && self.black_fade.is_none();
+        let media_video = matches!(sheets.first(), Some((Sheet::Media(m), _)) if m.is_video());
+        let background = self.prev_media.is_some() || self.under.media.is_none();
+        let video_behind = background && (video(&self.under) || self.prev_bg.as_ref().is_some_and(|(old, _)| video(old)));
+        // A clear window's video is a part of it like any other: under it would be what is behind the window.
+        let under = !self.clear && crate::video::goes_under(!all_black && (media_video || video_behind), window, cx);
+        let motion = if under { Motion::Under } else { Motion::Plane };
+        let root = div().size_full().relative().overflow_hidden().when(!self.clear && !under, |d| d.bg(black()));
+        // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
+        // its videos play on undrawn, so they are where they should be when Black lifts. Anything under Black
+        // must stay right without being drawn. `qa::frame` counts every draw, this return's too.
+        if all_black {
+            crate::qa::frame(false, cx);
+            keep_videos(&self.shown, window, cx);
+            return root.child(layer(div().bg(black())));
+        }
+        let animating = self.changing();
+        if animating {
+            window.request_animation_frame();
+        }
+        crate::qa::frame(animating, cx);
+
+        // A video ignores opacity (GPUI's `surface`, or `video::video_plane`'s layer), so it goes underneath while
+        // the old background fades out, and video to video dips through black.
+        let mut root = match &self.prev_bg {
+            // A clear look's background never changes (`Look::apply`), so it never fades either.
+            _ if self.clear => root,
+            // Painted, the background would cover it.
+            _ if under && media_video => {
+                keep_background(&self.under, window, cx);
+                root
+            }
+            // Media at rest hides the background, fading or not; while it comes or goes, it shows.
+            _ if self.prev_media.is_none() && under_media(&self.under, motion, window, cx) => root,
+            None => root.child(layer(render_backdrop(backdrop(&self.under).as_deref(), motion, window, cx))),
+            Some((old, _)) => {
+                let new_bg = layer(render_backdrop(backdrop(&self.under).as_deref(), motion, window, cx));
+                let fade = ease_in_out(bg_t);
+                let old_bg = layer(render_backdrop(backdrop(old).as_deref(), motion, window, cx));
+                if !video(&self.under) {
+                    root.child(old_bg).child(new_bg.opacity(fade))
+                } else if !video(old) {
+                    root.child(new_bg).child(old_bg.opacity(1.0 - fade))
+                } else {
+                    root.child(new_bg).child(layer(div().bg(black())).opacity(1.0 - fade))
+                }
+            }
+        };
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
-                Sheet::Media(m) => media::render(m, size, Motion::Plane, window, cx),
+                Sheet::Media(m) => media::render(m, size, motion, window, cx),
                 Sheet::Backdrop => {
                     let new = render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx);
                     match self.prev_bg.as_ref().filter(|(old, _)| !video(old)) {
@@ -917,6 +933,8 @@ pub enum Motion {
     /// An output's. This one, the preview and NEXT have videos on the OS's own layer where there is one
     /// (`video::video_plane`).
     Plane,
+    /// An output's whose video goes under all it paints (`video::goes_under`): nothing is painted under the video.
+    Under,
     Preview,
     /// Stills, but a media video's own take, cued paused on its first frame so Go starts it at once, is drawn as it is.
     Next,
@@ -929,7 +947,7 @@ const PREVIEW_EVERY: Duration = Duration::from_millis(66);
 
 impl Motion {
     fn plays(self) -> bool {
-        matches!(self, Motion::Full | Motion::Plane | Motion::Preview)
+        matches!(self, Motion::Full | Motion::Plane | Motion::Under | Motion::Preview)
     }
 
     pub fn every(self) -> Duration {
@@ -995,7 +1013,8 @@ pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx:
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
         Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
     };
-    base.bg(black())
+    let bare = motion == Motion::Under && matches!(theme.background, Background::Video(_));
+    base.when(!bare, |d| d.bg(black()))
         .child(div().absolute().inset_0().child(media))
         .when(theme.dim > 0.0, |d| d.child(div().absolute().inset_0().bg(black().opacity(theme.dim.min(1.0)))))
 }
@@ -2500,6 +2519,7 @@ mod tests {
     fn only_outputs_and_live_play_videos_and_thumbnails_open_no_player() {
         assert!(Motion::Full.plays() && Motion::Full.every().is_zero() && !Motion::Full.still(0));
         assert!(Motion::Plane.plays() && Motion::Plane.every().is_zero() && !Motion::Plane.still(0) && !Motion::Plane.still(7));
+        assert!(Motion::Under.plays() && Motion::Under.every().is_zero() && !Motion::Under.still(0) && !Motion::Under.still(7));
         assert!(Motion::Preview.plays() && Motion::Preview.every() >= Duration::from_millis(60) && !Motion::Preview.still(0));
         assert!(!Motion::Still.plays() && Motion::Still.still(0) && Motion::Still.still(7));
         assert!(!Motion::Next.plays() && Motion::Next.still(0) && !Motion::Next.still(7));

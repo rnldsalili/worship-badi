@@ -9,6 +9,11 @@ use std::time::Duration;
 mod frame;
 pub use frame::Clip;
 
+/// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
+pub fn goes_under(_video: bool, _window: &mut Window, _cx: &mut App) -> bool {
+    false
+}
+
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     video_layer(path, window, cx)
 }
