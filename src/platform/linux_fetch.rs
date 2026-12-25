@@ -65,7 +65,7 @@ impl Tool {
             (Tool::Curl, Some(63)) => Err(FetchError::Unexpected(what())),
             (Tool::Wget, Some(4)) if said.contains("resolve") => Err(FetchError::Offline),
             // Its answer was no TLS at all.
-            (Tool::Wget, Some(4)) if said.contains("SSL") => Err(FetchError::Insecure(what())),
+            (Tool::Wget, Some(4)) if said.contains("establish SSL") => Err(FetchError::Insecure(what())),
             (Tool::Wget, Some(8)) if said.contains("redirections exceeded") => Err(FetchError::Unexpected(what())),
             _ => Err(FetchError::Unreachable(what())),
         }
@@ -196,6 +196,7 @@ mod tests {
         assert_eq!(wget(4, "wget: unable to resolve host address 'example.org'"), Err(FetchError::Offline));
         assert!(matches!(wget(4, "failed: Connection refused."), Err(FetchError::Unreachable(_))));
         assert!(matches!(wget(4, "Unable to establish SSL connection."), Err(FetchError::Insecure(_))));
+        assert!(matches!(wget(4, "OpenSSL: error:0A000126:SSL routines::unexpected eof"), Err(FetchError::Unreachable(_))));
         assert!(matches!(wget(5, ""), Err(FetchError::Insecure(_))));
         assert!(matches!(wget(8, "0 redirections exceeded."), Err(FetchError::Unexpected(_))));
         assert!(matches!(wget(8, "ERROR 404: Not Found."), Err(FetchError::Unreachable(_))));

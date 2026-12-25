@@ -216,7 +216,8 @@ mod tests {
             let words: Vec<&str> = import.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
             // Under another name, or all at once, the way out itself couldn't be seen.
             let hidden = words.contains(&"as") || import.contains('*');
-            let imported = IMPORTS.iter().any(|(module, way, file)| {
+            let beside = name.starts_with("src/platform/") && !name.ends_with("fetch.rs") && words.contains(&"super");
+            let imported = beside && words.contains(&"fetch") || IMPORTS.iter().any(|(module, way, file)| {
                 *file != name && words.contains(module) && (hidden || words.contains(way))
             });
             let out = (imported || WAYS_OUT.iter().any(|(way, file)| *file != name && names(way))) && !(inside && in_tests);
@@ -268,6 +269,7 @@ mod tests {
             ("src/platform/macos.rs", "let data = NSData::dataWithContentsOfURL(&url);"),
             ("src/platform/linux.rs", "let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };"),
             ("src/platform/linux.rs", "let fetched = super::fetch(url, size, &mut |_| true)?;"),
+            ("src/platform/linux.rs", "use super::{fetch, instance};"),
             ("src/platform/windows.rs", "use Win32::Networking::WinSock::{WSAStartup, connect};"),
             ("src/platform/windows.rs", "use Networking::Sockets::StreamSocket;"),
             ("src/platform/windows.rs", "Command::new(\"PowerShell.exe\")"),
