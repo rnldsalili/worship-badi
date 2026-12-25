@@ -151,7 +151,7 @@ mod tests {
     }
 
     /// Ways out, lowercase, and the only file each may be named in. Words of letters are matched whole.
-    const WAYS_OUT: [(&str, &str); 27] = [
+    const WAYS_OUT: [(&str, &str); 26] = [
         ("nsurlsession", "src/platform/macos_fetch.rs"),
         ("nsurlconnection", ""),
         ("nwconnection", ""),
@@ -170,7 +170,6 @@ mod tests {
         ("powershell", ""),
         ("platform::fetch", "src/download.rs"),
         ("download::get", "src/operator/download.rs"),
-        ("super::fetch(", ""),
         ("::connect(", ""),
         ("::connect_timeout(", ""),
         (".connect(", ""),
@@ -188,7 +187,9 @@ mod tests {
     /// The lines of `text`, the source file `name`, with network code that isn't allowed there.
     fn network_code(name: &str, text: &str) -> Vec<String> {
         const NETWORK: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
-        const LINES: [(&str, &str); 4] = [
+        const LINES: [(&str, &str); 5] = [
+            // Where there is no downloader, this only says so.
+            ("src/platform/other.rs", "pub fn fetch(_url: &str, _size: usize, _progress: &mut dyn FnMut(usize) -> bool) -> Result<Vec<u8>, super::FetchError> {"),
             // The single-instance socket: a Unix one, not the network.
             ("src/platform/linux.rs", "let mut stream = UnixStream::connect(sock)?;"),
             ("src/platform/linux.rs", "stream.shutdown(std::net::Shutdown::Write)?;"),
@@ -216,11 +217,17 @@ mod tests {
             let words: Vec<&str> = import.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
             // Under another name, or all at once, the way out itself couldn't be seen.
             let hidden = words.contains(&"as") || import.contains('*');
-            let beside = name.starts_with("src/platform/") && !name.ends_with("fetch.rs") && words.contains(&"super");
-            let imported = beside && words.contains(&"fetch") || IMPORTS.iter().any(|(module, way, file)| {
+            let imported = IMPORTS.iter().any(|(module, way, file)| {
                 *file != name && words.contains(module) && (hidden || words.contains(way))
             });
-            let out = (imported || WAYS_OUT.iter().any(|(way, file)| *file != name && names(way))) && !(inside && in_tests);
+            // Beside the downloaders, where nothing else says `platform`.
+            let mut said = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+            let beside = match name.strip_prefix("src/platform/") {
+                Some("mod.rs") => line.contains("fetch("),
+                Some(file) => !file.ends_with("fetch.rs") && said.any(|word| word == "fetch" || word.ends_with("_fetch")),
+                None => false,
+            };
+            let out = (imported || beside || WAYS_OUT.iter().any(|(way, file)| *file != name && names(way))) && !(inside && in_tests);
             let listens = !inside && NETWORK.iter().any(|n| line.contains(n));
             if (out || listens) && !LINES.contains(&(name, line)) {
                 found.push(format!("{name}:{}: {line}", ix + 1));
@@ -270,6 +277,10 @@ mod tests {
             ("src/platform/linux.rs", "let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };"),
             ("src/platform/linux.rs", "let fetched = super::fetch(url, size, &mut |_| true)?;"),
             ("src/platform/linux.rs", "use super::{fetch, instance};"),
+            ("src/platform/linux.rs", "let file = fetch(url, size, &mut |_| true)?;"),
+            ("src/platform/linux_pdf.rs", "use super::linux_fetch;"),
+            ("src/platform/windows.rs", "let file = super::windows_fetch::fetch(url, size, &mut |_| true)?;"),
+            ("src/platform/mod.rs", "let file = fetch(url, size, &mut |_| true)?;"),
             ("src/platform/windows.rs", "use Win32::Networking::WinSock::{WSAStartup, connect};"),
             ("src/platform/windows.rs", "use Networking::Sockets::StreamSocket;"),
             ("src/platform/windows.rs", "Command::new(\"PowerShell.exe\")"),
@@ -293,6 +304,7 @@ mod tests {
         assert_eq!(network_code("src/remote/server.rs", around), found);
         let fine = [
             ("src/platform/macos_fetch.rs", "let session = NSURLSession::sharedSession();"),
+            ("src/platform/mod.rs", "pub use linux_fetch::fetch;"),
             ("src/download.rs", "let fetched = platform::fetch(url, SIZE, &mut |got| {"),
             ("src/remote/server.rs", "use std::net::{TcpListener, TcpStream};"),
             ("src/song.rs", "use crate::{download::{self, Download}, platform};"),
