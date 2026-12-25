@@ -264,8 +264,8 @@ impl Operator {
             }
             Translation { bible } => {
                 // As the translation menu does, so the Bible tab follows.
-                self.bible_ix = self.bibles.iter().position(|b| b.0 == bible).ok_or(Refusal::NotFound)?;
-                self.reload_bibles(None, window, cx);
+                self.bibles.iter().find(|b| b.0 == bible).ok_or(Refusal::NotFound)?;
+                self.reload_bibles(Some(bible), window, cx);
             }
 
             StartTimer { timer } => self.run_timer(timer == Timer::Sermon, true, cx),

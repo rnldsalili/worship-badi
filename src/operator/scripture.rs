@@ -87,6 +87,7 @@ impl Operator {
 
     /// `reload_bibles` without the service's refresh: at launch, before the service is read.
     pub(super) fn load_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.bibles.get(self.bible_ix).map(|b| b.0);
         self.bibles = self.report(self.db.bibles(), window, cx).unwrap_or_default();
         if let Some(id) = select {
             self.bible_ix = self.bibles.iter().position(|b| b.0 == id).unwrap_or(0);
@@ -108,9 +109,16 @@ impl Operator {
             }
             None => vec![],
         };
+        if self.bibles.get(self.bible_ix).map(|b| b.0) != before {
+            self.close_found();
+        }
+        self.refresh_hint(cx);
+    }
+
+    /// The verses found and the open book are of the chosen translation.
+    fn close_found(&mut self) {
         self.browse_book = None;
         self.verse_hits.clear();
-        self.refresh_hint(cx);
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
@@ -172,6 +180,9 @@ impl Operator {
         if new {
             // It may have replaced one under its id: the Listen tab's verses are read again.
             self.forget_heard_texts();
+            if self.bibles.get(self.bible_ix).is_some_and(|b| b.0 == id) {
+                self.close_found();
+            }
             let imported = match verses {
                 1 => t!("Imported %{name} (1 verse)", name = name),
                 n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
@@ -547,13 +558,10 @@ impl Operator {
             .dropdown_caret(true)
             .label(short(&current_name))
             .dropdown_menu(move |menu, _, _| {
-                let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, (_, name))| {
+                let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, &(id, ref name))| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(name.clone()).checked(ix == current).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |this, cx| {
-                            this.bible_ix = ix;
-                            this.reload_bibles(None, window, cx);
-                        });
+                        _ = entity.update(cx, |this, cx| this.reload_bibles(Some(id), window, cx));
                     }))
                 });
                 let (import, rename, remove, ask) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());

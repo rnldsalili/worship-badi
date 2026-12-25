@@ -1740,6 +1740,14 @@ def s_remove_bible(t: Run) -> None:
     left = query(app.library, 'SELECT COUNT(*) FROM verses JOIN bibles ON bibles.id = bible_id WHERE text LIKE \'Second%\'')
     t.check(left == 0, f'{left} of its verses are still in the library')
 
+    # A whole Bible takes a moment to go: one chosen meanwhile stays, with the verses found in it.
+    seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
+    t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
+    t.do(f'import/{kjv_file()}', wait={'bibles': 3}, bible=KJV)
+    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', 'key/enter', 'click/left/30/99', 'key/down', 'key/down',
+         'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
+    t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
+
 
 def s_song_files(t: Run) -> None:
     """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
@@ -3186,7 +3194,17 @@ def s_bible_download(t: Run) -> None:
     with BibleSite((200, file)) as site:
         before = t.do(f'download_from/{site.address}', 'bible/jn 3:16', 'next', live_ix=0, bibles=1)
         stay = dict(bible=before['bible'], text=before['text'], live_ix=0)
-        t.do(download, wait={'bibles': 2, 'bible_download': 'idle'}, **stay)
+        t.do('key/secondary-2', 'type/loved', 'key/enter', download, wait={'bibles': 2, 'bible_download': 'idle'}, verse_hits=1, **stay)
+
+    t.app.stop()
+    t.start('songs')
+    with BibleSite((200, file, 'half')) as site:
+        t.do(f'download_from/{site.address}', download, bible_download='running')
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        t.do(cancel, bible_download='idle')
+        site.go.set()
+        time.sleep(1.0)
+        t.do(bibles=0, bible_download='idle')
 
 
 def s_bible_download_fails(t: Run) -> None:

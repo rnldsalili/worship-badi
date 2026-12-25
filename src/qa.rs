@@ -647,6 +647,7 @@ pub struct State {
     pub bible: String,
     pub bible_copyright: String,
     pub bible_download: &'static str,
+    pub verse_hits: usize,
     pub bible_hint: String,
     pub text: String,
     pub second_text: Option<String>,
