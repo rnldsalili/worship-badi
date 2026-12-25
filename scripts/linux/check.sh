@@ -19,7 +19,7 @@ FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates build-essential pkg-config rustup lld \
       libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
       libx11-xcb-dev libxcb1-dev fonts-noto-core fonts-noto-cjk \
-      ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav poppler-utils \
+      ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav poppler-utils curl wget \
     && rm -rf /var/lib/apt/lists/* && mkdir -m 1777 /target /cargo /rustup
 EOF
 
