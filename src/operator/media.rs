@@ -471,12 +471,18 @@ impl Operator {
         player.set_volume(clip.volume);
         let volume = volume_slider(clip.volume, cx);
         let sliders = [
-            cx.subscribe(&position, |this, _, event: &SliderEvent, _| {
+            cx.subscribe(&position, |this, _, event: &SliderEvent, cx| {
                 let Some(audio) = &mut this.bin.audio else { return };
                 match event {
                     SliderEvent::Change(_) => audio.seeking = true,
                     SliderEvent::Release(v) => {
                         audio.seeking = false;
+                        if this.output_locked {
+                            // No real readout is empty, so the next poll puts the slider back.
+                            audio.shown = Readout::default();
+                            _ = cx.update_window(this.bin.window, |_, window, cx| this.locked_out(window, cx));
+                            return;
+                        }
                         let length = audio.player.duration().unwrap_or(0.);
                         audio.player.seek(f64::from(v.start()) * length);
                     }

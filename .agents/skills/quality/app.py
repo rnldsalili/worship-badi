@@ -2727,6 +2727,19 @@ def s_output_lock(t: Run) -> None:
     t.do('next', live_ix=1, text=VERSE[1])
 
 
+def s_audio_lock(t: Run) -> None:
+    """The lock holds the background audio's place against its slider, which moves it again once unlocked."""
+    t.start('songs')
+    import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
+                   media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
+    t.do('item/1', 'next', wait={'audio_playing': True})
+    middle = ('quiet/300', 'click/left/1107/708', 'quiet/600')
+    state = t.do('lock', *middle, locked=True, audio_playing=True)
+    t.check(state['audio_at'] < 20, f'the lock let the audio jump to {state["audio_at"]} s')
+    state = t.do('lock', *middle, locked=False, audio_playing=True)
+    t.check(25 <= state['audio_at'] < 40, f'the slider left the audio at {state["audio_at"]} s')
+
+
 def s_item_notes(t: Run) -> None:
     """An item's note: the operator sees the loaded item's, and the next one's only once Next
     loads that item. It never reaches the output or the stage."""
