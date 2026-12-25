@@ -78,6 +78,7 @@ The commands above work unchanged. Debian/Ubuntu names first, then Arch.
 `site/` is one HTML file with inline CSS and script, and fonts and images in `site/public/`. No build step, and the Rust gates don't cover it.
 
 - **Files carry their content hash in their name**, because `site/public/_headers` caches `fonts/` and `img/` for a year. After changing a font, an image or the inline CSS or script, run `python3 -I site/assets.py`: it renames the files, rewrites their references in `index.html` and `README.md`, and refreshes the CSP hashes (without them `default-src 'self'` blocks the inline code). `--check` reports what is stale and changes nothing.
+- **`site/public/bibles/`** holds the Bible the app downloads (`scripts/starter.py` writes it). Released apps ask for their file by name and check its hash: add files, never change or remove one, and deploy the site before releasing an app that asks for a new one.
 - **Fonts are subsets.** `site/fonts/` keeps the full files (not deployed); `python3 -I site/assets.py --fonts` (macOS, Homebrew's `harfbuzz` and `brotli`) cuts them to the characters the page uses. New page text with a new non-ASCII character needs `--fonts` again.
 - **No third-party requests:** fonts and images are self-hosted; no analytics, embeds or CDN links.
 - Screenshots come from the real app on a scratch library with public-domain content only.

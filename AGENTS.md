@@ -25,7 +25,7 @@ Worship Badi is a desktop app for macOS, Windows and Linux that projects song ly
 ## Rules
 
 - **OS code lives only behind the seam** in `src/platform/` (plus the video and print-PDF backend files picked at their `mod`): shared code calls `platform::…` and reads its feature consts, never `cfg(target_os)`. A guard test enforces it.
-- **Privacy:** the app never connects to the internet: no outgoing connections, telemetry or update checks. Its only network use is the optional local-network server, off by default, which only accepts connections; all network code stays in `src/remote/`. A guard test enforces it.
+- **Privacy:** the app connects to the internet only when someone presses *Download*, only to fetch that one file, and sends nothing about them: no telemetry, no update checks. That code is `src/download.rs` and `src/platform/*_fetch.rs`. All other network code stays in `src/remote/`: the optional local-network server, off by default, which only accepts connections. A guard test enforces it.
 - **Library schema:** migrations are append-only, gated on `PRAGMA user_version`. Never edit a released migration; add the next one. A new `Theme` field needs a serde default, because themes are stored as JSON.
 - `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs` and `src/video_frame.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include them with `#[path]`.
 - **User-visible text** goes through `t!` with the English text as its key and a line in every language in `locales/`; never translate user content or anything stored or parsed. A sentence is one key with `%{placeholders}`, never joined from translated pieces: word order differs. Terms: [docs/translating.md](docs/translating.md).

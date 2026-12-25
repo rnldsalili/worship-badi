@@ -34,6 +34,12 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 `python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
+The app downloads the King James Version from the site, so the site must have the file **before** the release. This must print the hash in `SHA256` of `src/download.rs`; if it doesn't, stop and ask the user to deploy the site:
+
+```bash
+curl -fsS "$(sed -n 's/^const FILE: &str = "\(.*\)";/\1/p' src/download.rs)" | shasum -a 256
+```
+
 ## 5. Commit, tag, push
 
 ```bash
@@ -99,7 +105,7 @@ Never name the branch `vX.Y.Z`: with a tag of the same name, git refuses to push
 
 ## 10. Tell the user what the site needs
 
-The landing page ([development](../../../docs/development.md#landing-page)) links to `releases/latest`, so a release needs no change there by itself. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
+The landing page ([development](../../../docs/development.md#landing-page)) links to `releases/latest`, so a release needs no change there by itself, apart from the Bible file of step 4. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
 
 ## Hotfix
 
