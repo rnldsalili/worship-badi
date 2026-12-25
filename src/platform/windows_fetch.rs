@@ -5,8 +5,9 @@ use std::sync::mpsc::{Sender, channel};
 use windows::Win32::Networking::WinHttp::{
     ERROR_WINHTTP_NAME_NOT_RESOLVED, ERROR_WINHTTP_SECURE_CHANNEL_ERROR, ERROR_WINHTTP_SECURE_FAILURE,
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_COOKIES, WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE,
-    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::core::{Error, HRESULT, HSTRING, PCWSTR, w};
 
@@ -76,11 +77,13 @@ fn request(url: &str, tell: &Sender<Event>) -> Result<(), FetchError> {
         let into = Some((&raw mut code).cast());
         WinHttpQueryHeaders(request.0, what, PCWSTR::null(), into, &mut len, std::ptr::null_mut()).map_err(failure)?;
         status(code)?;
-        // Small: a read returns once it is full, and on a slow line that must be well within `PATIENCE`.
         let mut buffer = vec![0u8; 8 << 10];
         while started.elapsed().as_secs() < u64::from(LONGEST) {
-            let mut read = 0;
-            WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read).map_err(failure)?;
+            // Waits for the next bytes; a read alone waits until its buffer is full. Only a read tells the end.
+            let (mut here, mut read) = (0u32, 0u32);
+            WinHttpQueryDataAvailable(request.0, &mut here).map_err(failure)?;
+            let ask = here.clamp(1, buffer.len() as u32);
+            WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), ask, &mut read).map_err(failure)?;
             // Over, or nobody listens any more.
             if read == 0 || tell.send(Event::Data(buffer[..read as usize].to_vec())).is_err() {
                 return Ok(());
