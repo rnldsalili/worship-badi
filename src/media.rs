@@ -197,16 +197,16 @@ struct Pictures {
     bytes: usize,
     /// Counts draws, to find the copy drawn longest ago.
     clock: u64,
-    on_air: HashMap<EntityId, OnAir>,
+    on_air: HashMap<EntityId, Vec<OnAir>>,
     /// Device pixels, as last drawn.
     outputs: HashMap<EntityId, (f32, f32)>,
     cued: Vec<PathBuf>,
 }
 
 /// What an output shows: its media and its theme's picture.
-struct OnAir {
-    media: Option<Arc<Shown>>,
-    behind: Option<PathBuf>,
+pub struct OnAir {
+    pub media: Option<Arc<Shown>>,
+    pub behind: Option<PathBuf>,
 }
 
 impl Global for Pictures {}
@@ -365,10 +365,9 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
     .detach();
 }
 
-/// What output `view` shows now, `behind` its theme's picture. Their copies are never dropped: a still
-/// output doesn't draw again, so they would look unused.
-pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, behind: Option<&Path>, cx: &mut App) {
-    let shown = OnAir { media, behind: behind.map(Path::to_path_buf) };
+/// What output `view` shows now and next. Their copies are never dropped: a still output doesn't draw again, so they
+/// would look unused.
+pub fn on_air(view: EntityId, shown: Vec<OnAir>, cx: &mut App) {
     cx.default_global::<Pictures>().on_air.insert(view, shown);
 }
 
@@ -383,13 +382,12 @@ pub fn output_closed(view: EntityId, cx: &mut App) {
 }
 
 /// Decoded now at the largest output's size, not waiting for a turn, and kept while cued, so Go draws them sharp in
-/// its first frame. `behind`: the theme's picture.
-pub fn warm(shown: Option<&Shown>, behind: Option<&Path>, cx: &mut App) {
-    let media = shown.and_then(|shown| Some((picture_path(shown, cx)?, shown.fill)));
-    let behind = behind.map(|path| (path.to_path_buf(), true));
-    let cued = [media, behind].into_iter().flatten();
+/// its first frame.
+pub fn warm(next: &[OnAir], cx: &mut App) {
+    let media = next.iter().filter_map(|next| next.media.as_deref()).filter_map(|m| Some((picture_path(m, cx)?, m.fill)));
+    let cued: HashSet<_> = media.chain(next.iter().filter_map(|next| Some((next.behind.clone()?, true)))).collect();
     let pictures = cx.default_global::<Pictures>();
-    pictures.cued = cued.clone().map(|(path, _)| path).collect();
+    pictures.cued = cued.iter().map(|(path, _)| path.clone()).collect();
     let largest = pictures.outputs.values().copied().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
     let Some(px) = largest else { return };
     for (path, cover) in cued {
@@ -397,14 +395,14 @@ pub fn warm(shown: Option<&Shown>, behind: Option<&Path>, cx: &mut App) {
     }
 }
 
-/// One that can't be decoded is ready: it never will be.
-pub fn ready(shown: &Shown, px: (f32, f32), cx: &App) -> bool {
+/// Whether it draws sharp now; if not, asks for its decode. One that can't be decoded is ready: it never will be.
+pub fn ready(shown: &Shown, px: (f32, f32), cx: &mut App) -> bool {
     picture_path(shown, cx).is_none_or(|path| ready_file(&path, px, shown.fill, cx))
 }
 
-pub fn ready_file(path: &Path, px: (f32, f32), cover: bool, cx: &App) -> bool {
-    let picture = cx.try_global::<Pictures>().and_then(|pictures| pictures.files.get(path));
-    picture.is_some_and(|picture| picture.ready(px, cover))
+pub fn ready_file(path: &Path, px: (f32, f32), cover: bool, cx: &mut App) -> bool {
+    picture_at(path, px, cover, None, false, cx);
+    cx.global::<Pictures>().files.get(path).is_some_and(|picture| picture.ready(px, cover))
 }
 
 fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
@@ -421,8 +419,9 @@ fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
 /// Spares what the outputs show and what is cued. The copy just decoded is the newest, so it stays.
 fn evict_pictures(cx: &mut App) {
     let pictures = cx.global::<Pictures>();
-    let media = pictures.on_air.values().filter_map(|shown| picture_path(shown.media.as_ref()?, cx));
-    let behind = pictures.on_air.values().filter_map(|shown| shown.behind.clone());
+    let on_air = || pictures.on_air.values().flatten();
+    let media = on_air().filter_map(|shown| picture_path(shown.media.as_ref()?, cx));
+    let behind = on_air().filter_map(|shown| shown.behind.clone());
     let kept: HashSet<PathBuf> = media.chain(behind).chain(pictures.cued.iter().cloned()).collect();
     for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);

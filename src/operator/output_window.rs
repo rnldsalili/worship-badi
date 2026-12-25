@@ -1,6 +1,6 @@
 use super::{Operator, ToggleOutput};
 use crate::library::Prefs;
-use crate::output::{ByHand, Cue, Live, OutputView, transition};
+use crate::output::{self, ByHand, Cue, Live, OutputView, transition};
 use crate::outputs::{self, Backdrop, Target};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
@@ -594,12 +594,15 @@ impl Operator {
         self.feed_outputs(cx);
     }
 
+    /// `live` as each output's look draws it.
+    fn looked(&self, live: &Live, cx: &App) -> Vec<Live> {
+        let prefs = self.prefs.read(cx);
+        let looks = prefs.all_looks();
+        prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(live, &prefs.themes)).collect()
+    }
+
     pub(super) fn feed_outputs(&mut self, cx: &mut Context<Self>) {
-        let shown: Vec<Live> = {
-            let (live, prefs) = (self.live.read(cx), self.prefs.read(cx));
-            let looks = prefs.all_looks();
-            prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(live, &prefs.themes)).collect()
-        };
+        let shown = self.looked(self.live.read(cx), cx);
         for (w, shown) in self.outputs.iter().zip(shown) {
             if let Some(live) = &w.live {
                 live.update(cx, |live, cx| {
@@ -617,14 +620,17 @@ impl Operator {
     }
 
     pub(super) fn cue_outputs(&self, next: Option<&Live>, cx: &mut App) {
-        let prefs = self.prefs.read(cx);
-        let looks = prefs.all_looks();
         let cues = next.map_or_else(Vec::new, |next| {
-            let looked = prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(next, &prefs.themes));
-            let outputs = self.outputs.iter().zip(looked);
+            let outputs = self.outputs.iter().zip(self.looked(next, cx));
             outputs.filter_map(|(w, next)| Some(Cue::new(w.live.as_ref()?, next, cx))).collect()
         });
-        crate::output::cue(cues, cx);
+        output::cue(cues, cx);
+    }
+
+    /// A look's own theme may have a picture `next` hasn't.
+    pub(super) fn warm_pictures(&self, next: &Live, cx: &mut App) {
+        let shown: Vec<_> = self.looked(next, cx).iter().chain([next]).map(output::on_air).collect();
+        crate::media::warm(&shown, cx);
     }
 
     pub(super) fn longest_transition(&self, live: &Live, cx: &App) -> Duration {

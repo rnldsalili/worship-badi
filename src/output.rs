@@ -47,13 +47,13 @@ pub struct OutputView {
     arriving: Option<(Instant, [f32; 2])>,
     /// Oldest first.
     leaving: Vec<Leaving>,
-    /// None = Clear background's black. Set only when the background changes, so stepping through slides never
-    /// restarts a video.
-    prev_bg: Option<(Option<Arc<Theme>>, Instant)>,
-    /// None = there was none. Set only when the media changes, so the same picture or video never dips.
-    prev_media: Option<(Option<Arc<Shown>>, Instant)>,
-    media_changed: Instant,
-    bg_changed: Instant,
+    /// The slide whose media and background are on screen: `shown`, or the one before while it is `waiting`.
+    up: Live,
+    /// Fading out behind `up`. Set only when the media or the background changes, so the same picture or video never
+    /// dips or starts over.
+    prev: Option<(Live, Instant)>,
+    /// Since when `shown` has a picture that isn't up.
+    waiting: Option<Instant>,
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
     black_fade: Option<(f32, Instant)>,
     /// No background at all, not even black: a Transparent look's clear window.
@@ -142,7 +142,7 @@ const LEAVING: usize = 3;
 
 /// Black's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
-/// The longest a new picture not yet decoded sharp holds the old media up.
+/// The longest a new picture not yet decoded sharp (a slide that wasn't cued) holds the old one up.
 const PICTURE_WAIT: Duration = Duration::from_secs(1);
 
 impl OutputView {
@@ -154,18 +154,8 @@ impl OutputView {
                 return;
             }
             let now = Instant::now();
-            let (text, background) = fades(&this.shown, &new);
-            if background {
-                this.prev_bg = Some((backdrop(&this.shown), now));
-                this.bg_changed = now;
-            }
-            if new.media != this.shown.media {
-                this.prev_media = Some((this.shown.media.clone(), now));
-                this.media_changed = now;
-            }
-            if new.media != this.shown.media || picture_behind(&new) != picture_behind(&this.shown) {
-                media::on_air(cx.entity_id(), new.media.clone(), picture_behind(&new), cx);
-            }
+            let (text, _) = fades(&this.shown, &new);
+            let repainted = new.media != this.shown.media || backdrop(&new) != backdrop(&this.shown);
             if new.layers.message != this.shown.layers.message {
                 this.prev_message = Some((this.shown.layers.message.clone(), now));
             }
@@ -191,25 +181,28 @@ impl OutputView {
                 }
             }
             this.shown = new;
+            if repainted {
+                this.waiting = Some(now);
+                this.keep_pictures(cx);
+            }
             cx.notify();
         })
         .detach();
         let (shown, feed) = (live.read(cx).clone(), live.entity_id());
         let view = cx.entity_id();
-        media::on_air(view, shown.media.clone(), picture_behind(&shown), cx);
+        media::on_air(view, [&shown].map(on_air).into(), cx);
         cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
             crate::video::set_sound(self::sound(&shown), cx);
         }
         Self {
+            up: shown.clone(),
             shown,
             arriving: None,
             leaving: vec![],
-            prev_bg: None,
-            prev_media: None,
-            media_changed: Instant::now(),
-            bg_changed: Instant::now(),
+            prev: None,
+            waiting: None,
             prev_message: None,
             black_fade: None,
             clear,
@@ -226,8 +219,29 @@ impl OutputView {
     /// `draw` drops each when it is done.
     fn changing(&self) -> bool {
         let moving = self.arriving.is_some() || !self.leaving.is_empty();
-        let fading = self.prev_bg.is_some() || self.prev_media.is_some() || self.prev_message.is_some();
+        let fading = self.waiting.is_some() || self.prev.is_some() || self.prev_message.is_some();
         moving || fading || self.black_fade.is_some()
+    }
+
+    /// Puts up the media and background of `shown`, together, once `ready`. What is on screen stays fully up until
+    /// then, however short the fade, rather than giving way to black or a soft copy; at most for `PICTURE_WAIT`.
+    fn put_up(&mut self, now: Instant, ready: impl FnOnce(&Live) -> bool) {
+        if self.waiting.is_some_and(|since| !ready(&self.shown) && now < since + PICTURE_WAIT) {
+            return;
+        }
+        self.waiting = None;
+        let old = std::mem::replace(&mut self.up, self.shown.clone());
+        // Media hides the background.
+        if old.media != self.up.media || (old.media.is_none() && fades(&old, &self.up).1) {
+            self.prev = Some((old, now));
+        }
+    }
+
+    /// Those on screen and the next one aren't dropped from the cache, or they would go black.
+    fn keep_pictures(&self, cx: &mut Context<Self>) {
+        let next = self.waiting.map(|_| &self.shown);
+        let pictures = [Some(&self.up), self.prev.as_ref().map(|(old, _)| old), next].into_iter().flatten();
+        media::on_air(cx.entity_id(), pictures.map(on_air).collect(), cx);
     }
 
     /// Whether its next frame differs from its last with nothing new to show. A covered capture window is drawn only
@@ -445,13 +459,26 @@ fn backdrop(live: &Live) -> Option<Arc<Theme>> {
     (!live.layers.hide_background).then(|| live.theme.clone())
 }
 
+pub fn on_air(live: &Live) -> media::OnAir {
+    media::OnAir { media: live.media.clone(), behind: picture_behind(live).map(Into::into) }
+}
+
+/// Decoded sharp for an output of `px`, or it never will be; asks for the decode. Media hides the background.
+fn ready(live: &Live, px: (f32, f32), cx: &mut App) -> bool {
+    match (live.media.as_deref(), picture_behind(live)) {
+        (Some(media), _) => media::ready(media, px, cx),
+        (None, Some(path)) => media::ready_file(path, px, true, cx),
+        (None, None) => true,
+    }
+}
+
 /// (path, take, repeat): the background's shared looping take 0, then the media's.
 fn videos(live: &Live) -> impl Iterator<Item = (&std::path::Path, u64, bool)> {
     background_video(live).into_iter().chain(live.media.as_deref().and_then(Shown::video))
 }
 
 /// The theme's picture, where it has one and it shows.
-pub fn picture_behind(live: &Live) -> Option<&std::path::Path> {
+fn picture_behind(live: &Live) -> Option<&std::path::Path> {
     match &live.theme.background {
         Background::Image(path) if !live.layers.hide_background => Some(path),
         _ => None,
@@ -546,30 +573,15 @@ impl OutputView {
         let black_level = self.black_level();
         let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
         media::output_drawn(cx.entity_id(), px, cx);
-        // As for a new picture below. Under media it isn't drawn, so it asks for no decode.
-        if let Some((_, start)) = &mut self.prev_bg
-            && self.bg_changed.elapsed() < PICTURE_WAIT
-            && self.shown.media.is_none()
-            && picture_behind(&self.shown).is_some_and(|path| !media::ready_file(path, px, true, cx))
-        {
-            *start = Instant::now();
+        let covered = self.shown.black && self.black_fade.is_none();
+        let kept = (self.waiting.is_some(), self.prev.is_some());
+        self.put_up(Instant::now(), |live| ready(live, px, cx) || covered);
+        let picture_t = self.prev.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
+        if picture_t >= 1.0 {
+            self.prev = None;
         }
-        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
-        if bg_t >= 1.0 {
-            self.prev_bg = None;
-        }
-        // A new picture not decoded sharp for this output yet (a slide that wasn't cued): the old media
-        // stays fully up until it is, rather than fading to black or a soft copy. Drawn unseen meanwhile,
-        // it asks for its decode.
-        if let Some((_, start)) = &mut self.prev_media
-            && self.media_changed.elapsed() < PICTURE_WAIT
-            && self.shown.media.as_deref().is_some_and(|m| !media::ready(m, px, cx))
-        {
-            *start = Instant::now();
-        }
-        let media_t = self.prev_media.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
-        if media_t >= 1.0 {
-            self.prev_media = None;
+        if kept != (self.waiting.is_some(), self.prev.is_some()) {
+            self.keep_pictures(cx);
         }
         self.leaving.retain(|l| progress(l.start, l.length) < 1.0);
         let new = self.arrival(cx.reduce_motion());
@@ -599,21 +611,20 @@ impl OutputView {
         }
         crate::qa::frame(animating, cx);
 
-        let shown_bg = backdrop(&self.shown);
-        let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
+        let video = |live: &Live| background_video(live).is_some();
+        // The slide whose background shows where there is no media: media comes in over the old one, and goes off the
+        // new one.
+        let bare = self.prev.as_ref().map(|(old, _)| old).filter(|old| old.media.is_none()).unwrap_or(&self.up);
         // A video ignores opacity (GPUI's `surface`, or `video::video_plane`'s layer), so it goes underneath while
         // the old background fades out, and video to video dips through black.
-        let root = match &self.prev_bg {
+        let mut root = match &self.prev {
             // A clear look's background never changes (`Look::apply`), so it never fades either.
-            _ if self.clear => root,
-            // Media at rest hides the background, fading or not; while it comes or goes, it shows.
-            _ if self.prev_media.is_none() && under_media(&self.shown, Motion::Plane, window, cx) => root,
-            None => root.child(layer(render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx))),
-            Some((old, _)) => {
-                let new_bg = layer(render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx));
-                let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_backdrop(old.as_deref(), Motion::Plane, window, cx));
-                if !video(&shown_bg) {
+            _ if self.clear || under_media(bare, Motion::Plane, window, cx) => root,
+            Some((old, _)) if old.media.is_none() && self.up.media.is_none() => {
+                let new_bg = layer(render_backdrop(backdrop(&self.up).as_deref(), Motion::Plane, window, cx));
+                let fade = ease_in_out(picture_t);
+                let old_bg = layer(render_backdrop(backdrop(old).as_deref(), Motion::Plane, window, cx));
+                if !video(&self.up) {
                     root.child(old_bg).child(new_bg.opacity(fade))
                 } else if !video(old) {
                     root.child(new_bg).child(old_bg.opacity(1.0 - fade))
@@ -621,24 +632,24 @@ impl OutputView {
                     root.child(new_bg).child(layer(div().bg(black())).opacity(1.0 - fade))
                 }
             }
+            _ => root.child(layer(render_backdrop(backdrop(bare).as_deref(), Motion::Plane, window, cx))),
         };
-        let new_media = self.shown.media.as_deref();
-        let sheets = match &self.prev_media {
+        let new_media = self.up.media.as_deref();
+        let sheets = match &self.prev {
             Some((old, _)) => {
-                let bare = match () {
+                let under = match () {
                     _ if self.clear => None,
-                    _ if video(&shown_bg) => Some(Sheet::Black),
+                    _ if video(bare) => Some(Sheet::Black),
                     _ => Some(Sheet::Backdrop),
                 };
-                media_change(old.as_deref(), new_media, ease_in_out(media_t), bare)
+                media_change(old.media.as_deref(), new_media, ease_in_out(picture_t), under)
             }
             None => new_media.map(|m| (Sheet::Media(m), 1.0)).into_iter().collect(),
         };
-        let mut root = root;
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
                 Sheet::Media(m) => media::render(m, size, Motion::Plane, window, cx),
-                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx),
+                Sheet::Backdrop => render_backdrop(backdrop(bare).as_deref(), Motion::Plane, window, cx),
                 Sheet::Black => div().size_full().bg(black()),
             };
             root = root.child(layer(drawn).opacity(opacity));
@@ -1705,15 +1716,13 @@ mod tests {
     }
 
     fn at_rest(shown: Live) -> OutputView {
-        use std::time::Instant;
         OutputView {
+            up: shown.clone(),
             shown,
             arriving: None,
             leaving: vec![],
-            prev_bg: None,
-            prev_media: None,
-            media_changed: Instant::now(),
-            bg_changed: Instant::now(),
+            prev: None,
+            waiting: None,
             prev_message: None,
             black_fade: None,
             clear: false,
@@ -1730,8 +1739,8 @@ mod tests {
         let changes: [fn(&mut OutputView); 6] = [
             |view| view.arriving = Some((Instant::now(), [0.0; 2])),
             |view| view.hand_over(&Live::default(), Instant::now(), false),
-            |view| view.prev_bg = Some((None, Instant::now())),
-            |view| view.prev_media = Some((None, Instant::now())),
+            |view| view.prev = Some((Live::default(), Instant::now())),
+            |view| view.waiting = Some(Instant::now()),
             |view| view.prev_message = Some((None, Instant::now())),
             |view| view.black_fade = Some((1.0, Instant::now())),
         ];
@@ -1747,6 +1756,70 @@ mod tests {
         assert!(ticker.moving(false) && !ticker.moving(true));
         ticker.shown.black = true;
         assert!(!ticker.moving(false));
+    }
+
+    #[test]
+    fn what_is_on_screen_stays_until_the_next_picture_is_ready() {
+        use crate::media::{Shown, Source};
+        use std::time::Instant;
+        fn picture_of(live: &Live) -> String {
+            let behind = super::picture_behind(live).map_or(String::new(), |path| path.display().to_string());
+            live.media.as_ref().map_or(behind, |m| m.name.to_string())
+        }
+        let photo = |id, path: &str, transition_style| {
+            let background = Background::Image(path.into());
+            Live { theme: Arc::new(Theme { id, background, transition_style, ..Theme::default() }), ..Live::default() }
+        };
+        let [a, b, c] = [(1, "/a"), (2, "/b"), (3, "/c")].map(|(id, path)| photo(id, path, TransitionStyle::Cut));
+        let shown = Shown { name: "m".into(), source: Source::Image("/m".into()), fill: false, repeat: false, take: 1 };
+        let media = Live { media: Some(Arc::new(shown)), ..a.clone() };
+        let start = Instant::now();
+        let step = |view: &mut OutputView, to: &Live, at: u64| {
+            view.shown = to.clone();
+            view.waiting = Some(start + Duration::from_millis(at));
+        };
+        let draw = |view: &mut OutputView, at: u64, ready| {
+            view.put_up(start + Duration::from_millis(at), |_| ready);
+            (picture_of(&view.up), view.prev.take().map(|(old, _)| picture_of(&old)), view.changing())
+        };
+        let drawn = |up: &str, old: Option<&str>, moving| (up.to_string(), old.map(str::to_string), moving);
+
+        // A cut waits as a fade does.
+        let mut view = at_rest(a.clone());
+        step(&mut view, &b, 0);
+        assert_eq!(draw(&mut view, 500, false), drawn("/a", None, true));
+        assert_eq!(draw(&mut view, 510, true), drawn("/b", Some("/a"), false));
+
+        // Stepping on before it is ready: never the one that never was on screen.
+        let mut view = at_rest(a.clone());
+        step(&mut view, &b, 0);
+        assert_eq!(draw(&mut view, 900, false), drawn("/a", None, true));
+        step(&mut view, &c, 910);
+        assert_eq!(draw(&mut view, 1200, false), drawn("/a", None, true));
+        assert_eq!(draw(&mut view, 1210, true), drawn("/c", Some("/a"), false));
+        step(&mut view, &b, 1300);
+        assert_eq!(draw(&mut view, 2301, false), drawn("/b", Some("/c"), false), "no longer than PICTURE_WAIT");
+
+        // Back to what is still up: nothing to fade.
+        step(&mut view, &a, 3000);
+        assert_eq!(draw(&mut view, 3010, false), drawn("/b", None, true));
+        step(&mut view, &b, 3020);
+        assert_eq!(draw(&mut view, 3030, true), drawn("/b", None, false));
+
+        // The media stays up for a slide's background too, and hides its own.
+        let mut view = at_rest(media.clone());
+        step(&mut view, &b, 0);
+        assert_eq!(draw(&mut view, 10, false), drawn("m", None, true));
+        assert_eq!(draw(&mut view, 20, true), drawn("/b", Some("m"), false));
+        let mut view = at_rest(media.clone());
+        step(&mut view, &Live { theme: b.theme.clone(), ..media }, 0);
+        assert_eq!(draw(&mut view, 10, true), drawn("m", None, false));
+
+        // Another picture in the theme on screen waits, but doesn't fade.
+        let mut view = at_rest(a);
+        step(&mut view, &photo(1, "/d", TransitionStyle::Fade), 0);
+        assert_eq!(draw(&mut view, 10, false), drawn("/a", None, true));
+        assert_eq!(draw(&mut view, 20, true), drawn("/d", None, false));
     }
 
     #[test]

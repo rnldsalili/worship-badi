@@ -192,13 +192,6 @@ impl Default for Background {
     }
 }
 
-impl Background {
-    /// Video can't fade (GPUI's `surface` ignores opacity), so transitions treat it specially.
-    pub fn is_video(&self) -> bool {
-        matches!(self, Background::Video(_))
-    }
-}
-
 pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
     choices
         .iter()
