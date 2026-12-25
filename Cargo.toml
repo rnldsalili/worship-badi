@@ -99,8 +99,9 @@ embed-resource = "3.0.12"
 name = "video"
 harness = false
 
-# Smaller, faster release binary (docs/release.md#build).
+# Smaller, faster release binary (docs/release.md#build). `opt-level` here is for the app's own code only.
 [profile.release]
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 # No symbol names in the binary: crash.log records addresses, and the line tables and names go to a separate
@@ -110,9 +111,13 @@ debug = "line-tables-only"
 split-debuginfo = "packed"
 strip = true
 
-# Code the app runs rarely or never, optimized for size (docs/release.md): image formats the app never accepts
-# (EXR, TIFF, WebP), the input's Markdown, HTML and LSP code, the regex engines (SVG text and input patterns only)
-# and the SVG parsers icons go through once.
+# Drawing, text, pictures and the database: what the app waits for is in its dependencies.
+[profile.release.package."*"]
+opt-level = 3
+
+# Those it waits for rarely or never, optimized for size (docs/release.md): the widgets, image formats the app never
+# accepts (EXR, TIFF, WebP), the input's Markdown, HTML and LSP code, the regex engines (SVG text and input patterns
+# only), the SVG code icons go through once, screen readers' trees, PDFs, dates.
 [profile.release.package]
 exr.opt-level = "s"
 tiff.opt-level = "s"
@@ -125,3 +130,12 @@ aho-corasick.opt-level = "s"
 lsp-types.opt-level = "s"
 roxmltree.opt-level = "s"
 svgtypes.opt-level = "s"
+gpui-component.opt-level = "s"
+gpui-base.opt-level = "s"
+usvg.opt-level = "s"
+resvg.opt-level = "s"
+krilla.opt-level = "s"
+accesskit.opt-level = "s"
+accesskit_consumer.opt-level = "s"
+accesskit_macos.opt-level = "s"
+jiff.opt-level = "s"
