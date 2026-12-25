@@ -1245,7 +1245,7 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
 fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
     let made = match m.kind {
         MediaKind::Image => crate::media::image_thumb(&m.path, window, cx),
-        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, window, cx),
+        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, Some(window), cx),
         kind => {
             return div()
                 .size_full()

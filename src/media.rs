@@ -166,11 +166,11 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
         Source::Page(pdf, page) => {
             let thumb = f32::from(size.width) <= THUMB.0;
             // The next page decoded now at this size, so a key press shows it at once.
-            if !thumb && let Some(next) = page_image(pdf, page + 1, false, window, cx) {
+            if !thumb && let Some(next) = page_image(pdf, page + 1, false, Some(window), cx) {
                 let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
                 picture_at(&next, px, shown.fill, None, false, cx);
             }
-            page_image(pdf, *page, thumb, window, cx).map(|path| picture_file(path, fit()))
+            page_image(pdf, *page, thumb, Some(window), cx).map(|path| picture_file(path, fit()))
         }
         Source::Video(_) => {
             shown.video().map(|(path, take, repeat)| match motion.still(take) {
@@ -397,7 +397,15 @@ pub fn warm(next: &[OnAir], cx: &mut App) {
 
 /// Whether it draws sharp now; if not, asks for its decode. One that can't be decoded is ready: it never will be.
 pub fn ready(shown: &Shown, px: (f32, f32), cx: &mut App) -> bool {
-    picture_path(shown, cx).is_none_or(|path| ready_file(&path, px, shown.fill, cx))
+    let path = match &shown.source {
+        Source::Image(path) => path.clone(),
+        Source::Page(pdf, page) => match page_image(pdf, *page, false, None, cx) {
+            Some(path) => path,
+            None => return cx.global::<Pages>().0.get(pdf).is_some_and(|pdf| pdf.finished),
+        },
+        _ => return true,
+    };
+    ready_file(&path, px, shown.fill, cx)
 }
 
 pub fn ready_file(path: &Path, px: (f32, f32), cover: bool, cx: &mut App) -> bool {
@@ -491,19 +499,20 @@ struct Pdf {
     views: Vec<EntityId>,
 }
 
-/// `page` from 1. None until rendered, then the views that asked redraw; None for good when the PDF can't be read.
-pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: &Window, cx: &mut App) -> Option<PathBuf> {
+/// `page` from 1. None until rendered, then the views that asked redraw (none for no `window`); None for good when the
+/// PDF can't be read.
+pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: Option<&Window>, cx: &mut App) -> Option<PathBuf> {
     let pages = cx.default_global::<Pages>();
     if let Some(p) = pages.0.get_mut(pdf) {
         if let Some(dir) = p.dir.as_ref().filter(|_| (1..=p.done).contains(&page)) {
             return Some(page_file(dir, page, thumb));
         }
-        if !p.finished {
+        if let Some(window) = window.filter(|_| !p.finished) {
             wait(&mut p.views, window);
         }
         return None;
     }
-    pages.0.insert(pdf.to_path_buf(), Pdf { views: vec![window.current_view()], ..Pdf::default() });
+    pages.0.insert(pdf.to_path_buf(), Pdf { views: window.iter().map(|window| window.current_view()).collect(), ..Pdf::default() });
     let (landed, mut lands) = futures::channel::mpsc::unbounded();
     let src = pdf.to_path_buf();
     cx.background_spawn(async move {

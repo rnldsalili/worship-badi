@@ -869,8 +869,8 @@ PHOTOS = {'Red photo': (190, 40, 40), 'Green photo': (40, 150, 60), 'Blue photo'
           'Violet photo': (130, 60, 170)}
 
 
-def seed_photos(app: App) -> None:
-    """A theme for each of `PHOTOS`: a 12-megapixel picture of one colour as its background."""
+def seed_photos(app: App, width: int = 4032, height: int = 3024) -> None:
+    """A theme for each of `PHOTOS`: a picture (12 megapixels) of one colour as its background."""
     media = app.dir / 'media'
     media.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(app.library)
@@ -878,7 +878,7 @@ def seed_photos(app: App) -> None:
         (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
         (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
         for name, rgb in PHOTOS.items():
-            (media / f'{name}.png').write_bytes(png(4032, 3024, rgb))
+            (media / f'{name}.png').write_bytes(png(width, height, rgb))
             look = json.loads(data) | {'background': {'Image': f'{name}.png'}}
             db.execute('INSERT INTO themes (name, data) VALUES (?, ?)', (name, json.dumps(look)))
     db.close()
@@ -960,6 +960,8 @@ SEEDS: dict = {
     'photos': (seed_photos, None),
     'gif': (seed_gif, None),
     'zoom': (lambda app: edit_song_theme(app, transition_style='Zoom', transition_ms=250), None),
+    # Smaller, so a debug build decodes one well within the second the output waits for it.
+    'cut_photos': (lambda app: (edit_song_theme(app, transition_style='Cut'), seed_photos(app, 2400, 1800)), None),
     'long_service': (None, seed_long_service),
     'short_video': (lambda app: seed_video(app, 0.5), None),
     # The output is opened last, so it covers QA Second.
@@ -1334,6 +1336,21 @@ def s_photo_backgrounds(t: Run) -> None:
             app._poll(lambda _: shows(PHOTOS[name]), 20, f'{name}: the output does not show {PHOTOS[name]} behind the words')
     grew = footprint(app.pid) - before
     t.check(grew < 250, f'five photo backgrounds took {grew:.0f} MB more')
+
+
+def s_photo_waits(t: Run) -> None:
+    """A cut to a photo that wasn't cued, so not decoded: the output goes from the old one to the new, never through
+    black (macOS: grabs of the window)."""
+    app = t.start('window,songs,cut_photos')
+    t.do('output', wait={'outputs_open': 1})
+    for name in list(PHOTOS)[:4]:
+        t.do(f'song_themes/{name}', 'key/enter', 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        if sys.platform != 'darwin':
+            continue
+        seen = [grab(app, 'photo-waits')[4] for _ in range(5)]  # above the text
+        colours = [tuple(row[len(row) // 2 // 4 * 4:][:3][::-1]) for row in seen]
+        t.check(name == list(PHOTOS)[0] or all(max(rgb) > 60 for rgb in colours), f'{name}: the output went black: {colours}')
+        t.check(max(abs(a - b) for a, b in zip(colours[-1], PHOTOS[name])) < 40, f'{name}: the output shows {colours}')
 
 
 def s_gif_background(t: Run) -> None:
