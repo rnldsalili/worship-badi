@@ -656,8 +656,8 @@ impl Render for Part {
                 }
                 let (fade, old) = (ease_in_out(t), this.prev_message.as_ref().and_then(|(old, _)| old.as_ref()));
                 let new = this.shown.layers.message.as_ref();
-                root.children(old.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(1.0 - fade)))
-                    .children(new.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(fade)))
+                root.children(old.map(|m| layer(layers::render_message(m, size, Duration::ZERO, window, cx)).opacity(1.0 - fade)))
+                    .children(new.map(|m| layer(layers::render_message(m, size, Duration::ZERO, window, cx)).opacity(fade)))
             }
             PartKind::Captions => {
                 let l = &this.shown.layers;
@@ -854,7 +854,7 @@ pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: 
         .child(render_text(live, size, window).absolute().inset_0())
         .when(!live.test_pattern, |d| {
             let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
-            let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, window, cx));
+            let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, motion.every(), window, cx));
             let captions = live.layers.captions.as_ref().map(|c| {
                 layers::render_captions(c, live.layers.message.as_deref(), size, window, cx)
             });

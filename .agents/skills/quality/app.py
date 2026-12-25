@@ -906,6 +906,7 @@ SEEDS: dict = {
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
+    'ticker': ({'message_style': '{"ticker":true}'}, None),
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
@@ -1116,6 +1117,28 @@ def s_editor_stills(t: Run) -> None:
     # *Options for this service…* in the row menu, sixth from its end.
     t.do('item/1', 'key/secondary-3', 'key/shift-f10', *['key/up'] * 6, 'key/enter', editor='item')
     still("a song's options")
+
+
+def s_ticker(t: Run) -> None:
+    """A ticker scrolls on the output at its display's rate and in the LIVE preview at about 15 frames a second; hidden,
+    neither draws. In front, as `video_stills`."""
+    app = t.start('window,songs,ticker', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-j', 'type/Car AB 123 is blocking the gate', 'key/enter', message='Car AB 123 is blocking the gate')
+
+    def drew(seconds: float) -> dict:
+        time.sleep(1.0)  # the dialog closing, the message's fade
+        before = app.state()
+        time.sleep(seconds)
+        return counted(before, app.state())
+
+    drawn = drew(2.0)
+    t.check(4 <= drawn['preview'] <= 40, f'the LIVE preview did not scroll at about 15 frames a second (30 in 2 s): {drawn}')
+    t.check(drawn['output'] >= drawn['preview'], f'the output scrolled no smoother than the preview: {drawn}')
+    t.do('message/hide', message=None)
+    drawn = drew(2.0)
+    t.check(drawn['preview'] <= 2 and drawn['output'] <= 2, f'a hidden ticker still draws: {drawn}')
 
 
 def stills() -> set[Path]:

@@ -46,6 +46,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `long_slides` | No limit on a song slide's lines (`max_lines` 0; else 4); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
+| `ticker` | Audience messages scroll as a ticker; not in `all` |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
 | `old_library` | The library as 0.2.0 left it (schema 2), with one song and a media file; not in `all` |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |

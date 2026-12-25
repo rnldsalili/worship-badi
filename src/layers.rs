@@ -5,7 +5,7 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layers {
@@ -335,6 +335,20 @@ pub fn ticker_x(secs: f32, speed: f32, band_w: f32, text_w: f32) -> f32 {
     band_w - (secs * speed) % lap
 }
 
+/// Counted from when the message came up, not from now: the wake-ups of redraws in between fall together.
+fn next_step(shown: Duration, every: Duration) -> Duration {
+    every - Duration::from_nanos((shown.as_nanos() % every.as_nanos()) as u64)
+}
+
+fn redraw_after(wait: Duration, window: &Window, cx: &App) {
+    let view = window.current_view();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(wait).await;
+        cx.update(|cx| cx.notify(view));
+    })
+    .detach();
+}
+
 pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
     let ([top, right, bottom, left], height) = o.place(f32::from(size.height));
     let image = img(o.image.clone()).h(px(height)).opacity(o.opacity);
@@ -348,7 +362,8 @@ pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
     div().size_full().relative().child(placed)
 }
 
-pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: &App) -> Div {
+/// `every`: how often a ticker moves at most (0: each frame).
+pub fn render_message(m: &Message, size: Size<Pixels>, every: Duration, window: &mut Window, cx: &App) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_size = h * m.style.size / 100.;
     let pad = text_size * BAND_PAD;
@@ -365,8 +380,13 @@ pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: 
         .line_height(relative(1.25));
     let band = if m.style.ticker && !cx.reduce_motion() {
         let (line, text_w) = ticker_line(&m.text, text_size, window);
-        let x = ticker_x(m.since.elapsed().as_secs_f32(), w * m.style.speed / 100., w, text_w);
-        window.request_animation_frame();
+        let shown = m.since.elapsed();
+        let x = ticker_x(shown.as_secs_f32(), w * m.style.speed / 100., w, text_w);
+        if every.is_zero() {
+            window.request_animation_frame();
+        } else {
+            redraw_after(next_step(shown, every), window, cx);
+        }
         band.h(px(text_size * 1.25 + 2. * pad))
             .overflow_hidden()
             .child(div().absolute().top(px(pad)).left(px(x)).w(px(text_w.ceil() + 2.)).whitespace_nowrap().child(line))
@@ -455,13 +475,13 @@ mod tests {
     // Not `super::*`: gpui's `test` macro would replace `#[test]`.
     use super::{
         CaptionStyle, Captions, Corner, Layers, Message, MessageStyle, Overlay, Saved, band_height, caption_lines,
-        captions_offset, clear_all, fill, parse_saved, ticker_x, wrap,
+        captions_offset, clear_all, fill, next_step, parse_saved, ticker_x, wrap,
     };
     use crate::output::Live;
     use crate::theme::Theme;
     use std::path::Path;
     use std::sync::Arc;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn the_placeholder_is_filled_once() {
@@ -536,6 +556,15 @@ mod tests {
         assert_eq!(ticker_x(8.0, 250.0, 1000.0, 500.0), 500.0);
         assert_eq!(ticker_x(3.0, 0.0, 1000.0, 500.0), 0.0);
         assert_eq!(ticker_x(3.0, 250.0, 0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_preview_ticker_moves_at_fixed_moments_however_often_it_is_drawn() {
+        let every = Duration::from_millis(66);
+        let next = |ms: f64| next_step(Duration::from_secs_f64(ms / 1000.), every).as_secs_f64() * 1000. + ms;
+        for (drawn, due) in [(0., 66.), (1., 66.), (65.9, 66.), (66., 132.), (70., 132.), (6_600., 6_666.)] {
+            assert!((next(drawn) - due).abs() < 0.01, "drawn at {drawn} ms: {} ms", next(drawn));
+        }
     }
 
     #[test]
