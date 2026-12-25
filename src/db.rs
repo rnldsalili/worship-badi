@@ -666,10 +666,17 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     fts_query(query, |_| true)
 }
 
-/// Short words before the last find only themselves: `the*` is in nearly nine of ten verses, all read again at each
-/// key. Not in other scripts, where so few letters are often a stem.
-pub(crate) fn verse_query(query: &str) -> Option<String> {
-    fts_query(query, |word| word.len() > 3 || !word.is_ascii())
+/// Verses with a word that make it a `common` one: about one in fifteen of a whole Bible.
+pub(crate) const COMMON: i64 = 2000;
+
+/// Short `common` words before the last find only themselves: `the*` is in nearly nine of ten verses, all read again at
+/// each key. Not in other scripts, where so few letters are often a stem.
+pub(crate) fn verse_query(query: &str, common: impl Fn(&str) -> bool) -> Option<String> {
+    fts_query(query, |word| word.len() > 3 || !word.is_ascii() || !common(&fts_word(word)))
+}
+
+fn fts_word(word: &str) -> String {
+    format!("\"{}\"", word.replace('"', "\"\""))
 }
 
 /// Each word is quoted, so no user text is read as FTS syntax; words without a letter or digit would be empty phrases.
@@ -679,7 +686,7 @@ fn fts_query(query: &str, prefix: impl Fn(&str) -> bool) -> Option<String> {
     let mut quoted = vec![];
     while let Some(word) = words.next() {
         let star = if words.peek().is_none() || prefix(word) { "*" } else { "" };
-        quoted.push(format!("\"{}\"{star}", word.replace('"', "\"\"")));
+        quoted.push(fts_word(word) + star);
     }
     (!quoted.is_empty()).then(|| quoted.join(" "))
 }
@@ -1657,7 +1664,7 @@ impl Db {
     }
 
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
-        let (Some(words), Some(loose)) = (verse_query(query), fts_prefix_query(query)) else { return Ok(vec![]) };
+        let Some(loose) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
         let Some((low, high)) = verse_rowids(bible) else { return Ok(vec![]) };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -1679,17 +1686,20 @@ impl Db {
             stmt.query_map(params![phrase, bible, limit, low, high], verse)?.collect::<rusqlite::Result<_>>()?;
         let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
         let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
-        for words in [Some(&words), Some(&loose).filter(|loose| **loose != words)].into_iter().flatten() {
-            if (found.len() as i64) < limit {
-                // `limit` rows hold every one still missing, whichever phrase verses come among them.
-                for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
-                    let (rowid, verse) = row?;
-                    if found.len() as i64 == limit {
-                        break;
-                    }
-                    if !taken.contains(&rowid) {
-                        found.push(verse);
-                    }
+        if found.len() as i64 == limit {
+            return Ok(found);
+        }
+        let common = |word: &str| self.is_common(word, low, high).unwrap_or(false);
+        let words = verse_query(query, common).filter(|words| *words != loose);
+        for words in words.iter().chain([&loose]) {
+            // `limit` rows hold every one still missing, whichever phrase verses come among them.
+            for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
+                let (rowid, verse) = row?;
+                if found.len() as i64 == limit {
+                    break;
+                }
+                if !taken.contains(&rowid) {
+                    found.push(verse);
                 }
             }
             if !found.is_empty() {
@@ -1697,6 +1707,13 @@ impl Db {
             }
         }
         Ok(found)
+    }
+
+    fn is_common(&self, word: &str, low: i64, high: i64) -> Result<bool> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT count(*) FROM (SELECT 1 FROM verses_fts WHERE verses_fts MATCH ?1 AND rowid BETWEEN ?2 AND ?3 LIMIT ?4)",
+        )?;
+        Ok(stmt.query_row(params![word, low, high, COMMON], |r| r.get::<_, i64>(0))? == COMMON)
     }
 
     pub fn themes(&self) -> Result<Vec<Theme>> {
@@ -3766,8 +3783,7 @@ mod tests {
         assert_eq!(refs("god sheep", 10)?, []);
         assert_eq!(refs("wor LOV", 10)?, [(1, 1, 4), (1, 2, 4)]);
         assert_eq!(refs("love wor", 10)?, [(1, 1, 4), (1, 2, 4)], "a longer word finds what it begins");
-        assert_eq!(refs("the lov", 10)?, [(1, 1, 4), (1, 2, 4)], "a short word is that word, not \"them\"");
-        assert_eq!(refs("th lov", 10)?, [(1, 1, 4), (1, 2, 4), (1, 2, 5)], "unless nothing has it");
+        assert_eq!(refs("the lov", 10)?, [(1, 1, 4), (1, 2, 4), (1, 2, 5)], "so does a short one");
         assert_eq!(refs("100%", 10)?, [(1, 1, 5)]);
         assert_eq!(refs("the_world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
         assert!(refs("%", 10)?.is_empty());
@@ -3780,6 +3796,26 @@ mod tests {
         assert!(refs("", 10)?.is_empty());
         assert!(refs(" \t ", 10)?.is_empty());
         assert!(db.search_verses(id + 1, "god", 10)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_short_word_in_most_verses_finds_only_itself() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut b = bible("KJV", 2, 3, "x");
+        for n in 0..super::COMMON as u32 {
+            b.verses.push(Verse { book: 3, chapter: n / 100 + 1, verse: n % 100 + 1, last: n % 100 + 1, text: "the jew".into() });
+        }
+        for (verse, text) in ["the Jews of Greece", "them of Greece", "they Jews"].into_iter().enumerate() {
+            let verse = verse as u32 + 1;
+            b.verses.push(Verse { book: 4, chapter: 1, verse, last: verse, text: text.into() });
+        }
+        let id = db.import_bible(&b)?;
+        let found = |q: &str| -> Result<Vec<String>> { Ok(db.search_verses(id, q, 5000)?.into_iter().map(|v| v.text).collect()) };
+        assert_eq!(found("the gre")?, ["the Jews of Greece"], "not \"them\"");
+        assert_eq!(found("of gre")?, ["the Jews of Greece", "them of Greece"]);
+        assert_eq!(found("the they")?, ["they Jews"], "unless nothing has it");
+        assert_eq!(found("jew they")?, ["they Jews"]);
         Ok(())
     }
 

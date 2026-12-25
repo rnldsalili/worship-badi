@@ -1052,7 +1052,11 @@ fn import_bible_before_v2(db: &Db, bible: &ParsedBible) -> i64 {
 /// The verse search's first version, one sorted query on the index at schema version 1, with today's words: the exact
 /// phrase first, then Bible order, the limit applied last.
 fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Vec<bible::Verse> {
-    let words = [crate::db::verse_query(query), crate::db::fts_prefix_query(query)].into_iter().flatten();
+    let common = |word: &str| {
+        let sql = "SELECT count(*) FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2";
+        db.conn().query_row(sql, rusqlite::params![word, bible], |r| r.get::<_, i64>(0)).unwrap() >= crate::db::COMMON
+    };
+    let words = [crate::db::verse_query(query, common), crate::db::fts_prefix_query(query)].into_iter().flatten();
     let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
     let mut stmt = db
         .conn()
