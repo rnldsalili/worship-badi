@@ -23,7 +23,7 @@ use std::ptr::null_mut;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HMODULE, RECT, S_OK};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -1070,20 +1070,27 @@ impl Gpu {
 /// A Direct3D 11 device that can decode and process video: the GPU's, else Windows' software one
 /// (WARP), as in a VM without a video driver.
 fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
-    let flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     let mut errors = vec![];
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
-        let (mut device, mut context) = (None, None);
-        let (out, version) = ((Some(&mut device as *mut _), Some(&mut context as *mut _)), D3D11_SDK_VERSION);
-        // SAFETY: valid arguments; the out-pointers are live.
-        let made = unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), flags, None, version, out.0, None, out.1) };
-        match (made, device, context) {
-            (Ok(()), Some(device), Some(context)) => return Ok((device, context)),
-            (Err(e), ..) => errors.push(e.to_string()),
-            _ => errors.push("no device".into()),
+        match device_of(driver) {
+            Ok(made) => return Ok(made),
+            Err(e) => errors.push(e.to_string()),
         }
     }
     bail!("no Direct3D 11 device with video support ({})", errors.join("; "))
+}
+
+fn device_of(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    // WARP refuses the video flag (DXGI_ERROR_UNSUPPORTED); without it Media Foundation decodes on the CPU.
+    let mut flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    if driver != D3D_DRIVER_TYPE_WARP {
+        flags |= D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    }
+    let (mut device, mut context) = (None, None);
+    let (out, version) = ((Some(&mut device as *mut _), Some(&mut context as *mut _)), D3D11_SDK_VERSION);
+    // SAFETY: valid arguments; the out-pointers are live.
+    unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), flags, None, version, out.0, None, out.1)? };
+    device.zip(context).context("no device")
 }
 
 /// Its events come on Media Foundation's threads; the main thread reads the same state from the engine when it polls,
@@ -1117,3 +1124,14 @@ impl Drop for Com {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s.
+    #[allow(unused_imports)]
+    use super::{D3D_DRIVER_TYPE_WARP, device_of};
+
+    #[test]
+    fn windows_own_renderer_takes_over_without_a_gpu() {
+        device_of(D3D_DRIVER_TYPE_WARP).unwrap();
+    }
+}
