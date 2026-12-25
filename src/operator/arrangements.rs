@@ -170,7 +170,7 @@ impl Operator {
                     theme: slide_theme.clone(),
                     ..Live::default()
                 };
-                render_slide(&live, card, window, cx)
+                render_slide_as(&live, card, Motion::Still, window, cx)
             })
             .collect();
 

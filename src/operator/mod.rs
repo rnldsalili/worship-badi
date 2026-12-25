@@ -36,7 +36,7 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::output::{self, Live, Motion, plain_text, render_slide, render_slide_as, render_text};
+use crate::output::{self, Live, Motion, plain_text, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};

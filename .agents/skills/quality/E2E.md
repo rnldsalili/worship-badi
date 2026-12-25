@@ -45,10 +45,12 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `zoom` | The song theme's slides come in with Zoom; not in `all` |
 | `long_service` | 15 songs of four verses, *Long 00* to *Long 14*, no two lines alike; not in `all` |
 | `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
+| `pair` | Two capture windows in one place: *QA Second*, then *QA Output* over it, both with the Full look; not in `all` |
 | `stream` | One output window, *QA Output*, with a look that draws songs in *Lower third* and passages in *Light*, in at most two lines; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `long_slides` | No limit on a song slide's lines (`max_lines` 0; else 4); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
+| `ticker` | Audience messages scroll as a ticker; not in `all` |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
 | `old_library` | The library as 0.2.0 left it (schema 2), with one song and a media file; not in `all` |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |

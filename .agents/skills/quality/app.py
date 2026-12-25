@@ -966,6 +966,8 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    'pair': ({'outputs': json.dumps([{'name': name, 'target': 'window', 'enabled': True, 'look': 'Full'}
+                                     for name in ('QA Second', TITLES['output'])])}, None),
     # Preset themes 2 and 3: Lower third and Light.
     'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
                 'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
@@ -974,6 +976,7 @@ SEEDS: dict = {
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
+    'ticker': ({'message_style': '{"ticker":true}'}, None),
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
@@ -1157,6 +1160,57 @@ def s_video_stills(t: Run) -> None:
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
+def s_editor_stills(t: Run) -> None:
+    """The slide cards of the song editor, the item editor and a song's options show a still of a video background: the
+    centre does not redraw for the video while the LIVE preview plays it. In front, as `video_stills`."""
+    had = stills()
+    app = t.start('window,songs,service,video', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('action/operator::EditSlide', editor='song')
+    app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
+
+    def still(what: str) -> None:
+        time.sleep(1.5)  # the still's own redraws
+        before = app.state()
+        time.sleep(2.0)
+        drawn = counted(before, app.state())
+        # The cursor blinks in a field; the video would make about 60.
+        t.check(drawn['center'] <= 10, f'{what} redrew for the video: {drawn}')
+        t.check(drawn['preview'] >= 10, f'the LIVE preview did not play beside {what}: {drawn}')
+
+    still('the song editor')
+    t.do('key/secondary-s', editor=None)
+    t.do('edit/3', editor='item')
+    still('the item editor')
+    t.do('key/secondary-s', editor=None)
+    # *Options for this service…* in the row menu, sixth from its end.
+    t.do('item/1', 'key/secondary-3', 'key/shift-f10', *['key/up'] * 6, 'key/enter', editor='item')
+    still("a song's options")
+
+
+def s_ticker(t: Run) -> None:
+    """A ticker scrolls on the output at its display's rate and in the LIVE preview at about 15 frames a second; hidden,
+    neither draws. In front, as `video_stills`."""
+    app = t.start('window,songs,ticker', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-j', 'type/Car AB 123 is blocking the gate', 'key/enter', message='Car AB 123 is blocking the gate')
+
+    def drew(seconds: float) -> dict:
+        time.sleep(1.0)  # the dialog closing, the message's fade
+        before = app.state()
+        time.sleep(seconds)
+        return counted(before, app.state())
+
+    drawn = drew(2.0)
+    t.check(4 <= drawn['preview'] <= 40, f'the LIVE preview did not scroll at about 15 frames a second (30 in 2 s): {drawn}')
+    t.check(drawn['output'] >= drawn['preview'], f'the output scrolled no smoother than the preview: {drawn}')
+    t.do('message/hide', message=None)
+    drawn = drew(2.0)
+    t.check(drawn['preview'] <= 2 and drawn['output'] <= 2, f'a hidden ticker still draws: {drawn}')
+
+
 def stills() -> set[Path]:
     """The stills made of the `video` seed's clips (src/media.rs, `cached_poster`), in the user's cache folder as
     Rust's `dirs::cache_dir` finds it. Each run's clip is a new file, so it gets a new one."""
@@ -1169,10 +1223,11 @@ def stills() -> set[Path]:
     return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
-def grab(app: App, name: str) -> list[bytes]:
-    """The output window shrunk to 64×36, as rows of pixels from the top (macOS: `screencapture` through `shot`, then
-    `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its height is negative)."""
-    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png')
+def grab(app: App, name: str, title: str | None = None) -> list[bytes]:
+    """The output window (or the one with that title) shrunk to 64×36, as rows of pixels from the top (macOS:
+    `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its
+    height is negative)."""
+    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png', title=title)
     bmp = png.with_suffix('.bmp')
     run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
     data = bmp.read_bytes()
@@ -1183,14 +1238,14 @@ def grab(app: App, name: str) -> list[bytes]:
     return rows if height < 0 else rows[::-1]
 
 
-def playing(t: Run, what: str, wait: float = 0.3) -> None:
+def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> None:
     """The output shows the video and it moves: the top of the picture (above the slide text) isn't black, and two
     grabs `wait` apart differ. macOS only (`sips`); elsewhere nothing is checked."""
     if sys.platform != 'darwin':
         return
-    first = grab(t.app, 'video-1')
+    first = grab(t.app, 'video-1', title)
     time.sleep(wait)
-    second = grab(t.app, 'video-2')
+    second = grab(t.app, 'video-2', title)
     top = b''.join(first[2:8])  # under a capture window's title bar, above the text
     t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
     a, b = b''.join(first), b''.join(second)
@@ -1296,6 +1351,40 @@ def s_gif_background(t: Run) -> None:
     time.sleep(1.0)
     grew = footprint(app.pid) - before
     t.check(grew < 100, f'a GIF background took {grew:.0f} MB more')
+def s_two_video_outputs(t: Run) -> None:
+    """Two outputs that both show, with one video background: each has a layer of its own on the one player
+    (`video::video_plane`), and both show it moving, on the next slide and after Black too. macOS only (`playing`). In
+    front."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('pair,songs,video', front=True)
+    t.do('output', wait={'outputs_open': 2})
+    # QA Second opens first, under QA Output and in its place: larger, it shows around it.
+    t.do('window/output', 'resize/1280/760', 'window/operator')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    titles = ('QA Second', TITLES['output'])
+
+    def both(what: str) -> None:
+        time.sleep(1.5)  # past the fade
+        before, start = app.state()['output_renders'], time.monotonic()
+        for title in titles:
+            playing(t, f'{what}, {title}', title=title)
+        rate = (app.state()['output_renders'] - before) / (time.monotonic() - start)
+        found = windows(app.pid)
+        if not any(pick_window(found, 'output', title)['hidden'] for title in titles):
+            t.check(rate <= 8, f'{what}: the outputs drew {rate:.0f} times a second: the video is not on their layers')
+
+    both('two outputs')
+    t.do('next', text=VERSE[1])
+    both('two outputs, the next slide')
+    t.do('black', black=True)
+    time.sleep(4.0)  # held past the idle sweep (3 s)
+    t.do('black', black=False)
+    both('two outputs after Black')
+    t.do('action/operator::ToggleClearBackground', hide_background=True)
+    time.sleep(1.0)
+    t.do('action/operator::ToggleClearBackground', hide_background=False)
+    both('two outputs after Clear background')
 
 
 def s_cued_unseen(t: Run) -> None:
