@@ -514,6 +514,99 @@ fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
     video::Target::new(player, size)?.read(player)
 }
 
+/// An output's video goes on a swap chain of its window (`video::Chain`): here of one that is never shown, and what
+/// each picture put there looks like is read back.
+#[cfg(target_os = "windows")]
+fn under_a_window(dir: &Path) {
+    use video::{Chain, Picture};
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+    use windows::core::w;
+    let halves = |size: &str, more: &str| format!("color=c=red:size={size}:rate=30[l];color=c=blue:size={size}:rate=30[r];[l][r]hstack{more}");
+    let yuv = ["-pix_fmt", "yuv420p"];
+    let wide = make_clip(dir, "halves.mp4", &halves("160x180", ""), &yuv).unwrap();
+    // 160×180 pixels, each twice as wide as high: shown, it is 320×180.
+    let narrow = make_clip(dir, "narrow.mp4", &halves("80x180", ",setsar=2"), &yuv).unwrap();
+    let phone = as_filmed_upright(&wide);
+    // SAFETY: a window of a system class, on this thread, destroyed below.
+    let window = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 640, 360, None, None, None, None) }.unwrap();
+    // The colours at the left, the middle's left and right, and the right, a quarter of the way down; then lower down.
+    let cases = [
+        (&wide, (640., 360.), true, ["red", "red", "blue", "blue", "red", "red", "blue", "blue"]),
+        (&wide, (640., 180.), false, ["black", "red", "blue", "black", "black", "red", "blue", "black"]),
+        (&wide, (640., 180.), true, ["red", "red", "blue", "blue", "red", "red", "blue", "blue"]),
+        (&phone, (640., 360.), false, ["black", "red", "red", "black", "black", "blue", "blue", "black"]),
+        (&phone, (640., 360.), true, ["red", "red", "red", "red", "blue", "blue", "blue", "blue"]),
+        (&narrow, (640., 360.), false, ["red", "red", "blue", "blue", "red", "red", "blue", "blue"]),
+    ];
+    let mut chain: Option<Chain> = None;
+    for (n, (path, client, cover, colours)) in cases.into_iter().enumerate() {
+        let mut player = Player::open_silent(path, true).unwrap();
+        run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+        let picture = Picture::new((path.to_path_buf(), n as u64), player.shape().unwrap().unwrap(), client, cover);
+        // The window takes a second one only once the first is destroyed.
+        if n == 3 {
+            chain = None;
+        }
+        let chain = match &mut chain {
+            Some(chain) => chain,
+            None => chain.insert(Chain::new(&player, window, picture.clone()).unwrap()),
+        };
+        chain.show(&player, picture).unwrap();
+        let shown = Instant::now();
+        while !chain.landed().unwrap() {
+            assert!(shown.elapsed() < Duration::from_secs(5), "the GPU never drew {}", path.display());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (width, height, pixels) = shown_by(&chain.swap);
+        let colour = |x: f32, y: f32| {
+            let at = ((height as f32 * y) as usize * width + (width as f32 * x) as usize) * 4;
+            match pixels[at..at + 3] {
+                [b, _, r] if r > 180 && b < 60 => "red",
+                [b, _, r] if b > 180 && r < 60 => "blue",
+                [b, g, r] if r.max(g).max(b) < 20 => "black",
+                _ => "something else",
+            }
+        };
+        let seen: Vec<&str> = [0.2, 0.8].iter().flat_map(|&y| [0.02, 0.45, 0.55, 0.98].map(|x| colour(x, y))).collect();
+        println!("video: under a window of {client:?}, {} is {width}×{height}: {seen:?}", path.file_name().unwrap().display());
+        assert_eq!(seen, colours, "{} in {client:?}, cover {cover}", path.display());
+    }
+    drop(chain);
+    // SAFETY: made above, on this thread.
+    unsafe { DestroyWindow(window) }.unwrap();
+}
+
+/// The picture last presented: its width, height and pixels, BGRA.
+#[cfg(target_os = "windows")]
+fn shown_by(swap: &windows::Win32::Graphics::Dxgi::IDXGISwapChain1) -> (usize, usize, Vec<u8>) {
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, ID3D11Device,
+        ID3D11Texture2D,
+    };
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: plain Direct3D calls with valid arguments; the mapping is read within its rows, then unmapped.
+    unsafe {
+        let device: ID3D11Device = swap.GetDevice().unwrap();
+        let context = device.GetImmediateContext().unwrap();
+        // Presented, the buffer drawn last is the one after the next to draw into.
+        let shown: ID3D11Texture2D = swap.GetBuffer(1).unwrap();
+        shown.GetDesc(&mut desc);
+        (desc.Usage, desc.BindFlags, desc.MiscFlags) = (D3D11_USAGE_STAGING, 0, 0);
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        let mut copy = None;
+        device.CreateTexture2D(&desc, None, Some(&mut copy)).unwrap();
+        let copy = copy.unwrap();
+        context.CopyResource(&copy, &shown);
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).unwrap();
+        let (width, height, pitch) = (desc.Width as usize, desc.Height as usize, mapped.RowPitch as usize);
+        let rows = (0..height).flat_map(|y| std::slice::from_raw_parts(mapped.pData.cast::<u8>().add(y * pitch), width * 4));
+        let pixels = rows.copied().collect();
+        context.Unmap(&copy, 0);
+        (width, height, pixels)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn main() {
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -609,6 +702,7 @@ fn main() {
     drop(cued);
     parts(&dir);
     phone_video(&dir);
+    under_a_window(&dir);
 
     let ms = video::length_ms(&clip).unwrap();
     assert!((900..=1100).contains(&ms), "length {ms} ms");
