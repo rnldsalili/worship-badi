@@ -896,6 +896,8 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    'pair': ({'outputs': json.dumps([{'name': name, 'target': 'window', 'enabled': True, 'look': 'Full'}
+                                     for name in ('QA Second', TITLES['output'])])}, None),
     # Preset themes 2 and 3: Lower third and Light.
     'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
                 'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
@@ -1128,10 +1130,11 @@ def stills() -> set[Path]:
     return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
-def grab(app: App, name: str) -> list[bytes]:
-    """The output window shrunk to 64×36, as rows of pixels from the top (macOS: `screencapture` through `shot`, then
-    `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its height is negative)."""
-    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png')
+def grab(app: App, name: str, title: str | None = None) -> list[bytes]:
+    """The output window (or the one with that title) shrunk to 64×36, as rows of pixels from the top (macOS:
+    `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its
+    height is negative)."""
+    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png', title=title)
     bmp = png.with_suffix('.bmp')
     run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
     data = bmp.read_bytes()
@@ -1142,14 +1145,14 @@ def grab(app: App, name: str) -> list[bytes]:
     return rows if height < 0 else rows[::-1]
 
 
-def playing(t: Run, what: str, wait: float = 0.3) -> None:
+def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> None:
     """The output shows the video and it moves: the top of the picture (above the slide text) isn't black, and two
     grabs `wait` apart differ. macOS only (`sips`); elsewhere nothing is checked."""
     if sys.platform != 'darwin':
         return
-    first = grab(t.app, 'video-1')
+    first = grab(t.app, 'video-1', title)
     time.sleep(wait)
-    second = grab(t.app, 'video-2')
+    second = grab(t.app, 'video-2', title)
     top = b''.join(first[2:8])  # under a capture window's title bar, above the text
     t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
     a, b = b''.join(first), b''.join(second)
@@ -1202,6 +1205,42 @@ def s_video_background(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
     playing(t, 'the video background back after Clear background')
+
+
+def s_two_video_outputs(t: Run) -> None:
+    """Two outputs that both show, with one video background: each has a layer of its own on the one player
+    (`video::video_plane`), and both show it moving, on the next slide and after Black too. macOS only (`playing`). In
+    front."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('pair,songs,video', front=True)
+    t.do('output', wait={'outputs_open': 2})
+    # QA Second opens first, under QA Output and in its place: larger, it shows around it.
+    t.do('window/output', 'resize/1280/760', 'window/operator')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    titles = ('QA Second', TITLES['output'])
+
+    def both(what: str) -> None:
+        time.sleep(1.5)  # past the fade
+        before, start = app.state()['output_renders'], time.monotonic()
+        for title in titles:
+            playing(t, f'{what}, {title}', title=title)
+        rate = (app.state()['output_renders'] - before) / (time.monotonic() - start)
+        found = windows(app.pid)
+        if not any(pick_window(found, 'output', title)['hidden'] for title in titles):
+            t.check(rate <= 8, f'{what}: the outputs drew {rate:.0f} times a second: the video is not on their layers')
+
+    both('two outputs')
+    t.do('next', text=VERSE[1])
+    both('two outputs, the next slide')
+    t.do('black', black=True)
+    time.sleep(4.0)  # held past the idle sweep (3 s)
+    t.do('black', black=False)
+    both('two outputs after Black')
+    t.do('action/operator::ToggleClearBackground', hide_background=True)
+    time.sleep(1.0)
+    t.do('action/operator::ToggleClearBackground', hide_background=False)
+    both('two outputs after Clear background')
 
 
 def s_cued_unseen(t: Run) -> None:
