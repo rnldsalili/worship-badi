@@ -192,6 +192,9 @@ if command -v fc-list >/dev/null 2>&1; then
       "Debian, Ubuntu: fonts-noto-cjk; Fedora: google-noto-sans-cjk-fonts; Arch: noto-fonts-cjk"
 fi
 
+command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 \
+  || lack "curl or wget: the app can't download the King James Version without one (importing a Bible file still works)." "curl"
+
 command -v xdg-open >/dev/null 2>&1 \
   || lack "xdg-open: a printed PDF can't open in your PDF viewer without it (it is still saved)." "xdg-utils"
 
