@@ -1,4 +1,3 @@
-//! macOS: Foundation for dates and the locale, AppKit for windows, Core Graphics for PDF pages.
 use super::DateStyle;
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
@@ -21,35 +20,26 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// On-device speech recognition (SFSpeechRecognizer) for the Sermon Listener and captions.
 pub const SPEECH: bool = true;
-/// Video backgrounds and the media bin's videos and audio (AVFoundation, `src/video.rs`).
 pub const VIDEO: bool = true;
-/// The media bin's PDFs as slides (`pdf_pages`, `render_pdf`).
 pub const PDF_SLIDES: bool = true;
-/// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
 pub const PRINT: bool = true;
-/// HEIC pictures in the media bin, which the `image` crate can't read (`read_picture`, ImageIO).
 pub const HEIC: bool = true;
-/// The family the portable PDF writer's tests print in; the app prints through Core Text here.
 #[cfg(test)]
 pub const UI_FONT_FAMILY: &str = ".SF NS";
 
-/// The portable PDF writer's tests read every installed font here.
 #[cfg(test)]
 pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
 }
 
-/// Mac conventions in what the app says: keys as ⌘⇧O (Command Shift O) and Mac words (this Mac,
-/// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
+/// Mac key labels (⌘⇧O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 
 /// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = false;
 
-/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
-/// (`db::import_media`'s fast copy); else it copies the bytes alone.
+/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete.
 pub fn copies_plainly(meta: &std::fs::Metadata) -> bool {
     use std::os::macos::fs::MetadataExt;
     // The copy carries the BSD flags: a Finder lock (`uchg`, also a FAT stick's read-only bit) would lock it, and
@@ -57,57 +47,44 @@ pub fn copies_plainly(meta: &std::fs::Metadata) -> bool {
     meta.st_flags() & !(0x20 | 0x40) == 0
 }
 
-// ---- language, dates and times --------------------------------------------------------------
-
-/// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this
-/// app alone in System Settings → General → Language & Region comes first.
 pub fn preferred_languages() -> Vec<String> {
     NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
 }
 
-/// The Mac's current locale identifier ("en_PH", "en_US@rg=gbzzzz").
 pub fn locale_id() -> String {
     NSLocale::currentLocale().localeIdentifier().to_string()
 }
 
-/// The local time zone's offset from UTC at `at` (Unix seconds), in seconds.
+/// Seconds, positive east of UTC.
 pub fn utc_offset(at: f64) -> i64 {
     NSTimeZone::localTimeZone().secondsFromGMTForDate(&NSDate::dateWithTimeIntervalSince1970(at)) as i64
 }
 
-/// The date at `at` (Unix seconds, local time zone) in `style`, without a time.
 pub fn date(at: f64, style: DateStyle, locale: Option<&str>) -> String {
     formatter(Kind::Date(style), locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
-/// The date at `at` short with its weekday ("Sun 13 Dec"), with the year when `with_year`.
 pub fn weekday_date(at: f64, with_year: bool, locale: Option<&str>) -> String {
     formatter(Kind::Weekday(with_year), locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
-/// The time of day at `at`, short style ("10:00 AM", "10:00").
 pub fn short_time(at: f64, locale: Option<&str>) -> String {
     formatter(Kind::Time, locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
-/// Whether `locale` writes times on a 12-hour clock (its pattern has an AM/PM field).
 pub fn twelve_hour(locale: Option<&str>) -> bool {
     formatter(Kind::Time, locale).dateFormat().to_string().contains('a')
 }
 
-/// Whether the Mac's region measures in metric (A4 paper) rather than US units (Letter).
 pub fn uses_metric() -> bool {
     NSLocale::currentLocale().usesMetricSystem()
 }
 
-/// A language's name in the user's language ("English (United States)"), from its tag; the
-/// tag when the Mac has no name for it.
 pub fn language_name(tag: &str) -> String {
     let name = NSLocale::currentLocale().localizedStringForLocaleIdentifier(&NSString::from_str(tag)).to_string();
     if name.is_empty() { tag.to_string() } else { name }
 }
 
-/// What a formatter writes: `date` in a style, `weekday_date` with or without the year, `short_time`.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Date(DateStyle),
@@ -115,8 +92,7 @@ enum Kind {
     Time,
 }
 
-/// A formatter made once and the Mac's locale and time zone it was made under (kept alive, so a
-/// new one is never at the same address).
+/// Keeps the locale and time zone alive, so a new one is never at the same address.
 struct Cached {
     kind: Kind,
     locale: Option<String>,
@@ -129,10 +105,9 @@ thread_local! {
     static FORMATTERS: std::cell::RefCell<Vec<Cached>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// A formatter for `kind` in `locale`; None = the Mac's own locale, its preferences (a 24-hour
-/// clock…) included. Making one is slow and service rows and the stage clock ask often, so each is
-/// made once and reused while Foundation hands out the same current locale and default time zone
-/// it was made with: it makes new ones when the region, clock, calendar or time zone change.
+/// `locale` None = the Mac's own, its preferences (a 24-hour clock…) included. Making one is slow and callers ask per
+/// row and per second, so each is reused while Foundation hands out the same current locale and default time zone
+/// objects: a change of region, clock, calendar or time zone makes new ones.
 fn formatter(kind: Kind, locale: Option<&str>) -> Retained<NSDateFormatter> {
     let (mac, zone) = (NSLocale::currentLocale(), NSTimeZone::defaultTimeZone());
     FORMATTERS.with_borrow_mut(|cache| {
@@ -172,9 +147,6 @@ fn formatter(kind: Kind, locale: Option<&str>) -> Retained<NSDateFormatter> {
     })
 }
 
-// ---- the system -------------------------------------------------------------------------
-
-/// "macOS 15.2", for crash reports.
 pub fn os_version() -> String {
     let version = std::process::Command::new("sw_vers")
         .arg("-productVersion")
@@ -185,8 +157,6 @@ pub fn os_version() -> String {
     format!("macOS {version}")
 }
 
-/// The name this Mac answers to on its network as `<name>.local` (Bonjour), which stays put when its address
-/// changes. Asked once (`scutil`, a few ms) and kept for the run.
 pub fn local_host_name() -> Option<String> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
@@ -198,8 +168,8 @@ pub fn local_host_name() -> Option<String> {
     .clone()
 }
 
-/// Lets this process hold more files and sockets open: apps started from Finder get 256, fewer than the people's
-/// phones the local-network server lets follow the words. 1,024, the most `select` takes, and never less than it was.
+/// Apps started from Finder get 256 files and sockets, too few for the local-network server's phones; 1,024 is the
+/// most `select` takes.
 pub fn raise_file_limit() {
     // <sys/resource.h>: `rlim_t` is 64 bits, RLIMIT_NOFILE 8.
     #[repr(C)]
@@ -244,8 +214,7 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Opens a PDF to print in Preview, which prints it. Blocks while `open` runs: call it off the
-/// main thread. True: it is open; false would leave it to `cx.open_with_system`.
+/// Blocks while `open` runs. False leaves it to `cx.open_with_system`.
 pub fn open_print_preview(path: &Path) -> Result<bool> {
     let open = std::process::Command::new("/usr/bin/open").args(["-a", "Preview"]).arg(path).status();
     if !open.context("can't run open")?.success() {
@@ -282,9 +251,6 @@ pub fn microphones() -> Vec<String> {
     devices.iter().map(|d| unsafe { d.localizedName() }.to_string()).collect()
 }
 
-// ---- windows --------------------------------------------------------------------------------
-
-/// The NSWindow behind a GPUI window.
 fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     let Ok(handle) = HasWindowHandle::window_handle(window) else { return None };
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
@@ -293,17 +259,14 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
-/// Whether the app puts a projection window over a chosen display itself. Always here: AppKit places it.
 pub fn places_windows(_cx: &App) -> bool {
     true
 }
 
-/// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.
 pub fn overlay(options: WindowOptions, _cover: bool, _cx: &App) -> WindowOptions {
     options
 }
 
-/// The display with the menu bar, which outputs never cover by default.
 pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     cx.primary_display()
 }
@@ -326,8 +289,7 @@ fn later(ns_window: Retained<NSWindow>, f: impl Fn(&NSWindow) + 'static) {
     main.wake_up();
 }
 
-/// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
-/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar. Done on the next run loop turn.
+/// GPUI gives "borderless" windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
 pub fn cover_screen(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
     later(ns_window, |ns_window| {
@@ -337,7 +299,6 @@ pub fn cover_screen(window: &Window) {
     });
 }
 
-/// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
 pub fn keep_aspect(window: &Window) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));
@@ -367,7 +328,6 @@ pub fn keep_drawing<T: 'static>(
     .detach();
     // Opened already covered: no visibility change will say so.
     _ = kick.unbounded_send(());
-    // Covered while something moves.
     window
         .observe_window_visibility(move |visibility, _, _| {
             if visibility == WindowVisibility::Hidden {
@@ -413,7 +373,6 @@ pub fn keep_drawing<T: 'static>(
                     match wait {
                         Ok(Some(wait)) => cx.background_executor().timer(wait).await,
                         Ok(None) => break,
-                        // The window closed.
                         Err(_) => return,
                     }
                 }
@@ -422,8 +381,6 @@ pub fn keep_drawing<T: 'static>(
         .detach();
 }
 
-/// Keeps the displays awake, and the Mac from idle sleep, while it lives: an output shows the service, and a slide
-/// can stand still for a whole sermon. Ended when dropped, and by macOS when the app quits.
 pub struct DisplayAwake(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 
 impl DisplayAwake {
@@ -440,24 +397,18 @@ impl Drop for DisplayAwake {
     }
 }
 
-/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`). `size` is
-/// the badge's wanted logical size, which AppKit already gives it.
+/// Drops the hidden title bar GPUI gives a window opened without one. AppKit already gives it `size`.
 pub fn borderless(window: &Window, _size: Size<Pixels>) {
     if let Some(ns_window) = ns_window(window) {
         later(ns_window, |ns_window| ns_window.setStyleMask(NSWindowStyleMask::Borderless));
     }
 }
 
-// ---- PDF pages ------------------------------------------------------------------------------
-
-/// The number of pages of the PDF at `path`.
 pub fn pdf_pages(path: &Path) -> Result<u32> {
     Ok(CGPDFDocument::number_of_pages(Some(&*open_pdf(path)?)) as u32)
 }
 
-/// Renders every page of the PDF at `path` as large as fits each of `fits` (px), on white paper,
-/// turned as the PDF says, and hands each to `save` with its page number (from 1) and the index
-/// of its fit. Returns the number of pages.
+/// `save` gets each page number (from 1), the index into `fits` and the page as large as fits that, on white.
 pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
     let doc = open_pdf(path)?;
     let n = CGPDFDocument::number_of_pages(Some(&*doc));
@@ -482,8 +433,6 @@ fn open_pdf(path: &Path) -> Result<CFRetained<CGPDFDocument>> {
     Ok(doc)
 }
 
-// ---- pictures ImageIO reads ------------------------------------------------------------------
-
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     fn CGImageSourceCreateWithURL(url: &CFURL, options: *const std::ffi::c_void) -> *mut CFType;
@@ -492,8 +441,7 @@ unsafe extern "C" {
     static kCGImageSourceCreateThumbnailWithTransform: &'static CFString;
 }
 
-/// The picture at `path` read by ImageIO (HEIC, and every other kind macOS reads) at its own size,
-/// turned as its orientation says. Blocks while it decodes: run it off the main thread.
+/// Blocks while it decodes.
 pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
     use objc2_foundation::{NSDictionary, NSNumber};
     let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
@@ -517,7 +465,6 @@ pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
     bitmap(w, h, |cg| CGContext::draw_image(Some(cg), CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)), Some(&image)))
 }
 
-/// A `w` × `h` RGBA bitmap `draw` draws in, sRGB.
 fn bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
     let mut pixels = vec![0u8; w * h * 4];
     // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
@@ -534,7 +481,6 @@ fn bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Result<image::Rg
     image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
 }
 
-/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says.
 fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     let crop = CGPDFPage::box_rect(Some(page), CGPDFBox::CropBox);
     let turned = CGPDFPage::rotation_angle(Some(page)) % 180 != 0;
@@ -561,7 +507,6 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
 mod tests {
     use super::{DateStyle, Kind, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, Retained, formatter};
 
-    /// A formatter made the way each call made one before they were cached.
     fn fresh(locale: Option<&str>) -> Retained<NSDateFormatter> {
         let f = NSDateFormatter::new();
         let locale = match locale {

@@ -32,7 +32,7 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 ## 4. Gates
 
-`python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings`, the docs check and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
+`python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
 ## 5. Commit, tag, push
 
@@ -99,7 +99,7 @@ Never name the branch `vX.Y.Z`: with a tag of the same name, git refuses to push
 
 ## 10. Tell the user what the site needs
 
-The [landing page](../../../docs/agents/development.md#landing-page) links to `releases/latest`, so a release needs no change there by itself. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
+The landing page ([development](../../../docs/development.md#landing-page)) links to `releases/latest`, so a release needs no change there by itself. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
 
 ## Hotfix
 
@@ -113,4 +113,4 @@ A fix to released version A.B.C ships as the next free patch version, from the b
 
 ## Hand-off
 
-State the version and why, the gate results, the release URL, and what wasn't checked: no build is opened or installed by this procedure, and none is signed. No agent doc changes for a version bump alone.
+State the version and why, the gate results, the release URL, and what wasn't checked: no build is opened or installed by this procedure, and none is signed.

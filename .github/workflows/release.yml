@@ -1,6 +1,4 @@
-# The Windows installer, the Mac dmg and the Linux packages for a version tag (docs/release.md), each with the
-# debug files that name crash.log's frames. They are uploaded as workflow artifacts only: publishing a release
-# and code signing are decided by hand. Run it by hand to try a build.
+# Uploads workflow artifacts only: publishing a release and code signing are done by hand.
 name: Release
 
 on:
@@ -13,10 +11,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      # Installs the toolchain rust-toolchain.toml names.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # Shaders compile with the Windows SDK's fxc.exe; the C runtime links statically (.cargo/config.toml).
       - run: cargo build --release --locked
       - name: Version
         id: version
@@ -43,16 +39,14 @@ jobs:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
           path: target/installer/*.exe
           if-no-files-found: error
-      # The debug files that name crash.log's frames (docs/release.md#crash-logs); the .exe has no symbols.
       - uses: actions/upload-artifact@v7
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64-debug
           path: target/release/worship_badi.pdb
           if-no-files-found: error
 
-  # The .deb and the .tar.gz for each architecture (docs/release.md#linux). Built on Ubuntu 22.04, the oldest
-  # system the packages support: the binary needs the glibc it was built against (2.35) or later, and
-  # dpkg-shlibdeps writes the library versions found here into the .deb's Depends.
+  # Ubuntu 22.04 is the oldest system the packages support: the binary needs the glibc it was built against or
+  # later, and dpkg-shlibdeps writes the library versions found here into the .deb's Depends.
   linux:
     strategy:
       fail-fast: false
@@ -65,8 +59,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      # GPUI's Linux backend links xcb and xkbcommon (ALSA, FreeType, fontconfig and Wayland through pkg-config).
-      # dpkg-dev gives dpkg-shlibdeps. GStreamer and Poppler are never linked, so they are not needed here.
+      # GStreamer and Poppler are never linked, so they are not needed here.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dpkg-dev libasound2-dev libfontconfig-dev libfreetype-dev \
@@ -84,7 +77,6 @@ jobs:
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      # cargo build --release --locked, then both packages in target/linux/; every file's time is the commit's.
       - name: Packages
         run: |
           # Without it the step would pass on tee's status when the script fails.
@@ -104,14 +96,13 @@ jobs:
           path: target/linux/*.debug
           if-no-files-found: error
 
-  # The universal dmg, ad hoc signed: no Developer ID certificate is stored here (docs/release.md).
+  # Ad hoc signed: no Developer ID certificate is stored here.
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # Adds the two Rust targets, builds both and joins them with lipo.
       - run: scripts/bundle.sh --universal
       - uses: actions/upload-artifact@v7
         with:

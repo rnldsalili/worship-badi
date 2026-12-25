@@ -1,6 +1,5 @@
-//! The samples for a first run, embedded from `assets/starter/`: the King James Version, 17 hymns and a short service.
-//! `add` notes what it put in the library, as it was then (the `samples` setting), and `remove` takes only what is
-//! still exactly that: never a song, a service or a Bible the church made, changed or uses elsewhere.
+//! `remove` takes only what is still exactly as `add` put it in (the `samples` setting): never a song, a service or a
+//! Bible the church made, changed or uses elsewhere.
 use crate::bible::{self, ParsedBible};
 use crate::db::{Db, ServiceItem, Song, song_key};
 use crate::operator::unique_name;
@@ -16,15 +15,15 @@ const BIBLE_NAME: &str = "King James Version";
 const SERVICE: &[u8] = include_bytes!("../assets/starter/sample.wbservice");
 const SETTING: &str = "samples";
 
-/// What `add` put in the library and `remove` may take, as it was then.
+/// Kept as JSON: a field added to `Song` or `ServiceItem` later reads back as its serde default when `remove` compares.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Added {
-    /// The sample service's id (0 = none), its name and its items.
+    /// 0 = none.
     service: i64,
     name: String,
     items: Vec<ServiceItem>,
-    /// The hymns `add` added, not those the library had, with their ids here.
+    /// Only those `add` added, not those the library had.
     songs: Vec<Song>,
 }
 
@@ -42,18 +41,15 @@ impl Added {
     }
 }
 
-/// Whether *Remove* has anything to look at.
 pub fn added(db: &Db) -> bool {
     db.setting(SETTING).ok().flatten().is_some_and(|json| !json.is_empty())
 }
 
-/// The rights line beside every button that adds the Bible (NOTICES.md has the details).
 pub fn bible_rights() -> Cow<'static, str> {
     t!("King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it \
         (letters patent).")
 }
 
-/// The included Bible.
 pub fn bible() -> Result<ParsedBible> {
     let mut xml = Vec::new();
     flate2::read::GzDecoder::new(BIBLE).read_to_end(&mut xml)?;
@@ -67,8 +63,7 @@ fn sample_service() -> Result<Package> {
     package::read(&path)
 }
 
-/// Adds what is missing of the samples: the Bible, the hymns and the service. Returns the service's id, and false when
-/// all of it was there. Slow (a whole Bible): not for the main thread.
+/// Returns the service's id, and false when all of it was there. Slow (a whole Bible): not for the main thread.
 pub fn add(db: &Db) -> Result<(i64, bool)> {
     // The Bible first: without it the service's passage becomes a custom slide. One of that name stays as it is.
     let mut new = !db.bibles()?.iter().any(|b| b.1 == BIBLE_NAME);
@@ -124,20 +119,15 @@ fn item_ids(db: &Db, service: i64) -> Result<Vec<i64>> {
     Ok(db.service_items(service)?.iter().map(|item| item.id).collect())
 }
 
-/// What `remove` took.
 #[derive(Debug, Default, PartialEq)]
 pub struct Removed {
     pub songs: Vec<i64>,
-    /// The sample service's items, if it was removed.
     pub items: Vec<i64>,
     pub service: bool,
-    /// Samples stayed: changed, or used elsewhere.
     pub kept: bool,
 }
 
-/// Removes the sample service and the hymns `add` added, each only if it is as it was added, and a hymn only if no
-/// other service names it. `song` and the service `service` or with item `item` are being edited and stay. Hymns go to
-/// the deleted songs; the Bible stays.
+/// `song` and the service `service` or with item `item` are being edited and stay.
 pub fn remove(db: &Db, song: Option<i64>, service: Option<i64>, item: Option<i64>) -> Result<Removed> {
     db.in_transaction(|| {
         let mut added = Added::load(db)?;
@@ -186,7 +176,6 @@ pub fn keep_song(db: &Db, id: i64) -> Result<()> {
     if added.songs.len() < before { added.save(db) } else { Ok(()) }
 }
 
-/// Service `id` is being deleted: the samples have none from now on.
 pub fn forget_service(db: &Db, id: i64) -> Result<()> {
     let mut added = Added::load(db)?;
     if added.service != id || id == 0 {
@@ -201,7 +190,6 @@ mod tests {
     use super::*;
     use crate::db::Item;
 
-    /// A library with the samples, its sample service and its hymns by title.
     fn with_samples() -> Result<(Db, i64)> {
         let db = Db::open_in_memory()?;
         // A small one under its name: the real one takes a debug build a while, and is tested below.
@@ -241,7 +229,6 @@ mod tests {
         let john = db.verse_text(bibles[0].0, (43, 3, 16))?.unwrap_or_default();
         assert!(john.starts_with("For God so loved the world"), "{john}");
         assert_eq!((db.song_keys()?.len(), db.themes()?.len(), db.media()?.len()), (17, themes, 0));
-        // Every item finds its song or Bible: no passage became a custom slide.
         let items = db.service_items(service)?;
         let mut kinds = (0, 0);
         for it in &items {
@@ -253,7 +240,6 @@ mod tests {
         }
         assert_eq!((items.len(), kinds), (7, (2, 1)));
 
-        // Again: nothing new.
         assert_eq!(add(&db)?, (service, false));
         assert_eq!((db.song_keys()?.len(), db.services()?.len(), db.bibles()?.len()), (17, 1, 1));
 
@@ -264,7 +250,6 @@ mod tests {
         assert_eq!((db.bibles()?, db.deleted_songs()?.len()), (bibles.clone(), 17), "the Bible stays");
         assert_eq!(remove(&db, None, None, None)?, Removed::default());
 
-        // Added again, the same songs come back, and none waits among the deleted ones to be restored beside its copy.
         db.delete_bible(bibles[0].0)?;
         assert!(add(&db)?.1);
         assert_eq!((db.song_keys()?.len(), db.deleted_songs()?.len(), db.bibles()?), (17, 0, bibles));
@@ -283,7 +268,6 @@ mod tests {
         let db = Db::open_in_memory()?;
         db.import_bible(&little_bible())?;
         let packed = sample_service()?.songs().find(|s| s.title == "Amazing Grace").unwrap();
-        // Theirs, with the same words; another with other words; and a service of that name.
         let own = db.save_song(&Song { id: 0, title: "AMAZING GRACE".into(), lyrics: packed.lyrics, ..Song::default() })?;
         let other = db.save_song(&Song { title: "Doxology".into(), lyrics: "Our own".into(), ..Song::default() })?;
         let service = db.create_service("Sample service")?;
@@ -333,14 +317,12 @@ mod tests {
         assert_eq!(titles(&db), stay);
         assert_eq!(db.services()?.len(), 1);
 
-        // Added again: their changed hymns stand in for the samples, no second copy beside them.
         let (service, _) = add(&db)?;
         assert_eq!((titles(&db).len(), db.deleted_songs()?.len()), (17, 1), "the merged song alone is still deleted");
         let grace = hymn(&db, "Amazing Grace");
         assert!(grace.lyrics.contains("soul"));
         let sung = |id| db.service_items(service).unwrap().iter().any(|it| matches!(it.item, Item::Song { song_id, .. } if song_id == id));
         assert!(sung(grace.id));
-        // No longer used, nor open: those two go now, the others stay.
         db.delete_service(sunday)?;
         remove(&db, None, None, None)?;
         let gone = ["Blessed Assurance", "Come, Thou Fount"];
@@ -375,7 +357,6 @@ mod tests {
             assert_eq!(db.service_items(service)?, before);
             assert_eq!(titles(&db), ["Amazing Grace", "Holy, Holy, Holy"]);
         }
-        // Saved again as it was, and its hymns only looked at: not a change.
         let (db, service) = with_samples()?;
         db.save_service_items(service, &db.service_items(service)?)?;
         assert!(!remove(&db, None, Some(service), None)?.service, "while one of its items is being edited");
@@ -398,7 +379,6 @@ mod tests {
         assert_eq!(own, service);
         assert!(!remove(&db, None, None, None)?.service);
         assert_eq!((db.services()?.len(), titles(&db).len()), (1, 2));
-        // A record that can't be read takes nothing.
         db.set_setting(SETTING, "{")?;
         assert_eq!(remove(&db, None, None, None)?, Removed::default());
         Ok(())

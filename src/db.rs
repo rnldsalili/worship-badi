@@ -1,4 +1,3 @@
-//! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Reference, Verse};
 use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
@@ -21,7 +20,6 @@ pub struct Song {
     /// Section order, e.g. "V1 C V2 C B C"; empty = as written.
     pub arrangement: String,
     pub copyright: String,
-    /// CCLI song number.
     pub ccli: String,
     /// None = the default song theme (setting `song_theme`).
     pub theme_id: Option<i64>,
@@ -29,7 +27,7 @@ pub struct Song {
     pub key: String,
     /// Beats per minute; 0 = none.
     pub tempo: u32,
-    /// Comma-separated, see `tag_list`.
+    /// Comma-separated.
     pub tags: String,
     pub songbook: String,
     pub songbook_number: String,
@@ -38,11 +36,9 @@ pub struct Song {
     pub notes: String,
     /// Lines per slide for this song (0 = no limit); None = the `max_lines` setting.
     pub max_lines: Option<u32>,
-    /// Named section orders (name, order in the syntax of `arrangement`) beside the default one, in
-    /// the order they were made; names are unique ignoring case. `save_song` replaces them all.
+    /// (name, order) beside the default one, in the order made; names are unique ignoring case.
     pub arrangements: Vec<(String, String)>,
-    /// The lyrics in a second language with the same `[Section]` markers; its lines show under the
-    /// lyrics' lines (`song::translated_slides`). Empty = none.
+    /// With the lyrics' `[Section]` markers; empty = none.
     pub translation: String,
     /// The media bin's audio file that starts with the song. Left out when None: an older version reads a package
     /// with a field it doesn't know as made by a newer one.
@@ -51,24 +47,20 @@ pub struct Song {
 }
 
 impl Song {
-    /// The song's tags, trimmed, without empty ones.
     pub fn tag_list(&self) -> impl Iterator<Item = &str> {
         tag_list(&self.tags)
     }
 
-    /// The order of the named arrangement `name` (case ignored), if the song has one.
     pub fn named_arrangement(&self, name: &str) -> Option<&str> {
         let name = name.trim().to_lowercase();
         self.arrangements.iter().find(|(n, _)| n.trim().to_lowercase() == name).map(|(_, order)| order.as_str())
     }
 }
 
-/// The tags of a comma-separated list, trimmed, without empty ones.
 fn tag_list(tags: &str) -> impl Iterator<Item = &str> {
     tags.split(',').map(str::trim).filter(|t| !t.is_empty())
 }
 
-/// What a song list shows of a song (`search_song_heads`): the whole song is read when one is loaded.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SongHead {
     pub id: i64,
@@ -76,50 +68,43 @@ pub struct SongHead {
     pub author: String,
     pub key: String,
     pub tags: String,
-    /// The title, writers, tags and number do not hold every word searched for: the lyrics found it (or a close
-    /// search, `find_songs`), so the list shows the line (`find::matching_line`).
+    /// The lyrics matched, not the title, writers, tags or number: the list shows the line.
     pub in_lyrics: bool,
 }
 
 impl SongHead {
-    /// The song's tags, as `Song::tag_list`.
     pub fn tag_list(&self) -> impl Iterator<Item = &str> {
         tag_list(&self.tags)
     }
 }
 
-/// A song in `deleted_songs`, as Settings lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedSong {
-    /// Its row there, for `Db::restore_song`.
+    /// Its `deleted_songs` row.
     pub id: i64,
     /// The id it had, and gets back when restored.
     pub song_id: i64,
     pub title: String,
     pub author: String,
-    /// The local day it was deleted or replaced, as unix seconds at UTC midnight (as `Db::last_shown`).
+    /// Unix seconds at UTC midnight of the local day (as `Db::last_shown`).
     pub day: i64,
     /// The song as it was before it changed, not as it was deleted: it is still here, or was deleted later.
     pub older: bool,
 }
 
-/// A song of an import that is here with other words (`Db::sort_songs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OtherWords {
-    /// The song here and its title.
+    /// The song here.
     pub id: i64,
     pub title: String,
     pub song: Song,
-    /// The song here has chords, the import's has none.
     pub loses_chords: bool,
-    /// The import's song has other sections, and the song here an order that stays, its own or a named one: that may leave
-    /// some out, or everything.
+    /// The import has other sections, and an order here stays: it may leave some out, or everything.
     pub check_order: bool,
     /// The translation here stays, under words with other sections or lines.
     pub check_translation: bool,
 }
 
-/// What the operator wants done with an import's `OtherWords`, one answer for all of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Words {
     New,
@@ -127,15 +112,12 @@ pub enum Words {
     Both,
 }
 
-/// One entry of a service order, stored as JSON in `service_items.data`.
+/// Stored as JSON in `service_items.data`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Item {
-    /// `title` is the song's title when it was added, shown if the song is deleted. The rest are
-    /// choices for this service only (None = the song's own): one of the song's named arrangements
-    /// by name (a name it no longer has plays the default order), a theme and lines per slide.
-    /// Rows saved before they existed have none. `hide_translation` leaves the song's translation
-    /// off in this service (false = shown when the song has one; added later, written only when true).
+    /// `title` is shown if the song is deleted. The options are this service's own, None = the song's; an `arrangement`
+    /// name the song no longer has plays the default order.
     Song {
         song_id: i64,
         title: String,
@@ -148,11 +130,8 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         hide_translation: bool,
     },
-    /// Verses `verse_start..=verse_end` of a chapter (None = the whole chapter); `label` is the
-    /// reference, e.g. "John 3:16–18". `second_bible_id` shows a second translation under each
-    /// verse (added later: None is not written, so older rows and passages without one match). `more`
-    /// are the parts after the first of "3:16, 18" or "3:36–4:2" (`Reference::more`; added later too, not
-    /// written when empty): read them all with `Item::reference`.
+    /// `verse_start` None = the whole chapter. `more`: the parts after the first of "3:16, 18" or "3:36–4:2"; read them
+    /// all with `Item::reference`.
     Passage {
         bible_id: i64,
         book: u32,
@@ -162,11 +141,12 @@ pub enum Item {
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second_bible_id: Option<i64>,
+        /// Left out when empty, so other passages keep their JSON; 0.1.0 to 0.2.1 load only the first part and drop the
+        /// rest on save.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         more: Vec<(u32, u32, u32)>,
     },
-    /// Free text, a blank line starts a slide. `theme_id` None = the default song theme. `advance` moves on every so
-    /// many seconds, looping.
+    /// A blank line starts a slide. `theme_id` None = the default song theme; `advance` in seconds, looping.
     Custom {
         title: String,
         text: String,
@@ -174,24 +154,17 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         advance: Option<u32>,
     },
-    /// `label` is the caption over the time left: for `minutes`, or until `until` (minutes after
-    /// local midnight) when set. `theme_id` None = the default song theme.
+    /// `until`, when set, in minutes after local midnight, replaces `minutes`. `theme_id` None = the default song theme.
     Countdown {
         label: String,
         minutes: u32,
-        // Rows saved before it existed have no `until`.
         #[serde(default)]
         until: Option<u32>,
         theme_id: Option<i64>,
     },
-    /// A divider in the service list ("Worship", "Word"). Never loaded: stepping, numbering and
-    /// what comes next pass over it (`is_presentable`).
+    /// A divider: stepping, numbering and what comes next pass over it (`is_presentable`).
     Header { title: String },
-    /// Files of the media bin (`media` table) by id, in order: an image is one slide, a PDF one
-    /// per page, a video one that plays with its sound, audio plays in the background. Several make
-    /// a slide show. `name` is kept for when the files are deleted. `fill` crops to fill the screen
-    /// instead of letterboxing; `advance` moves on every so many seconds, looping; `repeat` plays a
-    /// video or audio file again at its end.
+    /// Media bin ids, in order. `name` is kept for when the files are deleted; `advance` in seconds, looping.
     Media {
         ids: Vec<i64>,
         name: String,
@@ -209,12 +182,10 @@ pub enum Item {
 }
 
 impl Item {
-    /// Whether it has slides to load: false for a header, which only divides the list.
     pub fn is_presentable(&self) -> bool {
         !matches!(self, Item::Header { .. })
     }
 
-    /// The verses a passage shows; None for any other item.
     pub fn reference(&self) -> Option<Reference> {
         let Item::Passage { book, chapter, verse_start, verse_end, more, .. } = self else { return None };
         let (book, chapter, verse_start, verse_end) = (*book, *chapter, *verse_start, *verse_end);
@@ -223,15 +194,10 @@ impl Item {
         Some(if r.is_sound() { r } else { Reference { more: vec![], ..r } })
     }
 
-    /// A song item without choices of its own.
     pub fn song(song_id: i64, title: String) -> Item {
         Item::Song { song_id, title, arrangement: None, theme_id: None, max_lines: None, hide_translation: false }
     }
 
-    /// `song` as this song item presents it: in the named arrangement it chose (the default order
-    /// when the song has none by that name), with its theme and lines per slide over the song's,
-    /// without its translation when the item hides it. Other items leave the song as it is. The
-    /// song itself is never changed.
     pub fn present(&self, song: Song) -> Song {
         let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = self else { return song };
         let named = arrangement.as_deref().and_then(|name| song.named_arrangement(name)).map(str::to_string);
@@ -245,7 +211,6 @@ impl Item {
     }
 }
 
-/// A file of the media bin (`media` table), copied into `media/` like theme backgrounds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media {
     /// 0 = not yet saved.
@@ -258,15 +223,12 @@ pub struct Media {
     pub duration_ms: u64,
     /// A PDF's pages; 0 for the other kinds.
     pub pages: u32,
-    /// How a video or audio file plays.
     pub clip: Clip,
 }
 
-/// A service as listed: id, name, date (`yyyy-mm-dd`, None = undated) and start time (minutes
-/// after local midnight, None = none).
+/// (id, name, date `yyyy-mm-dd`, start in minutes after local midnight).
 pub type ServiceRow = (i64, String, Option<String>, Option<u32>);
 
-/// A service item as stored: the item's JSON with the operator's `note` beside its fields.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ServiceItem {
     /// 0 = not yet saved.
@@ -274,12 +236,10 @@ pub struct ServiceItem {
     pub id: i64,
     #[serde(flatten)]
     pub item: Item,
-    /// For the operator only, never shown on the output. Rows saved before it existed have none.
+    /// The operator's alone, never on the output.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
-    /// Planned length in minutes for the run-down (None = not planned). Headers have none: a
-    /// section takes as long as its items. Not written when None.
-    /// Not `minutes`: the item's fields sit beside it, and a countdown has one.
+    /// Minutes; headers have none. Not `minutes`: the item's fields sit beside it, and a countdown has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_minutes: Option<u32>,
     /// For the band: the stage display shows it, to anybody who opens it. Never `note`, which is the operator's alone.
@@ -292,7 +252,6 @@ pub struct ServiceItem {
 }
 
 impl ServiceItem {
-    /// A new item (id 0) without notes, a length or a stage layout.
     pub fn new(item: Item) -> Self {
         ServiceItem { id: 0, item, note: String::new(), planned_minutes: None, band_note: String::new(), stage_layout: None }
     }
@@ -300,17 +259,13 @@ impl ServiceItem {
 
 pub struct Db {
     conn: rusqlite::Connection,
-    /// Where imported backgrounds are copied (see `media_dir`).
     media: PathBuf,
-    /// Song writes since opening (`song_writes`).
     song_writes: std::cell::Cell<u64>,
 }
 
-/// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
-/// higher one was saved by a newer version and is refused (`NewerLibrary`).
+/// 1, plus one per migration.
 pub const SCHEMA_VERSION: i32 = 3;
 
-/// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
 pub struct NewerLibrary(pub i32);
 
@@ -322,8 +277,7 @@ impl std::fmt::Display for NewerLibrary {
 
 impl std::error::Error for NewerLibrary {}
 
-/// The first release's whole schema, run in a transaction with the theme seeding (see `init`).
-/// Never edited once shipped: a change is a migration after it, `MIGRATE_V2` first.
+/// Never edited once released: a change is a migration after it.
 const SCHEMA_V1: &str = "
 CREATE TABLE songs (
     id INTEGER PRIMARY KEY,
@@ -428,18 +382,12 @@ CREATE VIRTUAL TABLE verses_fts USING fts5(
 PRAGMA user_version = 1;
 ";
 
-/// Both search indexes rebuilt and the song list's index added, in one step (the versions between were never in a
-/// release).
-/// - The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song`
-///   deletes by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first
-///   keystrokes, where a prefix query otherwise merges every word starting with them. Its tokens are copied from the
-///   old index, so it finds exactly what that found. Only rows of songs that exist: a row left over in a damaged
-///   index would sit under the next new song's id, and `index_song` does not delete before indexing a new song.
-/// - The verse index without its own copy of the text (search reads it from `verses`) and without per-verse sizes
-///   (nothing ranks by them), its rowid the verse's reference (`VERSE_ROWID`, `VERSE_INDEXED`, spelled out here
-///   because a shipped migration never changes), so a Bible's rows are one rowid range in Bible order.
-/// - `songs_by_title`, the song list's order as an index that holds what a list row shows (`HEAD_COLUMNS`): a blank
-///   search, every song by title, reads it in order and neither sorts nor reads a song's row (lyrics and all).
+/// - Prefix indexes for one and two letters: the search box's first keystrokes otherwise merge every word starting
+///   with them.
+/// - Only rows of songs that exist: a leftover row would sit under the next new song's id, and `index_song` does not
+///   delete before indexing a new song.
+/// - `VERSE_ROWID` and `VERSE_INDEXED` are spelled out, as a released migration never changes.
+/// - `songs_by_title` holds what a list row shows (`HEAD_COLUMNS`): a blank search neither sorts nor reads a song's row.
 const MIGRATE_V2: &str = "
 ALTER TABLE songs_fts RENAME TO songs_fts_v1;
 CREATE VIRTUAL TABLE songs_fts USING fts5(
@@ -462,18 +410,12 @@ CREATE INDEX songs_by_title ON songs (title COLLATE NOCASE, id, author, key, tag
 PRAGMA user_version = 2;
 ";
 
-/// Columns and a table for the features after it; nothing already stored changes.
-/// - `songs.changed`: when the song's text was last saved, in unix seconds (0 = before this version).
-/// - `songs.track_id`: the `media` audio file that starts with the song (NULL = none).
-/// - `bibles.copyright`: the publisher's licence line, shown with the translation.
-/// - `media.volume` (1 = as recorded); `media.start_ms` and `end_ms`: where a video starts and ends, in ms from the start
-///   of its file (0 and 0: all of it, as every video played before).
-/// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
-///   song's service items and usage fit again; also a song as it was before an import gave it new words, so one song can
-///   have several rows. Their own ids are never used again: a notice's *Undo* may still hold one. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
-///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
-///   which only song usage, service items and the groups marked *Not duplicates* still name (an id over 32 bits there
-///   came from a damaged package).
+/// - `songs.changed`: unix seconds, 0 = before this version.
+/// - `media.volume`: 1 = as recorded; `start_ms` and `end_ms` from the start of the file, 0 and 0 = all of it.
+/// - `deleted_songs`: a `Song` (and its `changed`) as JSON under the id it had; one song can have several rows. Their
+///   own ids are never used again: a notice's *Undo* may still hold one. The highest `song_id` is `NEXT_SONG_ID`'s
+///   mark too: a row with the data `{}` holds only an id, as the one added here for songs deleted before this version
+///   (an id over 32 bits there came from a damaged package).
 const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
@@ -503,25 +445,22 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
 PRAGMA user_version = 3;
 ";
 
-/// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
+/// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL). Each has no `BEGIN` or
+/// `COMMIT` (`migrate` runs them in one transaction) and ends with its `PRAGMA user_version`.
 const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
 
-/// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
-/// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
-/// a phrase four times slower when consecutive rowids are far apart (14 bits each measured 85 µs against 21).
+/// Bible in the top 33 bits, then 10 bits each for book, chapter and verse: one Bible is one rowid range in Bible order.
+/// Not wider: FTS5 finds a phrase four times slower when consecutive rowids are far apart.
 const VERSE_ROWID: &str = "(bible_id << 30) | (book << 20) | (chapter << 10) | verse";
 
-/// The `verses` rows that have a `verses_fts` row: those whose numbers fit `VERSE_ROWID` (every real Bible's). The
-/// others can be read but not searched. Indexing and deleting both filter by it: the index has no text of its own,
-/// and FTS5 does not promise what deleting a row it never had does.
+/// Others are read but never searched. Indexing and deleting both filter by it: FTS5 does not promise what deleting
+/// a row it never had does.
 const VERSE_INDEXED: &str = "bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024";
 
-/// The first and last `verses_fts` rowid Bible `bible` can have; None for an id too large to have any.
 fn verse_rowids(bible: i64) -> Option<(i64, i64)> {
     (0..1 << 33).contains(&bible).then_some((bible << 30, (bible << 30) | ((1 << 30) - 1)))
 }
 
-/// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
 /// The id of a new song: above every song's, and every deleted one's, which its service items and usage still name
@@ -531,14 +470,11 @@ const NEXT_SONG_ID: &str =
 
 /// The highest id a deleted theme had: service items, looks and the logo may still name it, so no new theme takes it.
 const LAST_THEME: &str = "last_theme";
-/// The highest id a removed service item had (`mark_items`): no new item takes it, so an id the app still holds, of an
-/// item on screen or one Undo puts back, is never another item's.
+/// No new item takes it: an id the app still holds, of an item on screen or one Undo puts back, is never another item's.
 const LAST_SERVICE_ITEM: &str = "last_service_item";
-/// The id of the next new service item, as an expression.
 const NEXT_ITEM_ID: &str = "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM service_items), 0),
     IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_service_item'), 0)))";
-/// The id of the next new row of `table`, as an expression: above every id there and the highest one `mark_id` kept, as
-/// what ⌘Z puts back may still name a deleted one.
+/// Above the highest id `mark_id` kept too: what ⌘Z puts back may still name a deleted one.
 fn next_id(table: &str) -> String {
     format!(
         "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM {table}), 0),
@@ -549,28 +485,23 @@ fn next_id(table: &str) -> String {
 /// still name them, so no other Bible takes one, and the same Bible imported again gets its own back.
 const REMOVED_BIBLES: &str = "removed_bibles";
 
-/// The columns `song_row` reads, qualified so they work in joins.
+/// Qualified, so they work in joins.
 const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, songs.arrangement, songs.copyright,
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
     songs.alt_title, songs.notes, songs.max_lines, songs.translation, songs.track_id";
 
-/// The columns of a `SongHead` that a song's row holds, in its order.
 const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
 
-/// A row of `SELECT {HEAD_COLUMNS}, rank` (`ranked_song_heads`).
 fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
     let in_lyrics = r.get::<_, i64>(5)? > 2;
     Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
 }
 
-/// At most this many songs are listed for a search nothing matches (`close_song_heads`).
 const MAX_CLOSE_SONGS: usize = 30;
-/// Words of such a search that count, the first ones: each is compared with every word of the library.
+/// Each is compared with every word of the library.
 const MAX_CLOSE_WORDS: usize = 12;
-/// Known words a misspelled one may stand for, the nearest.
 const MAX_NEAR_WORDS: usize = 20;
 
-/// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
     Ok(Song {
         id: r.get(0)?,
@@ -602,7 +533,6 @@ fn theme_row(r: &rusqlite::Row) -> rusqlite::Result<Theme> {
     Ok(Theme { id, name, ..serde_json::from_str(&data).unwrap_or_default() })
 }
 
-/// `background` with its image or video path changed by `f`.
 fn map_media(background: &Background, f: impl FnOnce(&Path) -> PathBuf) -> Background {
     match background {
         Background::Color(c) => Background::Color(*c),
@@ -611,15 +541,13 @@ fn map_media(background: &Background, f: impl FnOnce(&Path) -> PathBuf) -> Backg
     }
 }
 
-/// How a theme stores a media file: relative to `media` (its file name) when it is in there, so a
-/// library restored on another Mac or moved still finds it.
+/// Relative when in `media`, so a library restored on another computer or moved still finds it.
 fn media_relative(path: &Path, media: &Path) -> PathBuf {
     path.strip_prefix(media).map_or_else(|_| path.to_path_buf(), Path::to_path_buf)
 }
 
-/// A stored media path made absolute for the renderer: a relative one is in `media`; an absolute
-/// one that is gone (saved before paths were relative, then restored or moved, perhaps from another
-/// OS) becomes the file of the same name in `media` when there is one. A missing file stays missing.
+/// An absolute path that is gone (saved before paths were relative, then restored or moved, perhaps from another OS)
+/// becomes the file of the same name in `media` when there is one.
 fn media_absolute(path: &Path, media: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     // Absolute on the OS that saved it: "/Users/…" read on Windows, "C:\Users\…" read on a Mac.
@@ -635,7 +563,6 @@ fn media_absolute(path: &Path, media: &Path) -> PathBuf {
     }
 }
 
-/// A test library in memory takes its media folder (`open_in_memory`'s, by its name) with it.
 #[cfg(test)]
 impl Drop for Db {
     fn drop(&mut self) {
@@ -646,7 +573,6 @@ impl Drop for Db {
     }
 }
 
-/// The themes a new library starts with: the default, a lower third and a light one.
 fn preset_themes() -> [Theme; 3] {
     let default = Theme::default();
     let lower_third = Theme {
@@ -669,10 +595,9 @@ fn preset_themes() -> [Theme; 3] {
     [default, lower_third, light]
 }
 
-/// Puts song `id` in `songs_fts` as `song` was just written to `songs` (its title trimmed), with its `lyrics` and
-/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. `new`: the song was never
-/// indexed, so there is nothing to delete first (a delete still writes a tombstone). Nothing else keeps `songs_fts`
-/// in step.
+/// `new`: never indexed, so nothing to delete first (a delete still writes a tombstone). Nothing else keeps `songs_fts`
+/// in step: no trigger can, as SQL can't strip chords and an SQL function would fail song writes on a connection
+/// without it (sqlite3, an older build).
 fn index_song(conn: &Connection, id: i64, song: Option<&Song>, new: bool) -> Result<()> {
     use crate::chords::strip_lyrics;
     if !new {
@@ -698,8 +623,8 @@ fn index_song(conn: &Connection, id: i64, song: Option<&Song>, new: bool) -> Res
     Ok(())
 }
 
-/// Takes Bible `bible`'s verses out of `verses_fts`, before they leave `verses`: a contentless index deletes a row by
-/// being given the text it indexed, which `verses` still holds. Its cost is the Bible's own size, not the library's.
+/// Before the verses leave `verses`: a contentless index deletes a row by being given the text it indexed. Nothing else
+/// keeps `verses_fts` in step: rows left behind would be found under the next Bible given that id.
 fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
     conn.execute(
         &format!(
@@ -711,7 +636,7 @@ fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
     Ok(())
 }
 
-/// Notes Bible `id` under its name in `REMOVED_BIBLES`, before it loses that name.
+/// Before the Bible loses that name.
 fn note_bible_id(conn: &Connection, id: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO settings (key, value) SELECT ?1, json_object(name, id) FROM bibles WHERE id = ?2
@@ -721,24 +646,19 @@ fn note_bible_id(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// A list's length as SQL's `LIMIT` takes it.
 fn row_limit(limit: usize) -> i64 {
     i64::try_from(limit).unwrap_or(i64::MAX)
 }
 
-/// `text` with single spaces between its words and none around them.
 fn one_spaced(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
 fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
-/// An FTS5 query matching every word of `query` as a word prefix; None when it has none. Each
-/// word is quoted so no user text is read as FTS syntax; words without a letter or digit would be
-/// empty phrases, so they are dropped.
+/// Each word is quoted, so no user text is read as FTS syntax; words without a letter or digit would be empty phrases.
 pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     let words: Vec<String> = query
         .split_whitespace()
@@ -748,14 +668,11 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// The words of the song index (`Db::close_song_heads`), in a table of this connection alone: it takes no space and
-/// writes nothing to the library. For a library at this version, before `query_only`, which refuses it.
+/// In this connection's temp schema, so nothing is written to the library. Before `query_only`, which refuses it.
 fn name_song_words(conn: &Connection) -> Result<()> {
     Ok(conn.execute_batch("CREATE VIRTUAL TABLE temp.song_words USING fts5vocab(main, songs_fts, row)")?)
 }
 
-/// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
-/// with a 16 MB page cache to hold them.
 /// A transaction holding the write lock from its start (`BEGIN IMMEDIATE`). A deferred one that reads before it writes
 /// fails at once with "database is locked" when another connection (an import on another thread) wrote meanwhile;
 /// this one waits for that write instead, up to `tune`'s busy timeout.
@@ -764,8 +681,7 @@ fn write_tx(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
 }
 
 fn tune(conn: &Connection) -> Result<()> {
-    // How long a write waits for another connection's (rusqlite's default, said here): an import writes for well under
-    // a second.
+    // rusqlite's default, said here: an import writes for well under a second.
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.pragma_update(None, "cache_size", -16384)?;
@@ -774,7 +690,6 @@ fn tune(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// A new library: `SCHEMA_V1` and the preset themes in one transaction, at `user_version` 1.
 fn create_v1(conn: &Connection) -> Result<()> {
     let tx = write_tx(conn)?;
     tx.execute_batch(SCHEMA_V1)?;
@@ -816,10 +731,9 @@ impl Db {
         Self::init(Connection::open(path)?, dir.join("media"))
     }
 
-    /// A second connection to the library file that only reads, for another thread (the phone remote's searches):
-    /// no migrations and no writes, and WAL lets it read beside the main one. The same queries as `Db` itself.
-    /// `query_only`, not a read-only open: closed last, a read-only connection can't fold the WAL back into the file,
-    /// and `library.db` copied by hand after quitting would miss the latest changes.
+    /// For another thread: no migrations and no writes. `query_only`, not a read-only open: closed last, a read-only
+    /// connection can't fold the WAL back into the file, and `library.db` copied by hand after quitting would miss the
+    /// latest changes.
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         // It runs no migrations, so its queries fit only a library at this version (the app opens it after `open`).
@@ -834,14 +748,11 @@ impl Db {
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
-    /// The connection, for tests that set what the app never does.
     #[cfg(test)]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }
 
-    /// The library file at `path` created as this tree creates it, but left at `version` (1 to `SCHEMA_VERSION`):
-    /// `SCHEMA_V1`, then the migrations up to it, opened without the later ones. For tests of the migrations.
     #[cfg(test)]
     pub(crate) fn open_at_version(path: &Path, version: i32) -> Result<Db> {
         std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
@@ -854,8 +765,7 @@ impl Db {
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
-    /// Songs added to a library left at an earlier version (`open_at_version`), in the first release's columns:
-    /// `save_song` and `add_songs` write this version's. Returns their ids. For tests of the migrations.
+    /// In the first release's columns: `save_song` and `add_songs` write this version's.
     #[cfg(test)]
     pub(crate) fn add_songs_v1(&self, songs: &[Song]) -> Result<Vec<i64>> {
         let tx = write_tx(&self.conn)?;
@@ -916,35 +826,29 @@ impl Db {
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
-    /// Counts saved, deleted and merged songs and deleted themes (whose songs lose their theme)
-    /// since opening, from any window: the operator reads its song list again when it moved. A
-    /// write that rolls back (a merge's dry run) counts too; that costs one needless read.
+    /// Moves when songs change, from any window: the operator then reads its song list again. A write that rolls back (a
+    /// merge's dry run) counts too.
     pub fn song_writes(&self) -> u64 {
         self.song_writes.get()
     }
 
-    /// Counts a song write, also one made through another connection (an import on another thread).
+    /// Counts a song write, also one made through another connection (an import on another thread). A method that
+    /// changes songs without `save_song` or `delete_song` must call it, or the operator's song list misses the change.
     pub fn wrote_songs(&self) {
         self.song_writes.set(self.song_writes.get() + 1);
     }
 
-    /// Songs matching every word of `query` as a word prefix in the title, alternate title,
-    /// author, tags, song book number or lyrics (case and accents ignored); a blank query = all.
-    /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
-    /// out) have every word, the lyrics have the words as a phrase, lyrics needed otherwise; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
         self.search_songs_up_to(query, usize::MAX)
     }
 
-    /// The first `limit` songs `search_songs` finds, read alone (the ⌘K palette shows a few).
     pub fn search_songs_up_to(&self, query: &str, limit: usize) -> Result<Vec<Song>> {
         let heads = self.search_song_heads(query, limit)?;
         let mut songs = self.songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?;
         Ok(heads.iter().filter_map(|h| songs.remove(&h.id)).collect())
     }
 
-    /// The first `limit` songs `search_songs` finds, in its order, with only what a list row shows: the narrow rows
-    /// sort in memory where whole songs (lyrics and all) cost about ten times more.
+    /// Only what a list row shows: the narrow rows sort in memory where whole songs cost about ten times more.
     pub fn search_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
@@ -961,8 +865,7 @@ impl Db {
         self.ranked_song_heads(&words, &typed, phrase, limit)
     }
 
-    /// The songs that match `words` (an FTS5 query), in `search_songs` order; `typed` is the query as typed, `phrase`
-    /// the FTS5 query for its words in a row.
+    /// `words` is an FTS5 query, `typed` the query as typed, `phrase` the FTS5 query for its words in a row.
     fn ranked_song_heads(&self, words: &str, typed: &str, phrase: Option<String>, limit: usize) -> Result<Vec<SongHead>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {HEAD_COLUMNS}, CASE
@@ -984,7 +887,7 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// `search_song_heads`, and only when it finds nothing the closest songs (`close_song_heads`): true for those.
+    /// True when nothing matched and these are the closest songs.
     pub fn find_songs(&self, query: &str, limit: usize) -> Result<(Vec<SongHead>, bool)> {
         let found = self.search_song_heads(query, limit)?;
         if !found.is_empty() {
@@ -995,9 +898,7 @@ impl Db {
         Ok((close, any))
     }
 
-    /// The songs closest to a query no song matches, at most `MAX_CLOSE_SONGS`: a word no song has stands for the
-    /// known words nearest to it (`find::Typed`); when that finds nothing either, any one of three or more words may
-    /// be missing. Reads every word of the library: only for a search that found nothing.
+    /// Reads every word of the library: only for a search that found nothing.
     pub fn close_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
         let mut typed = crate::find::words(query);
         typed.truncate(MAX_CLOSE_WORDS);
@@ -1039,7 +940,6 @@ impl Db {
             let words: Vec<String> = near.into_iter().map(|(_, word)| word).collect();
             terms[ix] = (!words.is_empty()).then(|| format!("({})", words.join(" OR ")));
         }
-        // Every word but `missing`.
         let all_but = |missing: Option<usize>| {
             let words = terms.iter().enumerate().filter(|(ix, _)| Some(*ix) != missing).map(|(_, term)| term.as_deref());
             words.collect::<Option<Vec<&str>>>().filter(|words| !words.is_empty()).map(|words| words.join(" AND "))
@@ -1061,7 +961,6 @@ impl Db {
         self.ranked_song_heads(&rest.join(" OR "), &shown, None, limit)
     }
 
-    /// `songs` with their named arrangements, in the order they were made.
     fn with_arrangements(&self, mut songs: Vec<Song>) -> Result<Vec<Song>> {
         if songs.is_empty() {
             return Ok(songs);
@@ -1083,8 +982,7 @@ impl Db {
         Ok(songs)
     }
 
-    /// Every song in `search_songs("")` order (title `COLLATE NOCASE`, then id) but without its named arrangements:
-    /// read in id order and sorted here, cheaper than SQLite sorting the wide rows. For reading the whole library.
+    /// In `search_songs("")` order, sorted here: cheaper than SQLite sorting the wide rows.
     pub fn all_songs(&self) -> Result<Vec<Song>> {
         let mut stmt = self.conn.prepare(&format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY id"))?;
         let mut songs = stmt.query_map([], song_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1093,26 +991,22 @@ impl Db {
         Ok(songs)
     }
 
-    /// Every song's id, title and alternate titles.
     pub fn song_titles(&self) -> Result<Vec<(i64, String, String)>> {
         let mut stmt = self.conn.prepare("SELECT id, title, alt_title FROM songs ORDER BY id")?;
         Ok(stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The song with this id, if it still exists.
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
         let mut stmt = self.conn.prepare_cached(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"))?;
         let song = stmt.query_row([id], song_row).optional()?;
         Ok(self.with_arrangements(song.into_iter().collect())?.pop())
     }
 
-    /// The songs with these ids that still exist, by id, in two statements however many there are (a service's).
     pub fn songs(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Song>> {
         let songs = self.with_arrangements(self.bare_songs(ids)?)?;
         Ok(songs.into_iter().map(|s| (s.id, s)).collect())
     }
 
-    /// `songs` without their named arrangements, in no particular order: one statement.
     pub fn bare_songs(&self, ids: &[i64]) -> Result<Vec<Song>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SONG_COLUMNS} FROM songs WHERE id IN (SELECT value FROM json_each(?1))"
@@ -1121,7 +1015,7 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every song tag once (the oldest song's spelling wins, case ignored), sorted.
+    /// The oldest song's spelling wins, case ignored.
     pub fn song_tags(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != '' ORDER BY id")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
@@ -1138,15 +1032,14 @@ impl Db {
         Ok(tags)
     }
 
-    /// The local day each song was last shown on the output, as unix seconds at UTC midnight of
-    /// that day, by song id.
+    /// Unix seconds at UTC midnight of the local day, by song id.
     pub fn last_shown(&self) -> Result<std::collections::HashMap<i64, i64>> {
         let mut stmt = self.conn.prepare("SELECT song_id, unixepoch(MAX(day)) FROM song_usage GROUP BY song_id")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Insert when id == 0, else update, with its named arrangements: all or nothing. Returns the id.
+    /// Insert when id == 0, else update.
     pub fn save_song(&self, song: &Song) -> Result<i64> {
         // A savepoint, not a transaction: `add_songs` saves inside its own.
         self.conn.execute_batch("SAVEPOINT save_song")?;
@@ -1158,7 +1051,7 @@ impl Db {
         saved
     }
 
-    /// Replaces song `id`'s named arrangements. Names are trimmed and must be unique ignoring case.
+    /// Names must be unique ignoring case.
     fn write_arrangements(&self, id: i64, arrangements: &[(String, String)]) -> Result<()> {
         let mut names = std::collections::HashSet::new();
         for (name, _) in arrangements {
@@ -1178,8 +1071,7 @@ impl Db {
         Ok(())
     }
 
-    /// `save_song`'s song row and its search index (inside its savepoint): insert when `id` == 0, else
-    /// update song `id` (`song.id` is not read). `songs.changed` becomes now. Returns the id.
+    /// Insert when `id` == 0, else update song `id` (`song.id` is not read).
     fn write_song(&self, id: i64, song: &Song) -> Result<i64> {
         // None once its file is gone: an editor can be open with a file that was deleted since, whose id may come back.
         const TRACK: &str = "(SELECT id FROM media WHERE id = ?17)";
@@ -1234,7 +1126,7 @@ impl Db {
         Ok(id)
     }
 
-    /// Gives songs `ids` the theme `theme` (None = the default song theme) and changes nothing else of them.
+    /// None = the default song theme.
     pub fn set_song_themes(&self, ids: &[i64], theme: Option<i64>) -> Result<()> {
         let sql = "UPDATE songs SET theme_id = ?1 WHERE id IN (SELECT value FROM json_each(?2))";
         if self.conn.execute(sql, params![theme, serde_json::to_string(ids)?])? == 0 {
@@ -1244,8 +1136,7 @@ impl Db {
         Ok(())
     }
 
-    /// Moves song `id` to `deleted_songs`, where `restore_song` finds it for 30 days (`purge_deleted_songs`). Returns its
-    /// row there; None if the song was gone.
+    /// Returns its `deleted_songs` row; None if the song was gone.
     pub fn delete_song(&self, id: i64) -> Result<Option<i64>> {
         // Read before the savepoint, which then writes first: see `write_tx` for what a read before a write meets.
         let Some(song) = self.song(id)? else { return Ok(None) };
@@ -1262,7 +1153,6 @@ impl Db {
         deleted
     }
 
-    /// Writes `song`, as it is in the library, to `deleted_songs`. Returns the row's id.
     fn keep_version(&self, song: &Song) -> Result<i64> {
         // `changed` goes along: it is no `Song` field, and a restored song is as old as it was.
         let sql = "INSERT INTO deleted_songs (song_id, day, data)
@@ -1271,7 +1161,6 @@ impl Db {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// The deleted songs and older versions that can be restored, newest first.
     pub fn deleted_songs(&self) -> Result<Vec<DeletedSong>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, song_id, data ->> 'title', data ->> 'author', unixepoch(day), song_id IN (SELECT id FROM songs)
@@ -1285,7 +1174,6 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The row of the deleted song that was exactly `song` (its id aside), if it can still be put back.
     pub fn deleted_copy(&self, song: &Song) -> Result<Option<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
@@ -1297,13 +1185,12 @@ impl Db {
         Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(row, _)| row))
     }
 
-    /// Puts the song of row `row` of `deleted_songs` back as it was, under its old id: its service items and usage fit
-    /// again. If the song is here, the two swap: as it is now, it takes a place in `deleted_songs`. Returns the song.
+    /// Under its old id, so its service items and usage fit again. If the song is here, the two swap.
     pub fn restore_song(&self, row: i64) -> Result<Song> {
         self.in_transaction(|| self.put_back(row))
     }
 
-    /// `restore_song` inside the caller's transaction.
+    /// Inside the caller's transaction.
     pub fn put_back(&self, row: i64) -> Result<Song> {
         let tx = &self.conn;
         let (id, data): (i64, String) = tx
@@ -1337,11 +1224,8 @@ impl Db {
         Ok(())
     }
 
-    /// Merges songs `remove` into song `keep`, in one transaction, committed only when `apply`
-    /// (false = a dry run for the preview). Service items pointing at a removed song point at
-    /// `keep` (their JSON otherwise byte for byte as it was), song usage moves, named arrangements
-    /// `keep` lacks by name are copied, its empty fields are filled from the removed songs in order,
-    /// then the removed songs are deleted (and can be restored, without their items and usage).
+    /// Committed only when `apply` (false = a dry run for the preview). Repointed service items keep every other byte of
+    /// their JSON. The removed songs can be restored, without their items and usage.
     pub fn merge_songs(&self, keep: i64, remove: &[i64], apply: bool) -> Result<MergeReport> {
         let tx = write_tx(&self.conn)?;
         let mut kept = self.song(keep)?.context("the song to keep no longer exists")?;
@@ -1412,14 +1296,13 @@ impl Db {
         Ok(report)
     }
 
-    /// Times each song was shown (days in `song_usage`), by song id.
+    /// Days in `song_usage`, by song id.
     pub fn song_use_counts(&self) -> Result<std::collections::HashMap<i64, i64>> {
         let mut stmt = self.conn.prepare("SELECT song_id, COUNT(*) FROM song_usage GROUP BY song_id")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The names of the services with an item for each song, once each, by song id.
     pub fn song_services(&self) -> Result<std::collections::HashMap<i64, Vec<String>>> {
         let mut stmt = self.conn.prepare(
             "SELECT services.name, service_items.data FROM service_items
@@ -1438,9 +1321,8 @@ impl Db {
         Ok(by_song)
     }
 
-    /// Adds the new ones of `songs` in one transaction, skipping any whose title and lyrics match a song already there
-    /// or earlier in `songs` (ignoring case and surrounding whitespace). Returns how many were added, and those here
-    /// with other words, which wait for the operator's answer (`add_other_words`).
+    /// Skips any whose title and lyrics match a song here or earlier in `songs`. Those here with other words wait for the
+    /// operator's answer (`add_other_words`).
     pub fn add_songs(&self, songs: &[Song]) -> Result<(usize, Vec<OtherWords>)> {
         let tx = write_tx(&self.conn)?;
         let (new, other) = self.sort_songs(songs)?;
@@ -1499,7 +1381,6 @@ impl Db {
             }
         }
         let mine = self.songs(&other.iter().map(|o| o.0).collect::<Vec<_>>())?;
-        // The lines of each section.
         let shape = |lyrics: &str| {
             let mut lines = std::collections::BTreeMap::new();
             for slide in crate::song::parse_slides(lyrics, "", 0) {
@@ -1523,9 +1404,7 @@ impl Db {
         Ok((new, other.collect()))
     }
 
-    /// Does with the songs `add_songs` left as the operator answered, in one transaction: all of them or none. Returns
-    /// how many were added, and the songs that have new words now. With `Words::New` one whose song was deleted since is
-    /// added too.
+    /// All of them or none. With `Words::New` one whose song was deleted since is added too.
     pub fn add_other_words(&self, songs: &[OtherWords], words: Words) -> Result<(usize, Vec<i64>)> {
         if words == Words::Mine {
             return Ok((0, vec![]));
@@ -1587,12 +1466,12 @@ impl Db {
         Ok(true)
     }
 
-    /// Replaces any bible with the same name. Returns its id.
+    /// Replaces any Bible with the same name.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
         Ok(self.put_bible(bible, true)?.0)
     }
 
-    /// As `import_bible`, but a bible with the same name stays as it is. Returns its id, and whether `bible` went in.
+    /// A Bible with the same name stays as it is.
     pub fn add_bible(&self, bible: &ParsedBible) -> Result<(i64, bool)> {
         self.put_bible(bible, false)
     }
@@ -1649,20 +1528,17 @@ impl Db {
         Ok((id, true))
     }
 
-    /// (id, name) sorted by name.
     pub fn bibles(&self) -> Result<Vec<(i64, String)>> {
         let mut stmt = self.conn.prepare("SELECT id, name FROM bibles ORDER BY name COLLATE NOCASE")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The copyright and licence line the Bible's file came with; empty when it had none.
     pub fn bible_copyright(&self, id: i64) -> Result<String> {
         Ok(self.conn.query_row("SELECT copyright FROM bibles WHERE id = ?1", [id], |r| r.get(0))?)
     }
 
-    /// Renames Bible `id`. Passages keep it, as they name it by id. The name it had is noted too: its file, imported
-    /// again after the Bible was removed, still brings them back.
+    /// The old name is noted too: its file, imported again after the Bible was removed, still brings passages back.
     pub fn rename_bible(&self, id: i64, name: &str) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
@@ -1693,8 +1569,7 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Each book's number of chapters, by book number: `chapter_count` for every book in one statement. One seek per
-    /// book: `GROUP BY book` would read every verse's text.
+    /// One seek per book: `GROUP BY book` would read every verse's text.
     pub fn chapter_counts(&self, bible: i64) -> Result<std::collections::HashMap<u32, u32>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT number, (SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = number)
@@ -1720,7 +1595,6 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every verse of the chapters `r` names, in order.
     pub fn chapters(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
         let mut verses = vec![];
         let mut chapters: Vec<u32> = r.parts().map(|part| part.0).collect();
@@ -1731,7 +1605,6 @@ impl Db {
         Ok(verses)
     }
 
-    /// `chapters` without the verses between the parts of `r`: what loading it shows as slides.
     pub fn passage_verses(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
         let mut verses = self.chapters(bible, r)?;
         if let Some(&(chapter, _, last)) = r.more.last() {
@@ -1741,16 +1614,12 @@ impl Db {
         Ok(verses)
     }
 
-    /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
-    /// chapter.
     pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
         let mut stmt =
             self.conn.prepare_cached("SELECT MAX(max(verse, last)) FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3")?;
         Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
     }
 
-    /// The verses of every Bible with the phrase `words` (case and accents ignored), at most `limit`, by Bible in Bible
-    /// order: (Bible, (book, chapter, verse)).
     pub fn verses_with_phrase(&self, words: &str, limit: usize) -> Result<Vec<(i64, Place)>> {
         // `VERSE_ROWID`, taken apart.
         let mut stmt = self.conn.prepare_cached(
@@ -1762,7 +1631,6 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One verse's text; None where the Bible has no such verse.
     pub fn verse_text(&self, bible: i64, (book, chapter, verse): Place) -> Result<Option<String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse = ?4",
@@ -1770,8 +1638,6 @@ impl Db {
         Ok(stmt.query_row(params![bible, book, chapter, verse], |r| r.get(0)).optional()?)
     }
 
-    /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
-    /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
         let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
@@ -1810,15 +1676,13 @@ impl Db {
         Ok(found)
     }
 
-    /// Every theme, oldest first, with background files resolved in the media folder.
     pub fn themes(&self) -> Result<Vec<Theme>> {
         let mut stmt = self.conn.prepare("SELECT id, name, data FROM themes ORDER BY id")?;
         let rows = stmt.query_map([], theme_row)?;
         Ok(rows.map(|t| t.map(|t| self.resolve_media(t))).collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The themes and media bin as stored, as one text: the same while neither changed, whichever
-    /// of their files exist (`themes` and `media` resolve paths through what is on disk).
+    /// The same while neither changed, whichever of their files exist.
     pub fn themes_and_media_stored(&self) -> Result<String> {
         let sql = "SELECT (SELECT json_group_array(json_array(id, name, data)) FROM (SELECT * FROM themes ORDER BY id))
             || (SELECT json_group_array(json_array(id, name, file, kind, duration_ms, pages)) FROM (SELECT * FROM media ORDER BY id))";
@@ -1829,6 +1693,7 @@ impl Db {
         Theme { background: map_media(&theme.background, |p| media_absolute(p, &self.media)), ..theme }
     }
 
+    /// Keys are string literals at their call sites; renaming one strands the values users saved under it.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
         let mut stmt = self.conn.prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
         Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
@@ -1842,9 +1707,7 @@ impl Db {
         Ok(())
     }
 
-    /// Notes that `song` was shown on the output today (local date). True when that is new: its
-    /// first showing today.
-    // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
+    /// True on its first showing today: once per song per day, so two services on one day count as one.
     pub fn record_song_use(&self, song: &Song) -> Result<bool> {
         let mut stmt = self.conn.prepare_cached(
             "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
@@ -1854,23 +1717,21 @@ impl Db {
         Ok(added == 1)
     }
 
-    /// The schema version, which every migration in `init` has brought up to date.
     pub fn schema_version(&self) -> Result<i32> {
         Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
     }
 
-    /// Writes a consistent copy of the whole database to `path`, which must not exist yet.
+    /// `path` must not exist yet.
     pub fn vacuum_into(&self, path: &Path) -> Result<()> {
         vacuum_into(&self.conn, path)
     }
 
-    /// The library file; None for an in-memory database.
+    /// None for an in-memory database.
     pub fn file(&self) -> Option<PathBuf> {
         self.conn.path().filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 
-    /// The songs shown in `span` as CSV, by title: one row each, with the number of days it was shown, the first and
-    /// the last. A song is its id and its title: up to version 0.2.1 a new song could take a deleted one's id.
+    /// A song is its id and its title: up to version 0.2.1 a new song could take a deleted one's id.
     pub fn song_usage_report(&self, span: &UsageSpan) -> Result<String> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT song_id, title, author, ccli, copyright, day FROM song_usage
@@ -1892,7 +1753,6 @@ impl Db {
         Ok(csv)
     }
 
-    /// The days in `span` with a song use that its report counts, and how many more it leaves out for having no service.
     pub fn usage_days(&self, span: &UsageSpan) -> Result<(i64, i64)> {
         let sql = format!(
             "SELECT COUNT(DISTINCT day), COUNT(DISTINCT CASE WHEN {ON_SERVICE_DAY} THEN day END) FROM song_usage
@@ -1902,7 +1762,6 @@ impl Db {
         Ok(if span.service_days { (dated, all - dated) } else { (all, 0) })
     }
 
-    /// Every recorded song use as CSV, oldest first.
     pub fn song_usage_csv(&self) -> Result<String> {
         let mut stmt = self.conn.prepare(
             "SELECT day, title, author, ccli, copyright FROM song_usage ORDER BY day, title COLLATE NOCASE",
@@ -1918,16 +1777,14 @@ impl Db {
     }
 }
 
-/// Service orders.
 impl Db {
-    /// Every service, newest first.
     pub fn services(&self) -> Result<Vec<ServiceRow>> {
         let mut stmt = self.conn.prepare("SELECT id, name, date, start FROM services ORDER BY id DESC")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// `start` is minutes after local midnight (under 24 hours); None clears it.
+    /// Minutes after local midnight (under 24 hours); None clears it.
     pub fn set_service_start(&self, id: i64, start: Option<u32>) -> Result<()> {
         if start.is_some_and(|m| m >= 24 * 60) {
             bail!("start time out of range");
@@ -1938,7 +1795,7 @@ impl Db {
         Ok(())
     }
 
-    /// `date` is `yyyy-mm-dd`; None makes it undated.
+    /// `yyyy-mm-dd`; None makes it undated.
     pub fn set_service_date(&self, id: i64, date: Option<&str>) -> Result<()> {
         if self.conn.execute("UPDATE services SET date = ?1 WHERE id = ?2", params![date, id])? == 0 {
             bail!("service {id} not found");
@@ -1946,7 +1803,6 @@ impl Db {
         Ok(())
     }
 
-    /// Returns the new service's id.
     pub fn create_service(&self, name: &str) -> Result<i64> {
         let name = name.trim();
         if name.is_empty() {
@@ -1967,8 +1823,6 @@ impl Db {
         Ok(())
     }
 
-    /// A new service called `name` with copies of service `id`'s items (new ids, same order), in
-    /// one transaction. Returns the new service's id.
     pub fn duplicate_service(&self, id: i64, name: &str) -> Result<i64> {
         let tx = write_tx(&self.conn)?;
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [id], |r| r.get::<_, i64>(0))? == 0 {
@@ -1989,12 +1843,11 @@ impl Db {
         Ok(copy)
     }
 
-    /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
         self.in_transaction(|| self.drop_service(id))
     }
 
-    /// `delete_service` inside the caller's transaction.
+    /// Inside the caller's transaction.
     pub fn drop_service(&self, id: i64) -> Result<()> {
         crate::samples::forget_service(self, id)?;
         self.mark_items(id)?;
@@ -2003,7 +1856,7 @@ impl Db {
         Ok(())
     }
 
-    /// Row `id` of `table` is about to go: its id stays taken (`next_id`).
+    /// Before row `id` of `table` goes: its id stays taken (`next_id`).
     fn mark_id(&self, table: &str, id: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES ('last_' || ?1, ?2)
@@ -2013,7 +1866,7 @@ impl Db {
         Ok(())
     }
 
-    /// Items of `service` are about to go: their ids stay taken (`NEXT_ITEM_ID`).
+    /// Before items of `service` go: their ids stay taken (`NEXT_ITEM_ID`).
     fn mark_items(&self, service: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings (key, value) SELECT ?1, MAX(id) FROM service_items WHERE service_id = ?2 HAVING MAX(id) > 0
@@ -2023,7 +1876,6 @@ impl Db {
         Ok(())
     }
 
-    /// The service's items in order.
     pub fn service_items(&self, service: i64) -> Result<Vec<ServiceItem>> {
         let mut stmt =
             self.conn.prepare_cached("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
@@ -2036,8 +1888,6 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Makes `items`, in this order, the service's whole list: new items (id 0) are added, items
-    /// left out are removed. Returns each item's id.
     pub fn save_service_items(&self, service: i64, items: &[ServiceItem]) -> Result<Vec<i64>> {
         let tx = write_tx(&self.conn)?;
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
@@ -2067,19 +1917,17 @@ impl Db {
         Ok(ids)
     }
 
-    /// Whether service item `id` is in any service.
     pub fn holds_item(&self, id: i64) -> Result<bool> {
         Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM service_items WHERE id = ?1)", [id], |r| r.get(0))?)
     }
 
-    /// Service item `id` in whichever service holds it; None when none does, or of an unknown kind.
+    /// None when no service holds it, or it is of an unknown kind.
     pub fn service_item(&self, id: i64) -> Result<Option<ServiceItem>> {
         let data = "SELECT data FROM service_items WHERE id = ?1";
         let data: Option<String> = self.conn.query_row(data, [id], |r| r.get(0)).optional()?;
         Ok(data.and_then(|data| serde_json::from_str(&data).ok()).map(|it| ServiceItem { id, ..it }))
     }
 
-    /// Changes service item `id` in whichever service holds it. False when none does.
     pub fn change_item(&self, id: i64, change: impl FnOnce(&mut ServiceItem)) -> Result<bool> {
         let data = "SELECT data FROM service_items WHERE id = ?1";
         let data: Option<String> = self.conn.query_row(data, [id], |r| r.get(0)).optional()?;
@@ -2093,9 +1941,7 @@ impl Db {
     }
 }
 
-/// What `Db::merge_songs` did, or would do: service items repointed, usage days moved, named
-/// arrangements copied, fields filled (names as translation keys, once per removed song that
-/// filled one) and the removed songs' titles.
+/// `filled`: field names as translation keys, once per removed song that filled one.
 #[derive(Debug, Default, PartialEq)]
 pub struct MergeReport {
     pub items: usize,
@@ -2105,8 +1951,7 @@ pub struct MergeReport {
     pub removed: Vec<String>,
 }
 
-/// A song item row's JSON pointing at `to` instead of one of `from`, every other byte unchanged;
-/// None when the row is not a song item for one of `from`.
+/// Every other byte unchanged; None when the row is not a song item for one of `from`.
 fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(data).ok()?;
     let id = value.get("song_id")?.as_i64()?;
@@ -2145,17 +1990,13 @@ fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
     None
 }
 
-/// What makes two songs duplicates for an import: title and lyrics, ignoring case and
-/// surrounding whitespace (`add_songs`, service packages).
 pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
     (title.trim().to_lowercase(), lyrics.trim().to_lowercase())
 }
 
-/// Service packages (`package.rs`): one transaction around many calls.
 impl Db {
-    /// Every song's `song_key` with its id, for matching a package's songs. Of songs with one key, the one a list in
-    /// `search_songs("")` order (title `COLLATE NOCASE`, then id) has last, as package import always took; read
-    /// unsorted, comparing titles as NOCASE does.
+    /// Of songs with one key, the one a `search_songs("")` list has last, as package import always took; read unsorted,
+    /// comparing titles as NOCASE does.
     pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
         // NOCASE: bytes with ASCII letters folded, so "Élan" sorts before "élan".
         let nocase = |t: &str| t.bytes().map(|b| b.to_ascii_lowercase()).collect::<Vec<u8>>();
@@ -2174,7 +2015,8 @@ impl Db {
     }
 
     /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
-    /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…).
+    /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…): SQLite refuses a nested
+    /// `BEGIN`. `save_song` and `delete_song` use savepoints, so they nest.
     pub fn in_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
         let tx = write_tx(&self.conn)?;
         let value = f()?;
@@ -2182,7 +2024,7 @@ impl Db {
         Ok(value)
     }
 
-    /// Writes item rows, JSON as stored, as the whole list of the new, empty service `service`.
+    /// Into the new, empty service `service`.
     pub fn insert_service_rows(&self, service: i64, rows: &[String]) -> Result<()> {
         let mut stmt = self.conn.prepare(&format!(
             "INSERT INTO service_items (id, service_id, position, data) VALUES ({NEXT_ITEM_ID}, ?1, ?2, ?3)"
@@ -2194,15 +2036,13 @@ impl Db {
     }
 }
 
-/// `Db::vacuum_into` through any connection to the library, such as a background backup's own.
 pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
     let path = path.to_str().context("backup path isn't valid UTF-8")?;
     conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
     Ok(())
 }
 
-/// What a song usage report counts: the days `from` to `to` (yyyy-mm-dd, both included), with `service_days` only
-/// those a service is dated.
+/// Days `from` to `to` (yyyy-mm-dd, both included); `service_days`: only those a service is dated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageSpan {
     pub from: String,
@@ -2210,7 +2050,6 @@ pub struct UsageSpan {
     pub service_days: bool,
 }
 
-/// SQL: a `song_usage` row's day is a service's date.
 const ON_SERVICE_DAY: &str = "song_usage.day IN (SELECT date FROM services WHERE date IS NOT NULL)";
 
 /// Quoted when it holds a comma, quote or line break (RFC 4180).
@@ -2218,7 +2057,6 @@ fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
 }
 
-/// Theme and media editing, for the theme editor.
 impl Db {
     #[cfg(test)]
     pub fn theme(&self, id: i64) -> Result<Option<Theme>> {
@@ -2229,7 +2067,7 @@ impl Db {
             .map(|t| self.resolve_media(t)))
     }
 
-    /// Insert when id == 0, else update. Returns the id.
+    /// Insert when id == 0, else update.
     pub fn save_theme(&self, theme: &Theme) -> Result<i64> {
         let name = theme.name.trim();
         if name.is_empty() {
@@ -2254,8 +2092,6 @@ impl Db {
         Ok(theme.id)
     }
 
-    /// Songs using it go back to the default song theme, and the default song or Bible theme
-    /// moves to the oldest remaining theme. The last theme can't be deleted.
     pub fn delete_theme(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
         let other: Option<i64> = tx
@@ -2285,7 +2121,6 @@ impl Db {
         Ok(())
     }
 
-    /// `media/` next to the library file, where imported backgrounds live. Created on demand.
     pub fn media_dir(&self) -> PathBuf {
         // A failure shows up as an error when copying into it.
         let _ = std::fs::create_dir_all(&self.media);
@@ -2293,9 +2128,7 @@ impl Db {
     }
 }
 
-/// The media bin.
 impl Db {
-    /// Every file in the media bin, by name (case ignored), with paths resolved in the media folder.
     /// A kind a newer version added is left out.
     pub fn media(&self) -> Result<Vec<Media>> {
         let mut stmt = self.conn.prepare(
@@ -2318,7 +2151,6 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
-    /// Records a file already copied into the media folder (`import_media`). Returns its id.
     pub fn add_media(&self, m: &Media) -> Result<i64> {
         let file = media_relative(&m.path, &self.media);
         self.conn.execute(
@@ -2335,7 +2167,7 @@ impl Db {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// Renames media `id` in the bin. Service items keep the name they were added with.
+    /// Service items keep the name they were added with.
     pub fn rename_media(&self, id: i64, name: &str) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
@@ -2345,7 +2177,6 @@ impl Db {
         Ok(())
     }
 
-    /// Saves how media `id` plays.
     pub fn set_media_clip(&self, id: i64, clip: Clip) -> Result<()> {
         self.conn.execute(
             "UPDATE media SET volume = ?1, start_ms = ?2, end_ms = ?3 WHERE id = ?4",
@@ -2354,14 +2185,14 @@ impl Db {
         Ok(())
     }
 
-    /// Song `id` starts audio file `track`, if it has no track yet.
+    /// Only if it has no track yet.
     pub fn fill_song_track(&self, id: i64, track: i64) -> Result<()> {
         self.conn.execute("UPDATE songs SET track_id = ?1 WHERE id = ?2 AND track_id IS NULL", [track, id])?;
         Ok(())
     }
 
-    /// Deletes media `id` and its file, unless a theme shows the file, a song plays it or a service holds it: then
-    /// nothing is deleted and those are returned, named for the operator ("service \"Sunday\"").
+    /// Unless a theme shows the file, a song plays it or a service holds it: then nothing is deleted and those are
+    /// returned, named for the operator.
     pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
         let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
         let mut users: Vec<String> = self
@@ -2409,8 +2240,7 @@ impl Db {
     }
 }
 
-/// Copies `src` into the media folder `dir` (`Db::media_dir`), keeping its name and extension
-/// (`name-2.jpg` when taken), and returns the copy's path. Needs no `Db`, so it runs on any thread.
+/// `name-2.jpg` when taken. Needs no `Db`, so it runs on any thread.
 pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     use std::io::ErrorKind;
     let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
@@ -2456,7 +2286,7 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     unreachable!()
 }
 
-/// What the Sermon Listener asks while someone speaks: a failed read finds nothing.
+/// A failed read finds nothing.
 impl Bibles for Db {
     fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)> {
         self.verses_with_phrase(phrase, MAX_RUN_VERSES).unwrap_or_default()
@@ -2479,7 +2309,6 @@ mod tests {
         std::fs::write(media.join("dawn.png"), b"png").unwrap();
         drop(db);
         assert!(!media.exists());
-        // A library on disk keeps its media folder.
         let dir = crate::package::TempDir::new("db-test-media-kept").unwrap();
         let db = Db::open(&dir.join("library.db")).unwrap();
         let media = db.media_dir();
@@ -2553,7 +2382,6 @@ mod tests {
         assert_eq!(db.bibles()?.len(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
-        // Replacing a translation replaces its search index too.
         // Every verse has one of the three words; the index can't be counted without a query.
         let indexed = || -> Result<i64> {
             let sql = "SELECT COUNT(*) FROM verses_fts WHERE verses_fts MATCH 'old OR new OR asv'";
@@ -2563,7 +2391,6 @@ mod tests {
         assert_eq!(indexed()?, n);
         assert!(db.search_verses(kjv, "old", 10)?.is_empty());
         assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
-        // `add_bible` leaves one that is here alone.
         assert_eq!(db.add_bible(&bible("KJV", 1, 1, "other"))?, (kjv, false));
         assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
 
@@ -2589,8 +2416,6 @@ mod tests {
         Ok(())
     }
 
-    /// A verse whose numbers don't fit its index rowid is read but not searched, and replacing or deleting its Bible
-    /// leaves the index sound.
     #[test]
     fn verses_with_numbers_too_large_are_read_but_not_searched() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -2674,7 +2499,6 @@ mod tests {
         assert_eq!(db.setting("bible_theme")?, Some(default));
         db.save_song(&song("Kept", "la la"))?;
         drop(db);
-        // Reopening is a no-op: nothing is seeded again and the songs are still there.
         let db = Db::open(&path)?;
         assert_eq!((db.themes()?.len(), db.search_songs("")?.len(), db.schema_version()?), (3, 1, SCHEMA_VERSION));
         assert_eq!(db.media, path.parent().unwrap().join("media"));
@@ -2701,7 +2525,6 @@ mod tests {
         Ok(())
     }
 
-    /// What ⌘Z puts back still names the service and the media files it was made with.
     #[test]
     fn a_deleted_services_or_media_files_id_is_never_used_again() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -2718,8 +2541,6 @@ mod tests {
         Ok(())
     }
 
-    /// Service items and song usage keep a deleted song's id, so no later song may take it: not one saved, not one
-    /// imported, not after the app starts again.
     #[test]
     fn a_deleted_songs_id_is_never_used_again() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-song-ids")?;
@@ -2737,7 +2558,6 @@ mod tests {
         db.add_songs(&[song("Imported", "a"), song("Imported too", "b")])?;
         assert!(db.search_songs("imported")?.iter().all(|s| s.id > saved));
         assert!(db.song_services()?.keys().chain(db.last_shown()?.keys()).all(|id| *id == gone.id));
-        // Every song gone, and the app started again.
         let ids: Vec<i64> = db.search_songs("")?.iter().map(|s| s.id).collect();
         for id in &ids {
             db.delete_song(*id)?;
@@ -2748,8 +2568,6 @@ mod tests {
         Ok(())
     }
 
-    /// Service items, looks and the logo keep a deleted theme's id, and passages a removed Bible's: nothing new takes
-    /// one, and the same Bible imported again gets its own back.
     #[test]
     fn deleted_themes_and_removed_bibles_keep_their_ids() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-theme-ids")?;
@@ -2772,8 +2590,6 @@ mod tests {
         Ok(())
     }
 
-    /// A renamed Bible is the same one to the passages that name it, also when it is removed and its file, which still
-    /// has the old name, is imported again.
     #[test]
     fn a_renamed_bible_keeps_its_id() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -2789,14 +2605,12 @@ mod tests {
         assert_eq!(db.bibles()?[0], (id, "ESV".to_string()));
         db.delete_bible(id)?;
         assert_eq!(db.import_bible(&file)?, id);
-        // While it is here under another name, its file is another Bible.
         db.rename_bible(id, "ESV")?;
         let again = db.import_bible(&file)?;
         assert!(again != id && again != other);
         Ok(())
     }
 
-    /// Songs deleted before this version left no trace but the rows that name them: the migration reads the ids there.
     #[test]
     fn songs_deleted_before_the_migration_keep_their_ids() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-old-song-ids")?;
@@ -2848,8 +2662,6 @@ mod tests {
         Ok(())
     }
 
-    /// `songs.changed` says when a song's text was last saved: not when it got a theme, was deleted and restored, or
-    /// kept in a merge that gave it nothing.
     #[test]
     fn saving_a_songs_text_notes_when() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -2869,7 +2681,6 @@ mod tests {
         assert_eq!(changed(a), 7);
         db.save_song(&Song { id: a, ..song("A", "other words") })?;
         assert!(recent(a));
-        // A merge that fills a field changes the song.
         long_ago(a);
         let c = db.save_song(&Song { author: "Newton".into(), ..song("C", "words") })?;
         db.merge_songs(a, &[c], true)?;
@@ -2902,7 +2713,6 @@ mod tests {
         let (title, author) = ("Amazing Grace".into(), "Newton".into());
         let listed = DeletedSong { id: row, song_id: grace.id, title, author, day: today, older: false };
         assert_eq!(db.deleted_songs()?, [listed]);
-        // A backup carries it; a service package never does.
         let copy = dir.join("backup.db");
         db.vacuum_into(&copy)?;
         assert_eq!(Db::open(&copy)?.deleted_songs()?.len(), 1);
@@ -2919,27 +2729,21 @@ mod tests {
         assert_eq!(db.search_songs("sublime")?, std::slice::from_ref(&grace));
         assert_eq!(db.song_services()?[&grace.id], ["Sunday"]);
         assert!(db.last_shown()?.contains_key(&grace.id) && db.deleted_songs()?.is_empty());
-        // Pressed twice, or an id that never was: refused, and nothing is left half done.
         assert!(db.restore_song(row).is_err() && db.restore_song(999).is_err());
 
-        // Its theme is deleted meanwhile.
         let row = db.delete_song(grace.id)?.unwrap();
         db.delete_theme(theme)?;
         db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
-        // Its track's file too: not while the song has it.
         assert_eq!(db.delete_media(track)?, ["song \"Amazing Grace\""]);
         let row = db.delete_song(grace.id)?.unwrap();
         assert!(db.delete_media(track)?.is_empty());
         db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, track_id: None, ..grace.clone() }));
-        // An editor still open with it saves the song without it.
         db.save_song(&grace)?;
         assert_eq!(db.song(grace.id)?.and_then(|s| s.track_id), None);
-        // Deleting a song that is gone is nothing, not an error.
         assert_eq!(db.delete_song(999)?, None);
         assert!(db.deleted_songs()?.is_empty());
-        // The row an *Undo* holds is never another song's.
         let other = db.save_song(&song("Other", "words"))?;
         assert!(db.delete_song(other)?.unwrap() > row);
         Ok(())
@@ -2948,7 +2752,6 @@ mod tests {
     const GRACE: &str = "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\nI once was lost but now \
         am found\nWas blind but now I see";
 
-    /// A library with Amazing Grace as a church keeps it, and that song.
     fn with_grace() -> Result<(Db, Song)> {
         let db = Db::open_in_memory()?;
         let theme = db.save_theme(&Theme { id: 0, name: "Spare".into(), ..Theme::default() })?;
@@ -2959,7 +2762,6 @@ mod tests {
         Ok((db, grace))
     }
 
-    /// The words of every song here and in `deleted_songs`, sorted.
     fn all_words(db: &Db) -> Vec<String> {
         let mut words: Vec<String> = db.search_songs("").unwrap().into_iter().map(|s| s.lyrics).collect();
         let mut kept = db.conn.prepare("SELECT data ->> 'lyrics' FROM deleted_songs WHERE data != '{}'").unwrap();
@@ -2992,7 +2794,6 @@ mod tests {
                     assert!(db.search_songs("taught")?.iter().any(|s| s.id == mine.id), "found by its new words");
                     let old = db.deleted_songs()?.remove(0);
                     assert!((old.song_id, old.older, old.title.as_str()) == (mine.id, true, "Amazing Grace"));
-                    // Restored, the older version and the present one swap, and swap back.
                     assert_eq!(db.restore_song(old.id)?, mine);
                     assert_eq!(db.song(mine.id)?, Some(mine.clone()));
                     let changed: i64 = db.conn.query_row("SELECT changed FROM songs WHERE id = ?1", [mine.id], |r| r.get(0))?;
@@ -3010,7 +2811,6 @@ mod tests {
                 }
             }
             assert_eq!(db.search_songs("")?.len(), if words == Words::Both { 3 } else { 2 });
-            // The same files again: with the answer they got, there is nothing more to ask.
             assert_eq!(db.add_songs(&batch)?.1.len(), usize::from(words == Words::Mine));
         }
         Ok(())
@@ -3025,21 +2825,17 @@ mod tests {
         let apart = [song("Holy", "You are holy and we will sing of your love for ever"), with_ccli("1037882", &changed)];
         let (added, other) = db.add_songs(&apart)?;
         assert_eq!((added, other.len()), (2, 0));
-        // The same number, and none, are no conflict. Of the two here now, the one most alike.
         for (ccli, alike) in [("CCLI 22025", format!("{GRACE} today")), ("", format!("{changed} today"))] {
             let (added, other) = db.add_songs(&[with_ccli(ccli, &alike)])?;
             let here = db.song(other[0].id)?.unwrap();
             assert_eq!((added, here.ccli.as_str()), (0, if ccli.is_empty() { "1037882" } else { "22025" }));
         }
-        // The same number wins over words more alike.
         db.save_song(&with_ccli("", &format!("{GRACE} we sing")))?;
         let (_, other) = db.add_songs(&[with_ccli("22025", &format!("{GRACE} we sing it"))])?;
         assert_eq!(db.song(other[0].id)?.unwrap().ccli, "22025");
-        // Another version by its title is a song of its own, also beside a correction.
         let live = song("Amazing Grace (Live)", &format!("{GRACE} my chains are gone"));
         let (added, other) = db.add_songs(&[live, with_ccli("22025", &format!("{GRACE} for ever"))])?;
         assert_eq!((added, other.len(), other[0].song.lyrics.ends_with("for ever")), (1, 1, true));
-        // No spaces between the words: compared by character.
         db.add_songs(&[song("奇異恩典", "奇異恩典何等甘甜我罪已得赦免\n前我失喪今被尋回瞎眼今得看見")])?;
         let (added, other) = db.add_songs(&[song("奇異恩典", "奇異恩典何等甘甜我罪已得赦免\n前我失喪今被尋回瞎眼今能看見")])?;
         assert_eq!((added, other.len()), (0, 1));
@@ -3075,7 +2871,6 @@ mod tests {
     fn no_words_are_lost_however_many_versions_come() -> Result<()> {
         let (db, mine) = with_grace()?;
         let version = |end: &str| song("Amazing Grace", &format!("{GRACE} {end}"));
-        // Two files for one song: the likeliest gives it its words, the other is a song of its own.
         let (added, other) = db.add_songs(&[version("two and more"), version("one")])?;
         assert_eq!((added, other.len(), db.add_other_words(&other, Words::New)?), (1, 1, (0, vec![mine.id])));
         assert_eq!(db.song(mine.id)?.unwrap().lyrics, version("one").lyrics);
@@ -3083,7 +2878,6 @@ mod tests {
         all.sort();
         assert_eq!(all_words(&db), all);
 
-        // Corrected again: both older versions can come back, in any order.
         let (db, mine) = with_grace()?;
         for end in ["one", "two and more"] {
             let (_, other) = db.add_songs(&[version(end)])?;
@@ -3093,7 +2887,6 @@ mod tests {
         let oldest = db.deleted_songs()?.pop().unwrap();
         db.restore_song(oldest.id)?;
         assert_eq!((db.song(mine.id)?, all_words(&db)), (Some(mine.clone()), all.clone()));
-        // Deleted: that is listed as deleted, the versions before as older ones; an older one comes back too.
         let row = db.delete_song(mine.id)?.unwrap();
         let listed = db.deleted_songs()?;
         assert_eq!(listed.iter().map(|s| (s.id == row, s.older)).collect::<Vec<_>>(), [(true, false), (false, true), (false, true)]);
@@ -3106,19 +2899,16 @@ mod tests {
     #[test]
     fn an_answer_meets_the_library_as_it_is_by_then() -> Result<()> {
         let version = |end: &str| song("Amazing Grace", &format!("{GRACE} {end}"));
-        // Edited while the question was open: the edit is kept.
         let (db, mine) = with_grace()?;
         let (_, other) = db.add_songs(&[version("fixed")])?;
         db.save_song(&Song { lyrics: "typed meanwhile".into(), ..mine.clone() })?;
         assert_eq!(db.add_other_words(&other, Words::New)?, (0, vec![mine.id]));
         assert_eq!(all_words(&db), [version("fixed").lyrics, "typed meanwhile".into()]);
-        // Deleted: the new words come as a song of their own. There by then: nothing is added twice.
         let (db, mine) = with_grace()?;
         let (_, other) = db.add_songs(&[version("fixed")])?;
         db.delete_song(mine.id)?;
         assert_eq!(db.add_other_words(&other, Words::New)?, (1, vec![]));
         assert_eq!(db.add_other_words(&other, Words::Both)?, (0, vec![]));
-        // One that can't be written: none is.
         let (db, mine) = with_grace()?;
         db.save_song(&song("Oceans", &GRACE.replace("grace", "sea")))?;
         let twice = vec![("Short".into(), "V1".into()), ("short".into(), "C".into())];
@@ -3137,7 +2927,6 @@ mod tests {
         let db = Db::open_in_memory()?;
         db.purge_deleted_songs()?;
         let ids = ["a", "b", "c", "d"].map(|title| db.save_song(&song(title, title)).unwrap());
-        // The last one corrected before it was deleted: that older version goes too.
         let (_, other) = db.add_songs(&[song("Newest", GRACE)])?;
         assert!(other.is_empty());
         let ids = [ids[0], ids[1], ids[2], db.search_songs("Newest")?[0].id];
@@ -3152,7 +2941,6 @@ mod tests {
         db.purge_deleted_songs()?;
         let left: Vec<i64> = db.deleted_songs()?.iter().map(|s| s.song_id).collect();
         assert_eq!(left, [ids[2], ids[1]]);
-        // The newest song's words are gone, not its id.
         assert!(db.restore_song(rows[3]).is_err());
         let rows: Vec<(i64, String)> = db
             .conn
@@ -3237,13 +3025,11 @@ mod tests {
             let batch = [song("First", "first words"), bad, song("Last", "last words")];
             assert_eq!(db.add_songs(&batch).unwrap_err().to_string(), error);
             assert!(db.song_writes() > before);
-            // Nothing of the batch stays, in the songs, their arrangements or the search index.
             assert_eq!(titles(db.search_songs("")?), ["Kept"]);
             assert!(db.search_songs("first")?.is_empty() && db.search_songs("named")?.is_empty());
             let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM song_arrangements", [], |r| r.get(0))?;
             let indexed: i64 = db.conn.query_row("SELECT COUNT(*) FROM songs_fts", [], |r| r.get(0))?;
             assert_eq!((left, indexed), (0, 1));
-            // The library is not left inside a transaction.
             assert_eq!(db.add_songs(&[song("After", "after words")])?.0, 1);
             db.delete_song(db.search_songs("after")?[0].id)?;
         }
@@ -3269,7 +3055,6 @@ mod tests {
         assert!(moved());
         let c = Song { id: db.save_song(&song("C", "c"))?, ..song("C", "c") };
         assert!(moved());
-        // Reading and recording a use change no song.
         db.search_songs("")?;
         db.record_song_use(&c)?;
         assert!(!moved());
@@ -3283,7 +3068,6 @@ mod tests {
         let s = Song { id: db.save_song(&song(title, ""))?, title: title.into(), ccli: "1234".into(), ..Default::default() };
         assert!(db.record_song_use(&s)?);
         assert!(!db.record_song_use(&s)?);
-        // The history outlives the song.
         db.delete_song(s.id)?;
         let csv = db.song_usage_csv()?;
         let lines: Vec<&str> = csv.lines().collect();
@@ -3302,7 +3086,6 @@ mod tests {
         };
         used(1, "2025-12-31", "Joy", "")?;
         used(1, "2026-01-01", "Joy", "")?;
-        // Capitals and number corrected between two uses: the same song, as it was last.
         used(1, "2026-03-08", "JOY", "77")?;
         used(1, "2026-12-31", "Joy", "77")?;
         used(1, "2027-01-01", "Joy", "77")?;
@@ -3323,7 +3106,6 @@ mod tests {
             "Newer,\"A, B\",,,1,2026-03-08,2026-03-08",
         ]);
         assert_eq!(db.usage_days(&span(false))?, (4, 0));
-        // The rehearsals on other days are left out, and counted.
         assert_eq!(rows(&span(true))?, [
             "JOY,\"A, B\",77,,1,2026-03-08,2026-03-08",
             "Joy,\"A, B\",5,,1,2026-03-08,2026-03-08",
@@ -3361,7 +3143,6 @@ mod tests {
         assert!(db.rename_service(999, "x").is_err());
         assert_eq!(db.services()?[1].1, "Carols");
 
-        // Every kind round-trips, in order.
         let song_id = db.save_song(&song("Oceans", "you call me out"))?;
         let items = vec![
             Item::song(song_id, "Oceans".into()),
@@ -3396,7 +3177,6 @@ mod tests {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
         let id = db.save_service_items(s, &[ServiceItem::new(custom("x"))])?[0];
-        // As saved before `until` existed.
         let old = r#"{"kind":"countdown","label":"Starts in","minutes":7,"theme_id":null}"#;
         db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![old, id])?;
         let items = db.service_items(s)?;
@@ -3412,7 +3192,6 @@ mod tests {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
         let ids = db.save_service_items(s, &[ServiceItem::new(custom("a")), ServiceItem::new(custom("b"))])?;
-        // As a newer version might save it.
         let future = r#"{"kind":"future_kind","title":"Offering","extra":{"loop":true,"n":[1,2]}}"#;
         db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![future, ids[1]])?;
         let mut items = db.service_items(s)?;
@@ -3438,7 +3217,6 @@ mod tests {
         let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
         db.save_service_items(other, &[new("x")])?;
 
-        // Move c to the front and insert d after it: ids stay with their items.
         let mut items = db.service_items(s)?;
         items.swap(1, 2);
         items.swap(0, 1);
@@ -3459,18 +3237,15 @@ mod tests {
         assert_eq!(titles_of(&db.service_items(lone)?), ["p", "r", "q"]);
         db.delete_service(lone)?;
 
-        // Edit one, remove another.
         let mut items = items;
         items[1].item = custom("d2");
         items.remove(2);
         db.save_service_items(s, &items)?;
         assert_eq!(titles_of(&db.service_items(s)?), ["c", "d2", "b"]);
 
-        // A broken row loads as unknown instead of failing the whole service.
         db.conn.execute("UPDATE service_items SET data = 'nope' WHERE id = ?1", [ids[1]])?;
         assert_eq!(db.service_items(s)?[2].item, Item::Unknown("nope".into()));
 
-        // Deleting a service deletes its items only.
         db.delete_service(s)?;
         assert!(db.service_items(s)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM service_items", [], |r| r.get(0))?;
@@ -3486,7 +3261,6 @@ mod tests {
         let new = |t: &str| ServiceItem::new(custom(t));
         let mut used = db.save_service_items(s, &[new("a"), new("b")])?;
         let items = db.service_items(s)?;
-        // Every way to add an item, after the highest one was removed.
         db.save_service_items(s, &items[..1])?;
         used.extend(db.save_service_items(other, &[new("x")])?);
         db.delete_service(other)?;
@@ -3495,7 +3269,6 @@ mod tests {
         let package = db.create_service("Package")?;
         db.insert_service_rows(package, &[serde_json::to_string(&new("y"))?, serde_json::to_string(&new("z"))?])?;
         used.extend(db.service_items(package)?.iter().map(|it| it.id));
-        // Undo: b is back under its id.
         assert_eq!(db.save_service_items(s, &items)?, used[..2]);
         used.extend(db.save_service_items(copy, &[new("last")])?);
         let count = used.len();
@@ -3511,7 +3284,6 @@ mod tests {
         let s = db.create_service("Sunday")?;
         let new = |t: &str| ServiceItem::new(custom(t));
         let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
-        // Positions with a gap, as after a reorder elsewhere: order is kept, not positions.
         let mut items = db.service_items(s)?;
         items.swap(0, 2);
         db.save_service_items(s, &items)?;
@@ -3522,7 +3294,6 @@ mod tests {
         let copied = db.service_items(copy)?;
         assert_eq!(titles_of(&copied), ["c", "b", "a"]);
         assert!(copied.iter().all(|it| !ids.contains(&it.id)));
-        // The original is untouched, and the copy saves on its own.
         assert_eq!(db.service_items(s)?, before);
         db.save_service_items(copy, &copied[..1])?;
         assert_eq!(db.service_items(s)?, before);
@@ -3547,14 +3318,12 @@ mod tests {
             (&custom("b"), ""),
         ]);
         assert!(!items[0].item.is_presentable() && items[1].item.is_presentable());
-        // The note sits beside the item's fields, and only when there is one.
         let data = |id: i64| -> Result<String> {
             Ok(db.conn.query_row("SELECT data FROM service_items WHERE id = ?1", [id], |r| r.get(0))?)
         };
         assert_eq!(data(items[0].id)?, r#"{"kind":"header","title":"Worship"}"#);
         assert!(data(items[1].id)?.contains(r#""note":"Key of G, skip verse 2""#));
         assert!(!data(items[2].id)?.contains("note"));
-        // An unknown kind keeps its note inside its row, written back unchanged.
         let newer = r#"{"kind":"video","path":"a.mp4","note":"loud"}"#;
         db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![newer, items[2].id])?;
         let items = db.service_items(s)?;
@@ -3564,8 +3333,6 @@ mod tests {
         Ok(())
     }
 
-    /// The band's note and the stage layout sit beside the item's fields, only when set, so a row without them stays byte
-    /// for byte; a layout of a newer version is written back.
     #[test]
     fn a_band_note_and_a_stage_layout_round_trip() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -3602,13 +3369,11 @@ mod tests {
         assert_eq!(db.services()?[0].3, Some(600));
         assert!(db.set_service_start(s, Some(24 * 60)).is_err());
         assert!(db.set_service_start(999, Some(600)).is_err());
-        // A copy keeps the plan's start time.
         let copy = db.duplicate_service(s, "Copy")?;
         assert_eq!(db.services()?[0], (copy, "Copy".into(), None, Some(600)));
         db.set_service_start(s, None)?;
         assert_eq!(db.services()?[1].3, None);
 
-        // A length sits beside the item's fields, only when set: rows without one stay byte for byte.
         let plain = ServiceItem::new(custom("a"));
         let timed = ServiceItem { planned_minutes: Some(5), ..ServiceItem::new(custom("b")) };
         db.save_service_items(s, &[plain.clone(), timed.clone()])?;
@@ -3619,7 +3384,6 @@ mod tests {
         assert_eq!(data(items[0].id)?, r#"{"kind":"custom","title":"a","text":"","theme_id":null}"#);
         assert_eq!(data(items[1].id)?, r#"{"kind":"custom","title":"b","text":"","theme_id":null,"planned_minutes":5}"#);
         assert_eq!((items[0].planned_minutes, items[1].planned_minutes), (None, Some(5)));
-        // A countdown's own `minutes` and the planned length don't clash.
         let countdown = Item::Countdown { label: "Soon".into(), minutes: 7, until: None, theme_id: None };
         let timed = ServiceItem { planned_minutes: Some(10), ..ServiceItem::new(countdown) };
         db.save_service_items(s, std::slice::from_ref(&timed))?;
@@ -3633,11 +3397,9 @@ mod tests {
         let mut crowns = Song { author: "Me".into(), ..song("Crowns", "[Verse 1]\n[G]Glo[D]ry to the [C]King\n[G] [C]") };
         crowns.id = db.save_song(&crowns)?;
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
-        // A chord inside a word doesn't split it.
         assert_eq!(find("glory king")?, ["Crowns"]);
         assert_eq!(find("me crowns")?, ["Crowns"]);
         assert!(find("ry")?.is_empty());
-        // Saving, adding and deleting keep the index chord-free.
         crowns.lyrics = "Ho[A]ly, [E]ho[D]ly".into();
         db.save_song(&crowns)?;
         assert_eq!(find("holy")?, ["Crowns"]);
@@ -3657,7 +3419,6 @@ mod tests {
         grace.id = db.save_song(&grace)?;
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
         assert_eq!(find("amazing")?, ["Grace"]);
-        // A translation's words are found too, its chords not in the way.
         grace.translation = "[Verse 1]\nSublime [G]gra[D]cia".into();
         db.save_song(&grace)?;
         assert_eq!(db.song(grace.id)?.unwrap().translation, grace.translation);
@@ -3683,27 +3444,22 @@ mod tests {
             Ok(m)
         };
         let (song, deck, bg) = (file("song.mp3", MediaKind::Audio)?, file("Deck.pdf", MediaKind::Pdf)?, file("bg.jpg", MediaKind::Image)?);
-        // By name ignoring case; stored relative to the media folder, read back absolute.
         assert_eq!(db.media()?, vec![bg.clone(), deck.clone(), song.clone()]);
         let stored: String = db.conn.query_row("SELECT file FROM media WHERE id = ?1", [song.id], |r| r.get(0))?;
         assert_eq!(stored, "song.mp3");
-        // Renamed in the bin, trimmed; an empty name is refused.
         db.rename_media(song.id, "  Opening song ")?;
         assert_eq!(db.media()?.iter().find(|m| m.id == song.id).map(|m| m.name.as_str()), Some("Opening song"));
         assert!(db.rename_media(song.id, " ").is_err());
         db.rename_media(song.id, "song.mp3")?;
-        // How it plays is kept with it, and what no version writes (a damaged package) is read as the nearest it knows.
         let kept = || -> Result<Clip> { Ok(db.media()?.iter().find(|m| m.id == song.id).unwrap().clip) };
         let clip = Clip { volume: 0.35, start_ms: 12_000, end_ms: 65_000 };
         db.set_media_clip(song.id, clip)?;
         assert_eq!(kept()?, clip);
         db.conn.execute("UPDATE media SET volume = 40, start_ms = -5, end_ms = 'soon' WHERE id = ?1", [song.id])?;
         assert_eq!(kept()?, Clip::default());
-        // A kind this version doesn't know is left out.
         db.conn.execute("INSERT INTO media (name, file, kind) VALUES ('Poll', 'p.x', 'poll')", [])?;
         assert_eq!(db.media()?.len(), 3);
 
-        // Used by a service or a theme: kept, and the users named.
         let service = db.create_service("Sunday")?;
         let show = Item::Media { ids: vec![deck.id, song.id], name: "Deck".into(), fill: false, advance: Some(10), repeat: false };
         db.save_service_items(service, &[ServiceItem::new(show)])?;
@@ -3711,7 +3467,6 @@ mod tests {
         assert_eq!(db.delete_media(song.id)?, ["service \"Sunday\""]);
         assert_eq!(db.delete_media(bg.id)?, ["theme \"Photo\""]);
         assert!(song.path.exists() && bg.path.exists());
-        // Out of the service: the record and the file go.
         db.save_service_items(service, &[])?;
         assert_eq!(db.delete_media(song.id)?, Vec::<String>::new());
         assert!(!song.path.exists());
@@ -3719,7 +3474,6 @@ mod tests {
         Ok(())
     }
 
-    /// A file from any version before plays as it did: whole, as loud as recorded.
     #[test]
     fn media_from_before_plays_as_it_did() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-old-media")?;
@@ -3757,29 +3511,24 @@ mod tests {
         s.id = db.save_song(&s)?;
         assert_eq!(db.song(s.id)?, Some(s.clone()));
         assert_eq!(db.search_songs("joy")?, vec![s.clone()]);
-        // Renamed, reordered and one deleted: the list is replaced as given, trimmed.
         s.arrangements = named(&[(" Acoustic ", "C"), ("Short", "V1")]);
         db.save_song(&s)?;
         assert_eq!(db.song(s.id)?.unwrap().arrangements, named(&[("Acoustic", "C"), ("Short", "V1")]));
         assert_eq!(db.song(s.id)?.unwrap().named_arrangement("SHORT"), Some("V1"));
 
-        // Names are unique ignoring case, and a refused save changes nothing, the song row included.
         let clash = named(&[("Short", "V1"), ("short", "C")]);
         let clash = Song { title: "Renamed".into(), arrangements: clash, ..s.clone() };
         assert!(db.save_song(&clash).is_err());
         assert!(db.save_song(&Song { arrangements: named(&[(" ", "C")]), ..s.clone() }).is_err());
         let kept = db.song(s.id)?.unwrap();
         assert_eq!((kept.title.as_str(), kept.arrangements.len()), ("Joy", 2));
-        // The table backs it up too.
         let insert = "INSERT INTO song_arrangements (song_id, name, arrangement) VALUES (?1, 'ACOUSTIC', '')";
         assert!(db.conn.execute(insert, [s.id]).is_err());
 
-        // Saved inside an import's transaction too.
         let imported = Song { arrangements: named(&[("Short", "C")]), ..song("Other", "y") };
         assert_eq!(db.add_songs(std::slice::from_ref(&imported))?.0, 1);
         assert_eq!(db.search_songs("other")?[0].arrangements, imported.arrangements);
 
-        // Deleting a song deletes its arrangements.
         db.delete_song(s.id)?;
         let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM song_arrangements", [], |r| r.get(0))?;
         assert_eq!(left, 1);
@@ -3807,7 +3556,6 @@ mod tests {
             .collect::<rusqlite::Result<_>>()?;
         assert!(data[0].contains(r#""arrangement":"Short""#) && data[0].contains(r#""max_lines":0"#), "{}", data[0]);
         assert!(data[0].contains(r#""hide_translation":true"#), "{}", data[0]);
-        // No choices, no fields: the JSON stays as older versions wrote it.
         assert_eq!(data[1], r#"{"kind":"song","song_id":1,"title":"Joy"}"#);
         let copy = db.duplicate_service(s, "Copy")?;
         for service in [s, copy] {
@@ -3864,7 +3612,6 @@ mod tests {
         };
         let before = rows(&db)?;
 
-        // The dry run reports and changes nothing.
         let preview = db.merge_songs(keep, &[gone], false)?;
         assert_eq!(rows(&db)?, before);
         assert!(db.song(gone)?.is_some());
@@ -3887,10 +3634,8 @@ mod tests {
         assert_eq!(db.song_use_counts()?, std::collections::HashMap::from([(keep, 2)]));
         let sunday = || vec!["Sunday".to_string()];
         assert_eq!(db.song_services()?, std::collections::HashMap::from([(keep, sunday()), (other, sunday())]));
-        // Search follows: the removed song's own words are gone from the index.
         assert!(db.search_songs("unique")?.is_empty());
         assert!(db.merge_songs(keep, &[gone], true).is_err());
-        // The dry run deleted nothing; the merged song can be restored, its items and usage stay with the kept one.
         let deleted = db.deleted_songs()?;
         assert_eq!(deleted.iter().map(|s| s.song_id).collect::<Vec<_>>(), [gone]);
         db.restore_song(deleted[0].id)?;
@@ -3916,15 +3661,12 @@ mod tests {
             max_lines,
             hide_translation: false,
         };
-        // No choices: the song as it is.
         assert_eq!(item(None, None, None).present(song.clone()), song);
         assert_eq!(Item::Header { title: "x".into() }.present(song.clone()), song);
         let shown = item(Some("short"), Some(3), Some(0)).present(song.clone());
         assert_eq!((shown.arrangement.as_str(), shown.theme_id, shown.max_lines), ("V1 C", Some(3), Some(0)));
         assert_eq!(shown.arrangements, song.arrangements);
-        // A name the song no longer has plays the default order.
         assert_eq!(item(Some("Christmas"), None, None).present(song.clone()).arrangement, "V1 C V2 C");
-        // The translation shows unless the item hides it.
         let song = Song { translation: "uno".into(), ..song };
         assert_eq!(item(None, None, None).present(song.clone()).translation, "uno");
         let mut hidden = item(None, None, None);
@@ -3939,7 +3681,6 @@ mod tests {
         let older = r#"{"kind":"passage","bible_id":1,"book":43,"chapter":3,"verse_start":16,"verse_end":null,"label":"John 3:16"}"#;
         let item: Item = serde_json::from_str(older).unwrap();
         assert!(matches!(item, Item::Passage { second_bible_id: None, .. }));
-        // Without a second translation the JSON is byte for byte what older versions wrote.
         assert_eq!(serde_json::to_string(&item).unwrap(), older);
         let Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, .. } = item else { panic!() };
         let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4), more: vec![] };
@@ -3950,13 +3691,10 @@ mod tests {
 
     #[test]
     fn passage_parts_json() {
-        // Written only when there are any: an older row and what is written for it stay byte for byte the same, which
-        // `passage_second_translation_json` checks too.
         let list = r#"{"kind":"passage","bible_id":1,"book":43,"chapter":3,"verse_start":36,"verse_end":4294967295,"label":"John 3:36–4:2","more":[[4,1,2]]}"#;
         let item: Item = serde_json::from_str(list).unwrap();
         assert_eq!(serde_json::to_string(&item).unwrap(), list);
         assert_eq!(item.reference().unwrap().more, [(4, 1, 2)]);
-        // A package says anything: a million chapters are never read.
         let wild = list.replace("[4,1,2]", "[4,1,2],[4000000,1,2]");
         let item: Item = serde_json::from_str(&wild).unwrap();
         assert_eq!(item.reference().unwrap().more, []);
@@ -3998,12 +3736,10 @@ mod tests {
             Ok(db.search_verses(id, q, limit)?.iter().map(|v| (v.book, v.chapter, v.verse)).collect())
         };
         assert_eq!(refs("  god   Loved ", 10)?, [(1, 1, 4), (1, 2, 4)]);
-        // The exact phrase ranks ahead of Bible order.
         assert_eq!(refs("loved  the", 10)?, [(1, 2, 4), (1, 1, 4)]);
         assert_eq!(refs("world god", 1)?, [(1, 1, 4)]);
         assert_eq!(refs("world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
         assert_eq!(refs("god sheep", 10)?, []);
-        // Every word is a prefix; punctuation is a word break, never FTS syntax.
         assert_eq!(refs("wor LOV", 10)?, [(1, 1, 4), (1, 2, 4)]);
         assert_eq!(refs("100%", 10)?, [(1, 1, 5)]);
         assert_eq!(refs("the_world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
@@ -4011,9 +3747,7 @@ mod tests {
         for q in ["\"god", "god*", "-god", "(god", "god)", "god:", "«god»", "^god", "{god}"] {
             assert_eq!(refs(q, 10)?, [(1, 1, 4), (1, 2, 4)], "{q}");
         }
-        // FTS operators are words to find like any other.
         assert!(refs("god NOT", 10)?.is_empty());
-        // Ordered by book, chapter, verse even though imported in reverse.
         assert_eq!(refs("x", 3)?, [(1, 1, 1), (1, 1, 2), (1, 1, 3)]);
         assert_eq!(refs("x", 100)?.len(), 12);
         assert!(refs("", 10)?.is_empty());
@@ -4040,7 +3774,6 @@ mod tests {
         db.save_song(&song("Gracefully Broken", "it's all yours"))?;
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
 
-        // Prefixes, any field, every word required.
         assert_eq!(find("amaz")?, ["Amazing Grace"]);
         assert_eq!(find("GRAC")?, ["Gracefully Broken", "Amazing Grace"]);
         assert_eq!(find("sublime")?, ["Amazing Grace"]);
@@ -4048,20 +3781,17 @@ mod tests {
         assert_eq!(find("48")?, ["Amazing Grace"]);
         assert_eq!(find("hymn")?, ["Amazing Grace"]);
         assert!(find("amazing broken")?.is_empty());
-        // Case and accents are ignored; quotes, operators and stars are plain text.
         assert_eq!(find("senor")?, ["Señor, ten piedad"]);
         assert_eq!(find("SEÑOR")?, ["Señor, ten piedad"]);
         for q in ["\"eleison\"", "eleison*", "-christe", "(kyrie", "kyrie)", "christe:", "«kyrie»", "{kyrie}"] {
             assert_eq!(find(q)?, ["Señor, ten piedad"], "{q}");
         }
-        // FTS operators are words to find like any other.
         assert!(find("kyrie AND")?.is_empty() && find("NOT")?.is_empty());
         assert_eq!(find("it's")?, ["Gracefully Broken"]);
         for q in ["\"", "*", "-", "\"\"", "()", "%"] {
             assert!(find(q)?.is_empty(), "{q}");
         }
 
-        // Writes keep the index in step: a rename, a tag change and a delete.
         grace.title = "Chains Gone".into();
         grace.tags = "Freedom".into();
         db.save_song(&grace)?;
@@ -4069,7 +3799,6 @@ mod tests {
         assert_eq!(find("chains freedom")?, ["Chains Gone"]);
         db.delete_song(grace.id)?;
         assert!(find("chains")?.is_empty());
-        // A theme change doesn't touch the indexed text.
         db.conn.execute("UPDATE songs SET theme_id = 2", [])?;
         assert_eq!(find("gracef")?, ["Gracefully Broken"]);
         db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
@@ -4099,18 +3828,14 @@ mod tests {
             };
             db.save_song(&s)?;
         }
-        // Title starts with it, title has it, other fields, lyrics only; then by title.
         assert_eq!(
             titles(db.search_songs("holy")?),
             ["Holy Spirit", "holy, holy, holy", "Is He holy", "Cornerstone", "Mighty", "We fall down", "Above", "Zion"]
         );
-        // Several words: every one must be in the title for the title bands.
         assert_eq!(titles(db.search_songs("holy spir")?), ["Holy Spirit"]);
         assert_eq!(titles(db.search_songs("lord holy")?), ["Above"]);
-        // A limit keeps the first of the same order, blank query too.
         assert_eq!(titles(db.search_songs_up_to("holy", 3)?), ["Holy Spirit", "holy, holy, holy", "Is He holy"]);
         assert_eq!(titles(db.search_songs_up_to("", 2)?), titles(db.search_songs("")?)[..2]);
-        // The list's rows (ids 1–8 as saved above): a title equal to another but for case sorts after it by id.
         db.save_song(&Song { title: "above".into(), lyrics: "holy ground".into(), ..Default::default() })?;
         let ids = |query: &str| -> Result<Vec<i64>> {
             Ok(db.search_song_heads(query, usize::MAX)?.into_iter().map(|h| h.id).collect())
@@ -4125,7 +3850,6 @@ mod tests {
         Ok(())
     }
 
-    /// The lyrics' ranks: the words in a row, then scattered; only those rows carry `in_lyrics`.
     #[test]
     fn a_phrase_in_the_lyrics_comes_before_scattered_words() -> Result<()> {
         let db = Db::open_in_memory()?;
@@ -4140,7 +3864,6 @@ mod tests {
         };
         let titles = [("Great Morning", false), ("Zeta", false), ("Beta", true), ("Alpha", true)];
         assert_eq!(found(" great  morn")?, titles.map(|(t, l)| (t.to_string(), l)));
-        // Quotes in what was typed are no FTS syntax in the phrase either; a blank search finds nothing by lyrics.
         assert_eq!(found("\"great \"morn")?, titles.map(|(t, l)| (t.to_string(), l)));
         assert!(found("")?.iter().all(|(_, in_lyrics)| !in_lyrics));
         Ok(())
@@ -4174,12 +3897,10 @@ mod tests {
             assert!(close(query)?.is_empty(), "{query}");
         }
         assert_eq!(close(&"amazng ".repeat(500))?, [ids[0]]);
-        // A search that finds something is never a close one.
         let (found, is_close) = db.find_songs("wretch", 50)?;
         assert_eq!((found[0].id, found[0].in_lyrics, is_close), (ids[0], true, false));
         assert!(db.close_song_heads("savd a wretch", 9)?[0].in_lyrics && !db.close_song_heads("amazng", 9)?[0].in_lyrics);
         assert_eq!(db.close_song_heads("savd a wretch", 0)?, []);
-        // A deleted song is not close to anything, and a misspelling put right is no known word any more.
         db.delete_song(ids[1])?;
         assert!(close("hosana")?.is_empty());
         let wrong = db.save_song(&song("Bleesed", ""))?;
@@ -4235,8 +3956,6 @@ mod tests {
         Ok(())
     }
 
-    /// An update that fails part way, in any of its migrations, leaves the library as it was, whatever version that
-    /// is, and runs again at the next open.
     #[test]
     fn a_failed_migration_leaves_the_library_as_it_was() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-failed-migration")?;
@@ -4290,8 +4009,6 @@ mod tests {
         Ok(())
     }
 
-    /// A backup and a service package made from a library at the first schema restore and import into this version:
-    /// the restored library migrates when the app opens it at its next start.
     #[test]
     fn old_backups_restore_and_their_services_export() -> Result<()> {
         use crate::backup::{Snapshot, apply_staged, unpack};
@@ -4411,7 +4128,6 @@ mod tests {
         };
         let id = db.save_theme(&theme)?;
         assert_eq!(db.theme(id)?, Some(Theme { id, ..theme.clone() }));
-        // id and name are columns, not JSON.
         let json = serde_json::to_string(&theme)?;
         assert!(!json.contains("Custom") && !json.contains("\"id\""));
 
@@ -4419,12 +4135,9 @@ mod tests {
             db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![data, id])?;
             Ok(db.theme(id)?.unwrap())
         };
-        // Missing fields take their defaults, unknown ones are ignored.
         let t = raw(r#"{"italic": true, "sparkle": 3, "outline": {"width": 2.0}}"#)?;
         assert_eq!(t, Theme { id, name: "Custom".into(), italic: true, outline: Some(Outline { width: 2.0, ..Outline::default() }), ..Theme::default() });
-        // Themes saved before transitions existed fade for 400 ms; before styles, they crossfade.
         assert_eq!((t.transition_ms, t.transition_style), (400, TransitionStyle::Fade));
-        // Broken or unknown data loads as the default look, keeping id and name.
         for bad in ["not json", r#"{"background": {"Hologram": 1}}"#, r#"{"bold": "yes"}"#, ""] {
             assert_eq!(raw(bad)?, Theme { id, name: "Custom".into(), ..Theme::default() }, "{bad}");
         }
@@ -4449,7 +4162,6 @@ mod tests {
         assert!(db.save_theme(&Theme { name: " ".into(), ..Theme::default() }).is_err());
         assert!(db.save_theme(&Theme { id: 999, ..t.clone() }).is_err());
 
-        // Deleting moves songs and default settings off the theme.
         let song = Song { title: "S".into(), theme_id: Some(t.id), ..Default::default() };
         let other = Song { title: "O".into(), theme_id: Some(seeded[1]), ..Default::default() };
         db.save_song(&song)?;
@@ -4462,7 +4174,6 @@ mod tests {
         assert_eq!(db.setting("bible_theme")?, Some(seeded[0].to_string()));
         assert_eq!(db.setting("song_theme")?, Some(seeded[0].to_string()));
 
-        // The default theme can go; the settings move to the next one. The last one stays.
         db.delete_theme(seeded[0])?;
         assert_eq!(db.setting("song_theme")?, Some(seeded[1].to_string()));
         db.delete_theme(seeded[1])?;
@@ -4501,7 +4212,6 @@ mod tests {
             let copy = import_media(&db.media_dir(), &src)?;
             assert_eq!(std::fs::read(&copy)?, b"frames");
             assert!(!std::fs::metadata(&copy)?.permissions().readonly());
-            // Nothing beside it, and an ordinary file the library can rename and delete.
             assert_eq!(std::fs::read_dir(db.media_dir())?.count(), 1);
             let moved = copy.with_file_name("moved.mp4");
             std::fs::rename(&copy, &moved)?;
@@ -4536,7 +4246,6 @@ mod tests {
         assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
         assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
         assert!(import_media(&db.media_dir(), &src_dir.join("missing.png")).is_err());
-        // A read-only source gives a copy the library can change and delete; nothing else is left in the folder.
         let mut read_only = std::fs::metadata(&src)?.permissions();
         read_only.set_readonly(true);
         std::fs::set_permissions(&src, read_only)?;
@@ -4563,30 +4272,25 @@ mod tests {
         };
         let bg = |p: PathBuf| Theme { name: "Bg".into(), background: Background::Image(p), ..Theme::default() };
 
-        // Saved by file name, loaded as the file in this library's media folder.
         let id = db.save_theme(&bg(media.join("sunrise.jpg")))?;
         assert!(stored(id)?.contains(r#""Image":"sunrise.jpg""#), "{}", stored(id)?);
         assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
         assert!(db.themes()?.iter().any(|t| t.background == Background::Image(media.join("sunrise.jpg"))));
 
-        // An absolute path from an older library somewhere else relinks to the file of that name here.
         let old = r#"{"background":{"Image":"/Users/someone/Library/worship-badi/media/sunrise.jpg"}}"#;
         db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![old, id])?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
 
-        // So does one saved on Windows and read here (and the Mac path above, read on Windows).
         let windows = r#"{"background":{"Image":"C:\\Users\\someone\\AppData\\Local\\worship-badi\\media\\sunrise.jpg"}}"#;
         db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![windows, id])?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
 
-        // A file that is nowhere stays missing: absolute as stored, relative in the media folder.
         let gone = r#"{"background":{"Video":"/Users/someone/Library/worship-badi/media/loop.mov"}}"#;
         db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![gone, id])?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Video("/Users/someone/Library/worship-badi/media/loop.mov".into()));
         db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![r#"{"background":{"Video":"loop.mov"}}"#, id])?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Video(media.join("loop.mov")));
 
-        // A file outside the media folder keeps its absolute path.
         db.save_theme(&Theme { id, ..bg("/elsewhere/x.png".into()) })?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Image("/elsewhere/x.png".into()));
         std::fs::remove_dir_all(media)?;

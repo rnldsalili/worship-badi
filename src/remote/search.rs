@@ -1,21 +1,18 @@
-//! The Bible and Songs tabs' searches ([command](super::command) `books`, `find_verses`, `find_songs`): reads of the
-//! library with the operator's own queries, shaped small for a phone. The server's thread runs them on a read-only
-//! connection of its own (`Db::open_read_only`), so a phone typing never waits for the main thread nor holds it up;
-//! a library without a file (tests) answers them on the main thread instead.
+//! Run on the server's thread with a read-only connection of its own, so a phone typing never waits for the main
+//! thread nor holds it up; a library without a file (tests) answers them on the main thread instead.
 use super::command::{Answer, Command, Refusal};
 use crate::bible;
 use crate::db::{Db, Song};
 use crate::find;
 use serde_json::{Value, json};
 
-/// The most verses and songs one answer lists: a phone's screen shows fewer.
+/// A phone's screen shows fewer.
 pub const MAX_HITS: usize = 30;
 /// Shorter text doesn't search the verses (as in the ⌘K palette): "jo" would match thousands.
 const MIN_VERSE_QUERY: usize = 3;
 /// A verse or a song's first line is cut after this many characters.
 const MAX_TEXT: usize = 240;
 
-/// The answer to a search command; any other command answers nothing.
 pub fn run(db: &Db, command: &Command) -> Answer {
     let found = match command {
         Command::Books { bible } => books(db, *bible),
@@ -29,7 +26,6 @@ pub fn run(db: &Db, command: &Command) -> Answer {
     })
 }
 
-/// `[[number, name, chapters]…]` in Bible order.
 fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
     let chapters = db.chapter_counts(bible)?;
     let books = db.books(bible)?.into_iter();
@@ -135,7 +131,6 @@ pub(crate) mod tests {
             <VERS vnumber="18">He that believeth on him is not condemned.</VERS></CHAPTER></BIBLEBOOK>
     </XMLBIBLE>"#;
 
-    /// The Bible above and two songs, in `db`; the Bible's id.
     pub(crate) fn fill(db: &Db) -> i64 {
         let song = |title: &str, author: &str, lyrics: &str| Song {
             title: title.into(),
@@ -182,7 +177,6 @@ pub(crate) mod tests {
         assert_eq!((&past["reference"]["start"], &past["reference"]["count"]), (&json!(40), &json!(18)));
         assert_eq!(past["reference"]["verses"], json!([]));
         assert_eq!(past["reference"]["missing"], json!([3, 40]));
-        // Every part of a list: its numbers back, each verse, and a part this Bible lacks.
         let list = data(&db, Command::FindVerses { bible, text: "jn 1:1; 3:16,18".into() })["reference"].clone();
         assert_eq!((&list["label"], &list["more"]), (&json!("John 1:1; 3:16, 18"), &json!([[3, 16, 16], [3, 18, 18]])));
         let numbers: Vec<&Value> = list["verses"].as_array().unwrap().iter().map(|v| &v[0]).collect();
@@ -199,7 +193,6 @@ pub(crate) mod tests {
         let labels: Vec<&str> = found["verses"].as_array().unwrap().iter().map(|v| v["label"].as_str().unwrap()).collect();
         assert_eq!(labels, ["John 3:16", "John 3:17"]);
         assert_eq!(found["verses"][0]["verse"], 16);
-        // A book's start names the book; too short to search; no hits.
         assert_eq!(data(&db, Command::FindVerses { bible, text: "jo".into() })["reference"]["label"], "Joshua 1");
         assert_eq!(data(&db, Command::FindVerses { bible, text: "joh".into() })["reference"]["label"], "John 1");
         assert_eq!(data(&db, Command::FindVerses { bible, text: "go".into() }), json!({ "verses": [] }));
@@ -222,7 +215,6 @@ pub(crate) mod tests {
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[1]["line"], "Walk the lantern road");
         assert_eq!(data(&db, Command::FindSongs { text: "zebra".into() }), json!([]));
-        // Found by its lyrics, a song shows that line; nothing found, the closest songs do, marked.
         let wretch = data(&db, Command::FindSongs { text: "a wretch".into() });
         assert_eq!((&wretch[0]["line"], &wretch[0]["close"]), (&json!("That saved a wretch"), &Value::Null));
         let close = data(&db, Command::FindSongs { text: "savd a wretch".into() });
@@ -230,7 +222,6 @@ pub(crate) mod tests {
         assert_eq!(run(&db, &Command::Next), Ok(None));
     }
 
-    /// The server's own connection reads what the main one wrote, and answers alike.
     #[test]
     fn the_read_only_connection_answers_as_the_library_does() {
         let dir = std::env::temp_dir().join(format!("worship-badi-remote-search-{}", std::process::id()));
@@ -248,7 +239,6 @@ pub(crate) mod tests {
         for command in commands {
             assert_eq!(run(&reader, &command), run(&db, &command), "{command:?}");
         }
-        // It sees a change at once, and can't write.
         db.add_songs(&[Song { title: "Doxology".into(), ..Song::default() }]).unwrap();
         assert_eq!(data(&reader, Command::FindSongs { text: "doxo".into() })[0]["title"], "Doxology");
         assert!(reader.set_setting("bible", "1").is_err());

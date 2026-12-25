@@ -2,7 +2,7 @@ _version: 2
 
 # The operator window's live side: toolbar, library tabs, slide panes, live controls, output layers,
 # media bin, Sermon Listener, output windows, Keyboard Shortcuts and the stage display.
-# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+# Machine-written translations: native speakers should review them (docs/translating.md).
 
 # Toolbar, library tabs and the slide panes (src/operator/mod.rs)
 

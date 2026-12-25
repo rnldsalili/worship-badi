@@ -1,5 +1,3 @@
-//! The Themes page: a card per theme and an editor with a live preview. Every change is saved
-//! straight away and shared through `Prefs`, so a theme in use changes on the output too.
 use super::{large_text, library, report, scaled, scaled_px, sidebar_w};
 use crate::library::Prefs;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
@@ -28,22 +26,18 @@ const LIST_W: f32 = 212.;
 const PAD: f32 = 20.;
 const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
 const LABEL_W: f32 = 132.;
-/// Name and actions, buttons, and the in-use note.
-/// The font list's entry for the system UI font (an empty `font_family`).
+/// The font list's entry for an empty `font_family`: the system UI font.
 const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
 
-/// The editor's preview: as wide as the editor column, short enough to leave the controls room.
 fn preview_size(viewport: Size<Pixels>, cx: &App) -> Size<Pixels> {
     let wide = f32::from(viewport.width - sidebar_w(cx)) - LIST_W - 2. * PAD;
     let w = wide.min((f32::from(viewport.height) - 380.) * 16. / 9.).max(240.).floor();
     size(px(w), px((w * 9. / 16.).floor()))
 }
 
-/// The editor preview's samples: lyrics, a verse, and lyrics with a translation (`SAMPLES` order).
 const SAMPLES: [&str; 3] = [tk!("Song"), tk!("Bible"), tk!("Two languages")];
 
-/// The font list: the system font first, then every font family installed.
 fn fonts(cx: &App) -> Vec<SharedString> {
     let mut fonts = cx.text_system().all_font_names();
     fonts.retain(|f| !f.starts_with('.'));
@@ -52,9 +46,7 @@ fn fonts(cx: &App) -> Vec<SharedString> {
     std::iter::once(t!(SYSTEM_FONT).into()).chain(fonts.into_iter().map(SharedString::from)).collect()
 }
 
-/// What the previews show (`sample`, an index into `SAMPLES`): lyrics with a copyright footer, a
-/// verse with its reference, or lyrics with their translation. Thumbnails get two short lines,
-/// readable at their size. Sample words stand for the user's own, so they aren't translated.
+/// Sample words stand for the user's own, so they aren't translated.
 fn sample(theme: Arc<Theme>, sample: usize, big: bool) -> Live {
     if !big {
         return Live { text: "Amazing grace\nHow sweet the sound".into(), theme, ..Live::default() };
@@ -86,7 +78,6 @@ fn sample(theme: Arc<Theme>, sample: usize, big: bool) -> Live {
     }
 }
 
-/// A number on the theme that a slider edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Knob {
     TextSize,
@@ -153,7 +144,6 @@ impl Knob {
         }
     }
 
-    /// Shadow and outline numbers only apply while the effect is on.
     fn set(self, t: &mut Theme, v: f32) {
         match self {
             Knob::TextSize => t.max_text_size = v,
@@ -196,7 +186,6 @@ fn clamp(t: &mut Theme) {
     }
 }
 
-/// A colour on the theme that a colour picker edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Paint {
     Text,
@@ -331,7 +320,6 @@ fn cell_position(cell: usize) -> (HAlign, VAlign) {
     (COLUMNS[cell % 3], ROWS[(cell / 3).min(2)])
 }
 
-/// Trimmed, at most 60 characters; None when empty.
 fn clean_name(name: &str) -> Option<String> {
     let name = name.trim();
     (!name.is_empty()).then(|| name.chars().take(60).collect::<String>().trim_end().to_string())
@@ -342,11 +330,8 @@ fn clean_name(name: &str) -> Option<String> {
 pub(super) struct SlidePreview {
     theme_id: Option<i64>,
     theme: Arc<Theme>,
-    /// Index into `SAMPLES`.
     sample: usize,
-    /// The editor's preview, sized to the window; else a card thumbnail.
     big: bool,
-    /// When Preview started playing the theme's transition.
     playing: Option<Instant>,
     _prefs: Subscription,
 }
@@ -376,7 +361,6 @@ impl SlidePreview {
         cx.notify();
     }
 
-    /// Plays the theme's transition once, from another slide to the sample.
     fn play(&mut self, cx: &mut Context<Self>) {
         self.playing = Some(Instant::now());
         cx.notify();
@@ -406,9 +390,7 @@ impl Render for SlidePreview {
 
 pub struct ThemesPage {
     selected: Option<i64>,
-    /// The selected theme as it was when it was selected, for Revert.
     original: Option<Theme>,
-    /// The preview's sample, an index into `SAMPLES`.
     sample: usize,
     tab: usize,
     preview: Entity<SlidePreview>,
@@ -416,7 +398,6 @@ pub struct ThemesPage {
     font: Entity<SelectState<SearchableVec<SharedString>>>,
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
-    /// The name of a background file being copied into the media folder.
     copying: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
@@ -482,12 +463,10 @@ impl ThemesPage {
         this
     }
 
-    /// The selected theme as saved now.
     fn theme(&self, cx: &App) -> Option<Arc<Theme>> {
         library(cx).1.read(cx).themes.iter().find(|t| Some(t.id) == self.selected).cloned()
     }
 
-    /// Selects theme `id` (None or unknown: the first) and remembers it for Revert.
     pub fn select(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = library(cx).1;
         let themes = &prefs.read(cx).themes;
@@ -500,7 +479,6 @@ impl ThemesPage {
         cx.notify();
     }
 
-    /// Keeps a thumbnail per theme, and a selection when the selected theme is gone.
     fn prefs_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ids: Vec<i64> = library(cx).1.read(cx).themes.iter().map(|t| t.id).collect();
         self.thumbs.retain(|(id, _)| ids.contains(id));
@@ -516,7 +494,6 @@ impl ThemesPage {
         cx.notify();
     }
 
-    /// Shows the selected theme's values in the sliders, colour pickers and font list.
     fn load_widgets(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.theme(cx) else { return };
         for (knob, slider) in &self.sliders {
@@ -532,7 +509,7 @@ impl ThemesPage {
         self.font.update(cx, |s, cx| s.set_selected_value(&font, window, cx));
     }
 
-    /// The selected theme with `change` applied and kept in range; None when that changes nothing.
+    /// None when it changes nothing.
     fn changed(&self, cx: &App, change: impl FnOnce(&mut Theme)) -> Option<Theme> {
         let old = self.theme(cx)?;
         let mut theme = (*old).clone();
@@ -541,15 +518,13 @@ impl ThemesPage {
         (theme != *old).then_some(theme)
     }
 
-    /// Applies `change` to the selected theme and saves it.
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
         if let Some(theme) = self.changed(cx, change) {
             save(theme, window, cx);
         }
     }
 
-    /// `edit` for a slider or colour picker moving: `Prefs` (and so every preview) follows at once, the library
-    /// once the drag ends or pauses.
+    /// `Prefs` (and so every preview) follows at once, the library once the drag ends or pauses.
     fn drag(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
         if let Some(theme) = self.changed(cx, change) {
             super::hold(super::Unsaved::Theme(theme.id), window, cx);
@@ -562,7 +537,6 @@ impl ThemesPage {
         self.edit(window, cx, |t| t.font_family = family);
     }
 
-    /// `edit` for changes that switch controls on or off: reloads the widgets' values.
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
         self.edit(window, cx, change);
         self.load_widgets(window, cx);
@@ -724,8 +698,6 @@ impl ThemesPage {
         .detach();
     }
 
-    // ---- rendering ---------------------------------------------------------------------
-
     fn slider(&self, knob: Knob) -> &Entity<SliderState> {
         &self.sliders.iter().find(|(k, _)| *k == knob).expect("a slider per knob").1
     }
@@ -834,7 +806,6 @@ impl ThemesPage {
         let (songs, bible) = (prefs.song_theme == Some(id), prefs.bible_theme == Some(id));
         let last = prefs.themes.len() <= 1;
         let changed = self.original.as_ref().is_some_and(|o| *o != *t);
-        // In use: a quiet badge, its tooltip saying edits go live. Not in use: a button to use it.
         let in_use = |key: &'static str, label: Cow<'static, str>, tip: Cow<'static, str>, cx: &App| {
             let tip = SharedString::from(tip);
             h_flex()
@@ -1081,8 +1052,6 @@ impl ThemesPage {
                     Some((Media::Image, _)) => 1,
                     Some((Media::Video, _)) => 2,
                 };
-                // Where videos can't play (`platform::video_plays`), the Video tab is greyed out and says why,
-                // naming what to install where the system can (`platform::video_missing`).
                 let plays = crate::platform::video_plays();
                 let video_tab = Tab::new().label(t!("Video")).disabled(!plays);
                 let video_tab = video_tab.when(!plays, |tab| {
@@ -1131,7 +1100,6 @@ impl ThemesPage {
         }
     }
 
-    /// Nine boxes, like the slide: click one to put the text there.
     fn render_position_picker(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let current = position_cell(t.align, t.position);
         let theme = cx.theme().clone();
@@ -1245,14 +1213,13 @@ impl Render for ThemesPage {
     }
 }
 
-/// Saves `theme` (new when its id is 0) and shares it through `Prefs`. Returns its id.
+/// New when its id is 0.
 fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
     let id = report(library(cx).0.save_theme(&theme), window, cx)?;
     share(Arc::new(Theme { id, ..theme }), cx);
     Some(id)
 }
 
-/// Puts `theme` in `Prefs`, for the operator and every preview.
 fn share(theme: Arc<Theme>, cx: &mut App) {
     library(cx).1.update(cx, |p, cx| {
         match p.themes.iter_mut().find(|t| t.id == theme.id) {
@@ -1277,7 +1244,6 @@ pub(super) fn tabular_digits() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// A segmented control as wide as its options, not the row.
 fn content_width(control: impl IntoElement) -> Div {
     h_flex().child(control)
 }
@@ -1296,7 +1262,6 @@ fn badge(label: impl Into<SharedString>, cx: &App) -> Div {
         .child(label.into())
 }
 
-/// A dropdown of `options` (`tk!` labels), `selected` checked; `pick` sets the theme to the chosen one.
 /// Narrower than a segmented control, so it fits the editor at the window's smallest in every language.
 fn choice(
     id: &'static str,
@@ -1380,7 +1345,6 @@ mod tests {
         assert_eq!((t.outline.unwrap().width, t.dim, t.transition_ms), (15.0, 1.0, 2000));
         assert_eq!(t.shadow, None, "an effect that is off stays off");
 
-        // The presets are already in range.
         let default = Theme::default();
         let mut same = default.clone();
         clamp(&mut same);
@@ -1432,7 +1396,6 @@ mod tests {
         let mut t = Theme { shadow: None, ..Theme::default() };
         Paint::Shadow.set(&mut t, 0xff0000);
         assert_eq!(t.shadow, None);
-        // The translation colour follows the text colour until it is set.
         assert_eq!(Paint::Secondary.get(&t), t.text_color);
         Paint::Secondary.set(&mut t, 0xffcc00);
         assert_eq!((t.secondary_color, Paint::Secondary.get(&t)), (Some(0xffcc00), 0xffcc00));

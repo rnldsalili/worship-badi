@@ -1,8 +1,5 @@
-//! Print (⌘P): the open service's run sheet, its lyric sheets, one song's lyrics, the song index or the
-//! one-page guide as a PDF, opened in Preview (which prints it) or saved. `layout` decides what goes where (pure), `pdf`
-//! draws it; both run off the main thread, after the Db is read here.
+//! The Db is read here on the main thread; `layout` and `pdf` then run off it.
 mod layout;
-// Core Text on macOS; everywhere else cosmic-text and krilla, which tests build on macOS too.
 #[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]
 mod pdf;
 #[cfg(all(test, target_os = "macos"))]
@@ -34,23 +31,17 @@ const GUIDE: usize = 4;
 const WHAT: [&str; 5] =
     [tk!("Run sheet"), tk!("Lyric sheets for this service"), tk!("This song"), tk!("Song index"), tk!("One-page guide")];
 
-/// The guide's keys: the first key of their `SHORTCUTS` rows, what a volunteer needs on the day.
 const GUIDE_KEYS: [&str; 10] = ["right", "left", "]", "c", "1–9", "escape", ".", "l", "secondary-shift-o", "secondary-k"];
 
-/// Where a print goes.
 enum To {
-    /// A temporary file, opened in Preview (the system's PDF viewer elsewhere).
     Preview,
-    /// Where the save panel says.
     Ask,
     File(PathBuf),
 }
 
-/// The Print dialog's choices: what to print (`WHAT` index) and the page setup.
 struct PrintDialog {
     what: usize,
     setup: Setup,
-    /// Which of `WHAT` there is something to print for.
     enabled: [bool; 5],
 }
 
@@ -74,7 +65,6 @@ impl Render for PrintDialog {
                 .into_any_element()
         };
         let s = self.setup;
-        // Why a choice is greyed out.
         let why = match self.enabled {
             [false, ..] => Some(t!("No service is open.")),
             [_, false, ..] => Some(t!("The service has no songs.")),
@@ -83,7 +73,6 @@ impl Render for PrintDialog {
         let why = why.into_iter().chain((!self.enabled[THIS_SONG]).then(|| t!("No song is loaded.")));
         let why = why.chain((!self.enabled[SONG_INDEX]).then(|| t!("The library has no songs.")));
         let why = why.collect::<Vec<_>>().join(" ");
-        // Two groups, what and the page setup, spaced like the title above and the buttons below.
         let what = v_flex()
             .gap_2()
             .child(
@@ -133,7 +122,6 @@ impl Render for PrintDialog {
 }
 
 impl Operator {
-    /// ⌘P, the services menu and the palette: the Print dialog.
     pub(super) fn open_print(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !platform::PRINT {
             return window.push_notification(Notification::warning(t!("Printing isn't available on this system yet.")), cx);
@@ -145,7 +133,6 @@ impl Operator {
             self.db.search_song_heads("", 1).is_ok_and(|songs| !songs.is_empty()),
             true,
         ];
-        // The song being edited first, else the service, else the loaded song, else what needs none of them.
         let first = if self.editor.is_some() { THIS_SONG } else { RUN_SHEET };
         let what = [first, RUN_SHEET, THIS_SONG, SONG_INDEX].into_iter().find(|&w| enabled[w]).unwrap_or(GUIDE);
         let setup = self.print_setup();
@@ -160,9 +147,7 @@ impl Operator {
                     _ = this.update(cx, |this, cx| this.print(what, setup, to, window, cx));
                 }
             };
-            // Preview is the Mac's; elsewhere the PDF opens in the system's default viewer.
             let open_label = if platform::MAC_CONVENTIONS { t!("Open in Preview") } else { t!("Open in PDF viewer") };
-            // `print` closes the dialog, unless there is nothing to print.
             let enter = go(true);
             let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                 enter(event, window, cx);
@@ -179,18 +164,15 @@ impl Operator {
         });
     }
 
-    /// The page setup as last used.
     fn print_setup(&self) -> Setup {
         Setup::load(|key| self.db.setting(key).ok().flatten(), platform::uses_metric())
     }
 
-    /// QA channel: prints `what` (`WHAT` index) to `path` with the page setup as last used.
     pub fn qa_print(&mut self, what: usize, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.print(what, self.print_setup(), To::File(path), window, cx);
     }
 
-    /// The song "This song" prints: the one in the editor, unsaved changes included, else the
-    /// loaded one.
+    /// The editor's song, unsaved changes included, else the loaded one.
     fn print_song(&self, cx: &App) -> Option<Song> {
         match &self.editor {
             Some(editor) => Some(editor.value(cx)),
@@ -202,8 +184,6 @@ impl Operator {
         }
     }
 
-    /// Saves the page setup, reads what to print, then lays it out and writes the PDF in the
-    /// background.
     fn print(&mut self, what: usize, mut setup: Setup, to: To, window: &mut Window, cx: &mut Context<Self>) {
         // One commit for all the settings.
         let settings = setup.settings();
@@ -267,11 +247,10 @@ impl Operator {
         .detach();
     }
 
-    /// The document's title (for its file name), paragraphs and columns; None when it has no songs.
+    /// None when it has no songs.
     fn print_document(&self, what: usize, setup: &Setup, cx: &App) -> Option<(String, Vec<Para>, usize)> {
         let service = self.services.iter().find(|s| Some(s.0) == self.service_id);
         let name = service.map_or(String::new(), |s| s.1.clone());
-        // The service's songs in one read.
         let ids: Vec<i64> = self
             .service
             .iter()
@@ -292,7 +271,6 @@ impl Operator {
                 let lengths = planned_lengths(&self.service);
                 let run = run_label(service.and_then(|s| s.3), lengths.iter().flatten().sum());
                 let date = service.and_then(|s| s.2.as_deref()).map(|d| date_label(d, &today_iso()));
-                // The subtitle: the date, then the planned times when there are any.
                 let date = [date, Some(run).filter(|r| !r.is_empty())].into_iter().flatten().collect::<Vec<_>>();
                 let date = Some(date.join(" · ")).filter(|d| !d.is_empty());
                 let starts = self.planned_starts();
@@ -308,7 +286,6 @@ impl Operator {
                             _ => None,
                         };
                         let detail = layout::item_detail(&e.item, found.as_ref(), &e.detail);
-                        // Planned start and length first, when set: "10:05 · 5 min · Song · …".
                         let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
                         let detail = [timing, detail].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
                         RunItem { number, title: e.label.to_string(), detail, note: e.note.clone() }
@@ -344,11 +321,11 @@ impl Operator {
     }
 }
 
-/// The one-page guide: `GUIDE_KEYS` as the shortcuts sheet words them, then what to do when the screen is wrong.
 fn guide() -> Vec<Para> {
     let keys = GUIDE_KEYS.iter().filter_map(|key| SHORTCUTS.iter().find(|s| s.keys.first() == Some(key)));
     let keys = keys.map(|s| (s.keys.iter().map(|k| key_label(k)).collect::<Vec<_>>().join("   "), t!(s.what).into_owned()));
     let (output, lock) = (key_label("secondary-shift-o"), key_label("secondary-l"));
+    // Hard-coded keys and behaviour of Black, Clear, the logo, a replugged output, Lock and Resume: wrong once they change.
     let help = [
         (t!("The screen is black"), t!("Press . (period) to bring the slide back.")),
         (t!("The words are gone"), t!("Press Esc to bring them back. If a logo is up, press L.")),
@@ -375,7 +352,6 @@ fn guide() -> Vec<Para> {
     layout::guide(&keys.collect::<Vec<_>>(), &help, &more)
 }
 
-/// Today as the user's locale writes it long, for the footer ("12 December 2026").
 fn printed_label() -> String {
     platform::date(platform::now(), DateStyle::Long, crate::i18n::formatter_locale().as_deref())
 }

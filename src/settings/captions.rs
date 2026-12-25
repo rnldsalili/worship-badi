@@ -1,6 +1,3 @@
-//! Settings → Sermon Listener → Captions: how live captions of the sermon look on the output (lines, text
-//! size, top or bottom, background) and whether the stage display shows them (`captions` setting).
-//! The operator turns them on and off; shown captions follow changes here.
 use super::{group, library, report, setting_row, scaled};
 use crate::layers::CaptionStyle;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -40,7 +37,6 @@ impl CaptionsGroup {
     }
 }
 
-/// Changes the style, saves it and shares it through `Prefs`.
 fn save(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut CaptionStyle)) {
     let (db, prefs) = library(cx);
     let mut s = prefs.read(cx).captions;

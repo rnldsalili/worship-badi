@@ -1,4 +1,4 @@
-/* The chooser: the Stage screen choice has the focus first; a TV remote's arrows move it, OK opens it. ES5 only. */
+/* ES5 only, for old TV browsers. */
 (function () {
   'use strict';
   var choices = document.querySelectorAll('.choice');

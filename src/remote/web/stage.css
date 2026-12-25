@@ -1,6 +1,7 @@
 /* The wireless stage display: the wired one's look, in sizes that are shares of the screen's height.
    1rem is 10% of the height (stage.js sets it from the visible height; 10vh until then), so .36rem is the
-   wired display's 3.6 vh. Colours are its own: #a3a3a3 text, white for what matters, amber and red for pace. */
+   wired display's 3.6 vh. Colours are its own: #a3a3a3 text, white for what matters, amber and red for pace. Dark
+   only, whatever the device asks: a white stage screen glares at the band. */
 html { font-size: 10vh; background: #000; }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
 body {
@@ -61,7 +62,6 @@ body {
 #next-bar { height: .6rem; border-top: 1px solid #404040; font-size: .3rem; }
 #next-label { font-weight: 700; }
 
-/* The band's note on the item on screen. */
 #note {
   -webkit-flex: none; flex: none;
   height: .6rem;
@@ -94,7 +94,6 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-/* Three white flashes in 3 s, then steady amber: the wired display's. */
 #banner.flash { -webkit-animation: flash 1s step-end 3; animation: flash 1s step-end 3; }
 @-webkit-keyframes flash { 0% { background: #fff; } 50% { background: #fbbf24; } }
 @keyframes flash { 0% { background: #fff; } 50% { background: #fbbf24; } }
@@ -123,7 +122,6 @@ body {
 /* Each line in the direction of its own script, or Arabic and Hebrew have their full stops on the wrong side. */
 .text > div, .verse > div { unicode-bidi: plaintext; }
 
-/* Chords: each chord over the syllable it starts on, light blue, 60% of the words' size. */
 .chart { -webkit-flex: none; flex: none; line-height: 1.2; text-align: center; }
 .cline { white-space: normal; }
 .chart.whole .cline { white-space: nowrap; }
@@ -132,12 +130,10 @@ body {
 .chord { display: block; font-size: .6em; color: #7dd3fc; padding-right: .3em; font-weight: 700; }
 .cline.chords .chord { display: inline-block; margin: 0 .33em; padding: 0; }
 
-/* Which parts each layout shows (the stage_layout setting's values). */
 #timer { display: none; }
 .large #next-bar, .large #next, .timer #next-bar, .timer #next, .timer #now, .timer #edge { display: none; }
 .lyrics #next, .chords #next { -webkit-box-flex: 0; -webkit-flex: none; flex: none; height: 2.4rem; }
-/* Whole song: the slide on screen bright and marked, the page scrolling to it; more room below, so the last one can come
-   as high. */
+/* More room below, so the last slide can scroll as high as the others. */
 #song {
   display: none;
   position: relative;
@@ -218,7 +214,6 @@ button {
 }
 button:focus { outline: 3px solid #fbbf24; }
 
-/* This device's own choices. */
 #panel {
   position: fixed;
   right: .2rem;
@@ -242,7 +237,6 @@ button:focus { outline: 3px solid #fbbf24; }
 #panel .value { display: inline-block; min-width: 7em; margin-right: .4em; text-align: center; color: #fff; }
 body.idle { cursor: none; }
 
-/* The stream is lost: the words left up may be stale, so they are dimmed under a large, steady "Reconnecting…". */
 body.lost #page { opacity: .15; }
 body.lost #status {
   top: 50%;

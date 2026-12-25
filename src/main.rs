@@ -3,7 +3,6 @@
 #[macro_use]
 extern crate rust_i18n;
 
-// Every file in locales/ (docs/agents/i18n.md); a key missing in one language shows its English.
 rust_i18n::i18n!("locales", fallback = "en");
 
 // First, so its `tk!` macro is in scope in every module below.
@@ -26,7 +25,6 @@ mod operator;
 mod output;
 mod outputs;
 mod package;
-// Benchmarks, ignored by a plain `cargo test` (docs/agents/development.md).
 #[cfg(test)]
 mod listener_eval;
 #[cfg(test)]
@@ -40,8 +38,6 @@ mod song;
 mod songfile;
 mod songimport;
 mod theme;
-// AVFoundation on macOS, Media Foundation on Windows, GStreamer on Linux; elsewhere videos draw black
-// (docs/agents/platform.md).
 #[cfg_attr(target_os = "windows", path = "video_windows.rs")]
 #[cfg_attr(target_os = "linux", path = "video_linux.rs")]
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), path = "video_none.rs")]
@@ -54,9 +50,7 @@ use gpui_kit::*;
 
 actions!(app, [Quit]);
 
-// The icons the app names that gpui-kit's default set (`Assets`, all its components use) lacks. A
-// missing icon draws nothing and logs nothing; the test below fails for an `IconName` variant named in
-// src/ that neither has, so add it here.
+// The icons gpui-kit's default set lacks. A missing icon draws nothing and logs nothing; the test below catches it.
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
@@ -66,7 +60,7 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-/// gpui-kit's default icons and `ExtraIcons`, in place of its whole catalog (1,830 icons, ~60 used).
+/// In place of gpui-kit's whole catalog (1,830 icons, ~60 used).
 struct AppAssets;
 
 impl AssetSource for AppAssets {
@@ -89,11 +83,8 @@ impl AssetSource for AppAssets {
 pub const APP_ID: &str = "org.worshipbadi.WorshipBadi";
 
 fn main() -> anyhow::Result<()> {
-    // WORSHIP_BADI_QA names a folder: a test driver runs the app through files in it (`qa`). Unset: nothing.
     let qa = qa::from_env();
-    // A driven app stays behind what its user is working in, unless the driver wants it in front.
     let front = qa.as_ref().is_none_or(|qa| qa.front);
-    // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
         Some(p) => p.into(),
         // Application Support on macOS; on Windows the local AppData, not the roaming profile; on Linux
@@ -102,12 +93,12 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };
+    // Before anything that can fail, so even a library that won't open leaves its reason in errors.log.
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
     // worshipbadi:// URLs and opened service packages can arrive before the operator window exists: they wait in
     // the channel.
     let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
-    // One running copy per library, claimed before anything opens it. Windows and Linux pass a clicked
-    // link or file as an argument; when a copy already runs, it gets it and this process ends.
+    // One running copy per library, claimed before anything opens it.
     let urls = command_url::urls_in_args(std::env::args_os().skip(1));
     if !platform::claim_instance(&path, &urls, url_tx.clone()) {
         return Ok(());
@@ -115,7 +106,8 @@ fn main() -> anyhow::Result<()> {
     if !urls.is_empty() {
         _ = url_tx.unbounded_send(urls);
     }
-    // A restore chosen in Settings goes in now, while nothing has the library open.
+    // A restore chosen in Settings goes in now, while nothing has the library open: an earlier open could
+    // leave a -wal file that corrupts the restored database.
     let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
         None
@@ -147,15 +139,14 @@ fn main() -> anyhow::Result<()> {
         operator::bind_keys(cx);
         settings::init(cx);
         bind_quit(cx);
-        // Runs after GPUI clears its windows and before the Wayland display drops (`finish_quit` blocks past
-        // GPUI's 200 ms SHUTDOWN_TIMEOUT on Linux, so other `on_app_quit` handlers must stay ready on first poll).
+        // Runs after GPUI clears its windows and before the Wayland display drops. `finish_quit` blocks past
+        // GPUI's 200 ms SHUTDOWN_TIMEOUT on Linux, so other `on_app_quit` handlers must be ready on first poll.
         cx.on_app_quit(|_| async { platform::finish_quit() }).detach();
         i18n::apply(cx);
         // Where the player is loaded at run time (Linux's GStreamer, which may first scan its plugins for
         // seconds after a system upgrade), load it now, off the main thread, not when the first video draws.
         cx.background_spawn(async { _ = platform::video_plays() }).detach();
 
-        // The operator's toolbar is its title bar (`TitleBar` in `render_toolbar`), with the traffic lights inset.
         use gpui_kit::component::TitleBar;
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
@@ -216,9 +207,7 @@ fn bind_quit(cx: &mut App) {
     }
 }
 
-/// In place of the operator when the library at `path` can't be opened: why, in the system's language,
-/// and Quit. Without it the app would end with the reason only in the log. `urls` are later launches'
-/// (`platform::claim_instance`): they bring this window forward.
+/// Without it the app would end with the reason only in the log.
 fn show_startup_error(
     e: &anyhow::Error,
     path: &std::path::Path,
@@ -241,7 +230,6 @@ fn show_startup_error(
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     bind_quit(cx);
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
-    // A driven app kept behind its user's windows shows this without asking for the keyboard, like the operator.
     let front = !qa::behind();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(520.), px(240.)), cx))),
@@ -293,17 +281,14 @@ impl Render for StartupError {
     }
 }
 
-/// The menu bar, in the language showing; `i18n::apply` sets it again when the language changes.
 fn menus() -> Vec<Menu> {
     vec![
         Menu::new("Worship Badi").items([
             MenuItem::action(t!("Settings…"), settings::ShowSettings),
-            // The operator handles it: greyed out while another window is in front (Settings has its own button).
             MenuItem::action(t!("Connect a Phone or Screen…"), operator::ConnectDevices),
             MenuItem::separator(),
             MenuItem::action(t!("Quit"), Quit),
         ]),
-        // The operator handles it: greyed out while another window is in front.
         Menu::new(t!("Help")).items([MenuItem::action(t!("Keyboard Shortcuts"), operator::ShowShortcuts)]),
     ]
 }
@@ -326,7 +311,6 @@ mod tests {
         }
     }
 
-    /// Every icon src/ names loads from `AppAssets`, and every one in `ExtraIcons` is named.
     #[test]
     fn every_icon_the_app_names_is_embedded() {
         let mut text = String::new();

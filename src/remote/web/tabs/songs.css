@@ -1,4 +1,4 @@
-/* The Songs tab: the found songs; the one tapped opens its three buttons. The field and the buttons: bible.css. */
+/* The field and the buttons: bible.css. */
 .song-list { padding-bottom: 12px; }
 .close-songs { margin: 0; padding: 8px 10px 6px; color: var(--dim); font-size: 13px; font-weight: 600; }
 .song { margin-bottom: 4px; border-radius: 10px; background: var(--panel); border: 2px solid transparent; }

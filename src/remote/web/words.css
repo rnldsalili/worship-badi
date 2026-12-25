@@ -10,9 +10,8 @@ body {
 /* Each line in the direction of its own script, or Arabic and Hebrew have their full stops on the wrong side. */
 #lines div, #caption { unicode-bidi: plaintext; }
 
-/* ---- the video stream's page ----
-   No background colour and no color-scheme here, ever: vMix and OBS then keep it see-through. Colours, sizes and
-   places come from the theme (words.js). */
+/* The video stream's page: a background colour or color-scheme here makes vMix and OBS stop keeping it
+   see-through. Colours, sizes and places come from the theme (words.js). */
 .stream { overflow: hidden; }
 .stream #page { position: fixed; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; }
 .stream #box { position: absolute; display: flex; flex-direction: column; }
@@ -22,11 +21,9 @@ body {
 .stream #lines { flex: none; }
 .stream #footer { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; opacity: .8; }
 .nowrap { white-space: nowrap; }
-/* Wrapped between words only (fit.js), the rows about equally long where the browser can. */
 .wrap { white-space: normal; text-wrap: balance; }
 .breaking { overflow-wrap: break-word; word-wrap: break-word; }
 
-/* ---- people's phones ---- */
 .words {
   --bg: #0a0a0a;
   --text: #f5f5f5;
@@ -42,7 +39,6 @@ body {
 .words.light { --bg: #ffffff; --text: #0a0a0a; --dim: #4d4d4d; --edge: #808080; --raised: #e8e8e8; }
 .words #message, .words #status { flex: none; padding: .7rem 1rem; text-align: center; background: var(--amber); color: #000; font-size: 1.15rem; font-weight: 600; overflow-wrap: break-word; }
 .words #status { background: var(--raised); color: var(--text); }
-/* Scrolls when a long passage at a large size doesn't fit; else its words stand in the middle. */
 .words #page { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; }
 .words #box { margin: auto; width: 100%; box-sizing: border-box; padding: 1.2rem calc(1.2rem + env(safe-area-inset-right, 0px)) 1.2rem calc(1.2rem + env(safe-area-inset-left, 0px)); text-align: center; overflow-wrap: break-word; }
 .words #lines { font-weight: 600; line-height: 1.35; text-wrap: balance; }
@@ -54,7 +50,6 @@ body {
 /* Seen only where the script never came to replace it. */
 #stuck { animation: late 0s 4s both; }
 @keyframes late { from { visibility: hidden; } to { visibility: visible; } }
-/* The words still up may be old: dimmed until new ones come. */
 .words.lost #page, .words.lost #captions, .words.lost #message { opacity: .3; }
 .words #captions { flex: none; max-height: 30%; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: .7rem 1rem; border-top: 1px solid var(--edge); font-size: 1.15rem; line-height: 1.35; overflow-wrap: break-word; }
 .words #bar { flex: none; display: flex; justify-content: center; flex-wrap: wrap; padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px)); }

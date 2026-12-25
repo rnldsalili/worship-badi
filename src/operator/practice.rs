@@ -1,6 +1,5 @@
-//! Practice mode: the operator tries the service while no output is open. The previews, the stage display and the phones
-//! work as usual and say it is practice; nothing shown counts as used. Leaving it, with ⌘⇧O (*Show output*) or *End
-//! practice*, clears all that was practised before any output can open. Not saved: a restart is never in practice.
+//! Leaving practice clears all that was practised before any output can open. Audience pages outside the outputs check
+//! `practice` themselves (`pages_live`); the stage display and the phones are the team's and keep working.
 use super::*;
 
 actions!(operator, [TogglePractice]);
@@ -15,8 +14,6 @@ pub(super) struct Practice {
 }
 
 impl Operator {
-    /// *Practice* in the services menu and ⌘K: starts practice, asking first while an output is open or waits for its
-    /// display, or ends it with the outputs still hidden.
     pub(super) fn toggle_practice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.practice.is_some() {
             return self.end_practice(window, cx);
@@ -83,6 +80,7 @@ impl Operator {
         self.places.leave_practice();
         self.restore_stage(stage, cx);
         let theme = self.theme.clone();
+        // Nothing practised stays in `Live`, so an output opened next has nothing of it to draw, not even to fade from.
         self.live.update(cx, |live, cx| {
             *live = Live { black, theme, ..Live::default() };
             cx.notify();
@@ -96,7 +94,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// The strip under the title bar for as long as practice lasts, over every tab and editor.
     pub(super) fn render_practice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         self.practice.as_ref()?;
         let keys = key_label("secondary-shift-o");

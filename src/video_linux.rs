@@ -1,38 +1,17 @@
-//! `video.rs` for Linux (picked in main.rs): videos and audio played by GStreamer's `playbin`. Muted,
-//! looping backgrounds, and media-bin videos played once per showing ("take"), whose sound only the
-//! output turns on; the same `Player` plays the media bin's audio files, without a view. Same public API
-//! as the macOS `video.rs`.
+//! GStreamer is loaded at run time (`dlopen`), never linked: a system without it, or without the plugins a file needs,
+//! still starts the app. Loading lowers every network source and streaming demuxer to rank none (`lock_out_network`),
+//! and players are only given `file://` URIs.
 //!
-//! GStreamer is loaded at run time (`dlopen`), never linked: a system without it, or without the plugins
-//! a file needs, still starts the app. Then `available` is false (videos and audio are refused, as where
-//! `platform::VIDEO` is false) or that file fails with the reason. Loading also lowers every network
-//! source and streaming demuxer to rank none, so nothing a file names can make GStreamer fetch a URI:
-//! the players only ever open the local file they are given (`lock_out_network`).
+//! Looping is a segment seek that the bus's sync handler restarts without a flush, so passes follow without a gap. Not
+//! playbin's `about-to-finish`: with a file that has both video and sound it deadlocks at the end with GStreamer 1.28.
 //!
-//! Pipeline: `playbin` on a `file://` URI, its video sink an `appsink` asking for BGRA at the size of the
-//! biggest copy drawn (`scale_to`; playbin's own scaler makes it), else the video's own, its audio sink the
-//! system's default (`autoaudiosink`: PipeWire, PulseAudio or ALSA, a silent fake sink without a sound device).
-//! Backgrounds (take 0, never heard) leave audio out altogether.
-//! Looping is a segment seek: at the end of each pass GStreamer posts `SEGMENT_DONE` instead of EOS, and the
-//! bus's sync handler asks for the start again, without a flush, from GStreamer's own thread, so the next
-//! pass follows on without a gap. (Not `about-to-finish`, playbin's gapless switch: with a file that has
-//! both video and sound it deadlocks at the end, every time, with GStreamer 1.28.) Mute and volume are
-//! `playbin`'s.
+//! Threads: the appsink's callbacks and the bus's sync handler run on GStreamer's threads and only store the newest
+//! sample, count it and `wake` the main thread. Everything else, reading the bus included, runs on GPUI's main thread;
+//! `length_ms` runs on a background thread with a `GstDiscoverer` of its own.
 //!
-//! Threads: GStreamer decodes and plays on its own threads. The appsink's callbacks run on one of them
-//! and only store the newest sample, count it and `wake` the main thread; so does the bus's sync handler
-//! for a message `poll` reads. Everything else, including reading the bus (errors, the end, missing
-//! plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a background thread
-//! with a `GstDiscoverer` of its own.
+//! A library, plugin or tool used at run time needs its package in scripts/linux/package.sh and a check in install.sh.
 //!
-//! Frames: a ticker polls every player when woken (a new frame or bus message, so at the frame rate while
-//! playing), else every half `KEEP_ALIVE`, and redraws only the views that drew an older frame (and, about
-//! once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
-//! copies the newest frame at the size it is drawn, never larger than the video, into a GPUI
-//! `RenderImage` (BGRA, so the bytes go in as they are): the video's own frame, or a box-filtered
-//! smaller copy for previews and thumbnails, which refresh at about 15 frames a second
-//! ([video_frame.rs](video_frame.rs)). No `crate::` paths: `tests/video.rs` and
-//! `examples/video_demo.rs` include this file with `#[path]`.
+//! No `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include this file with `#[path]`.
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use gpui_kit::*;
 use smol::channel::{Receiver, Sender};
@@ -49,43 +28,30 @@ mod frame;
 pub use frame::Clip;
 use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
-/// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
+/// Also copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
-/// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
-/// Black (`keep`), no new frame redraws them, and without this the idle check would drop it and the
-/// next draw start it over.
+/// For the views of a paused, ended or kept player, which no new frame redraws: without it the idle check would drop
+/// the player and the next draw start it over.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
-/// A file that hasn't loaded by then fails, rather than leaving its player waiting forever.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long `length_ms` may read a file.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const NOT_MEDIA: &str = "it isn't a video or audio file this system can read";
-/// Said whenever a file needs a plugin this system lacks.
 const NO_DECODER: &str = "this system has no decoder for it";
 const INSTALL: &str =
     "install GStreamer's good, bad and libav plugins; with those, convert it to an MP4 with H.264 video and AAC audio";
 
-/// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     video_layer(path, window, cx)
 }
 
-/// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
-/// Redraws the calling view when a new frame is ready. Every caller showing the same file
-/// shares one player, so the output and the operator's previews show the same frame.
-/// Black until the first frame is decoded, and black if the file can't be played.
-/// Players nobody has drawn for a few seconds are stopped and dropped.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
-/// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
-/// muted background player), so the output and the LIVE preview share its player while a new
-/// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
-/// muted unless `set_sound` names it.
-/// Small copies already refresh at about 15 fps (`refresh_every`), so `_every` changes nothing here.
+/// `take` 0 is the shared, muted background player; a new take starts over. Muted unless `set_sound` names it. Small
+/// copies already refresh at about 15 fps (`refresh_every`), so `_every` changes nothing here.
 pub fn media_video(
     path: &Path,
     take: u64,
@@ -110,9 +76,8 @@ pub fn media_video(
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
 }
 
-/// The video's first frame, as large as fits `fit` (px), its shape kept: the still thumbnails and NEXT show. A
-/// player of its own, never heard, opened paused on its first frame and closed on return. Blocks while it decodes:
-/// run it off the main thread.
+/// Turned as the file says. A player of its own, never heard, opened paused on its first frame and closed on return.
+/// Blocks while it decodes: run it off the main thread.
 pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
     let mut player = Player::open(path, false, false)?;
     player.pause();
@@ -131,10 +96,9 @@ pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
     Ok(if size.0 <= fit.0 && size.1 <= fit.1 { still } else { image::DynamicImage::from(still).thumbnail(fit.0, fit.1).into_rgba8() })
 }
 
-/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
-/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
-/// again; a silent looping background (take 0) no view drew for `HOLD` pauses instead (`Hold`) and plays
-/// on from there when one does. The ticker redraws the view about once a second (`KEEP_ALIVE`), never for a new frame.
+/// For a view that draws nothing of it now (Black covers it): its player plays on, so it is where it should be when
+/// drawn again; a silent looping background (take 0) no view drew for `HOLD` pauses instead, and plays on from there
+/// when one does.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
     let view = (window.window_handle().window_id(), window.current_view());
     let players = cx.default_global::<Players>();
@@ -155,8 +119,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     }
 }
 
-/// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
-/// NEXT, when it was cued), or opened now.
+/// Plays from its first frame, where it was opened paused (cued for NEXT), or opened now.
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
@@ -169,7 +132,6 @@ pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     }
 }
 
-/// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     let players = cx.default_global::<Players>();
@@ -182,9 +144,8 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
-/// How every media-bin showing (a take other than 0) of `path` plays from now on: its volume in those open too, its
-/// start and end in those opened after this. A theme's background of the same file is silent and whole, and stays as it
-/// is. Asks nothing of the disk.
+/// Its volume in those open too, its start and end in those opened after this. A theme's background of the same file
+/// stays silent and whole. Asks nothing of the disk.
 pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     let players = cx.default_global::<Players>();
     // A file a player is open for has its canonical path remembered.
@@ -198,8 +159,7 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// Where the shared player of `path`'s showing `take` is, and how long the part it plays is, in seconds.
-/// None until it has loaded, or when nobody draws it.
+/// In seconds. None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
@@ -207,9 +167,8 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     Some((player.position(), player.duration()?))
 }
 
-/// A video's or audio file's length in ms (0 when the file doesn't say). Errors when GStreamer is
-/// missing, or can't read the file or has no decoder for part of it, so the media bin refuses it at
-/// once. Blocks while it reads the file: run it off the main thread.
+/// 0 when the file doesn't say. Errors when GStreamer is missing, can't read the file or has no decoder for part of it,
+/// so the media bin refuses it at once. Blocks while it reads the file: run it off the main thread.
 pub fn length_ms(path: &Path) -> Result<u64> {
     let gst = gst()?;
     let uri = file_uri(gst, path)?;
@@ -258,8 +217,6 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// What a view draws for the shared player of `path` and `take` at `bounds`: the newest frame copied
-/// at that size, and where it goes. Opens the player if needed and starts the ticker.
 fn current_frame(
     path: &Path,
     take: u64,
@@ -302,8 +259,6 @@ fn current_frame(
     shown
 }
 
-/// While any player lives: when woken (`wake`) and every half `KEEP_ALIVE`, polls each player, redraws the views
-/// due a newer frame and drops players and copies nobody drew for `IDLE`. Stops when no player is left.
 fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
@@ -342,7 +297,7 @@ fn tick(cx: &mut App) {
 /// Wakes the ticker. Holds one wake: those sent while it is pending fold into it, so a tick polls every player once.
 static WAKE: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
 
-/// Asks the ticker to poll now (any thread): a new frame, or a bus message `poll` reads.
+/// Any thread: a new frame, or a bus message `poll` reads.
 fn wake() {
     _ = WAKE.0.try_send(());
 }
@@ -355,9 +310,8 @@ type ViewId = (WindowId, EntityId);
 
 #[derive(Default)]
 struct Players {
-    /// By canonical path and take (0 = backgrounds).
+    /// 0 = backgrounds.
     map: HashMap<(PathBuf, u64), Entry>,
-    /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     ticking: bool,
     /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
@@ -369,8 +323,7 @@ struct Players {
 impl Global for Players {}
 
 impl Players {
-    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
-    /// share a player.
+    /// By canonical path, so two spellings of one file share a player.
     fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
         if let Some(canonical) = self.canonical.get(path) {
             return (canonical.clone(), take);
@@ -389,7 +342,6 @@ struct Entry {
     /// None: the file can't be played (already logged).
     player: Option<Player>,
     drawn: Instant,
-    /// The sizes the video is drawn at, each with its newest copy.
     targets: Vec<Target>,
     viewers: Viewers<ViewId>,
     hold: Hold,
@@ -402,8 +354,7 @@ impl Default for Entry {
 }
 
 impl Entry {
-    /// Plays `path`; a file that can't be opened is logged and stays black. Take 0 (backgrounds,
-    /// previews, thumbnails) is never heard, so it decodes no sound at all.
+    /// Take 0 (backgrounds, previews, thumbnails) is never heard, so it decodes no sound at all.
     fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
         let mut player = Player::open(path, repeat, take != 0).inspect_err(|e| log_error(path, e)).ok();
         // A media take waits on its first frame (for NEXT) until `start`.
@@ -416,8 +367,7 @@ impl Entry {
         Entry { player, ..Entry::default() }
     }
 
-    /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame
-    /// is ready and the copy may refresh. Images it replaces go to `freed`. None while the file loads.
+    /// Images it replaces go to `freed`. None while the file loads.
     #[allow(clippy::too_many_arguments)]
     fn show(
         &mut self,
@@ -472,8 +422,6 @@ impl Entry {
         Ok(target.image.clone().map(|image| (image, at)))
     }
 
-    /// The ticker's part: polls the player, then asks for the views due a newer frame to be redrawn and
-    /// lets go of copies nobody drew lately.
     fn tick(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
         let Some(player) = &mut self.player else { return };
         if let Err(e) = player.poll() {
@@ -497,7 +445,6 @@ impl Entry {
         });
     }
 
-    /// Gives up on the file: no player, no copies; the views that drew it redraw black.
     fn fail(&mut self) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
         self.player = None;
         let images = self.targets.drain(..).filter_map(|t| t.image).collect();
@@ -505,11 +452,10 @@ impl Entry {
     }
 }
 
-/// One size a video is drawn at, with the image of its newest copy.
 struct Target {
     size: (u32, u32),
     image: Option<Arc<RenderImage>>,
-    /// The player's frame the image shows (0: none yet).
+    /// 0: none yet.
     frame: u64,
     made: Instant,
     drawn: Instant,
@@ -521,9 +467,8 @@ impl Target {
     }
 }
 
-/// A `playbin` playing one file, muted until told otherwise. Looping, each pass asks for the next before it
-/// ends (`segment_done`); played once, it holds its last frame at the end. `position`, `duration` and `seek` count
-/// from the start of the part its `Clip` names.
+/// Looping, each pass asks for the next before it ends (`segment_done`). `position`, `duration` and `seek` count from
+/// the start of its `Clip`'s part.
 pub(crate) struct Player {
     gst: &'static Gst,
     playbin: *mut c_void,
@@ -539,20 +484,15 @@ pub(crate) struct Player {
     clip: Clip,
     /// Where the part it plays starts in the file, in seconds, once loaded.
     from: f64,
-    /// How long that part is, in seconds, once loaded.
     length: Option<f64>,
-    /// Played once to its end: it holds there until `play`.
+    /// Holds there until `play`.
     ended: bool,
-    /// New frames the video has had so far.
     pub(crate) frames: u64,
     /// The video's own size (square pixels), from its first frame.
     native: Option<(u32, u32)>,
-    /// The size frames are converted at, when not `native` (`scale_to`).
     scaled: Option<(u32, u32)>,
-    /// The newest frame.
     frame: Option<Sample>,
     opened: Instant,
-    /// Whether a video stream plays, once loaded.
     has_video: Option<bool>,
     /// What the file needs that this system lacks, as GStreamer names it ("H.265 (Main Profile) decoder").
     missing: Vec<String>,
@@ -562,14 +502,10 @@ pub(crate) struct Player {
     at: std::cell::Cell<f64>,
 }
 
-/// What the streaming threads share with the player.
 struct Shared {
     gst: &'static Gst,
-    /// The newest sample the appsink was given, until the main thread takes it.
     sample: Mutex<Option<Sample>>,
-    /// Samples given so far.
     frames: AtomicU64,
-    /// Start a pass again at its end.
     repeat: AtomicBool,
     /// Where a pass starts and ends in the file, in ns; -1: where the file ends.
     from: AtomicI64,
@@ -581,8 +517,7 @@ struct Shared {
 }
 
 impl Player {
-    /// Opens `path` and starts it playing, muted, with its sound. Call it on the main thread, where it
-    /// is polled.
+    /// Call it on the main thread, where it is polled.
     pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
         Self::open(path, repeat, true)
     }
@@ -682,8 +617,6 @@ impl Player {
         }
     }
 
-    /// Takes the newest frame, and notices loading, the end and failure. Errors if the file can't be
-    /// played.
     pub(crate) fn poll(&mut self) -> Result<()> {
         let gst = self.gst;
         self.shared.repeat.store(self.repeat, Ordering::Relaxed);
@@ -828,7 +761,7 @@ impl Player {
         }
     }
 
-    /// Seconds into the part it plays; its length once it has played to the end.
+    /// Its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
@@ -840,7 +773,6 @@ impl Player {
         }
     }
 
-    /// How long the part it plays is, in seconds, once loaded.
     pub(crate) fn duration(&self) -> Option<f64> {
         self.length
     }
@@ -874,7 +806,7 @@ impl Player {
         }
     }
 
-    /// The position (or, with `length`, the duration) in seconds, when GStreamer knows it.
+    /// With `length`, the duration.
     fn query(&self, length: bool) -> Option<f64> {
         let mut ns = -1i64;
         let query = if length { self.gst.element_query_duration } else { self.gst.element_query_position };
@@ -883,8 +815,7 @@ impl Player {
         (known && ns >= 0).then(|| ns as f64 / 1e9)
     }
 
-    /// The video's size in pixels once the file has loaded and its first frame is in; None until then.
-    /// Errors if the file has no video this system can decode.
+    /// None until the file has loaded and its first frame is in.
     pub(crate) fn video_size(&self) -> Result<Option<(u32, u32)>> {
         if self.has_video == Some(false) {
             match self.missing.is_empty() {
@@ -932,7 +863,6 @@ impl Player {
         })
     }
 
-    /// The error to report for a GStreamer error, with what this system lacks where that is known.
     fn describe(&self, kind: Failure, error: &str) -> String {
         if !self.missing.is_empty() || kind == Failure::NoPlugin {
             let missing = if self.missing.is_empty() { error.to_string() } else { self.missing.join(", ") };
@@ -1005,8 +935,6 @@ fn shrink(bytes: &[u8], pitch: usize, from: (u32, u32), to: (u32, u32)) -> Vec<u
     out
 }
 
-// ---- GStreamer, loaded at run time ------------------------------------------------------------
-
 /// A held `GstSample`: a decoded frame and its caps. GStreamer's reference counting is thread-safe.
 struct Sample(*mut c_void);
 
@@ -1014,7 +942,6 @@ struct Sample(*mut c_void);
 unsafe impl Send for Sample {}
 
 impl Sample {
-    /// The frame's width and height, from its caps.
     fn size(&self, gst: &Gst) -> Option<(u32, u32)> {
         let (mut width, mut height) = (0, 0);
         // SAFETY: the caps and structure are borrowed from the sample, which this holds.
@@ -1031,7 +958,6 @@ impl Sample {
         (width > 0 && height > 0).then_some((width as u32, height as u32))
     }
 
-    /// `read` called with the frame's bytes, mapped for reading.
     fn read<T>(&self, gst: &Gst, read: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
         // SAFETY: the buffer is borrowed from the sample, which this holds; the mapping is read only
         // within its size and unmapped before returning.
@@ -1148,13 +1074,11 @@ unsafe extern "C" fn element_setup(_playbin: *mut c_void, element: *mut c_void, 
     }
 }
 
-/// Releases a `Shared` reference handed to GStreamer (appsink callbacks).
 unsafe extern "C" fn release_shared(data: *mut c_void) {
     // SAFETY: made by `Arc::into_raw` in `Player::open`, released once.
     drop(unsafe { Arc::from_raw(data.cast::<Shared>().cast_const()) });
 }
 
-/// The kinds of GStreamer error this reports in its own words.
 #[derive(Clone, Copy, PartialEq)]
 enum Failure {
     NotFound,
@@ -1225,7 +1149,6 @@ fn c_strings(array: *const *const c_char) -> Vec<String> {
     strings
 }
 
-/// `path` as a `file://` URI, made absolute: the only kind of URI a player is ever given.
 fn file_uri(gst: &Gst, path: &Path) -> Result<CString> {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let path = CString::new(path.as_os_str().as_encoded_bytes()).context("a path with a NUL in it")?;
@@ -1258,7 +1181,6 @@ const MESSAGE_WARNING: c_uint = 1 << 2;
 const MESSAGE_ELEMENT: c_uint = 1 << 15;
 const MESSAGE_SEGMENT_DONE: c_uint = 1 << 17;
 const MESSAGE_ASYNC_DONE: c_uint = 1 << 21;
-/// The messages `poll` reads.
 const POLLED: c_uint =
     MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
 const PLAY_FLAG_VIDEO: c_uint = 1 << 0;
@@ -1324,7 +1246,6 @@ struct AppSinkCallbacks {
 
 type Ptr = *mut c_void;
 
-/// The GLib and GStreamer functions used, found in their libraries at run time.
 pub(crate) struct Gst {
     free: unsafe extern "C" fn(Ptr),
     error_free: unsafe extern "C" fn(*mut GError),
@@ -1379,8 +1300,8 @@ pub(crate) struct Gst {
 
 static GST: OnceLock<Result<Gst, String>> = OnceLock::new();
 
-/// GStreamer, loaded and started once for the whole process (and never unloaded). Errors when this
-/// system lacks it or its base plugins; the reason is logged once.
+/// Loaded once for the whole process and never unloaded. Errors when this system lacks it or its base plugins; the
+/// reason is logged once.
 pub(crate) fn gst() -> Result<&'static Gst> {
     GST.get_or_init(|| {
         let started = Instant::now();
@@ -1530,7 +1451,6 @@ unsafe fn lock_out_network(gst: &Gst, gstreamer: Ptr) -> Result<()> {
     Ok(())
 }
 
-/// A shared library, opened for good; None when this system lacks it.
 fn open(name: &CStr) -> Option<Ptr> {
     // SAFETY: dlopen with a NUL-terminated name; the handle is never closed.
     let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
@@ -1544,7 +1464,7 @@ fn open(name: &CStr) -> Option<Ptr> {
     Some(lib)
 }
 
-/// The function `name` in `lib`, as a `T` (a function pointer type).
+/// `T` is a function pointer type.
 unsafe fn find<T: Copy>(lib: Ptr, name: &CStr) -> Result<T> {
     const { assert!(size_of::<T>() == size_of::<Ptr>()) };
     // SAFETY: dlsym with a live handle and a NUL-terminated name.
@@ -1583,9 +1503,7 @@ mod tests {
         let row = [w, w, b, b].concat();
         let bytes = [&row[..], &[9; 4], &row[..], &[9; 4]].concat();
         assert_eq!(shrink(&bytes, 20, (4, 2), (2, 1)), [w, b].concat());
-        // Halfway between: grey, still opaque.
         assert_eq!(shrink(&bytes, 20, (4, 2), (1, 1)), [128, 128, 128, 255]);
-        // Never reads past the frame, even for a copy of a single row or column.
         assert_eq!(shrink(&bytes, 20, (4, 2), (4, 1)).len(), 16);
         assert_eq!(shrink(&bytes, 20, (4, 2), (1, 2)).len(), 8);
         // Bigger, for the frames before GStreamer scales at a new size: each pixel repeated.
@@ -1645,7 +1563,6 @@ mod tests {
 
     #[test]
     fn a_big_shrink_samples_at_most_four_by_four_pixels_per_pixel() {
-        // A 1920×1080 frame in 64×36: every pixel made from a spread of the 30×30 it covers.
         let bytes = vec![200u8; 1920 * 1080 * 4];
         let small = shrink(&bytes, 1920 * 4, (1920, 1080), (64, 36));
         assert_eq!(small.len(), 64 * 36 * 4);

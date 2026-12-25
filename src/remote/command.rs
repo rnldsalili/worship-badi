@@ -1,26 +1,19 @@
-//! What a signed-in phone asks (`POST /remote/api`, a small JSON body such as `{"cmd":"next"}`) and what it is
-//! told back. Pure: the server thread parses, the operator runs it on the main thread (`Operator::remote_command`).
-//!
-//! A new command is a variant here (under its tab's heading, so tabs added side by side don't touch the same
-//! lines), its arm in `remote_command`, and a test. One that sends data back returns it as `Ok(Some(value))`, which
-//! the phone reads as `data`. None of these is a `worshipbadi://` link: any web page can open one of those.
+//! A command that sends data back returns it as `Ok(Some(value))`, which the phone reads as `data`. None of these
+//! may be a `worshipbadi://` link: any web page can open one of those.
 use crate::bible::Reference;
 use crate::command_url::UrlCommand;
 use serde::{Deserialize, Serialize};
 
-/// The most a command's body may take; a longer one is refused with 413.
 pub const MAX_BODY: usize = 2048;
-/// The most characters a phone may type: a stage message, or what fills a saved message's `{}`. The stage banner
-/// shows one short line; a longer text is no command (400).
+/// Characters, after trimming: the stage banner shows one short line.
 pub const MAX_TEXT: usize = 100;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
-    /// Only checks the PIN: the sign-in screen sends it.
+    /// Only checks the PIN, on the server's thread.
     Hello,
 
-    // ---- Live tab
     Next,
     Previous,
     First,
@@ -31,7 +24,6 @@ pub enum Command {
     /// Shows slide `index` of the loaded item, while `token` (`wire::Live::token`) still names what the phone saw.
     Slide { index: usize, token: u32 },
 
-    // ---- Service tab
     NextItem,
     PreviousItem,
     /// Loads item `id` cued, while the list is still at `version` (`wire::Service::version`).
@@ -42,15 +34,13 @@ pub enum Command {
     /// Puts back what a `Remove` took out: its answer's `removal`.
     Undo { removal: u32 },
 
-    // ---- Bible and Songs tabs
     /// Translation `bible`'s books with their chapter counts, for the picker: `[[number, name, chapters]…]`.
     Books { bible: i64 },
-    /// A reference (`jn 3:16`) or words to find in translation `bible` ([search](super::search)).
     FindVerses { bible: i64, text: String },
     /// Songs for a search; an empty one lists the first songs.
     FindSongs { text: String },
-    /// A passage of translation `bible`, still the Bible tab's: loaded cued, shown, or added to the service.
-    /// `more`: the parts after the first (`bible::Reference::more`); a page from before it sends none.
+    /// `bible` must still be the Bible tab's. `more`: the parts after the first (`bible::Reference::more`); an older
+    /// cached page sends none.
     Passage {
         bible: i64,
         book: u32,
@@ -61,14 +51,12 @@ pub enum Command {
         more: Vec<(u32, u32, u32)>,
         to: To,
     },
-    /// Library song `id`: loaded cued, shown, or added to the service. Never edited.
+    /// Loads, shows or adds the song; nothing a phone sends changes a song's own data.
     Song { id: i64, to: To },
-    /// Grows the passage on screen by one verse, as the `+` key does.
     MoreVerse,
     /// Makes translation `bible` the Bible tab's, on the computer too.
     Translation { bible: i64 },
 
-    // ---- Tools tab
     Overlay,
     Captions,
     /// Starts a timer, as the Stage menu and ⌘⇧T do; nothing if it runs already, so two phones can't undo each other.
@@ -80,13 +68,10 @@ pub enum Command {
     /// The loaded service item `id`'s own theme, while the list is still at `version`: a song item's (None = the
     /// song's theme; the song is never changed) or a custom slide's or countdown's (None = the theme for songs).
     ItemTheme { id: i64, version: u32, theme: Option<i64> },
-    /// The theme for songs (`song_theme`), as *Use for songs* in Settings → Themes.
     SongTheme { theme: i64 },
-    /// The theme for Bible passages (`bible_theme`).
     BibleTheme { theme: i64 },
 }
 
-/// The stage display's two timers.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Timer {
@@ -94,12 +79,10 @@ pub enum Timer {
     Service,
 }
 
-/// Text a phone typed: short, one line.
 fn typed(text: &str) -> bool {
     text.chars().count() <= MAX_TEXT && !text.chars().any(char::is_control)
 }
 
-/// What a song or passage from the phone's search is for. Show loads it and puts it on screen in one step.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum To {
@@ -108,7 +91,6 @@ pub enum To {
     Add,
 }
 
-/// Reads a command's body; None for anything that isn't one (it is answered 400).
 pub fn parse(body: &[u8]) -> Option<Command> {
     let command: Command = serde_json::from_slice(body).ok()?;
     match command {
@@ -125,7 +107,6 @@ pub fn parse(body: &[u8]) -> Option<Command> {
 }
 
 impl Command {
-    /// The operator's own command that does the same, for those `run_command` already has.
     pub fn url(&self) -> Option<UrlCommand> {
         use Command::*;
         Some(match self {
@@ -157,34 +138,26 @@ impl Command {
         )
     }
 
-    /// Only reads the library: the server's thread answers it on a connection of its own ([search](super::search)).
+    /// Only reads the library: the server's thread answers it on a connection of its own.
     pub fn searches(&self) -> bool {
         matches!(self, Command::Books { .. } | Command::FindVerses { .. } | Command::FindSongs { .. })
     }
 }
 
-/// Why a command wasn't run: the phone shows each in plain words.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The output is locked.
     Locked,
-    /// The phone's slides or list are out of date: it shows the new ones.
     Stale,
-    /// The operator has unsaved edits: the computer asks them first.
     Waiting,
-    /// What it named is gone.
     NotFound,
-    /// The computer didn't answer in time.
     Busy,
     /// Captions didn't turn on (no speech recognition here, no permission): the computer shows why.
     NoCaptions,
 }
 
-/// What the operator answers: done, perhaps with data for the phone, or refused.
 pub type Answer = Result<Option<serde_json::Value>, Refusal>;
 
-/// The answer's JSON: `{"ok":true}`, `{"ok":true,"data":…}` or `{"ok":false,"error":"locked"}`.
 pub fn answer_json(answer: &Answer) -> String {
     #[derive(serde::Serialize)]
     struct Json<'a, T: serde::Serialize> {
@@ -284,7 +257,6 @@ mod tests {
             r#"{"cmd":"item_theme","id":4,"version":7,"theme":"Light"}"#, r#"{"cmd":"song_theme"}"#,
             r#"{"cmd":"song_theme","theme":null}"#, r#"{"cmd":"bible_theme","theme":"2"}"#, r#"{"cmd":"theme","theme":2}"#,
             r#"{"cmd":"save_theme","theme":2}"#,
-            // Parts over one another, out of order, or without end.
             r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[3,16,18]],"to":"load"}"#,
             r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[2,1,1]],"to":"load"}"#,
             r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[4000000000,1,1]],"to":"load"}"#,
@@ -353,8 +325,6 @@ mod tests {
         }
     }
 
-    /// A phone can't reach what the remote never offers (Output, Stage, Lock, Song, Bible), and no remote-only
-    /// command is a `worshipbadi://` link, which any web page could open.
     #[test]
     fn no_link_reaches_a_remote_only_command() {
         for cmd in ["output", "stage", "lock", "song", "bible", "item"] {

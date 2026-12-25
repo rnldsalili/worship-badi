@@ -35,14 +35,13 @@ step() { printf '\n==> %s\n' "$*"; }
 
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
 BUILD_NUMBER=${BUILD_NUMBER:-$VERSION}
-HOLDER=$(sed -n 's/^Copyright (c) //p' LICENSE | head -n1)   # "2026 Some Name"
+HOLDER=$(sed -n 's/^Copyright (c) //p' LICENSE | head -n1)
 [[ -n $VERSION && -n $HOLDER ]] || { echo "can't read the version from Cargo.toml or the holder from LICENSE" >&2; exit 1; }
 
 OUT=target/bundle
 APP="$OUT/$NAME.app"
 DMG="$OUT/$NAME $VERSION.dmg"
 
-# --- 1. Build -------------------------------------------------------------------------------
 if $universal; then
   targets=(aarch64-apple-darwin x86_64-apple-darwin)
   installed=$(rustup target list --installed)
@@ -67,7 +66,7 @@ else
   BIN="target/release/$EXE"
   bins=("$BIN")
 fi
-# The binary has no symbol names; crash.log frames are named from these (docs/release.md#crash-logs).
+# The binary has no symbol names; crash.log's frames are named from these.
 mkdir -p "$OUT"
 dsyms=()
 for bin in "${bins[@]}"; do
@@ -79,7 +78,6 @@ for bin in "${bins[@]}"; do
   dsyms+=("$dsym")
 done
 
-# --- 2. Assemble the .app -------------------------------------------------------------------
 step "Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -87,8 +85,8 @@ cp "$BIN" "$APP/Contents/MacOS/$EXE"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # NOTICES.md credits the Bible and the hymns the app holds: it goes wherever the app goes.
 cp LICENSE NOTICES.md "$APP/Contents/Resources/"
-# Translated permission texts and file type name. en.lproj stays empty: English comes from Info.plist itself, and the
-# folder only tells macOS that English is one of the app's languages (docs/agents/i18n.md).
+# en.lproj stays empty: English comes from Info.plist itself, and the folder only tells macOS that English is one
+# of the app's languages.
 cp -R assets/lproj/. "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/en.lproj"
 for strings in "$APP"/Contents/Resources/*.lproj/InfoPlist.strings; do plutil -lint -s "$strings"; done
@@ -146,9 +144,8 @@ cat >"$APP/Contents/Info.plist" <<EOF
 EOF
 plutil -lint -s "$APP/Contents/Info.plist"
 
-# --- 3. Sign --------------------------------------------------------------------------------
-# The app isn't sandboxed. Its one hardened-runtime exception is the microphone, for the Sermon
-# Listener (scripts/entitlements.plist); playback, Metal and file dialogs need none.
+# The one hardened-runtime exception is the microphone, for the Sermon Listener; playback, Metal and file dialogs
+# need none.
 ENTITLEMENTS=scripts/entitlements.plist
 if [[ -n ${SIGN_IDENTITY:-} ]]; then
   step "Signing with \"$SIGN_IDENTITY\" (hardened runtime)"
@@ -162,7 +159,6 @@ else
   echo "(right-click → Open, or System Settings → Privacy & Security → Open Anyway)."
 fi
 
-# --- 4. Disk image --------------------------------------------------------------------------
 step "Creating $DMG"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -174,7 +170,6 @@ if [[ -n ${SIGN_IDENTITY:-} ]]; then
   codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 fi
 
-# --- 5. Notarize ----------------------------------------------------------------------------
 notarized=no
 if [[ -n ${NOTARY_PROFILE:-} ]]; then
   [[ -n ${SIGN_IDENTITY:-} ]] || { echo "NOTARY_PROFILE needs SIGN_IDENTITY: Apple won't notarize ad-hoc code" >&2; exit 1; }
@@ -186,7 +181,6 @@ else
   step "Skipping notarization (NOTARY_PROFILE not set)"
 fi
 
-# --- 6. Verify ------------------------------------------------------------------------------
 step "Verifying"
 codesign --verify --deep --strict --verbose=2 "$APP"
 gatekeeper="not checked (ad hoc)"

@@ -1,6 +1,3 @@
-//! Settings → Remote and the "Connect a phone or screen" dialog ([remote](crate::remote)): one switch turns the
-//! local-network server on; everything else has a working default. The operator runs the server and keeps
-//! `remote::Status`, which these read.
 use super::{group, library, page, report, section, setting_row, scaled};
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
@@ -17,7 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// Turns the server on or off; the operator starts or stops it as `Prefs` changes.
+/// The operator starts or stops the server as `Prefs` changes.
 pub fn set_on(on: bool, window: &mut Window, cx: &mut App) {
     let (db, prefs) = library(cx);
     if report(db.set_setting("remote", if on { "on" } else { "off" }), window, cx).is_some() {
@@ -28,7 +25,7 @@ pub fn set_on(on: bool, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Lets people's phones follow the words, or not; the operator tells the running server as `Prefs` changes.
+/// The operator tells the running server as `Prefs` changes.
 fn set_words(on: bool, window: &mut Window, cx: &mut App) {
     let (db, prefs) = library(cx);
     if report(db.set_setting("remote_words", if on { "on" } else { "off" }), window, cx).is_some() {
@@ -39,7 +36,6 @@ fn set_words(on: bool, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Puts the QR code of `address` in the media bin as a picture, so the congregation can scan it off the screen.
 fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     let (db, _) = library(cx);
     let added = || -> anyhow::Result<()> {
@@ -68,7 +64,7 @@ fn code_picture(text: &str) -> anyhow::Result<image::GrayImage> {
     }))
 }
 
-/// Saves the port typed under Advanced: empty is automatic. Anything else that isn't a port is refused, unsaved.
+/// Empty is automatic; anything else that isn't a port is refused, unsaved.
 pub fn save_port(text: &str, window: &mut Window, cx: &mut App) {
     let port = match parse_port(text) {
         Ok(port) => port,
@@ -87,7 +83,6 @@ pub fn save_port(text: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// "4747" → a port, "" → automatic (None); anything else is no port.
 fn parse_port(text: &str) -> Result<Option<u16>, ()> {
     match text.trim() {
         "" => Ok(None),
@@ -95,7 +90,6 @@ fn parse_port(text: &str) -> Result<Option<u16>, ()> {
     }
 }
 
-/// Makes a new PIN, after asking: every phone signed in now has to sign in again.
 pub fn new_pin(window: &mut Window, cx: &mut App) {
     window.open_alert_dialog(cx, |alert, _, _| {
         alert
@@ -137,7 +131,6 @@ fn status(cx: &App) -> Status {
     cx.try_global::<Status>().cloned().unwrap_or_default()
 }
 
-/// "1 phone, 2 screens connected", then people's phones reading along, for the dialog and Settings.
 fn devices_text(status: &Status) -> SharedString {
     let devices = signed_in_text(status);
     match status.readers {
@@ -164,7 +157,6 @@ fn signed_in_text(status: &Status) -> SharedString {
     }
 }
 
-/// The Remote page: the switch, where to connect, and the port under Advanced.
 pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let on = library(cx).1.read(cx).remote;
     let status = status(cx);
@@ -222,6 +214,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             .checked(library(cx).1.read(cx).remote_words)
             .accessibility_label(t!("Show the words on people's phones"))
             .on_click(|on: &bool, window, cx| set_words(*on, window, cx));
+        // Licence summaries don't mention lyrics on people's own phones, so the operator is told to ask.
         let help = t!("Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to \
                        project songs may not cover showing them on people's phones: ask your licence provider.");
         words.push(setting_row(t!("Show the words on people's phones"), help, switch, cx).into_any_element());
@@ -240,9 +233,6 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-/// The "Connect a phone or screen" dialog: off, one button that turns the server on; on, a card for the phone remote
-/// (a QR code that signs in, or the address and the PIN to type), one for the stage screen and, while the words are
-/// shown on people's phones, one for those, with what is connected now. Opened from Settings → Remote, the app menu and the ⌘K palette.
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, |dialog, window, cx| {
         let (on, words) = library(cx).1.read_with(cx, |p, _| (p.remote, p.remote && p.remote_words));
@@ -347,9 +337,8 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// `text` as a QR code `side` pt wide at most: dark squares on white with the quiet zone round them, in both
-/// appearances, each square a whole number of points so it stays sharp. The dialog's three codes are made once each
-/// and kept while their text (address, port, PIN) stays the same.
+/// Dark on white in both appearances, each square a whole number of points so it stays sharp. The dialog's codes are
+/// made once each and kept while their text (address, port, PIN) stays the same.
 fn qr(text: &str, side: f32) -> AnyElement {
     thread_local! {
         static CODES: RefCell<Vec<(String, Rc<QrCode>)>> = const { RefCell::new(vec![]) };
@@ -419,7 +408,6 @@ mod tests {
         assert!(code.size() <= 29, "version {}", (code.size() - 17) / 4);
     }
 
-    /// The picture for the media bin holds the code's squares as they are, dark on white, its quiet zone round them.
     #[test]
     fn the_code_to_project_is_the_code() {
         let text = crate::remote::words_qr("192.168.1.20", 4747);

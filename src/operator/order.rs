@@ -1,5 +1,4 @@
-//! *New service from a list…*: a pasted order of service becomes a service, a line at a time: a song by its title, a
-//! Bible passage, else a header. A guess says so in its note. Nothing is loaded or shown.
+//! Nothing here loads, cues or shows anything.
 use super::*;
 use crate::bible::Reference;
 use crate::db::ServiceItem;
@@ -10,7 +9,6 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 
 actions!(operator, [NewServiceFromList]);
 
-/// Lines the notice names as not found.
 const MAX_NAMED: usize = 5;
 /// Words that say a line is a song, in the app's languages: "Opening song: …", "Hymn 245 …". Not "awit", a psalm too.
 const SONG_WORDS: [&str; 18] = [
@@ -18,12 +16,10 @@ const SONG_WORDS: [&str; 18] = [
     "찬송가", "lagu", "nyanyian", "pujian",
 ];
 
-/// A song's title as a line is compared with it.
 struct Title {
     id: i64,
     title: String,
     words: Vec<String>,
-    /// The title and the alternate ones, without brackets or a leading article.
     names: Vec<String>,
 }
 
@@ -34,10 +30,8 @@ impl Title {
     }
 }
 
-/// What a line of the list is.
 #[derive(Debug, PartialEq)]
 enum Found {
-    /// A song, by id and title.
     Song(i64, String),
     Passages(Vec<Reference>),
     Nothing,
@@ -45,7 +39,6 @@ enum Found {
 
 #[derive(Debug, PartialEq)]
 struct Line {
-    /// As written, and without its bullet, number, time and length.
     written: String,
     text: String,
     found: Found,
@@ -53,7 +46,6 @@ struct Line {
     guess: bool,
 }
 
-/// `text` after the number ("1.", "2)") or the time ("10:00 am", "9.30") it starts with.
 fn after_number(text: &str) -> Option<&str> {
     let digits = |text: &str| text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let n = digits(text);
@@ -73,7 +65,6 @@ fn after_number(text: &str) -> Option<&str> {
     (digits(after) == 0 && !text[n..].starts_with([':', 'h'])).then_some(after)
 }
 
-/// `text` without the length it ends with: "(5 min)".
 fn without_length(text: &str) -> &str {
     let end = text.trim_end_matches(|c: char| c.is_whitespace() || ".)]".contains(c));
     let number = end.trim_end_matches(char::is_alphabetic);
@@ -83,7 +74,6 @@ fn without_length(text: &str) -> &str {
     if is_length { rest.trim_end_matches(|c: char| c.is_whitespace() || "([-–—,".contains(c)) } else { text }
 }
 
-/// A line without its bullets, number, time and length.
 fn clean(line: &str) -> &str {
     let mut text = line.trim();
     loop {
@@ -97,8 +87,6 @@ fn clean(line: &str) -> &str {
     Some(without_length(text)).filter(|text| text.contains(char::is_alphanumeric)).unwrap_or(line.trim())
 }
 
-/// What follows the label a line starts with, and whether the label says it is a song: "Opening song: Amazing Grace",
-/// "Hymn 245 Amazing Grace", "Reading - John 3".
 fn after_label(text: &str) -> Option<(bool, &str)> {
     let says = |rest: &str| rest.contains(char::is_alphanumeric);
     let is_song = |words: &[String]| words.iter().any(|w| SONG_WORDS.contains(&w.as_str()));
@@ -112,8 +100,8 @@ fn after_label(text: &str) -> Option<(bool, &str)> {
     ((1..=3).contains(&label.len()) && says(after)).then(|| (is_song(&label), after))
 }
 
-/// The song whose title `text` comes close to. A single word must be the whole title, brackets aside: every order of
-/// service has its "Welcome" and "Prayer".
+/// The song whose title `text` comes close to, never its lyrics: they would have "Prayer" in half the library. A single
+/// word must be the whole title, brackets aside: every order of service has its "Welcome" and "Prayer".
 fn guess(text: &str, titles: &[Title]) -> Option<usize> {
     let named = |text: &str| {
         let name = normalize_title(text);
@@ -124,11 +112,8 @@ fn guess(text: &str, titles: &[Title]) -> Option<usize> {
     let several = || titles.iter().enumerate().filter(|(_, t)| words.len() > 1 && t.words.len() > 1);
     named(text)
         .or_else(|| before.and_then(named))
-        // The title, then something more: "Amazing Grace John Newton in G".
         .or_else(|| several().filter(|(_, t)| words.starts_with(&t.words)).max_by_key(|(ix, t)| (t.words.len(), usize::MAX - ix)).map(|t| t.0))
-        // Words of the title.
         .or_else(|| several().filter(|(_, t)| words.iter().all(|w| t.words.contains(w))).min_by_key(|(_, t)| t.words.len()).map(|t| t.0))
-        // The same, misspelled.
         .or_else(|| {
             let typed: Vec<(&String, Typed)> = words.iter().map(|w| (w, Typed::new(w))).collect();
             let edits = |t: &Title| {
@@ -188,14 +173,12 @@ fn read_list(list: &str, titles: &[Title], passages: impl Fn(&str) -> Vec<Hit>) 
         .collect()
 }
 
-/// `read_list` with the songs of the library and, when there is one, the Bible `bible`, whose books are `books`.
 fn read_with(db: &Db, list: &str, bible: Option<i64>, books: &[Book]) -> anyhow::Result<Vec<Line>> {
     let titles: Vec<Title> = db.song_titles()?.into_iter().map(Title::new).collect();
     let names = BookNames::written(books);
     Ok(read_list(list, &titles, |text| hits(db, text, &names, bible, books)))
 }
 
-/// The references in `text` that `bible` has the verses of.
 fn hits(db: &Db, text: &str, names: &BookNames, bible: Option<i64>, books: &[Book]) -> Vec<Hit> {
     let has = |hit: &Hit| {
         let verses = bible.and_then(|bible| db.passage_verses(bible, &hit.reference).inspect_err(|e| log::error!("{e:#}")).ok());
@@ -218,7 +201,6 @@ pub(super) fn passages(db: &Db, text: &str, bible: Option<i64>, books: &[Book]) 
 }
 
 impl Operator {
-    /// *New service from a list…* in the services menu and the palette: the dialog the list is pasted into.
     pub(super) fn new_from_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let list = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon")));
         cx.subscribe_in(&list, window, |this, list, event, window, cx| {
@@ -252,7 +234,6 @@ impl Operator {
         field.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    /// Looks the pasted `list` up in the background and makes a service of it.
     fn read_order(&mut self, list: String, window: &mut Window, cx: &mut Context<Self>) {
         if !list.contains(char::is_alphanumeric) {
             return;
@@ -276,7 +257,6 @@ impl Operator {
         .detach();
     }
 
-    /// A new service, open and being named, of what the list's lines are.
     fn create_from(&mut self, lines: Vec<Line>, window: &mut Window, cx: &mut Context<Self>) {
         let (mut items, mut missing) = (vec![], vec![]);
         for line in lines {
@@ -315,7 +295,6 @@ mod tests {
     use crate::bible::{Book, ParsedBible, STANDARD_BOOKS, Verse, reference_label};
     use crate::listener::written;
 
-    /// What each line of a list is: a song's title, references or the header's text; "?" before a guess.
     fn read(list: &str) -> Vec<String> {
         let songs = [
             ("Amazing Grace", "Sublime Gracia"), ("Amazing Grace (My Chains Are Gone)", ""), ("10,000 Reasons", ""), ("How Great Thou Art", ""),
@@ -343,7 +322,6 @@ mod tests {
     #[test]
     fn a_list_is_read_line_by_line() {
         for (line, expected) in [
-            // As written, numbered, timed, with a bullet, a length or a label.
             ("Amazing Grace", "Amazing Grace"),
             ("amazing grace!", "Amazing Grace"),
             ("1. Amazing Grace", "Amazing Grace"),
@@ -356,7 +334,6 @@ mod tests {
             ("10,000 Reasons", "10,000 Reasons"),
             ("4. 10,000 Reasons", "10,000 Reasons"),
             ("3:16", "3:16"),
-            // Guesses: an alternate title, something more or less, a slip of the finger.
             ("Sublime Gracia", "?Amazing Grace"),
             ("Amazing Grace - John Newton, key of G", "?Amazing Grace"),
             ("Amazing Grace my chains are gone", "Amazing Grace (My Chains Are Gone)"),
@@ -367,7 +344,6 @@ mod tests {
             ("Lord's Prayer", "?The Lord's Prayer"),
             ("Response: Build My Life", "?Build My Life"),
             ("Song: Psalm 23", "?Psalm 23 (Surely Goodness)"),
-            // References, with what else is on the line.
             ("John 3:16", "John 3:16"),
             ("- 1 John 4:7-8", "1 John 4:7–8"),
             ("1. 1 John 4:7, 9", "1 John 4:7, 9"),
@@ -379,7 +355,6 @@ mod tests {
             // A microphone and a person.
             ("Mic 2 - Sarah", "[Mic 2 - Sarah]"),
             ("Dan 2 songs", "[Dan 2 songs]"),
-            // Neither: one word is only the title it is.
             ("Welcome", "[Welcome]"),
             ("Prayer", "[Prayer]"),
             ("6. Offering (10 min)", "[Offering]"),
@@ -389,9 +364,7 @@ mod tests {
         ] {
             assert_eq!(read(line), [expected], "{line}");
         }
-        // Blank lines and rules are no items.
         assert_eq!(read("Welcome\r\n\r\n-----\n  Amazing Grace\n"), ["[Welcome]", "Amazing Grace"]);
-        // Every script, and cuts at any byte.
         for line in ["찬양: 놀라운 은혜", "¡Aleluya! – ñandú (5 min)", "١. سلام", "10h", "1:", "3)", "(min)", "5 min", "–", "é:ñ - ü"] {
             assert!(!clean(line).is_empty());
             _ = read(line);

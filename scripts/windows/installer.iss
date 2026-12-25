@@ -1,4 +1,4 @@
-﻿; Worship Badi's Windows installer, for Inno Setup 6 (docs/release.md). Per user, no admin prompt,
+﻿; Worship Badi's Windows installer, for Inno Setup 6. Per user, no admin prompt,
 ; nothing downloaded. .github/workflows/release.yml builds it after `cargo build --release`:
 ;   iscc /DAppVersion=<version in Cargo.toml> scripts\windows\installer.iss
 ; Output: target\installer\Worship-Badi-<version>-x64-setup.exe
@@ -79,7 +79,7 @@ Name: "{autodesktop}\Worship Badi"; Filename: "{app}\worship-badi.exe"; Tasks: d
 
 [Registry]
 ; worshipbadi:// links (Stream Deck, browsers, `start worshipbadi://next`) start the installed exe with the link as
-; its argument; a running copy takes it over (docs/features/operator-access.md). HKA is HKCU\Software\Classes here.
+; its argument; a running copy takes it over. HKA is HKCU\Software\Classes here.
 Root: HKA; Subkey: "Software\Classes\worshipbadi"; ValueType: string; ValueName: ""; ValueData: "URL:Worship Badi command"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\worshipbadi"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\worshipbadi\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\worship-badi.exe"",0"

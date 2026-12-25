@@ -1,4 +1,4 @@
-"""Keeps the landing page's cache rules true (docs/agents/development.md#landing-page).
+"""Keeps the landing page's cache rules true.
 
     python3 -I site/assets.py            names every file in public/fonts/ and public/img/ after its content
                                          and refreshes the CSP hashes of index.html's inline style and script
@@ -27,7 +27,6 @@ def digest(data: bytes) -> str:
 
 
 def name_files(texts: dict[Path, str], check: bool) -> list[str]:
-    """Gives each asset its content name and points `texts` at it; returns what was stale."""
     stale = []
     for folder in ('fonts', 'img'):
         for f in sorted((PUBLIC / folder).iterdir()):
@@ -42,7 +41,6 @@ def name_files(texts: dict[Path, str], check: bool) -> list[str]:
             texts.update(new)
             if not check and want != f.name:
                 f.rename(f.with_name(want))
-                # impeccable's provenance note follows its image.
                 note = f.with_name(f.name + '.json')
                 if note.exists():
                     note.rename(f.with_name(want + '.json'))
@@ -50,7 +48,6 @@ def name_files(texts: dict[Path, str], check: bool) -> list[str]:
 
 
 def csp(page: str) -> str:
-    """The meta CSP with the hashes of the page's inline style and script, so 'self' still blocks the rest."""
     def h(kind):
         return ' '.join(f"'sha256-{base64.b64encode(hashlib.sha256(b.encode()).digest()).decode()}'"
                         for b in re.findall(rf'<{kind}>(.*?)</{kind}>', page, re.S))
@@ -58,10 +55,8 @@ def csp(page: str) -> str:
     return re.sub(r'(<meta http-equiv="Content-Security-Policy" content=")[^"]*', lambda m: m[1] + policy, page)
 
 
-# --- Fonts ---------------------------------------------------------------------------------------------------
-
 def decode(woff2: bytes) -> dict[str, bytes]:
-    """Every table of a font file, through Core Text (which reads WOFF2)."""
+    """Through Core Text, which reads WOFF2."""
     cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
     ct = ctypes.CDLL('/System/Library/Frameworks/CoreText.framework/CoreText')
     vp = ctypes.c_void_p

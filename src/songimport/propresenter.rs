@@ -1,4 +1,3 @@
-//! ProPresenter 6 (`.pro6`, XML) and 7 (`.pro`, protobuf) presentations.
 use super::{attr, rtf, slide_lines, token};
 use crate::db::Song;
 use crate::songfile::tidy;
@@ -6,8 +5,6 @@ use anyhow::{Context, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::collections::HashMap;
-
-// ---- ProPresenter 7 ------------------------------------------------------------------------
 
 /// A protobuf field's value. Fixed-size fields (doubles, mostly) are skipped as nothing here
 /// needs them.
@@ -169,8 +166,6 @@ fn section(name: String, lines: &[String]) -> String {
     if name.is_empty() && !lines.is_empty() { "Other".into() } else { name }
 }
 
-// ---- ProPresenter 6 ------------------------------------------------------------------------
-
 /// A ProPresenter 6 document: CCLI attributes on the root, `RVSlideGrouping`s (name, uuid) of
 /// `RVDisplaySlide`s whose `RVTextElement`s hold base64 `RTFData` (else `PlainText`, else the
 /// Windows `WinFlowData`), and `RVSongArrangement`s listing group uuids; the first is the order.
@@ -264,7 +259,6 @@ pub fn pro6(bytes: &[u8]) -> Result<Song> {
     Ok(song)
 }
 
-/// A text element's text from the first of RTFData, PlainText, WinFlowData that decodes.
 fn element_text(texts: &[String; 3]) -> String {
     let [rich, plain, flow] = texts.each_ref().map(|t| base64(t).map(|b| String::from_utf8_lossy(&b).into_owned()));
     rich.filter(|t| !t.is_empty())
@@ -384,12 +378,10 @@ mod tests {
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\nthat saved\n\n[Chorus]\nFlow & one\ntwo");
         let order: Vec<String> = crate::song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.label).collect();
         assert_eq!(order, ["Verse 1", "Verse 1", "Chorus", "Verse 1", "Verse 1", "Chorus"]);
-        // Recognised by content too; no CCLI title falls back to the file name.
         let bare = xml.replace("CCLISongTitle=\"Amazing Grace\"", "");
         assert_eq!(crate::songfile::parse("Grace.xml", bare.as_bytes()).unwrap().title, "Grace");
     }
 
-    /// Protobuf bytes: a length-delimited field.
     fn field(n: u64, body: &[u8]) -> Vec<u8> {
         let mut out = varint(n << 3 | 2);
         out.extend(varint(body.len() as u64));
@@ -467,7 +459,6 @@ mod tests {
         assert_eq!(s.copyright, "1779 Public Domain");
         assert_eq!(s.arrangement, "Verse1 Chorus Verse1 Chorus");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\n\n[Chorus]\nMy chains are gone\nI’ve been set free");
-        // Bytes that aren't protobuf, or protobuf with no slide groups, are refused with a reason.
         assert!(pro7(&[0x0B, 0x00]).is_err());
         let err = pro7(&field(3, b"name only")).unwrap_err();
         assert!(format!("{err:#}").contains("no slide groups"), "{err:#}");

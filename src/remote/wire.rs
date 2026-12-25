@@ -1,12 +1,9 @@
-//! What the server sends: small JSON messages the pages draw (send state, not pixels). Plain data, filled by
-//! the operator (`Operator::stage_wire`); the main thread serializes one per change and the server shares it.
-//! Times are ms on the operator's clock (`super::ms`), which each stream hears as it opens (`now`) and with each `ping`,
-//! so a page with a wrong clock still ticks timers right.
+//! Times are ms on the operator's clock (`super::ms`), which each stream hears as it opens (`now`) and with each
+//! `ping`, so a page with a wrong clock still counts right.
 use crate::output::{self, SECONDARY};
 use crate::theme::{CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
 use serde::Serialize;
 
-/// One `stage` event: what the wired stage display shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stage {
     /// `lyrics`, `large`, `next`, `timer`, `chords`, `song` or `song_chords`: the `stage_layout` setting's values.
@@ -14,30 +11,22 @@ pub struct Stage {
     /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
     /// lines sent are always both, so a device can choose for itself.
     pub language: &'static str,
-    /// The live item's title and section: "Amazing Grace · Verse 1".
     pub title: String,
-    /// Practice mode: the audience sees none of this.
     pub practice: bool,
     /// What the audience sees instead of the words: `black`, `logo` or `cleared`.
     pub badge: Option<&'static str>,
-    /// The audience message on screen.
     pub on_screen: Option<String>,
     pub now_slide: Slide,
     pub next_slide: Slide,
     pub next_section: String,
-    /// The service item that comes next, with its planned length ("Offering · 5 min").
     pub next_item: String,
-    /// A live countdown's end.
     pub countdown: Option<i64>,
-    /// A media video's or audio's time left, a slide show's next slide.
     pub media: Vec<Clock>,
-    /// The loaded service item's planned end: amber in its last minute, red past it.
     pub item_end: Option<i64>,
     pub service: Option<Watch>,
     pub sermon: Option<Watch>,
     /// The sermon's target in minutes: amber in its last 5, red past it.
     pub sermon_minutes: u32,
-    /// The band's transpose, shown in the layouts with chords.
     pub transpose: i32,
     /// For *Whole song*: the `token` of the `song` this slide is in, and the slide. A page draws the two together only
     /// when they match. None while nothing of an item with words is on screen, or no screen is connected.
@@ -55,17 +44,13 @@ pub struct Stage {
     /// Sent as its own `captions` event (null when off), as each word comes.
     #[serde(skip)]
     pub captions: Option<Captions>,
-    /// The interface language and the pages' build: a page made for others reloads.
     pub lang: String,
     pub v: u32,
 }
 
-/// A slide as the stage shows it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Slide {
-    /// Each line, and whether it is a second-language line (drawn smaller and in italics under its line).
     pub lines: Vec<(String, bool)>,
-    /// A running countdown's end: the page shows its time left in place of the lines.
     pub count: Option<i64>,
     /// A Bible passage: its lines wrap whenever that sets the text bigger.
     pub prose: bool,
@@ -75,11 +60,9 @@ pub struct Slide {
     pub flats: u16,
 }
 
-/// `song`, for stage screens only: the slides of the item on screen, for *Whole song* with and without chords. Sent when
-/// they change, so a new slide sends only `Stage::at`.
+/// For stage screens only. Sent when the slides change, so a new slide sends only `Stage::at`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Song {
-    /// Names exactly these slides.
     pub token: u32,
     pub slides: Vec<SongSlide>,
 }
@@ -111,7 +94,7 @@ impl SongSlide {
     }
 }
 
-/// Names a title with exactly these slides.
+/// Names a title with exactly these slides. A hash of the content, not a counter, so it stays right across restarts.
 fn token(title: &str, slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> u32 {
     let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
     for (label, text) in slides {
@@ -120,13 +103,11 @@ fn token(title: &str, slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> u32 {
     fold(hash)
 }
 
-/// A line of the Chords layout: words of (chord, text) parts that never wrap apart, each chord over the syllable it
-/// starts on; or a row of chords alone. Split by `operator::chord_chart`, so no chord parsing lives in the page.
+/// Split by `operator::chord_chart`, so no chord parsing lives in the page.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChordLine {
     Words(Vec<Vec<(String, String)>>),
-    /// A line of lyrics without chords.
     Plain(String),
     Chords(Vec<String>),
 }
@@ -150,11 +131,9 @@ pub struct Clock {
     pub left: Option<i64>,
 }
 
-/// Live captions, while Settings shows them on the stage display too.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Captions {
     pub text: String,
-    /// Lines shown; older ones scroll off the top.
     pub lines: u8,
     /// Text size, % of the screen height.
     pub size: f32,
@@ -187,21 +166,15 @@ fn text_lines(text: &str) -> Vec<(String, bool)> {
 pub struct Words {
     /// `words`, `picture` (a picture, PDF page or video covers them) or `nothing`.
     pub state: &'static str,
-    /// Each line, and whether it is a second-language line.
     pub lines: Vec<(String, bool)>,
     /// A running countdown's end, on the clock of the `now` event: the page shows its time left in place of the lines.
     pub count: Option<i64>,
     pub prose: bool,
-    /// The passage's reference.
     pub caption: String,
-    /// The copyright line.
     pub footer: String,
-    /// The audience message on screen.
     pub message: Option<String>,
-    /// How the stream page draws them; None for phones, whose reader chooses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
-    /// The interface language and the pages' build: a page made for others reloads.
     pub lang: String,
     pub v: u32,
 }
@@ -235,7 +208,6 @@ pub struct Style {
 }
 
 impl Words {
-    /// For people's phones: the copyright line under every slide, the audience message too.
     pub fn for_phones(live: &output::Live) -> Words {
         let words = Words::of(live);
         let footer = if words.state == "words" { live.item_footer.to_string() } else { String::new() };
@@ -243,8 +215,6 @@ impl Words {
         Words { footer, message, ..words }
     }
 
-    /// For a video stream: `live` as its look draws it (`Look::apply`), with nothing but the words, the copyright
-    /// line where the output shows it.
     pub fn for_stream(live: &output::Live) -> Words {
         let words = Words::of(live);
         let footer = if words.state == "words" { live.footer.to_string() } else { String::new() };
@@ -305,49 +275,36 @@ impl Style {
     }
 }
 
-/// `live`, for signed-in phones only: where the loaded item stands, for the Live tab's slide list. The words on
-/// screen and the BLACK/LOGO/CLEARED badge come with `stage`, which phones get too.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Live {
     /// The `token` of the `slides` this is about: a phone draws the two together only when they match.
     pub token: u32,
     pub live: Option<usize>,
     pub cue: Option<usize>,
-    /// The output lock is on: the phone greys out what it would refuse.
     pub locked: bool,
 }
 
-/// `tools`, for signed-in phones only: what the Tools tab needs that `stage` doesn't carry (the timers and the stage
-/// message come with `stage`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Tools {
     pub overlay: bool,
-    /// An overlay image is chosen in Settings, so Overlay has something to show.
     pub overlay_ready: bool,
     /// Live captions on the output; None where this computer has none, so the phone offers no button.
     pub captions: Option<bool>,
-    /// The stage message presets, in the interface language, as the operator's *Stage message…* dialog has them.
     pub presets: Vec<String>,
-    /// The most characters a typed text may have (`command::MAX_TEXT`).
     pub max_text: usize,
 }
 
-/// `themes`, for signed-in phones only: what the Tools tab's theme pickers offer. A phone only chooses among these.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Themes {
-    /// Every theme as (id, name), in the computer's order.
     pub themes: Vec<(i64, String)>,
-    /// The theme for songs and the one for Bible passages, as they apply.
     pub song: i64,
     pub bible: i64,
     /// The loaded service item, when it can have a theme of its own (a song item, a custom slide or countdown).
     pub item: Option<ItemTheme>,
 }
 
-/// The loaded service item's own theme.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct ItemTheme {
-    /// Its id in the service (`Row::id`).
     pub id: i64,
     pub title: String,
     /// Its own theme; None follows what `own` names.
@@ -356,7 +313,6 @@ pub struct ItemTheme {
     pub own: String,
 }
 
-/// `slides`, for signed-in phones only: the loaded item's slides, sent when they change rather than at each slide.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Slides {
     /// Names exactly these slides: a slide jump carries it, so slide 5 of what is no longer loaded is refused.
@@ -373,11 +329,10 @@ impl Slides {
     }
 }
 
-/// `service`, for signed-in phones only: the open service's list.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Service {
     /// Names exactly this list: a change from a phone carries it, so one made on what it no longer shows is
-    /// refused (ids of removed items come back, so an id alone could name another item).
+    /// refused (ids of removed items come back, so an id alone could name another item). A content hash, as `token`.
     pub version: u32,
     /// The service's name; empty while none is open.
     pub name: String,
@@ -472,7 +427,6 @@ mod tests {
         assert_eq!((&value["service"], &value["sermon"]), (&json!({"from": 1000}), &json!({"ms": 61000})));
         assert_eq!(value["message"], json!(["Wrap up", 2]));
         assert_eq!((&value["badge"], &value["practice"]), (&json!("cleared"), &json!(true)));
-        // Their own events: a word or a minute doesn't send the slides again.
         assert!(value.get("captions").is_none() && value.get("clock").is_none(), "{value}");
         let captions = serde_json::to_value(&stage.captions).unwrap();
         assert_eq!((&captions["text"], &captions["lines"], &captions["top"]), (&json!("and so"), &json!(2), &json!(false)));
@@ -480,7 +434,6 @@ mod tests {
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
     }
 
-    /// Chords beside the words of the slides that have them; any of it new is another song.
     #[test]
     fn a_whole_song_names_its_chords() {
         let chord = |name: &str| vec![ChordLine::Words(vec![vec![(name.into(), "Holy".into())]])];
@@ -496,7 +449,6 @@ mod tests {
         }
     }
 
-    /// The theme pickers' state: (id, name) pairs, the two that apply, the loaded item's choice or null.
     #[test]
     fn the_themes_event_is_the_pickers_state() {
         let item = ItemTheme { id: 9, title: "Joy".into(), theme: None, own: "The song's theme".into() };
@@ -564,7 +516,6 @@ mod tests {
         let phones = json(&Words::for_phones(&live));
         assert_eq!(phones["state"], "words");
         assert_eq!(phones["lines"], json!([["Amazing <b>grace</b>", false], ["Sublime gracia", true]]));
-        // The copyright line on a slide that isn't the item's first, where the output has none.
         assert_eq!((&phones["caption"], &phones["footer"]), (&json!("John 3:16"), &json!("© 1779 Newton")));
         assert_eq!((&phones["message"], phones.get("style")), (&json!("Car <1>"), None));
         let stream = json(&Words::for_stream(&live));
@@ -572,7 +523,7 @@ mod tests {
         assert_eq!((&stream["style"]["upper"], &stream["style"]["footer_room"]), (&json!(true), &json!(true)));
         let first = crate::output::Live { footer: live.item_footer.clone(), ..live.clone() };
         assert_eq!(json(&Words::for_stream(&first))["footer"], "© 1779 Newton");
-        // The exact fields: a new one is a decision, since anybody on the network reads them.
+        // The exact fields, since anybody on the network reads them.
         let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>().join(" ");
         assert_eq!(keys(&phones), "state lines count prose caption footer message lang v");
         assert_eq!(keys(&stream), "state lines count prose caption footer message style lang v");
@@ -606,7 +557,6 @@ mod tests {
         }
     }
 
-    /// A countdown goes as its end alone: its digits, rewritten every second, send nothing.
     #[test]
     fn a_countdown_goes_as_its_end() {
         use super::Words;
@@ -615,7 +565,6 @@ mod tests {
         let at = |text: &'static str| Words::for_phones(&Live { text: text.into(), countdown: Some(end), ..Live::default() });
         assert_eq!(at("1:30"), at("1:29"));
         assert_eq!((at("1:30").count, at("1:30").lines.len()), (Some(crate::remote::ms(end)), 0));
-        // A cleared one is gone.
         assert_eq!((at("").state, at("").count), ("nothing", None));
     }
 
@@ -655,7 +604,6 @@ mod tests {
         let mut jumped = Stage { media: vec![clock(31_000)], ..Stage::default() };
         steady(&sent, &mut jumped);
         assert_eq!(jumped.media[0].end, Some(31_000));
-        // Another file's clock is never taken for this one's.
         let video = Clock { text: "Video %{time} left".into(), ..clock(10_200) };
         let mut other = Stage { media: vec![video], ..Stage::default() };
         steady(&sent, &mut other);

@@ -1,4 +1,3 @@
-//! Song library panel and song editor.
 use super::*;
 use crate::{find, song};
 use gpui_kit::component::Placement;
@@ -9,24 +8,16 @@ use gpui_kit::component::input::{InputEvent, Position, Textarea, TextareaState};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Most lines per slide the editor's menu offers for one song.
 pub(super) const MAX_SONG_LINES: u32 = 10;
 
-/// Lyric lines a song row's tooltip shows.
 const TOOLTIP_LINES: usize = 4;
 
-/// Song list state beside the search box.
 #[derive(Default)]
 pub(super) struct SongList {
-    /// Every tag in the library, sorted.
     tags: Vec<String>,
-    /// Tags a listed song must all have (case ignored); clicking a tag chip toggles it.
     filter: Vec<String>,
-    /// When each song last reached the output, by song id: "Shown 7 Dec 2026" in the user's locale.
     last_shown: HashMap<i64, SharedString>,
-    /// `Db::song_writes` when the list was last read.
     pub(super) writes: u64,
-    /// Songs whose use is recorded today, so a slide of one costs no write.
     shown_today: ShownToday,
     /// The search running off the main thread for the text typed last; replacing it drops an older one's answer.
     search: Option<Task<()>>,
@@ -37,9 +28,7 @@ pub(super) struct SongList {
     text: SharedString,
     /// The text the listed songs were found by: the list keeps them until a newer search's answer lands.
     found_by: String,
-    /// The listed songs only come close to that text (`Db::close_song_heads`).
     pub(super) close: bool,
-    /// The lyric line each was found by, by song id, read as its row first draws (`listed_line`).
     lines: HashMap<i64, Option<SharedString>>,
 }
 
@@ -48,7 +37,6 @@ pub(super) struct SongList {
 struct ShownToday {
     day: i64,
     ids: std::collections::HashSet<i64>,
-    /// Uses `show` noted, written once the slide reached the output (`record_song_uses`).
     pending: Vec<Song>,
 }
 
@@ -109,15 +97,12 @@ pub(super) struct SongEditor {
     /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
     pub(super) orders: Vec<(String, String)>,
     pub(super) order_ix: usize,
-    /// The last *Clean up*, offered for Revert while the lyrics are still what it left.
     cleaned: Option<CleanedUp>,
     /// 0 = the Lyrics tab, 1 = Details.
     tab: usize,
     /// The Translation column beside the lyrics; hidden, its text is still saved.
     show_translation: bool,
-    /// The editor's width at the last paint: the preview cards shrink so the form keeps room.
     width: Rc<Cell<Pixels>>,
-    /// The preview's slides and the order problems, and what they were parsed from (`editor_preview`).
     preview: Option<EditorPreview>,
 }
 
@@ -127,14 +112,14 @@ struct EditorPreview {
     problems: Rc<[String]>,
 }
 
-/// What the editor's preview is parsed from: a draw parses again only when it changed.
+/// What the editor's preview is parsed from: a draw parses again only when it changed. A field the preview reads must
+/// be here, or the preview goes stale.
 #[derive(PartialEq)]
 struct PreviewOf {
     lyrics: String,
     translation: String,
     arrangement: String,
     arrangements: Vec<(String, String)>,
-    /// The order the preview plays: the one being edited.
     order: String,
     max_lines: Option<u32>,
     default_lines: usize,
@@ -142,8 +127,6 @@ struct PreviewOf {
     locale: String,
 }
 
-/// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
-/// filled with what it put there.
 struct CleanedUp {
     note: SharedString,
     before: String,
@@ -154,7 +137,6 @@ struct CleanedUp {
 impl SongEditor {
     pub(super) fn value(&self, cx: &App) -> Song {
         let text = |s: &Entity<InputState>| s.read(cx).value().to_string();
-        // The Order field edits order `order_ix`; the others wait in `orders`.
         let mut orders = self.orders.clone();
         orders[self.order_ix].1 = text(&self.arrangement);
         let arrangement = orders.remove(0).1;
@@ -200,7 +182,6 @@ impl Operator {
                     self.find_songs(false, cx);
                 }
             }
-            // Enter: take the first song found, or the one chosen since typing, and get ready to go live.
             InputEvent::PressEnter { .. } => {
                 self.finish_song_search(cx);
                 let loaded = self.song.clone().filter(|_| !self.song_list.typed);
@@ -216,11 +197,9 @@ impl Operator {
         }
     }
 
-    /// Reads the song list, its tags and Shown dates again, after songs were added, changed or deleted.
     pub(super) fn reload_songs(&mut self, cx: &mut Context<Self>) {
         self.song_list.writes = self.db.song_writes();
         if let Ok(tags) = self.db.song_tags() {
-            // A tag no song has any more stops filtering.
             self.song_list.filter.retain(|f| tags.iter().any(|t| same_tag(t, f)));
             self.song_list.tags = tags;
         }
@@ -230,8 +209,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// Searches for the text in the search box, off the main thread unless `now` (a keystroke, a tag chip): the
-    /// list shows the answer when it lands and keeps the last one until then.
     fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
         let query = self.song_search.read(cx).value().to_string();
         let search = move |db: &Db| db.find_songs(&query, usize::MAX).map(|(songs, close)| (songs, close, query));
@@ -248,9 +225,7 @@ impl Operator {
         }
     }
 
-    /// Lists the songs `found` (whether they only come close, the text they were found by) that have every chosen tag.
-    /// The song list changes, and the centre when the list is
-    /// or was empty: its welcome needs an empty list and search.
+    /// The centre changes too when the list is or was empty: its welcome needs an empty list and search.
     fn show_songs(&mut self, found: anyhow::Result<(Vec<SongHead>, bool, String)>, cx: &mut Context<Self>) {
         let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
@@ -308,21 +283,19 @@ impl Operator {
     }
 
     /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
-    /// again as they come into view, kept scrolled to the same row.
+    /// again as they come into view, kept scrolled to the same row. Without it rows keep a stale count or height.
     fn reset_song_rows(&self) {
         let top = self.song_rows.logical_scroll_top();
         self.song_rows.reset(self.songs.len());
         self.song_rows.scroll_to(top);
     }
 
-    /// `reset_song_rows` for another text size.
     pub(super) fn measure_song_rows(&self, cx: &App) {
         let top = self.song_rows.logical_scroll_top();
         self.song_rows.reset_with_uniform_height(self.songs.len(), scaled_px(SONG_ROW_H, cx));
         self.song_rows.scroll_to(top);
     }
 
-    /// Reads the song list's "last shown" dates again.
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
             let locale = crate::i18n::formatter_locale();
@@ -359,7 +332,6 @@ impl Operator {
         let label = shown_label(service::local_day() * 86_400, crate::i18n::formatter_locale().as_deref());
         for id in added {
             self.song_list.last_shown.insert(id, label.clone());
-            // Measured again: a "last shown" line may have come.
             if let Some(ix) = self.songs.iter().position(|s| s.id == id) {
                 self.song_rows.splice(ix..ix + 1, 1);
             }
@@ -367,7 +339,6 @@ impl Operator {
         self.panes.library.update(cx, |_, cx| cx.notify());
     }
 
-    /// Lists only songs with `tag` too, or no longer filters by it.
     fn toggle_tag(&mut self, tag: &str, cx: &mut Context<Self>) {
         let filter = &mut self.song_list.filter;
         match filter.iter().position(|f| same_tag(f, tag)) {
@@ -378,12 +349,10 @@ impl Operator {
         cx.notify();
     }
 
-    /// Song `id` from the song list, for its row's click and menu.
     fn listed_song(&self, id: i64) -> Option<&SongHead> {
         self.songs.iter().find(|s| s.id == id)
     }
 
-    /// The lyric line listed song `id` was found by; None when its title or another field has what was typed.
     fn listed_line(&mut self, id: i64) -> Option<SharedString> {
         if let Some(line) = self.song_list.lines.get(&id) {
             return line.clone();
@@ -393,7 +362,6 @@ impl Operator {
         line
     }
 
-    /// The lyric line the search for `query` found `song` by, if its lyrics did (`close`: only nearly).
     pub(super) fn found_line(&self, song: &SongHead, query: &str, close: bool) -> Option<SharedString> {
         if !song.in_lyrics {
             return None;
@@ -402,19 +370,16 @@ impl Operator {
         find::matching_line(&song, query, close).map(SharedString::from)
     }
 
-    /// What a song row's tooltip shows: the song's title, which the row may cut short, and its first lines.
     fn first_lines(&self, id: i64) -> Vec<SharedString> {
         let Some(song) = self.full_song(id) else { return vec![] };
         let lines = find::first_lines(&song.lyrics, TOOLTIP_LINES);
         std::iter::once(song.title).chain(lines).map(SharedString::from).collect()
     }
 
-    /// The whole song `id`, read when it is loaded or edited; None when it is gone.
     pub(super) fn full_song(&self, id: i64) -> Option<Song> {
         self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
     }
 
-    /// Up/Down in the search box walk the results.
     fn move_song(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_song_search(cx);
         if self.songs.is_empty() {
@@ -448,9 +413,7 @@ impl Operator {
         self.load(Loaded { song: Some(song), ..Loaded::default() }, cx);
     }
 
-    /// The loaded song's slides, copyright line and theme.
     pub(super) fn build_song(&mut self, song: &Song, prefs: &Prefs) {
-        // A song loaded from the service follows its item's arrangement, theme and lines per slide.
         let presented = self.song_item.as_ref().map(|item| item.present(song.clone()));
         let song = presented.as_ref().unwrap_or(song);
         self.item_title = song.title.clone().into();
@@ -523,7 +486,6 @@ impl Operator {
         self.edit_song_at(song, 0, window, cx);
     }
 
-    /// `edit_song` with the cursor on line `line` of the lyrics.
     pub(super) fn edit_song_at(&mut self, song: Song, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
@@ -579,11 +541,9 @@ impl Operator {
                 preview: None,
                 original: song.clone(),
             };
-            // Keep the preview beside the editor in step with typing.
             this.preview_follows(&editor.lyrics, cx);
             this.preview_follows(&editor.translation, cx);
             this.preview_follows(&editor.arrangement, cx);
-            // A new song starts at its title, a saved one at its lyrics.
             if song.id == 0 {
                 editor.title.update(cx, |s, cx| s.focus(window, cx));
             } else {
@@ -621,8 +581,6 @@ impl Operator {
         window.focus(&self.focus, cx);
     }
 
-    /// The editor's Transpose buttons: every chord in the lyrics and the key move by `semitones`,
-    /// spelled for the new key. An edit like typing: saved with Save.
     fn transpose_song(&mut self, semitones: i32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = &self.editor else { return };
         let (lyrics, key) = (ed.lyrics.read(cx).value().to_string(), ed.key.read(cx).value().to_string());
@@ -683,7 +641,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// Puts back the lyrics and empties the fields the last *Clean up* filled, unless edited since.
     fn revert_clean_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = &mut self.editor else { return };
         let Some(c) = ed.cleaned.take() else { return };
@@ -704,7 +661,6 @@ impl Operator {
         });
     }
 
-    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let mut about = t!("You can restore it for 30 days in Settings → Library → Recently deleted.").into_owned();
@@ -730,7 +686,6 @@ impl Operator {
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
-                            // None: it was gone already.
                             let note = match row {
                                 Some(row) => note.action(move |_, _, cx| {
                                     Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
@@ -777,8 +732,6 @@ impl Operator {
         true
     }
 
-    /// *Theme for all … listed songs* on a song row: asks, then gives `ids`, the songs listed when the menu opened,
-    /// the theme `theme` (None = the default song theme).
     fn confirm_song_themes(&mut self, ids: Rc<[i64]>, theme: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, name)) = song_theme_choices(self.prefs.read(cx)).into_iter().find(|c| c.0 == theme) else { return };
         let this = cx.entity().downgrade();
@@ -803,13 +756,10 @@ impl Operator {
         });
     }
 
-    /// The songs listed now, for what a row's menu does to all of them.
     fn listed_ids(&self) -> Rc<[i64]> {
         self.songs.iter().map(|s| s.id).collect()
     }
 
-    /// `song_themes/<theme>` from the QA channel: *Theme for all … listed songs* with the theme of that name, or the
-    /// default song theme for none.
     pub fn qa_song_themes(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.prefs.read(cx).themes.iter().find(|t| t.name == name).map(|t| t.id);
         if theme.is_some() || name.is_empty() {
@@ -817,14 +767,12 @@ impl Operator {
         }
     }
 
-    /// `delete_song/<title>` from the QA channel: a row's Delete… for the listed song of that title.
     pub fn qa_delete_song(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((id, title)) = self.songs.iter().find(|s| s.title == title).map(|s| (s.id, s.title.clone())) {
             self.confirm_delete(id, title, window, cx);
         }
     }
 
-    /// The title, maybe empty, of the song, custom slide or countdown being edited while its edits aren't saved.
     pub(super) fn draft(&self, cx: &App) -> Option<String> {
         if let Some(e) = self.item_editor.as_ref().filter(|e| e.dirty(cx)) {
             return Some(e.title(cx));
@@ -894,7 +842,6 @@ impl Operator {
         });
     }
 
-    // ---- rendering ---------------------------------------------------------------------
 
     pub(super) fn render_songs(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
@@ -948,7 +895,6 @@ impl Operator {
                 )
             })
             .child(if self.songs.is_empty() {
-                // The empty states: no songs yet, or none matching.
                 v_flex()
                     .id("song-list")
                     .flex_1()
@@ -995,7 +941,6 @@ impl Operator {
                     n => t!("%{count} songs · right-click to add to the service", count = n),
                 }
                 .into();
-                // Longer languages cut it short in a narrow panel: the whole line on hover.
                 let tip = count.clone();
                 div()
                     .id("song-count")
@@ -1011,9 +956,7 @@ impl Operator {
             })
     }
 
-    /// Row `ix` of the song list.
     fn render_song_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        // Rows hold the id alone: a click or menu item looks the song up in the list.
         let Some(id) = self.songs.get(ix).map(|song| song.id) else { return div().into_any_element() };
         let line = self.listed_line(id);
         let song = &self.songs[ix];
@@ -1025,7 +968,6 @@ impl Operator {
         let operator = entity.clone();
         let theme = cx.theme();
         let one_line = line.is_none() && song.author.is_empty() && shown.is_none();
-        // Add to service adds it without loading it.
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
             let menu = menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
@@ -1087,7 +1029,6 @@ impl Operator {
                     ),
                 }
             })
-            // Its first lines, read when the pointer rests on the row.
             .tooltip(move |window, cx| {
                 let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
                 Tooltip::element(move |_, _| {
@@ -1101,7 +1042,6 @@ impl Operator {
         self.with_menu(row, key, is_selected, at, menu, cx)
     }
 
-    /// One chip per tag; songs must have every chosen tag.
     fn render_tag_chips(&self, cx: &mut Context<Self>) -> AnyElement {
         let filter = &self.song_list.filter;
         div()
@@ -1112,7 +1052,6 @@ impl Operator {
             .flex()
             .flex_wrap()
             .gap_1()
-            // Three whole rows of 20 pt chips at most, the rest a scroll away: never a row cut in half.
             .max_h(scaled(3. * 20. + 2. * 4. + 8.))
             .content_start()
             .overflow_y_scroll()
@@ -1130,8 +1069,6 @@ impl Operator {
             .into_any_element()
     }
 
-    /// The song editor's preview slides and order problems for what its fields hold now, parsed only when that
-    /// changed since the last draw.
     fn editor_preview(&mut self, song: &Song, cx: &App) -> (Rc<[SlideItem]>, Rc<[String]>) {
         let default_lines = self.prefs.read(cx).max_lines;
         let Some(ed) = &mut self.editor else { return (Rc::new([]), Rc::new([])) };
@@ -1140,7 +1077,6 @@ impl Operator {
             translation: song.translation.clone(),
             arrangement: song.arrangement.clone(),
             arrangements: song.arrangements.clone(),
-            // The preview plays the order being edited.
             order: ed.arrangement.read(cx).value().to_string(),
             max_lines: song.max_lines,
             default_lines,
@@ -1152,7 +1088,6 @@ impl Operator {
                 let preview = Song { arrangement: of.order.clone(), ..song.clone() };
                 let slides: Rc<[SlideItem]> = song_slides(&preview, default_lines).into();
                 let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
-                // Each named order is checked too, under its name.
                 for (name, order) in &song.arrangements {
                     let named = song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}"));
                     problems.extend(named);
@@ -1181,12 +1116,10 @@ impl Operator {
         let Some(ed) = &self.editor else { return div() };
         let prefs = self.prefs.read(cx).clone();
         let lines_default = t!("Default (%{name})", name = lines_label(prefs.max_lines as u32)).into_owned();
-        // Typing after Clean up ends its Revert.
         let cleaned_note: Option<SharedString> =
             ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
 
-        // Preview cards look like the output: the chosen theme and its text sizes, copyright first. They
-        // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
+        // Preview cards shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
         // Large text leaves the form no room beside them there: they go under it, a scroll away.
         let under = large_text(cx) && ed.width.get() < px(24. + 16. + 120.) + scaled_px(200., cx);
         let card_w = if under { px(220.) } else { (ed.width.get() - px(24. + 16. + 240.)).clamp(px(120.), px(220.)) };
@@ -1291,13 +1224,11 @@ impl Operator {
         let labeled = |label: &'static str, input: AnyElement| {
             v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
         };
-        // Two equal columns, so labels and fields line up row after row; one column when narrow.
         let pair = |a: Div, b: Div| {
             let cell = |d: Div| d.flex_1().min_w(scaled(140.));
             h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
         };
 
-        // Quiet until hovered: the one destructive button, kept apart from Cancel and Save.
         let quiet_danger = ButtonCustomVariant::new(cx)
             .foreground(theme.danger)
             .hover(theme.danger.opacity(0.1))
@@ -1320,7 +1251,6 @@ impl Operator {
                         .small()
                         .custom(quiet_danger)
                         .icon(IconName::Trash)
-                        // An icon in a narrow window, so the heading isn't cut short.
                         .map(|b| match ed.width.get() < scaled_px(420., cx) {
                             true => b.tooltip(t!("Delete…")).accessibility_label(t!("Delete…")),
                             false => b.label(t!("Delete…")),
@@ -1365,7 +1295,6 @@ impl Operator {
             }));
 
         let body = if ed.tab == 0 {
-            // One muted line; the full syntax (or the whole Clean up note) shows on hover.
             let (hint, tip): (SharedString, SharedString) = match cleaned_note.clone() {
                 Some(note) => (note.clone(), note),
                 None => (
@@ -1437,7 +1366,6 @@ impl Operator {
                 ))
                 .child(
                     v_flex().flex_1().min_h_0().gap_1p5().child(tools).child(
-                        // Side by side while the form has room for two lines of lyrics, else the translation under.
                         div()
                             .flex()
                             .when(ed.width.get() - px(24. + 16.) - card_w < scaled_px(400., cx), |d| d.flex_col())
@@ -1467,7 +1395,6 @@ impl Operator {
                     .into_any_element()
             };
             let input = |state: &Entity<InputState>| Input::new(state).into_any_element();
-            // Groups: how it plays, the music, where it comes from, licensing, notes.
             v_flex()
                 .id("song-details")
                 .flex_1()
@@ -1577,8 +1504,6 @@ impl Operator {
     }
 }
 
-/// A library tab's empty state: its first action primary, any others outline, all small; the text
-/// wraps to the same measure in every tab.
 pub(super) fn library_empty(
     icon: IconName,
     title: impl Into<SharedString>,
@@ -1614,8 +1539,8 @@ pub(super) fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful
         .map(|d| if selected { d.bg(theme.list_active) } else { d.hover(|d| d.bg(theme.list_hover)) })
 }
 
-/// A song's slides with its translation's lines under theirs, split at its own lines per slide,
-/// else at `max_lines` (0 = no limit). Clear `translation` (as `Item::present` does) to leave it off.
+/// Every song slide is built here, so the output, previews, stage and NEXT agree. `max_lines` 0 = no limit; clear
+/// `translation` (as `Item::present` does) to leave it off.
 pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
     let max_lines = song.max_lines.map_or(max_lines, |n| n as usize);
     song::translated_slides(&song.lyrics, &song.translation, &song.arrangement, max_lines)
@@ -1634,7 +1559,6 @@ pub(super) fn slide_with(slides: &[SlideItem], line: &str) -> Option<usize> {
     slides.iter().position(|s| crate::output::plain_text(&s.text).lines().any(|l| l.trim() == line))
 }
 
-/// `song` (as its service item presents it) built for the output.
 pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
     let slides = song_slides(song, prefs.max_lines);
     Built {
@@ -1645,7 +1569,6 @@ pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
     }
 }
 
-/// "Public domain" as a copyright field says it in the app's languages.
 const PUBLIC_DOMAIN: [&str; 5] = ["public domain", "dominio público", "domínio público", "퍼블릭 도메인", "domain publik"];
 
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
@@ -1656,7 +1579,6 @@ pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
     }
     let unsigned = copyright.trim_start_matches(['©', ' ']);
     let said = unsigned.to_lowercase();
-    // Where the field says "public domain", if it does: first, or beside an owner of the music alone.
     let copyright = match PUBLIC_DOMAIN.iter().find_map(|words| said.find(words)) {
         Some(0) => unsigned.to_string(),
         None if !copyright.is_empty() && !copyright.contains('©') => format!("© {copyright}"),
@@ -1676,12 +1598,10 @@ pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
         .join(" · ")
 }
 
-/// Tags compare without case.
 fn same_tag(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-/// "No limit", "1 line", "4 lines".
 pub(crate) fn lines_label(n: u32) -> String {
     match n {
         0 => t!("No limit").into(),
@@ -1690,14 +1610,11 @@ pub(crate) fn lines_label(n: u32) -> String {
     }
 }
 
-/// What a song's theme can be: the default song theme (None), then every theme, each as a menu names it.
 fn song_theme_choices(prefs: &Prefs) -> Vec<(Option<i64>, SharedString)> {
     let default = t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name);
     std::iter::once((None, default.into())).chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into()))).collect()
 }
 
-/// The song row menu's submenu that gives every listed song one theme; none for a single song, whose own theme menu
-/// does it.
 fn listed_theme_menu(
     operator: &WeakEntity<Operator>,
     menu: PopupMenu,
@@ -1751,12 +1668,10 @@ mod tests {
         assert_eq!(line("Public Domain", ""), "Joy · Public Domain");
         assert_eq!(line(" © Public domain ", ""), "Joy · Public domain");
         assert_eq!(line("Dominio público", ""), "Joy · Dominio público");
-        // One sign is enough, and an owner of the music alone keeps theirs.
         assert_eq!(line("© 2004 Someone", ""), "Joy · © 2004 Someone");
         for own in ["Words: public domain. Music © 2004 Someone", "© 2004 Someone (words: public domain)", "Words: Public Domain"] {
             assert_eq!(line(own, ""), format!("Joy · {own}"));
         }
-        // Another licence than CCLI's names itself.
         assert_eq!(line("2004 Someone", "OneLicense A-701234"), "Joy · © 2004 Someone · OneLicense A-701234");
     }
 
@@ -1766,7 +1681,6 @@ mod tests {
         let song = |id| Song { id: db.save_song(&Song { title: format!("Song {id}"), ..Song::default() }).unwrap(), ..Song::default() };
         let (a, b) = (song(1), song(2));
         let mut shown = ShownToday::default();
-        // The first slide plans the write; a second song waits for the same one; nothing is written yet.
         assert!(shown.note(20_000, &a));
         assert!(!shown.note(20_000, &a));
         assert!(!shown.note(20_000, &b));
@@ -1777,7 +1691,6 @@ mod tests {
         // The next day starts over (the library keys its own day, so the write adds nothing).
         assert!(shown.note(20_001, &a));
         assert!(shown.record(&db).is_empty());
-        // A failed write is forgotten, so the song's next slide that day tries again.
         let c = song(3);
         assert!(shown.note(20_001, &c));
         db.conn().pragma_update(None, "query_only", true)?;
@@ -1794,7 +1707,6 @@ mod tests {
         let count = |max_lines: Option<u32>, setting| song_slides(&Song { max_lines, ..song.clone() }, setting).len();
         assert_eq!((count(None, 4), count(None, 1)), (1, 4));
         assert_eq!((count(Some(2), 4), count(Some(2), 0)), (2, 2));
-        // 0 = no limit, whatever the setting.
         assert_eq!(count(Some(0), 1), 1);
     }
 
@@ -1813,10 +1725,8 @@ mod tests {
         };
         assert_eq!(slides(None, None, 4), ["a\nb", "c\nd"]);
         assert_eq!(slides(Some("Short"), None, 4), ["c\nd"]);
-        // The item's lines per slide beat the song's own and the setting.
         assert_eq!(slides(Some("Short"), Some(1), 4), ["c", "d"]);
         assert_eq!(slides(None, Some(0), 1), ["a\nb", "c\nd"]);
-        // A name the song no longer has: its default order.
         assert_eq!(slides(Some("Gone"), None, 4), ["a\nb", "c\nd"]);
     }
 
@@ -1840,7 +1750,6 @@ mod tests {
         let song = Song { lyrics: "[V1]\na\nb\nc".into(), translation: "[V1]\nA\nB\nC".into(), ..Song::default() };
         let m = crate::output::SECONDARY;
         let texts = |song: &Song, max| song_slides(song, max).into_iter().map(|s| s.text.to_string()).collect::<Vec<_>>();
-        // Loaded from Songs: with the translation; two lines per slide are two pairs.
         assert_eq!(texts(&song, 2), [format!("a\n{m}A\nb\n{m}B"), format!("c\n{m}C")]);
         let hidden =
             Item::Song { song_id: 1, title: String::new(), arrangement: None, theme_id: None, max_lines: None, hide_translation: true };

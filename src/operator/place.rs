@@ -1,5 +1,3 @@
-//! Where the operator is: loading an item, the way back to the one on air, and where each item and the service
-//! stopped.
 use super::*;
 use crate::db::ServiceItem;
 
@@ -11,20 +9,16 @@ const SAVE_AFTER: Duration = Duration::from_secs(1);
 /// The offer to resume, so *Resume* from the palette takes it down too.
 struct ResumeOffer;
 
-/// What `Places.recent` keeps at most.
 const MAX_RECENT: usize = 12;
 
-/// What fills the slide pane: one of a song, a chapter, or a service or media item.
 #[derive(Default)]
 pub(super) struct Loaded {
     pub song: Option<Song>,
-    /// `Operator.song_item`.
     pub song_item: Option<Item>,
     pub chapter: Option<scripture::Chapter>,
     pub custom: Option<Item>,
 }
 
-/// The places the operator can come back to, all in memory. Its default is a fresh start.
 #[derive(Default)]
 pub(super) struct Places {
     /// What is on air while another item, not shown yet, is loaded. None once a slide of the loaded one shows.
@@ -37,7 +31,6 @@ pub(super) struct Places {
     /// The service item's slide that went up last while an output was open, for the next launch; forgotten when the
     /// outputs are hidden.
     stopped: Option<Stopped>,
-    /// `stopped` waits to be written (`save_place`).
     saving: bool,
     /// Where the app stopped before this launch, until *Resume* goes there.
     pub offer: Option<Stopped>,
@@ -45,27 +38,23 @@ pub(super) struct Places {
     recent: Vec<Recent>,
 }
 
-/// Something that was on screen, to go back to (`Operator::go_back_to`).
 #[derive(Clone)]
 pub(super) struct Recent {
     /// As a service item. One of a service is kept up with it (`item_changed`), but for a passage, which may have grown
     /// on screen.
     item: Item,
-    /// The service item it was.
     entry: Option<i64>,
     /// The slide it was left at; not kept up while it is on screen.
     slide: usize,
 }
 
 impl Recent {
-    /// The same service item, or the same thing from the library.
     fn same(&self, other: &Recent) -> bool {
         self.entry == other.entry && (self.entry.is_some() || self.item == other.item)
     }
 }
 
 impl Places {
-    /// `recent` is the newest, listed once.
     fn put_first(&mut self, recent: Recent) {
         self.recent.retain(|r| !r.same(&recent));
         self.recent.insert(0, recent);
@@ -106,7 +95,6 @@ impl Places {
         }
     }
 
-    /// Songs were merged into others (`MergedSongs`).
     pub fn songs_merged(&mut self, merged: &HashMap<i64, i64>) {
         // Read again when Previous goes back to it.
         if let Some(song) = self.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
@@ -157,7 +145,7 @@ pub(super) struct Stopped {
     slide: usize,
 }
 
-/// The item on air behind the loaded one. Which service item it is, is `Operator.live_item`.
+/// Which service item it is, is `Operator.live_item`.
 pub(super) struct OnAir {
     pub item: Loaded,
     /// `Operator.item_title` while it was loaded.
@@ -170,17 +158,14 @@ pub(super) struct OnAir {
     loaded_at: Option<(i64, Instant, f64)>,
 }
 
-/// The item whose slide went up last, as `Operator::item_on_screen` finds it.
 pub(super) struct OnScreen<'a> {
     pub title: &'a SharedString,
     pub song: Option<&'a Song>,
     pub custom: Option<&'a Item>,
     pub slides: &'a [SlideItem],
-    /// The slide on screen.
     pub ix: usize,
 }
 
-/// An item's slides and what they share, built without loading it.
 pub(super) struct Built {
     pub slides: Vec<SlideItem>,
     /// As `Operator`'s fields of these names.
@@ -190,7 +175,6 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// Slide `ix` as the output shows it.
     pub fn live(&self, ix: usize) -> Option<Live> {
         let slide = self.slides.get(ix)?;
         Some(Live {
@@ -350,7 +334,6 @@ impl Operator {
         }
     }
 
-    /// Writes the place `note_shown` left to write; also at quit.
     pub(super) fn save_place(&mut self) {
         if std::mem::take(&mut self.places.saving) {
             self.write_place();
@@ -476,9 +459,6 @@ impl Operator {
         }
     }
 
-    // ---- recent ------------------------------------------------------------------------
-
-    /// What is loaded, as a service item: one from the service with its choices.
     pub(super) fn loaded_as_item(&self) -> Option<Item> {
         match (&self.song, &self.chapter, &self.custom) {
             (Some(song), ..) => Some(self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone()))),
@@ -542,12 +522,10 @@ impl Operator {
         entry.available.then_some(entry)
     }
 
-    /// What the palette lists as *Recent*.
     pub(super) fn recent_entries(&self) -> Vec<(Recent, service::Entry)> {
         self.recent().iter().filter_map(|r| Some((r.clone(), self.recent_entry(r)?))).collect()
     }
 
-    /// The passages among `recent`, with their translations' names, for the Bible tab's menu.
     pub(super) fn recent_passages(&self) -> Vec<(Recent, String)> {
         let named = |r: &Recent| match &r.item {
             Item::Passage { label, bible_id, .. } => Some((r.clone(), format!("{label} · {}", self.bible_name(*bible_id)))),
@@ -637,13 +615,11 @@ fn unchanged_ends(old: &[SlideItem], new: &[SlideItem]) -> (usize, usize) {
     (start, end)
 }
 
-/// Where slide `ix` of `old` went among `new` slides, if it is in one of the unchanged ends.
 fn unchanged(old: usize, new: usize, (start, end): (usize, usize), ix: usize) -> Option<usize> {
     let from_end = old - ix;
     if ix < start { Some(ix) } else { (from_end <= end).then(|| new - from_end) }
 }
 
-/// The slides of each section in a row ([section_starts]).
 fn section_runs(slides: &[SlideItem]) -> Vec<Range<usize>> {
     section_starts(slides).chunk_by(|a, b| a == b).map(|run| run[0]..run[0] + run.len()).collect()
 }

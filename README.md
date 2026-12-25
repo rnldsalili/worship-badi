@@ -1444,10 +1444,10 @@ cargo run --release
 - **macOS:** the Sermon Listener needs the built app (below), since macOS gives microphone and speech
   permission only to an app bundle.
 - **Windows** needs the Visual Studio 2022 Build Tools with *Desktop development with C++*
-  ([details](docs/agents/development.md#building-on-windows)).
+  ([details](docs/development.md#building-on-windows)).
 - **Linux** needs a C compiler, `pkg-config` and a few development packages; to run, a Vulkan driver,
   GStreamer for video and audio, and Poppler's tools for PDF slides
-  ([package names](docs/agents/development.md#building-on-linux)).
+  ([package names](docs/development.md#building-on-linux)).
 - Set `WORSHIP_BADI_DB=/path/to.db` to use another library file.
 
 ### Build a release

@@ -2,7 +2,7 @@ _version: 2
 
 # The operator window's planning side: services, songs, arrangements, Check service, the palette,
 # packages, the Bible tab, URL commands and Print (src/operator/).
-# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+# Machine-written translations: native speakers should review them (docs/translating.md).
 
 # Service list, item editor and planned times (service.rs)
 

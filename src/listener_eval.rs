@@ -1,6 +1,12 @@
 //! Evaluation of verses found by their words alone (`listener::Transcript::quotes`) over whole Bibles and sermons,
-//! which are not in the repository. Ignored by a plain `cargo test`; how to get the files, run it and read it:
-//! docs/features/listener.md, *Evaluating quotations*.
+//! which are never committed. Ignored by a plain `cargo test`; run it with
+//! `WORSHIP_BADI_QUOTES=<folder> QUOTES_SET=final cargo test --release --bin worship-badi -- --ignored --nocapture eval_quotations`.
+//! The folder: `bibles/` with eBible.org's `eng-kjv2006_usfx.zip` and `engwebp_usfx.zip` as they come, and `tune/` and
+//! `final/` with plain-text Project Gutenberg sermons, one `.txt` each (`QUOTES_SET` defaults to `tune`).
+//! `QUOTES_MISHEARD=12` gets every 12th word wrong; `SURE` (default 10) is the exact words in a row that keep an entry
+//! off the `CHECK` list. A `CHECK` entry is right when the preacher quotes that verse there, or one with the same words;
+//! a chance likeness or another verse of the same story is wrong. `MISSED` lists quotations not found. The bar: at most
+//! 2 wrong entries an hour of speech and 80% of the quotations of 8 words or more found.
 use crate::bible::{ParsedBible, read_bible};
 use crate::db::Db;
 use crate::listener::{BookNames, Place, Queue, Transcript, tail};
@@ -11,7 +17,6 @@ use std::time::{Duration, Instant};
 /// Words a preacher says in an hour.
 const HOUR: f64 = 8000.;
 
-/// A printed sermon as words said: no licence text, footnote marks, citations in brackets or italics marks.
 fn spoken(path: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     let text = text.split_once("*** START OF").map_or(&text[..], |(_, t)| t.split_once('\n').map_or("", |(_, t)| t));
@@ -29,7 +34,6 @@ fn spoken(path: &Path) -> Vec<String> {
     out.split_whitespace().map(str::to_string).collect()
 }
 
-/// `said` with every nth word misheard: in turn another word, no word and one word too many.
 fn misheard(said: &[String], every: usize) -> Vec<String> {
     let mut words = said.to_vec();
     for (n, at) in (every..words.len()).step_by(every).enumerate() {
@@ -83,14 +87,13 @@ impl Words {
     }
 }
 
-/// An entry the listener queued (or a verse it added to one), at word `at` of the sermon.
 struct Found {
     at: usize,
     place: Place,
 }
 
-/// Feeds `said` as the recognizer does: requests of about a minute, each growing by a few words at a time, the whole
-/// text so far every time. Returns the verses queued, and every quotation heard: (word, the verses that have it).
+/// As the recognizer does: requests of about a minute, each growing by a few words at a time, the whole text so far
+/// every time. Returns the verses queued, and every quotation heard: (word, the verses that have it).
 fn listen(said: &[String], db: &Db, names: &BookNames, slowest: &mut Vec<Duration>) -> (Vec<Found>, Vec<(usize, Vec<Place>)>) {
     let (mut transcript, mut queue) = (Transcript::default(), Queue::default());
     let (mut previous, mut found, mut heard) = (String::new(), vec![], vec![]);

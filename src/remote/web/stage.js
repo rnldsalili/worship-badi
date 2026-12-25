@@ -1,6 +1,4 @@
-/* The wireless stage display. The computer sends what the stage shows as `stage` events (JSON) when it changes,
-   and a `ping` every 10 s; this page draws it like the wired stage display and ticks its timers itself. Plain ES5,
-   so an old TV's browser runs it: no modules, no build step, nothing loaded from anywhere else. */
+/* Plain ES5, so an old TV's browser runs it. Every key passed to t must be listed in `http::PAGE_WORDS`. */
 (function () {
   'use strict';
 
@@ -13,7 +11,6 @@
   var full = document.getElementById('full');
   var $ = function (id) { return document.getElementById(id); };
 
-  /* The page's own words, from the app in its language: "Item %{time}" with `time` filled in. */
   function t(key, values) {
     var text = words[key] || key;
     for (var name in values) {
@@ -39,8 +36,6 @@
     return;
   }
 
-  /* ---- time ---------------------------------------------------------------------------------- */
-
   /* The computer's clock (ms) as this device's monotonic clock plus an offset, so a TV set to the wrong time still
      counts right. The largest offset seen is the one that came quickest; a jump means the app restarted. */
   var offset = null;
@@ -56,7 +51,6 @@
   }
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
-  /* "4:05", or "1:02:05" past an hour. */
   function clockText(secs) {
     secs = Math.max(0, secs);
     var h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, s = secs % 60;
@@ -70,8 +64,6 @@
   function watchMs(watch) {
     return watch.from !== undefined ? opNow() - watch.from : watch.ms;
   }
-
-  /* ---- state --------------------------------------------------------------------------------- */
 
   /* `layout`: how the page is laid out, Whole song with chords as without; `charts`: the layout picked has chords. */
   var stage = null, reloading = false, layout = null, charts = false;
@@ -108,7 +100,6 @@
     if (layout === 'song' && !(song && next.at && next.at[0] === song.token)) layout = 'lyrics';
     if ((next.v !== config.v || next.lang !== config.lang) && !reloading) {
       reloading = true;
-      // The app was updated or its language changed: load the page it serves now (at most every 5 s).
       setTimeout(function () { location.reload(); }, Math.max(0, 5000 - (Date.now() - loadedAt)));
     }
     if (layout !== was) {
@@ -132,7 +123,6 @@
     var large = layout === 'large' || layout === 'timer' || layout === 'song';
     show($('then'), large && !!next.next_item);
     setText($('then'), t('Then: %{item}', { item: next.next_item }));
-    // The band's steps, then this device's own.
     var steps = next.transpose ? [t('Transpose %{steps}', { steps: signed(next.transpose) })] : [];
     if (own.chords) steps.push(t('My chords %{steps}', { steps: chordSteps() }));
     show($('transpose'), charts && steps.length > 0);
@@ -163,14 +153,13 @@
     }
   }
 
-  /* The time of day, its own `clock` event: the operator's computer writes it, once a minute. */
   function drawClock(text) {
     setText($('clock'), text);
     setText($('big-clock'), text);
     if (layout === 'timer') fitWidths();
   }
 
-  /* The band's note, its own `note` event (empty without one), so no phone remote gets it. */
+  /* Its own event, so no phone remote gets it. */
   function drawNote(text) {
     setText($('note'), text);
     show($('note'), !!text);
@@ -178,7 +167,6 @@
     if (stage) drawSlides();
   }
 
-  /* Live captions, their own `captions` event (null when off): a word redraws only them. */
   function drawCaptions(captions) {
     var box = $('captions');
     show(box, !!captions);
@@ -191,11 +179,8 @@
     var text = $('captions-text');
     text.style.backgroundColor = 'rgba(0,0,0,' + captions.opacity + ')';
     setText(text, captions.text);
-    // The newest words at the bottom; older lines go off the top.
     inner.scrollTop = inner.scrollHeight;
   }
-
-  /* ---- slides ---------------------------------------------------------------------------------- */
 
   /* A slide's lines in the language shown, the second alone set as the first is. A slide without it shows what it has.
      As `StageLanguage::of`. */
@@ -212,7 +197,6 @@
     return JSON.stringify([words, slide.count !== null, slide.prose]);
   }
 
-  /* Whole song: every slide, the one on screen bright. A player may scroll ahead; the next slide brings it back. */
   function drawSong() {
     if (stage.at[0] !== song.token) return;
     var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language, charts, own.chords]);
@@ -224,7 +208,6 @@
       box.style.scrollBehavior = 'auto';
       song.slides.forEach(function (slide, ix) {
         var verse = document.createElement('div');
-        // A section in several slides is named once.
         if (slide[0] && (!ix || song.slides[ix - 1][0] !== slide[0])) addLine(verse, 'label', slide[0]);
         if (charts && slide[2]) verse.appendChild(chart(slide[2], slide[3]));
         else spoken(slide[1]).forEach(function (line) { addLine(verse, line[1] ? 'second' : '', line[0]); });
@@ -237,7 +220,6 @@
     if (drawn.at === at) return;
     drawn.at = at;
     for (var i = 0; i < box.children.length; i++) box.children[i].className = i === stage.at[1] ? 'verse on' : 'verse';
-    // A quarter down, or higher for all of a tall one to show.
     var on = box.children[stage.at[1]];
     box.scrollTop = on.offsetTop - Math.max(0, Math.min(box.clientHeight * 0.25, box.clientHeight - on.offsetHeight));
     void box.scrollTop;
@@ -320,7 +302,6 @@
     });
   }
 
-  /* Lines with chords: words that never break apart, each part a chord over its syllable. */
   function chart(lines, flats) {
     var el = document.createElement('div');
     el.className = 'chart';
@@ -386,17 +367,13 @@
     el.style.fontSize = lo + 'px';
   }
 
-  /* ---- ticking ------------------------------------------------------------------------------- */
-
   var ticker = null;
 
-  /* Pace colours: amber in the last stretch, red past it. */
   function pace(el, closing, over) {
     var name = over ? 'over' : closing ? 'closing' : '';
     if ((el.getAttribute('data-pace') || '') !== name) el.setAttribute('data-pace', name);
   }
 
-  /* One of the Timer layout's big readouts; gives the element showing its value. */
   function readout(id, label, value) {
     var el = $(id);
     show(el, value !== null);
@@ -506,8 +483,6 @@
     });
   }
 
-  /* ---- the stream ------------------------------------------------------------------------------ */
-
   var source = null, lastHeard = Date.now(), asleep = false, sleeping = null;
 
   function connect() {
@@ -558,7 +533,6 @@
     lost(false);
   }
 
-  /* No stream: the words still up may be stale, so they are dimmed under "Reconnecting…" (`body.lost`). */
   function lost(on) {
     show(status, on);
     document.body.classList[on ? 'add' : 'remove']('lost');
@@ -591,8 +565,6 @@
     }
   });
 
-  /* ---- the window ------------------------------------------------------------------------------ */
-
   /* 1rem is 10% of the visible height: a phone's address bar is not counted, as 100vh would count it. */
   function resize() {
     var size = innerHeight / 10 + 'px';
@@ -606,7 +578,6 @@
     resizing = setTimeout(resize, 100);
   });
 
-  /* Full screen, where the browser has it: a button that fades with the pointer still. */
   var canFull = document.fullscreenEnabled || document.webkitFullscreenEnabled;
   var buttons = $('buttons'), mine = $('mine'), panel = $('panel');
   var idle = null;
@@ -624,7 +595,6 @@
     }, 3000);
   }
 
-  /* The buttons stay clear of the message banner: above it where the banner is at the bottom (the Timer layout). */
   function placeFull() {
     var banner = $('banner'), bottom = '';
     if (!banner.hasAttribute('hidden')) {
@@ -645,8 +615,6 @@
     document.addEventListener(name, function () { wake(); resize(); });
   });
 
-  /* ---- this device's own choices ------------------------------------------------------------------ */
-
   var choices = [];
 
   function chooserOpen() { return !panel.hasAttribute('hidden'); }
@@ -658,7 +626,6 @@
     wake();
   }
 
-  /* A choice was made: kept, marked in the panel and drawn, on this device alone. */
   function chosen() {
     try { localStorage.setItem(OWN_KEY, JSON.stringify(own)); } catch (e) { /* no storage: until the page is closed */ }
     if (stage) draw(stage);
@@ -722,7 +689,6 @@
     value.setAttribute('role', 'status');
     el.appendChild(value);
     choice(el, '+', step('chords', 11, 1)).setAttribute('aria-label', t('Up a semitone'));
-    // Only Whole song has a size to choose: the others fill the screen.
     el = group(t('Text size'));
     el.id = 'size';
     choice(el, 'A−', step('size', SIZES, -1)).setAttribute('aria-label', t('Smaller text'));
@@ -733,8 +699,7 @@
     mine.addEventListener('click', function () { choose(true); });
   }
 
-  /* A TV remote's arrows move between the buttons: left and right along them, up and down to the nearest in another
-     row. OK presses the one with the focus. */
+  /* A TV remote's arrows: left and right along a row, up and down to the nearest in another. */
   function arrow(key) {
     var all = (chooserOpen() ? choices : [mine, full]).filter(function (button) { return button.offsetWidth > 0; });
     var at = all.indexOf(document.activeElement), next = null;
@@ -760,7 +725,6 @@
     var key = event.keyCode;
     if (key >= 37 && key <= 40) {
       event.preventDefault();
-      // Up and down read ahead in Whole song.
       if (layout === 'song' && !chooserOpen() && (key === 38 || key === 40)) $('song').scrollTop += (key - 39) * innerHeight * 0.3;
       else arrow(key);
     } else if ((key === 27 || key === 461 || key === 10009) && chooserOpen()) {

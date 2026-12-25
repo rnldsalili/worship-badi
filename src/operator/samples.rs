@@ -1,25 +1,21 @@
-//! The samples' buttons: the welcome's *Try a sample service*, and *Add* and *Remove* in Settings → Library. What goes
-//! in and what may come out again is in [crate::samples].
 use super::*;
 use crate::samples;
 
 // Actions, so Settings' buttons reach the operator from their window.
 actions!(operator, [AddSamples, RemoveSamples]);
 
-/// The samples are being added.
 #[derive(Default)]
 struct Adding(bool);
 
 impl Global for Adding {}
 
-/// Whether the samples are being added, for their buttons.
 pub fn adding_samples(cx: &App) -> bool {
     cx.try_global::<Adding>().is_some_and(|adding| adding.0)
 }
 
 impl Operator {
-    /// Adds the samples in the background and opens their service, with nothing loaded: the output doesn't change. While
-    /// a slide is up or something is being typed, the open service and the keyboard stay where they are.
+    /// Nothing is loaded: the output doesn't change. While a slide is up or something is being typed, the open service and
+    /// the keyboard stay where they are.
     pub(super) fn add_samples(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::replace(&mut cx.default_global::<Adding>().0, true) {
             return;
@@ -109,7 +105,6 @@ impl Operator {
         self.tell(Ok(done.into()), window, cx);
     }
 
-    /// Says how it went in the window it was asked from: Settings while that is in front, else this one.
     fn tell(&self, done: anyhow::Result<SharedString>, window: &mut Window, cx: &mut App) {
         let note = match done {
             Ok(done) => Notification::success(done),

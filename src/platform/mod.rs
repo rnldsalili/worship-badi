@@ -1,7 +1,5 @@
-//! The only place shared code reaches the operating system (docs/agents/platform.md). Each OS file
-//! defines the same names; this picks one and re-exports it. The boundary carries plain data:
-//! Unix seconds, locale tags as strings, paths, GPUI windows. Feature consts say what works here,
-//! so shared code asks `platform::VIDEO` instead of using `cfg`.
+//! The only place shared code reaches the operating system: it reads feature consts (`platform::VIDEO`) instead of
+//! using `cfg`. Only plain data crosses (Unix seconds, locale tags as strings, paths, GPUI windows), never an OS type.
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -17,18 +15,17 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
-// Compiled in tests on every OS too, so the fallback a new OS starts from keeps building.
+// Compiled in tests on every OS too, so the fallback a new OS starts from keeps building. Nothing calls
+// it there, so a function missing from it fails only the build on another OS (a BSD).
 #[cfg(any(test, not(any(target_os = "macos", target_os = "windows", target_os = "linux"))))]
 #[cfg_attr(any(target_os = "macos", target_os = "windows", target_os = "linux"), allow(dead_code))]
 mod other;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub use other::*;
 
-// Naming and framing for `claim_instance`: Windows' named pipe and Linux's Unix socket.
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod instance;
 
-/// How much of a date `date` writes, as the OS's styles name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateStyle {
     /// "13 Dec 2026"
@@ -39,41 +36,31 @@ pub enum DateStyle {
     Full,
 }
 
-/// Whether videos and audio play here: `VIDEO`, where the backend is part of the system. Linux's own
-/// checks at run time that GStreamer is installed.
 #[cfg(not(target_os = "linux"))]
 pub fn video_plays() -> bool {
     VIDEO
 }
 
-/// Whether the media bin's PDFs work: `PDF_SLIDES`, where the backend is part of the system. Linux's own
-/// checks at run time that Poppler's tools are installed.
 #[cfg(not(target_os = "linux"))]
 pub fn pdf_slides() -> bool {
     PDF_SLIDES
 }
 
-/// Why the media bin refuses videos and audio, naming what to install; None where nothing can be named
-/// (the media bin then says they can't play on this system yet). Linux's own names GStreamer.
 #[cfg(not(target_os = "linux"))]
 pub fn video_missing() -> Option<String> {
     None
 }
 
-/// Why the media bin refuses PDFs, naming what to install; None where nothing can be named. Linux's
-/// own names Poppler's tools.
 #[cfg(not(target_os = "linux"))]
 pub fn pdf_missing() -> Option<String> {
     None
 }
 
-/// Waits for any OS cleanup needed after GPUI closes its windows and before the display connection drops.
-/// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread so it doesn't call `eglTerminate` after the
-/// Wayland display disconnects.
+/// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread before the Wayland display drops.
 #[cfg(not(target_os = "linux"))]
 pub fn finish_quit() {}
 
-/// Now, in seconds since 1970 (UTC).
+/// Unix seconds.
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())
 }
@@ -82,15 +69,11 @@ pub fn now() -> f64 {
 mod tests {
     use std::path::Path;
 
-    /// OS code stays behind this module: a hit outside the allowlist means a call went around the seam.
     #[test]
     fn os_code_stays_behind_the_seam() {
         const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
-        // Files that are OS code by design: this module and the backends picked at their `mod`.
         const FILES: [&str; 5] =
             ["src/video.rs", "src/video_windows.rs", "src/video_linux.rs", "src/video_none.rs", "src/operator/print/pdf.rs"];
-        // The `mod` lines that pick those backends, the tests of the Windows video arithmetic and the
-        // portable PDF writer built in macOS tests, and the release build's Windows subsystem (no console window).
         const LINES: [(&str, &str); 7] = [
             ("src/main.rs", r#"#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]"#),
             ("src/main.rs", r#"#[cfg_attr(target_os = "windows", path = "video_windows.rs")]"#),
@@ -127,6 +110,11 @@ mod tests {
                 }
             }
         }
-        assert!(found.is_empty(), "OS code outside src/platform/ (docs/agents/platform.md):\n{}", found.join("\n"));
+        assert!(
+            found.is_empty(),
+            "OS code outside src/platform/: move it behind a `platform::` function or feature const (shared code never \
+             uses cfg(target_os), objc2 or windows::), or add a backend file to the allowlist:\n{}",
+            found.join("\n")
+        );
     }
 }

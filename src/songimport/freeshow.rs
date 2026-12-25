@@ -5,7 +5,6 @@ use crate::songfile::{Refused, tidy};
 use anyhow::{Result, bail};
 use serde_json::Value;
 
-/// The show object of a FreeShow file (or of the object alone); None if it isn't one.
 pub fn show(bytes: &[u8]) -> Option<Value> {
     if !bytes.starts_with(b"[") && !bytes.starts_with(b"{") {
         return None;
@@ -34,7 +33,7 @@ pub fn song(show: &Value) -> Result<Song> {
             .filter_map(|s| s["id"].as_str())
             .filter(|id| slides.get(id).is_some())
             .collect(),
-        // shortcut: with no layout the groups come in id order, not the show's; find FreeShow's order if such files turn up.
+        // With no layout the groups come in id order, not the show's.
         None => {
             let groups = slides.as_object().into_iter().flatten().filter(|(_, s)| !s["group"].is_null());
             groups.map(|(id, _)| id.as_str()).collect()
@@ -103,7 +102,6 @@ pub fn song(show: &Value) -> Result<Song> {
     })
 }
 
-/// A string or number field as text.
 fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.trim().to_string(),
@@ -141,7 +139,6 @@ mod tests {
         assert_eq!((s.copyright.as_str(), s.ccli.as_str()), ("Public Domain", "22025"));
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\n\n[Chorus]\nMy chains\n\n[Verse 2]\nTwas grace");
         assert_eq!(s.arrangement, "Verse1 Chorus Verse2 Chorus");
-        // A layout in lyrics order needs no arrangement; recognised by content whatever the name.
         let s = parse("grace.json", SHOW.replace("\"activeLayout\": \"L2\"", "\"activeLayout\": \"L1\"").as_bytes()).unwrap();
         assert_eq!(s.arrangement, "");
         assert!(s.lyrics.ends_with("[Verse 2]\nTwas grace\n\n[Tag]\nTag line"), "{}", s.lyrics);

@@ -1,6 +1,3 @@
-//! The media bin's files: what kind each is, its length or pages, how it is drawn on the output
-//! (`Live.media`), and PDF pages and image thumbnails rendered to PNG once and cached. Storage is in `db.rs`; the
-//! operator's Media tab, audio player and slide shows in `operator/media.rs`.
 use anyhow::{Context as _, Result, bail};
 use image::ImageDecoder as _;
 use gpui_kit::prelude::*;
@@ -26,7 +23,6 @@ impl MediaKind {
 
     fn extensions(self) -> &'static [&'static str] {
         match self {
-            // HEIC only where the system reads it (`platform::read_picture`).
             MediaKind::Image if crate::platform::HEIC => &["jpg", "jpeg", "png", "heic", "gif"],
             MediaKind::Image => &["jpg", "jpeg", "png", "gif"],
             MediaKind::Video => &["mp4", "mov", "m4v"],
@@ -35,13 +31,12 @@ impl MediaKind {
         }
     }
 
-    /// The kind of file `path` is, by its extension; None for one the bin doesn't take.
     pub fn of(path: &Path) -> Option<MediaKind> {
         let ext = path.extension()?.to_str()?;
         MediaKind::ALL.into_iter().find(|k| k.extensions().iter().any(|x| x.eq_ignore_ascii_case(ext)))
     }
 
-    /// How the `media.kind` column spells it.
+    /// Stored in the `media.kind` column.
     pub fn as_str(self) -> &'static str {
         match self {
             MediaKind::Image => "image",
@@ -55,7 +50,6 @@ impl MediaKind {
         MediaKind::ALL.into_iter().find(|k| k.as_str() == s)
     }
 
-    /// Whether this system can show or play the kind (`platform`'s features).
     pub fn available(self) -> bool {
         match self {
             MediaKind::Image => true,
@@ -64,8 +58,6 @@ impl MediaKind {
         }
     }
 
-    /// Why this system can't show or play the kind, naming what to install, where it can say
-    /// (`platform::video_missing`, `pdf_missing`); None when it can, or can't name it.
     pub fn missing(self) -> Option<String> {
         match self {
             MediaKind::Image => None,
@@ -75,8 +67,7 @@ impl MediaKind {
     }
 }
 
-/// A video's or audio file's length in ms (0 when the system can't tell), and a PDF's pages.
-/// Blocks while it reads the file: run it off the main thread.
+/// Length in ms (0 when the system can't tell) and a PDF's pages. Blocks: run it off the main thread.
 pub fn probe(path: &Path, kind: MediaKind) -> Result<(u64, u32)> {
     match kind {
         MediaKind::Image => Ok((0, 0)),
@@ -91,7 +82,6 @@ pub fn probe(path: &Path, kind: MediaKind) -> Result<(u64, u32)> {
     }
 }
 
-/// "1:05", or "1:02:05" past an hour.
 pub fn clock(secs: f64) -> String {
     let s = secs.max(0.).round() as u64;
     match s / 3600 {
@@ -100,7 +90,6 @@ pub fn clock(secs: f64) -> String {
     }
 }
 
-/// The whole seconds of a time typed the way `clock` writes one: "0:12", "1:05", "1:02:05"; "90" too.
 pub fn parse_clock(text: &str) -> Option<u64> {
     let parts: Vec<&str> = text.trim().split(':').collect();
     if parts.len() > 3 {
@@ -113,27 +102,21 @@ pub fn parse_clock(text: &str) -> Option<u64> {
     })
 }
 
-// ---- on screen -----------------------------------------------------------------------------
-
-/// What `Live.media` shows in place of the background and text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
-    /// The file's name in the media bin, for the stage display and the slide list.
     pub name: SharedString,
     pub source: Source,
-    /// Cropped to fill the screen rather than letterboxed.
     pub fill: bool,
-    /// A video plays again at its end, else holds its last frame.
     pub repeat: bool,
-    /// A video's showing (`video::media_video`): 0 in thumbnails and NEXT (a muted, looping shared
-    /// player), a new one each time it goes live (`new_take`), so it starts from the beginning.
+    /// A video's showing (`video::media_video`): 0 is the muted, looping shared player (lists, an item not
+    /// loaded); a loaded slide gets its own (`new_take`) each showing, so it starts from the beginning.
     pub take: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     Image(PathBuf),
-    /// A PDF and its page, from 1.
+    /// Page from 1.
     Page(PathBuf, u32),
     Video(PathBuf),
     /// Never on screen: the operator plays it (`Live.media` never holds one).
@@ -141,7 +124,6 @@ pub enum Source {
 }
 
 impl Shown {
-    /// The video player that may make a sound: one that went live.
     pub fn sound(&self) -> Option<(&Path, u64)> {
         match &self.source {
             Source::Video(path) if self.take != 0 => Some((path, self.take)),
@@ -153,9 +135,6 @@ impl Shown {
         matches!(self.source, Source::Video(_))
     }
 
-    /// The video it plays, as `video::media_video` takes it: path, take, and whether it plays again at
-    /// its end. Take 0 (lists, an item not loaded) is the shared looping player that backgrounds use too; a
-    /// loaded item's video has its own take, opened paused when cued and started on going live.
     pub fn video(&self) -> Option<(&Path, u64, bool)> {
         match &self.source {
             Source::Video(path) => Some((path, self.take, self.repeat || self.take == 0)),
@@ -170,14 +149,9 @@ pub fn new_take() -> u64 {
     TAKES.fetch_add(1, Ordering::Relaxed)
 }
 
-/// An `img` of `path` filling its box, the picture placed in it by `fit` alone. Draw every picture
-/// that fills a box through this.
-///
-/// Trap: GPUI gives an `img` with no aspect ratio its picture's, and taffy (0.16, `compute_leaf_layout`)
-/// lays a leaf out at least width ÷ ratio tall even when its height is set, under a block parent
-/// (GPUI's default display). A picture narrower than its box (4:3 or portrait on 16:9) so got a taller
-/// box, 1920×1440 on 1920×1080, and `fit` centred it in that: drawn from the top, cut off at the bottom.
-/// A ratio at least as wide as the box changes nothing else; this one is wider than any screen.
+/// An `img` filling its box, the picture placed by `fit` alone. Trap: GPUI gives an `img` with no aspect ratio its
+/// picture's, and taffy 0.16 lays a leaf out at least width ÷ ratio tall even with its height set, so a picture
+/// narrower than its box (4:3 on 16:9) got a taller box and was drawn from the top, cut off at the bottom.
 pub fn picture(path: impl Into<ImageSource>, fit: ObjectFit) -> Img {
     img(path).size_full().aspect_ratio(PICTURE_BOX_RATIO).object_fit(fit)
 }
@@ -185,11 +159,7 @@ pub fn picture(path: impl Into<ImageSource>, fit: ObjectFit) -> Img {
 /// See `picture`: wider than any box a picture fills, so taffy never makes the box taller.
 const PICTURE_BOX_RATIO: f32 = 1000.;
 
-/// `shown` over black, letterboxed or cropped. A slide `size` wide enough for the output gets the
-/// full PDF page, a thumbnail the small one. Black while a PDF renders. Pictures are decoded at the
-/// size drawn (`picture_file`).
 pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
-    // ObjectFit isn't Copy.
     let fit = || if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
     let picture = |path: PathBuf| picture_file(path, fit());
     let content = match &shown.source {
@@ -214,8 +184,6 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
     div().size_full().relative().overflow_hidden().bg(black()).children(content)
 }
 
-// ---- pictures at the size drawn -------------------------------------------------------------
-
 /// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
 /// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
 /// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
@@ -224,19 +192,15 @@ const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
 const PICTURE_STEP: u32 = 256;
 
-/// Every picture file drawn, by path: decoded copies at the sizes drawn, bounded by `PICTURE_BUDGET`.
 #[derive(Default)]
 struct Pictures {
     files: HashMap<PathBuf, Picture>,
-    /// The copies' bytes, all files together.
     bytes: usize,
     /// Counts draws, to find the copy drawn longest ago.
     clock: u64,
-    /// What each output shows (`on_air`).
     on_air: HashMap<EntityId, Arc<Shown>>,
-    /// Each output's size in device pixels, as last drawn (`output_drawn`).
+    /// Device pixels, as last drawn.
     outputs: HashMap<EntityId, (f32, f32)>,
-    /// The picture file Go shows next (`warm`).
     cued: Option<PathBuf>,
 }
 
@@ -244,26 +208,21 @@ impl Global for Pictures {}
 
 #[derive(Default)]
 struct Picture {
-    /// Its own size, upright, once read.
+    /// Upright, once read.
     size: Option<(u32, u32)>,
-    /// Decoded copies (BGRA, as GPUI draws them) and when each was last drawn (`Pictures.clock`).
+    /// BGRA, as GPUI draws them, and when each was last drawn (`Pictures.clock`).
     copies: Vec<(Arc<RenderImage>, u64)>,
     /// The longest side asked of the decode in progress (`ask`).
     loading: Option<u32>,
-    /// The views waiting for a copy, redrawn when one lands.
     views: Vec<EntityId>,
-    /// It can't be decoded (logged once).
     failed: bool,
 }
 
-/// One copy's longest side (px).
 fn longest(image: &RenderImage) -> u32 {
     let size = image.size(0);
     size.width.0.max(size.height.0) as u32
 }
 
-/// The longest side (px) a copy of a `size` picture needs to look as sharp as the file itself drawn
-/// into a box of `bounds` device pixels: letterboxed in it, or `cover`ing it. Never past its own size.
 fn needed(size: (u32, u32), bounds: (f32, f32), cover: bool) -> u32 {
     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let (x, y) = (bounds.0 / w, bounds.1 / h);
@@ -271,16 +230,12 @@ fn needed(size: (u32, u32), bounds: (f32, f32), cover: bool) -> u32 {
     ((w.max(h) * scale).ceil() as u32).max(1)
 }
 
-/// The longest side to decode a copy at, for `need`: up to the next `PICTURE_STEP`, never past `own`.
 fn stepped(need: u32, own: u32) -> u32 {
     need.div_ceil(PICTURE_STEP).saturating_mul(PICTURE_STEP).min(own)
 }
 
-/// The picture file at `path` filling its box by `fit` (Contain or Cover). Decoded off the main thread
-/// at the size the box needs on this display, not the file's own (a 12-megapixel photo on a 1080p
-/// output holds about 5 MB, not 49), and kept in a bounded cache: a bigger box (an output moved to a
-/// larger display) decodes a bigger copy, drawing the smaller one until it lands. Nothing is drawn
-/// until the first copy lands. A GIF goes through GPUI's `img`, which plays it.
+/// Decoded at the size its box needs, in a bounded cache, never through `img`, which keeps every file decoded whole for
+/// the session (a 12-megapixel photo is 49 MB). A GIF goes through `img`, which plays it.
 pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
     if is_gif(&path) {
         return picture(path, fit).into_any_element();
@@ -306,10 +261,7 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
     .into_any_element()
 }
 
-/// The copy of the picture at `path` to draw into `px` device pixels: the smallest that is sharp
-/// enough, else the biggest there is while a sharp one is decoded. None until one lands; then the
-/// `window`'s view drawing now redraws (none: decoded ahead, nobody redraws). `queued`: the decode
-/// waits for one of the `DECODING` turns.
+/// `window` None: decoded ahead, and nobody redraws when it lands.
 fn picture_at(
     path: &Path,
     px: (f32, f32),
@@ -345,8 +297,6 @@ fn picture_at(
 }
 
 impl Picture {
-    /// The copy to draw for `need` (its longest side, None while the picture's size is unknown), marked
-    /// drawn at `now`, and whether it is sharp: the smallest at least `need`, else the biggest.
     fn copy_for(&mut self, need: Option<u32>, now: u64) -> Option<(Arc<RenderImage>, bool)> {
         let sides = || self.copies.iter().map(|(image, _)| longest(image)).enumerate();
         let sharp = need.and_then(|need| sides().filter(|&(_, side)| side >= need).min_by_key(|&(_, side)| side));
@@ -356,14 +306,12 @@ impl Picture {
         Some((image.clone(), sharp.is_some()))
     }
 
-    /// Whether a copy sharp enough for a `px` box is here, or none ever will be (it can't be decoded).
     fn ready(&self, px: (f32, f32), cover: bool) -> bool {
         let sharp = |size| self.copies.iter().any(|(image, _)| longest(image) >= needed(size, px, cover));
         self.failed || self.size.is_some_and(sharp)
     }
 
-    /// Whether to decode a copy `target` long: not while that size or a bigger one is being decoded.
-    /// True marks it as being decoded.
+    /// Not while that size or a bigger one is decoding. True marks it as decoding.
     fn ask(&mut self, target: u32) -> bool {
         let ask = self.loading.is_none_or(|loading| loading < target);
         if ask {
@@ -372,7 +320,6 @@ impl Picture {
         ask
     }
 
-    /// The decode asked for `target` landed: none is in progress, unless a bigger one was asked for since.
     fn landed(&mut self, target: u32) {
         if self.loading == Some(target) {
             self.loading = None;
@@ -385,9 +332,6 @@ impl Picture {
 /// so a picture going live is never stuck behind the grid's.
 static DECODING: smol::lock::Semaphore = smol::lock::Semaphore::new(2);
 
-/// Decodes the picture at `path` off the main thread at the size a `px` box needs (`target` long, as
-/// `ask` marked it), keeps the copy and redraws the views that waited for it. `queued`: after a
-/// `DECODING` turn.
 fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queued: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let turn = if queued { Some(DECODING.acquire().await) } else { None };
@@ -429,20 +373,18 @@ pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
     };
 }
 
-/// Output `view` drew at `px` device pixels: `warm` decodes for the largest.
 pub fn output_drawn(view: EntityId, px: (f32, f32), cx: &mut App) {
     cx.default_global::<Pictures>().outputs.insert(view, px);
 }
 
-/// Output `view` closed.
 pub fn output_closed(view: EntityId, cx: &mut App) {
     let pictures = cx.default_global::<Pictures>();
     pictures.on_air.remove(&view);
     pictures.outputs.remove(&view);
 }
 
-/// `shown` is what Go shows next (None: nothing): its picture is decoded now at the largest output's
-/// size, not waiting for a turn, and kept while it is cued, so Go draws it sharp in the first frame.
+/// Decoded now at the largest output's size, not waiting for a turn, and kept while cued, so Go draws it sharp in its
+/// first frame.
 pub fn warm(shown: Option<&Shown>, cx: &mut App) {
     let path = shown.and_then(|shown| picture_path(shown, cx));
     let pictures = cx.default_global::<Pictures>();
@@ -455,16 +397,13 @@ pub fn warm(shown: Option<&Shown>, cx: &mut App) {
     }
 }
 
-/// Whether `shown` can be drawn sharp at `px` device pixels now. Only a picture (or a PDF page on
-/// disk) can wait for a copy; one that can't be decoded is ready, as it never will be.
+/// One that can't be decoded is ready: it never will be.
 pub fn ready(shown: &Shown, px: (f32, f32), cx: &App) -> bool {
     let Some(path) = picture_path(shown, cx) else { return true };
     let picture = cx.try_global::<Pictures>().and_then(|pictures| pictures.files.get(&path));
     picture.is_some_and(|picture| picture.ready(px, shown.fill))
 }
 
-/// The file `shown` draws through the picture cache: a picture (not a GIF, which `img` plays) or a
-/// PDF page already on disk.
 fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
     match &shown.source {
         Source::Image(path) if !is_gif(path) => Some(path.clone()),
@@ -480,9 +419,7 @@ fn is_gif(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
 }
 
-/// Drops the copies drawn longest ago, from the cache and every window's atlas, until the rest fit
-/// `PICTURE_BUDGET`, sparing what the outputs show and what is cued. The copy just decoded is the
-/// newest, so it stays.
+/// Spares what the outputs show and what is cued. The copy just decoded is the newest, so it stays.
 fn evict_pictures(cx: &mut App) {
     let pictures = cx.global::<Pictures>();
     let on_air = pictures.on_air.values().filter_map(|shown| picture_path(shown, cx));
@@ -493,8 +430,6 @@ fn evict_pictures(cx: &mut App) {
 }
 
 impl Pictures {
-    /// Drops the copies drawn longest ago until the rest fit `budget`, never one of a file in `kept`,
-    /// and returns them.
     fn evict(&mut self, budget: usize, kept: &HashSet<PathBuf>) -> Vec<Arc<RenderImage>> {
         let mut dropped = vec![];
         while self.bytes > budget {
@@ -511,8 +446,7 @@ impl Pictures {
     }
 }
 
-/// The picture at `path`, upright, scaled down to the size a `px` box needs (`needed`, `stepped`), as
-/// BGRA, and its own size. Blocks while it decodes: run it off the main thread.
+/// Blocks: run it off the main thread.
 fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::RgbaImage, (u32, u32))> {
     let picture = open_upright(path)?;
     let size = (picture.width(), picture.height());
@@ -527,8 +461,7 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
     Ok((pixels, size))
 }
 
-/// The picture at `path` decoded, turned as its EXIF orientation says (as GPUI turns an `img`). A kind
-/// the `image` crate doesn't know (HEIC) the system reads, where it can (`platform::read_picture`).
+/// Turned as its EXIF orientation says, as GPUI turns an `img`.
 fn open_upright(path: &Path) -> Result<image::DynamicImage> {
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format().is_none() {
@@ -541,35 +474,25 @@ fn open_upright(path: &Path) -> Result<image::DynamicImage> {
     Ok(picture)
 }
 
-// ---- PDF pages ------------------------------------------------------------------------------
-
-/// Pages render to fit these sizes (px): one for the output and previews, one for thumbnails.
-// shortcut: pages are rendered to fit 1920×1080; render bigger if a 4K projector shows them soft.
 const FULL: (f32, f32) = (1920., 1080.);
 const THUMB: (f32, f32) = (480., 270.);
 
-/// PDFs whose pages are rendered or rendering, by path.
 #[derive(Default)]
 struct Pages(HashMap<PathBuf, Pdf>);
 
 impl Global for Pages {}
 
-/// A PDF's pages, shown as each lands: they render in order, so pages 1 to `done` are on disk.
+/// Pages render in order, so pages 1 to `done` are on disk.
 #[derive(Default)]
 struct Pdf {
-    /// The cache folder, once known.
     dir: Option<PathBuf>,
     done: u32,
-    /// Every page is on disk, or the PDF can't be read (logged): no more come.
+    /// Every page is on disk, or the PDF can't be read.
     finished: bool,
-    /// The views that asked for a page not there yet, redrawn as pages land.
     views: Vec<EntityId>,
 }
 
-/// The PNG of page `page` (from 1) of the PDF at `pdf`, the small one for a thumbnail. None until
-/// that page is rendered (off the main thread, once: they are cached on disk; each page shows as it
-/// lands, so the first in about one page's time), then the views that asked redraw; None for good
-/// when the PDF can't be read (logged).
+/// `page` from 1. None until rendered, then the views that asked redraw; None for good when the PDF can't be read.
 pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let pages = cx.default_global::<Pages>();
     if let Some(p) = pages.0.get_mut(pdf) {
@@ -616,8 +539,7 @@ pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: &Window, cx: &mut 
     None
 }
 
-/// Notes the view drawing now among `views` waiting for something made off the main thread, to
-/// redraw it (and no other) when that lands.
+/// Only the views that asked redraw when it lands, never every window.
 fn wait(views: &mut Vec<EntityId>, window: &Window) {
     let view = window.current_view();
     if !views.contains(&view) {
@@ -630,8 +552,7 @@ fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
 }
 
 /// `<cache>/worship-badi/<folder>/<stem>-<hash>` for what is made from `file`, keyed by its path,
-/// size and modification time, so a changed file is made again.
-// shortcut: what is made stays cached after the file is deleted; prune the folders by age if they grow.
+/// size and modification time, so a changed file is made again. Nothing removes it when the file is deleted.
 fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let meta = std::fs::metadata(file).with_context(|| format!("can't read {}", file.display()))?;
@@ -642,8 +563,6 @@ fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
 }
 
-/// Renders the PDF's pages the first time, else finds them in the cache, telling `landed` the cache
-/// folder and how many pages are there as they land.
 fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
@@ -656,9 +575,6 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     Ok(())
 }
 
-/// Renders every page of `pdf` into `dir`, once each: `<n>.png` fitting FULL, on white, and
-/// `<n>-thumb.png` fitting THUMB made from it. Tells `landed` each page number as both are written,
-/// in order. Returns the number of pages.
 fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
     crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
         std::fs::create_dir_all(dir)?;
@@ -670,15 +586,10 @@ fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u
     })
 }
 
-// ---- image thumbnails -----------------------------------------------------------------------
-
 /// The media list's thumbnails fit this (px): twice its 64×36 frame, so sharp on a Retina screen.
-// shortcut: 2x; make them bigger if a 3x Windows display shows them soft.
 const IMAGE_THUMB: (u32, u32) = (128, 72);
 
-/// What is made from a file, an image's thumbnail or a video's still, by its path: Some once made (or the file
-/// itself when it can't be), None while waiting; the files waiting, made one at a time, each with what makes it;
-/// and the views that asked meanwhile.
+/// `made`: Some once made (the file itself when it can't be), None while waiting.
 #[derive(Default)]
 struct Thumbs {
     made: HashMap<PathBuf, Option<PathBuf>>,
@@ -686,23 +597,17 @@ struct Thumbs {
     views: Vec<EntityId>,
 }
 
-/// Makes a file's thumbnail or still and says where it is (blocking: off the main thread).
+/// Blocks: run it off the main thread.
 type Make = fn(&Path) -> Result<PathBuf>;
 
 impl Global for Thumbs {}
 
-/// A small PNG of the image at `path` for the media list, so it never decodes every photo at full
-/// size. None until it is made (off the main thread, once: it is cached on disk), then the views that
-/// asked redraw, not every window. When it can't be made (logged once), the picture itself, as before
-/// thumbnails.
 pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf> {
     made(path, cached_thumb, window, cx)
 }
 
-/// The still a video's thumbnail or NEXT shows in its place: the video at `path`'s first frame (`video::poster`),
-/// made once off the main thread and kept on disk, like an image's thumbnail, and drawn through the bounded picture
-/// cache, so no player is opened for it. Nothing (the black under it, as a video before its first frame) until it
-/// is made; where none can be made, the video plays, as before stills.
+/// A video's first frame in its place, so no player opens for a thumbnail or NEXT. Where none can be made, the video
+/// plays.
 pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
     match made(path, cached_poster, window, cx) {
         Some(still) if still != path => picture_file(still, fit),
@@ -711,14 +616,11 @@ pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) ->
     }
 }
 
-/// The media bin no longer holds the file at `path`: what was made from it is forgotten, so a new file
-/// imported under its name gets its own thumbnail or still.
+/// Forgets what was made from `path`, so a new file imported under its name gets its own.
 pub fn forget(path: &Path, cx: &mut App) {
     cx.default_global::<Thumbs>().made.remove(path);
 }
 
-/// What `make` makes from the file at `path` (`Thumbs`), asked for by the view drawing now, which redraws
-/// when it lands.
 fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let thumbs = cx.default_global::<Thumbs>();
     match thumbs.made.get(path) {
@@ -758,8 +660,6 @@ fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBu
     None
 }
 
-/// The image's thumbnail, made the first time: a PNG fitting `IMAGE_THUMB`, turned as its EXIF
-/// orientation says (GPUI shows the picture that way too), in the cache folder.
 fn cached_thumb(path: &Path) -> Result<PathBuf> {
     let mut png = cache_path(path, "image-thumbs")?.into_os_string();
     png.push("-thumb.png");
@@ -777,8 +677,6 @@ pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 /// A video's still fits this (px): NEXT is 320 points wide, 640 pixels on a Retina screen.
 const POSTER: (u32, u32) = (960, 540);
 
-/// The video's still, made the first time: its first frame fitting `POSTER`, a PNG in the cache folder, keyed by
-/// the file's size and time too, so a changed file gets a new one.
 fn cached_poster(path: &Path) -> Result<PathBuf> {
     let mut png = cache_path(path, "video-stills")?.into_os_string();
     png.push(".png");
@@ -789,7 +687,6 @@ fn cached_poster(path: &Path) -> Result<PathBuf> {
     Ok(png)
 }
 
-/// Writes `thumb` to `png`, making its folder.
 fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
     if let Some(dir) = png.parent() {
         std::fs::create_dir_all(dir)?;
@@ -809,9 +706,6 @@ mod tests {
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
 
-    /// `picture` keeps the box the slide's own size, so the picture's place comes from `fit` alone:
-    /// letterboxed between bars, or filling and cropped evenly, centred either way. Drawing itself is
-    /// untested; this pins the arithmetic the slide's box is meant to get.
     #[test]
     fn a_picture_is_placed_in_the_slide_by_its_fit() {
         let slide = Bounds { origin: point(px(0.), px(0.)), size: size(px(1920.), px(1080.)) };
@@ -819,26 +713,20 @@ mod tests {
             let b = fit.get_bounds(slide, Size { width: DevicePixels(w), height: DevicePixels(h) });
             [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from)
         };
-        // Narrower than the slide (4:3, portrait): bars at the sides; filled, cut top and bottom.
         assert_eq!(placed(ObjectFit::Contain, 1600, 1200), [240., 0., 1440., 1080.]);
         assert_eq!(placed(ObjectFit::Cover, 1600, 1200), [0., -180., 1920., 1440.]);
         assert_eq!(placed(ObjectFit::Contain, 1080, 1920), [656.25, 0., 607.5, 1080.]);
-        // Wider (8:3): bars top and bottom; filled, cut at the sides. 16:9 exactly: the whole slide.
         assert_eq!(placed(ObjectFit::Contain, 2880, 1080), [0., 180., 1920., 720.]);
         assert_eq!(placed(ObjectFit::Cover, 2880, 1080), [-480., 0., 2880., 1080.]);
         assert_eq!(placed(ObjectFit::Contain, 1920, 1080), [0., 0., 1920., 1080.]);
     }
 
-    /// A picture is decoded no bigger than its box needs on screen, in 256 px steps, and never past its own size.
     #[test]
     fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
-        // A 12-megapixel photo letterboxed on a 1080p output shows 1440 x 1080; filling it, 1920 wide, cropped.
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
         assert_eq!(needed((4032, 3024), (3840., 2160.), false), 2880);
-        // Portrait in a 2x 320-point preview: 360 tall.
         assert_eq!(needed((3024, 4032), (640., 360.), false), 360);
-        // Smaller than the box: as it is.
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
         assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
@@ -860,8 +748,7 @@ mod tests {
         assert_eq!(side(Picture::default().copy_for(Some(10), 1)), None);
     }
 
-    /// Photo A is on air, then other copies push past the budget: A's copy stays, however long ago it
-    /// was drawn (a still output doesn't draw again); the others go oldest first.
+    /// A still output doesn't draw again, so its copy looks unused however long it stays on air.
     #[test]
     fn a_copy_on_air_is_never_dropped() {
         let mut pictures = Pictures::default();
@@ -874,15 +761,12 @@ mod tests {
         let dropped = pictures.evict(budget, &HashSet::from([PathBuf::from("a.jpg")]));
         assert_eq!(dropped.iter().map(|image| longest(image)).collect::<Vec<_>>(), [1024]);
         assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
-        // Only what is on air left, over the budget: kept all the same.
         assert!(pictures.evict(0, &HashSet::from([PathBuf::from("a.jpg")])).len() == 2);
         assert_eq!(pictures.files[Path::new("a.jpg")].copies.len(), 1);
     }
 
-    /// The output holds the old slide until the new picture is ready: a copy sharp for its box, or never.
     #[test]
     fn a_picture_is_ready_once_a_sharp_copy_is_here() {
-        // A 4032 x 3024 photo letterboxed on a 1080p output needs 1440.
         let photo = |copies: Vec<u32>| Picture {
             size: Some((4032, 3024)),
             copies: copies.into_iter().map(|side| (copy(side), 0)).collect(),
@@ -910,18 +794,15 @@ mod tests {
         assert!(picture.ask(2048), "landed: a new ask decodes again");
     }
 
-    /// The decoded copy is upright-sized for its box and in GPUI's BGRA order.
     #[test]
     fn a_picture_decodes_scaled_down_as_bgra() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("worship-badi-picture-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let red = dir.join("red.png");
         image::RgbaImage::from_pixel(1000, 500, image::Rgba([255, 0, 0, 255])).save(&red)?;
-        // A 100 x 100 box needs it 100 wide: decoded at the first step, 256 x 128.
         let (pixels, size) = scaled_picture(&red, (100., 100.), false)?;
         assert_eq!((pixels.dimensions(), size), ((256, 128), (1000, 500)));
         assert_eq!(pixels.get_pixel(10, 10).0, [0, 0, 255, 255]);
-        // A box bigger than the picture: its own size.
         assert_eq!(scaled_picture(&red, (3840., 2160.), true)?.0.dimensions(), (1000, 500));
         std::fs::write(dir.join("not.png"), "not a picture")?;
         assert!(scaled_picture(&dir.join("not.png"), (100., 100.), false).is_err());
@@ -941,12 +822,10 @@ mod tests {
             assert_eq!(MediaKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(MediaKind::parse("hologram"), None);
-        // Offered only where the system can show it.
         assert_eq!(MediaKind::of(Path::new("IMG_0001.HEIC")), crate::platform::HEIC.then_some(MediaKind::Image));
     }
 
-    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture, at the size
-    /// its box needs. `sips` makes one from a PNG, unturned: an EXIF turn is not tested here.
+    /// `sips` makes the HEIC from a PNG, unturned: an EXIF turn is not tested here.
     #[test]
     fn heic_pictures_decode_where_the_system_reads_them() -> anyhow::Result<()> {
         if !crate::platform::HEIC {
@@ -959,14 +838,12 @@ mod tests {
         let heic = dir.join("photo.heic");
         let made = std::process::Command::new("sips").args(["-s", "format", "heic"]).arg(&png).arg("--out").arg(&heic).output()?;
         assert!(made.status.success() && heic.is_file(), "{made:?}");
-        // A 200 x 200 box needs it 200 wide: the first step, 256 x 128, as BGRA: red on the left, blue on the right.
         let (pixels, size) = scaled_picture(&heic, (200., 200.), false)?;
         assert_eq!((pixels.dimensions(), size), ((256, 128), (600, 300)));
         let [b, _, r, a] = pixels.get_pixel(40, 64).0;
         assert!(r > 200 && b < 60 && a == 255, "left {:?}", pixels.get_pixel(40, 64));
         let [b, _, r, _] = pixels.get_pixel(216, 64).0;
         assert!(b > 200 && r < 60, "right {:?}", pixels.get_pixel(216, 64));
-        // The list's thumbnail too.
         make_thumb(&heic, &dir.join("thumb.png"))?;
         assert_eq!(image::open(dir.join("thumb.png"))?.to_rgba8().dimensions(), (128, 64));
         std::fs::remove_dir_all(&dir)?;
@@ -989,8 +866,6 @@ mod tests {
         }
     }
 
-    /// A thumbnail fits 128 x 72, turned as the photo's EXIF orientation says; a file that isn't a
-    /// picture is an error, so the list falls back to the file itself.
     #[test]
     fn image_thumbnails_are_small_and_upright() -> anyhow::Result<()> {
         use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
@@ -1007,7 +882,6 @@ mod tests {
         std::fs::write(dir.join("photo.jpg"), jpeg)?;
         let png = dir.join("photo-thumb.png");
         make_thumb(&dir.join("photo.jpg"), &png)?;
-        // Upright it is 200 x 400 with the black half on top: 36 x 72.
         let thumb = image::open(&png)?.to_rgba8();
         assert_eq!(thumb.dimensions(), (36, 72));
         assert!(thumb.get_pixel(18, 10).0[0] < 40, "top half black");
@@ -1055,7 +929,6 @@ mod tests {
         )
     }
 
-    /// A PDF of `objects`, numbered from 1 (the first is the catalog), `trailer` added to its trailer.
     fn pdf(objects: &[&str], trailer: &str) -> Vec<u8> {
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let mut offsets = vec![];
@@ -1072,9 +945,6 @@ mod tests {
         pdf
     }
 
-    /// Pages render to both sizes, upright, cropped and turned as the PDF says, on white paper, at
-    /// exactly the size asked for whatever the display's scale; a locked PDF is refused; all refused
-    /// where the system can't draw PDFs. Runs on the Windows CI job too.
     #[test]
     fn pdf_pages_render_to_png() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("worship-badi-pdf-test-{}", std::process::id()));
@@ -1088,7 +958,6 @@ mod tests {
             assert!(render_pages(&pdf, &out, none).is_err());
             return Ok(std::fs::remove_dir_all(&dir)?);
         }
-        // Each page lands once, in order, both sizes written by then.
         let mut landed = vec![];
         let count = render_pages(&pdf, &out, &mut |page| {
             assert!(page_file(&out, page, false).is_file() && page_file(&out, page, true).is_file());
@@ -1096,23 +965,18 @@ mod tests {
         })?;
         assert_eq!((count, landed), (4, vec![1, 2, 3, 4]));
         let full = image::open(out.join("1.png"))?.to_rgba8();
-        // 400 x 300 fits 1920 x 1080 at 3.6x: 1440 x 1080.
         assert_eq!(full.dimensions(), (1440, 1080));
         assert_eq!(full.get_pixel(720, 10).0, [0, 0, 0, 255], "top half black");
         assert_eq!(full.get_pixel(720, 1070).0, [255, 255, 255, 255], "bottom half white paper");
         assert_eq!(image::open(out.join("1-thumb.png"))?.to_rgba8().dimensions(), (360, 270));
-        // Turned: 300 x 400 fits 480 x 270 at 0.675x, and the black left half is now on top.
         let turned = image::open(out.join("2-thumb.png"))?.to_rgba8();
         assert!(turned.height() == 270 && (202..=203).contains(&turned.width()), "{:?}", turned.dimensions());
         assert_eq!(turned.get_pixel(100, 10).0, [0, 0, 0, 255], "top half black");
         assert_eq!(turned.get_pixel(100, 260).0, [255, 255, 255, 255], "bottom half white paper");
-        // The crop box: 300 x 300 fits 1080 x 1080, its left third black.
         let cropped = image::open(out.join("3.png"))?.to_rgba8();
         assert_eq!(cropped.dimensions(), (1080, 1080));
         assert_eq!(cropped.get_pixel(300, 540).0, [0, 0, 0, 255], "left third black");
         assert_eq!(cropped.get_pixel(420, 540).0, [255, 255, 255, 255], "the rest white paper");
-        // Cropped to 400 x 200 then turned: 200 x 400 fits at 2.7x, 540 x 1080; the top quarter of
-        // the crop box, black, is now on the right.
         let both = image::open(out.join("4.png"))?.to_rgba8();
         assert_eq!(both.dimensions(), (540, 1080));
         assert_eq!(both.get_pixel(500, 540).0, [0, 0, 0, 255], "right quarter black");

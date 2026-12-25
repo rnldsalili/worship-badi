@@ -1,7 +1,4 @@
-/* The Songs tab: the library's songs as the operator's song search finds them (an empty field lists the first
-   ones), each with its author and the line it was found by, else its first; *Closest matches* when none matches. Tap a song for Load (cued), Show (its first slide on screen at once)
-   and Add (to the end of the service); after Load or Show the Live tab opens, to jump to the chorus. Songs are never
-   edited here. Asks `find_songs` as the field changes (docs/features/remote-tabs.md); the field's look is bible.css's. */
+/* The field's look is bible.css's. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
@@ -47,8 +44,7 @@
     nodes.list.setAttribute('role', 'list');
   }
 
-  /* Asks for the field's songs WAIT ms after the last change (at once with `now`); an answer to an older question is
-     dropped. */
+  /* An answer to an older question is dropped. */
   function find(now) {
     if (timer) clearTimeout(timer);
     var n = ++asked, typed = nodes.field.value.trim();
@@ -100,7 +96,6 @@
       open = null;
       draw();
       if (to === 'add') return R.toast(t('Added to the end of "%{service}"', { service: answer.data.service }));
-      // Its slides, to jump to the chorus.
       document.getElementById('tab-live').click();
     });
   }

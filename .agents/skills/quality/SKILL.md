@@ -2,7 +2,7 @@
 name: quality
 description: >
   Run Worship Badi's quality gates, benchmarks and end-to-end tests in the real app, and compare the numbers
-  with this machine's earlier runs. Use when asked to check quality, run the gates (tests, clippy, docs check),
+  with this machine's earlier runs. Use when asked to check quality, run the gates (tests, clippy, no network),
   benchmark or measure performance, run the end-to-end (e2e) tests, start or drive the app to try a change in
   it, compare with earlier runs, find out whether a change slowed something down or find a regression, and
   before handing off any change.
@@ -10,7 +10,7 @@ description: >
 
 # Quality
 
-`qa.py` runs the gates, the benchmarks and the end-to-end scenarios, keeps the full logs in `target/qa/` and prints a few lines that end in one verdict line. The gates it runs are the ones [AGENTS.md](../../../AGENTS.md#verification) requires; test layers and the video test's needs: [development](../../../docs/agents/development.md#tests). Run it from anywhere inside the checkout (`python -I` on Windows, which has no `python3`):
+`qa.py` runs the gates, the benchmarks and the end-to-end scenarios, keeps the full logs in `target/qa/` and prints a few lines that end in one verdict line. The gates it runs are the ones [AGENTS.md](../../../AGENTS.md#verify) requires. Run it from anywhere inside the checkout (`python -I` on Windows, which has no `python3`):
 
 ```bash
 python3 -I .agents/skills/quality/qa.py check
@@ -20,7 +20,7 @@ python3 -I .agents/skills/quality/qa.py check
 
 | Command | Does |
 |---|---|
-| `check [--only test,clippy,docs,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; the docs check; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
+| `check [--only test,clippy,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
 | `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup (empty and 3,000 songs), idle CPU and wake-ups, key-to-output latency, renders per view, frame pacing, CPU with a video background and binary size; each number's meaning: [METRICS.md](METRICS.md) (about 2.5 min after a release build; three of its launches take the keyboard on macOS/Windows, and every launch does on Linux/Hyprland) |
 | `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 20 s; windows open behind yours on macOS and on top without taking focus on Windows; on Linux/Hyprland a new window takes the keyboard) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
@@ -42,7 +42,7 @@ The last line is the answer: `QA check: PASS (regressions 0, improved 2) in 40s`
 
 ## On a gate failure
 
-Act on the printed lines (failing test with its assertion, `lint file:line`, docs error). For more, read the log path it names (`target/qa/check-<step>.log`). Fix, then rerun only that step, e.g. `check --only clippy`, and finish with a full `check`.
+Act on the printed lines (failing test with its assertion, `lint file:line`). For more, read the log path it names (`target/qa/check-<step>.log`). Fix, then rerun only that step, e.g. `check --only clippy`, and finish with a full `check`.
 
 ## On a regression
 
@@ -60,7 +60,7 @@ Counts (`unsafe`, unwrap, expect, `shortcut:`, duplicate crates, untested files)
 
 ## A new machine or OS
 
-- Needs cargo (rustup installs the pinned toolchain), Python 3.9 or later, `ffmpeg` for the video test, on Windows the Visual Studio Build Tools ([building on Windows](../../../docs/agents/development.md#building-on-windows)), and on Linux the build libraries and GStreamer ([building on Linux](../../../docs/agents/development.md#building-on-linux)).
+- Needs cargo (rustup installs the pinned toolchain), Python 3.9 or later, `ffmpeg` for the video test, on Windows the Visual Studio Build Tools, and on Linux the build libraries and GStreamer ([package names](../../../docs/development.md)).
 - The first run says `baseline: none yet`; run `check --record` (and `bench --record`) on a clean tree and commit the file.
 - The machine id is `<os>-<arch>-<6 hex>`, the hex a hash of the host name. Numbers from different machines are never compared. A record holds no host name, user name or path.
 - `network` names targets cargo can't resolve offline; `cargo fetch` fetches them.

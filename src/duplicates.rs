@@ -1,13 +1,8 @@
-//! Songs that are probably the same song imported twice, from two apps under slightly different
-//! titles: the same title or alternate title once case, punctuation, accents, a leading article
-//! and a bracketed "(Live)" are ignored, or the same opening words and largely the same lyrics
-//! (chords and `[Section]` markers ignored). Settings → Library → Find duplicates lists them;
-//! `Db::merge_songs` merges them. `Here` finds the song an import brings with other words.
 use crate::db::Song;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
-/// Songs likely to be one song: ids ascending, the best pair's confidence (0–100) and why.
+/// Ids ascending; confidence 0–100, the best pair's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub ids: Vec<i64>,
@@ -19,12 +14,10 @@ pub struct Group {
 const LYRICS_ALIKE: f32 = 0.6;
 /// Words of lyrics that make up the opening key; shorter lyrics don't match on lyrics alone.
 const OPENING_WORDS: usize = 8;
-// shortcut: a bucket this big (a title like "Untitled" on hundreds of songs) is skipped, so
-// pairs stay bounded; upgrade to a finer key if a real library has a legitimate one this size.
+/// A bucket this big (a title like "Untitled" on hundreds of songs) is skipped, so pairs stay bounded.
 const MAX_BUCKET: usize = 100;
 
-/// The groups among `songs`, most confident first. Buckets songs by normalized title, alternate
-/// titles and opening words, and compares lyrics only within a bucket: no all-pairs comparison.
+/// Lyrics are compared only within a bucket: no all-pairs comparison.
 pub fn find(songs: &[Song]) -> Vec<Group> {
     let mut titles: HashMap<String, Vec<(usize, bool)>> = HashMap::new();
     let mut openings: HashMap<String, Vec<usize>> = HashMap::new();
@@ -120,8 +113,7 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
     groups
 }
 
-/// The songs of the library with the titles an import brings, to find the one it has with other words: the same title
-/// (`whole_title`), lyrics at least `LYRICS_ALIKE` and no other CCLI number. Compared only within a title, as `find`.
+/// The same title (`whole_title`), lyrics at least `LYRICS_ALIKE` and no other CCLI number; compared only within a title.
 pub struct Here(HashMap<String, Vec<HereSong>>);
 
 struct HereSong {
@@ -195,8 +187,6 @@ fn jaccard<T: Eq + std::hash::Hash>(a: &HashSet<T>, b: &HashSet<T>) -> f32 {
     if all == 0 { 0. } else { shared as f32 / all as f32 }
 }
 
-/// A title as compared: bracketed parts gone (unless that leaves nothing), accents folded, lower
-/// case, punctuation dropped, one leading article dropped. "The Blessing (Live)" -> "blessing".
 pub fn normalize_title(title: &str) -> String {
     let mut bare = String::new();
     let mut depth = 0usize;
@@ -224,13 +214,10 @@ fn without_article(mut words: Vec<String>) -> String {
     words.join(" ")
 }
 
-/// The lyrics' words as compared: no chords, chord-only lines or `[Section]` markers, accents
-/// folded, lower case, punctuation dropped.
 fn lyric_words(lyrics: &str) -> Vec<String> {
     lyric_lines(lyrics).flat_map(|l| fold_words(&l)).collect()
 }
 
-/// The first `OPENING_WORDS` of `lyric_words` joined, read no further; None for shorter lyrics.
 fn opening(lyrics: &str) -> Option<String> {
     let words: Vec<String> = lyric_lines(lyrics).flat_map(|l| fold_words(&l)).take(OPENING_WORDS).collect();
     (words.len() == OPENING_WORDS).then(|| words.join(" "))
@@ -243,7 +230,6 @@ pub(crate) fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow
     lyrics.lines().filter(|l| !is_section(l) && !is_chord_line(l)).map(strip).filter(|l| !is_section(l))
 }
 
-/// Lower-case words of letters and digits, accents folded; an apostrophe joins (`don't` -> `dont`).
 pub(crate) fn fold_words(s: &str) -> Vec<String> {
     let mut out = vec![];
     let mut word = String::new();
@@ -260,9 +246,8 @@ pub(crate) fn fold_words(s: &str) -> Vec<String> {
     out
 }
 
-/// A lower-case Latin letter without its accent.
-// shortcut: Latin-1 and common Latin Extended-A letters only (no Unicode decomposition crate in the
-// tree); upgrade if songs in Vietnamese or another script with stacked marks need matching.
+/// A lower-case Latin letter without its accent: Latin-1 and common Latin Extended-A letters only, as there is no
+/// Unicode decomposition crate in the tree.
 pub(crate) fn fold(c: char) -> char {
     if c.is_ascii() {
         return c;
@@ -285,18 +270,15 @@ pub(crate) fn fold(c: char) -> char {
     FOLDS.iter().find(|(from, _)| from.contains(c)).map_or(c, |(_, to)| *to)
 }
 
-/// The `duplicates_dismissed` setting: id sets the operator said are not duplicates.
 pub fn parse_dismissed(value: Option<&str>) -> Vec<Vec<i64>> {
     value.and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default()
 }
 
-/// Whether the operator already said `group`'s songs are not duplicates: every song in it was in
-/// one dismissed set. A song joining the group later offers it again.
+/// Every song in it was in one dismissed set: a song joining the group later offers it again.
 pub fn is_dismissed(group: &Group, dismissed: &[Vec<i64>]) -> bool {
     dismissed.iter().any(|set| group.ids.iter().all(|id| set.contains(id)))
 }
 
-/// `dismissed` with `group` added, as the setting's JSON.
 pub fn dismiss(dismissed: &[Vec<i64>], group: &Group) -> String {
     let mut all = dismissed.to_vec();
     all.push(group.ids.clone());
@@ -319,7 +301,6 @@ mod tests {
         assert_eq!(normalize_title("A Mighty Fortress [Hymn]"), "mighty fortress");
         assert_eq!(normalize_title("10,000 Reasons (Bless the Lord)"), "10 000 reasons");
         assert_eq!(normalize_title("Don't Give Up"), "dont give up");
-        // Only an article word is dropped, and never the whole title.
         assert_eq!(normalize_title("Anthem"), "anthem");
         assert_eq!(normalize_title("The"), "the");
         assert_eq!(normalize_title("(Live)"), "live");
@@ -355,7 +336,6 @@ mod tests {
         assert_eq!(groups[0].confidence, 100);
         assert!(groups[0].reason.starts_with("Same title"), "{}", groups[0].reason);
         assert!(groups[2].reason.starts_with("Same alternate title"), "{}", groups[2].reason);
-        // Same title but different lyrics ranks below same title and same lyrics.
         assert!(groups[1].confidence < groups[0].confidence);
     }
 
@@ -391,7 +371,7 @@ mod tests {
         let (new, other) = db.sort_songs(&fixed)?;
         let took = started.elapsed();
         println!("5,000 songs here with other words: found in {took:?}");
-        // Too many of one title to compare: added, as before.
+        // Too many of one title to compare: added as songs of their own.
         assert_eq!((new.len(), other.len()), (500, 4500));
         assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
         let started = std::time::Instant::now();

@@ -1,5 +1,3 @@
-//! Plain text out of RTF, the way EasyWorship and ProPresenter store slide text.
-
 /// Windows-1252 for bytes 0x80–0x9F; the other bytes are Latin-1.
 const CP1252: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“',
@@ -77,7 +75,7 @@ pub fn text(rtf: &str) -> String {
                             fallback = group.uc;
                             // Negative numbers are UTF-16 units above 32767.
                             let unit = param.unwrap_or(0).rem_euclid(0x10000) as u32;
-                            // shortcut: a surrogate pair (an emoji) comes out as two U+FFFD; join the pair if songs need them.
+                            // A surrogate pair (an emoji) comes out as two U+FFFD.
                             char::from_u32(unit).unwrap_or('\u{fffd}')
                         }
                         "sdparawysiwghidden" => {
@@ -101,7 +99,7 @@ pub fn text(rtf: &str) -> String {
                                 fallback -= 1;
                                 continue;
                             }
-                            // shortcut: every \'hh is read as Windows-1252 whatever \ansicpg says; honour the code page if non-Western songs come out wrong.
+                            // Every \'hh is read as Windows-1252, whatever \ansicpg says.
                             match byte {
                                 0x80..=0x9F => CP1252[usize::from(byte - 0x80)],
                                 b => char::from(b),

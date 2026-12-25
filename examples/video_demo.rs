@@ -49,7 +49,6 @@ impl Render for Demo {
     }
 }
 
-// The players are AVFoundation, Media Foundation and GStreamer: elsewhere there is nothing to show.
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn main() {}
 

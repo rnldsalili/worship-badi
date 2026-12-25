@@ -1,5 +1,3 @@
-//! Settings → Library → Song usage → Export…: the CCLI report. One row per song with its totals between two
-//! days, or every use as recorded.
 use super::{library, report, scaled_px};
 use crate::db::{Db, UsageSpan};
 use anyhow::Context as _;
@@ -28,7 +26,6 @@ impl UsageDialog {
     }
 }
 
-/// "2026-01-01" and "2026-12-31" for 2026.
 fn whole_year(year: i32) -> (String, String) {
     (format!("{year}-01-01"), format!("{year}-12-31"))
 }
@@ -62,7 +59,6 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
             let dialog = dialog.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| ask_where(Some(dialog.read(cx).span.clone()), window, cx)
         };
-        // Enter exports too; the dialog closes once a file is chosen.
         let enter = export();
         let on_enter = move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
             enter(e, window, cx);
@@ -121,7 +117,6 @@ impl Render for UsageDialog {
     }
 }
 
-/// Asks where to save the report of `span`, or every use, then writes it there.
 fn ask_where(span: Option<UsageSpan>, window: &mut Window, cx: &mut App) {
     let name = match &span {
         Some(span) => format!("Song usage {} to {}.csv", span.from, span.to),
@@ -140,7 +135,6 @@ fn ask_where(span: Option<UsageSpan>, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// Writes the report of `span`, or every use, to `path`.
 pub fn export(span: Option<UsageSpan>, path: PathBuf, window: &mut Window, cx: &mut App) {
     let file = library(cx).0.file();
     window

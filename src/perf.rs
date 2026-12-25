@@ -31,10 +31,8 @@ struct Record<'a> {
     n: usize,
 }
 
-/// Times `run` on a fresh `setup()` each time and prints its `PERF` line; setup and dropping
-/// `run`'s result are not timed, and a result is dropped before the next run starts (an open library, a
-/// folder its drop removes: a run must not share the machine with the one before). Returns the last result,
-/// for the caller to check.
+/// Setup and dropping `run`'s result are not timed. A result is dropped before the next run starts (an open library,
+/// a folder its drop removes): a run must not share the machine with the one before.
 fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: impl FnMut(S) -> R) -> R {
     let scale = match unit {
         "us" => 1e6,
@@ -87,7 +85,6 @@ fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: 
     last.expect("at least one run")
 }
 
-/// A size, not a time: one `PERF` line in bytes.
 fn size(name: &str, bytes: u64) {
     let bytes = bytes as f64;
     let record = Record { name, unit: "bytes", median: bytes, min: bytes, p95: bytes, n: 1 };
@@ -102,7 +99,6 @@ fn library_bytes(db: &Db, dir: &Path) -> u64 {
     std::fs::metadata(&copy).unwrap().len()
 }
 
-/// `measure` without a setup.
 fn bench<R>(name: &str, unit: &str, mut run: impl FnMut() -> R) -> R {
     measure(name, unit, || (), |()| run())
 }
@@ -122,7 +118,6 @@ fn calibration_work(buffer: &mut Vec<u64>) -> u64 {
     buffer[CALIBRATION_SIZE / 2]
 }
 
-/// The calibration workload's best time of five runs.
 fn calibration_time() -> Duration {
     let mut buffer = Vec::with_capacity(CALIBRATION_SIZE);
     let mut once = || {
@@ -141,7 +136,6 @@ fn calibrate(test: &str) {
     assert!(buffer.windows(2).all(|w| w[0] <= w[1]) && median > 0);
 }
 
-/// A folder in the temp directory, deleted with everything in it when dropped (also when a check fails).
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -159,9 +153,7 @@ impl Drop for TempDir {
     }
 }
 
-// ---- data ----------------------------------------------------------------------------------
-
-/// A fixed-seed generator (the LCG of duplicates.rs's test): the same data on every run and machine.
+/// Fixed seed: the same data on every run and machine.
 struct Rng(u64);
 
 impl Rng {
@@ -174,7 +166,6 @@ impl Rng {
         self.below(100) < percent
     }
 
-    /// Mostly one of `common`, its first words far more often than its last; else a rare made-up word.
     fn word(&mut self, common: &[&'static str]) -> &'static str {
         if self.chance(80) {
             let u = self.below(1000);
@@ -230,7 +221,6 @@ const BIBLE_WORDS: [&str; 80] = [
     "heaven", "father", "spirit", "word", "light", "water", "city",
 ];
 
-/// Song titles a library has several copies of, the way two imports leave them: duplicates to find.
 const REPEATED_TITLES: [&str; 12] = [
     "River of Light", "Great Is Your Mercy", "Holy Fire", "Crown Him Again", "Shine On Us", "Morning Song",
     "Endless Hallelujah", "Open Heaven", "Carry Me Home", "Fountain of Grace", "Mighty Redeemer", "Here I Stand",
@@ -242,7 +232,6 @@ const LAST_NAMES: [&str; 12] =
     ["Reyes", "Okafor", "Lindqvist", "Tan", "Moreau", "Silva", "Kim", "Novak", "Bauer", "Mensah", "Ortiz", "Walsh"];
 const TAGS: [&str; 10] =
     ["worship", "praise", "hymn", "christmas", "easter", "communion", "opener", "response", "slow", "kids"];
-/// Keys and the chords songs in them use.
 const KEYS: [(&str, [&str; 4]); 6] = [
     ("G", ["G", "C", "D", "Em"]),
     ("D", ["D", "G", "A", "Bm"]),
@@ -252,14 +241,12 @@ const KEYS: [(&str, [&str; 4]); 6] = [
     ("Bb", ["Bb", "Eb", "F", "Gm"]),
 ];
 
-/// The songs every benchmark uses.
 const SONG_COUNT: usize = 3000;
 static SONGS: LazyLock<Vec<Song>> = LazyLock::new(|| {
     let mut rng = Rng(7);
     (0..SONG_COUNT).map(|n| song(&mut rng, n)).collect()
 });
 
-/// Section marker -> its token in an arrangement (and in OpenSong): "Verse 2" -> "V2".
 fn short(label: &str) -> String {
     match label.strip_prefix("Verse ") {
         Some(n) => format!("V{n}"),
@@ -272,8 +259,6 @@ fn title_case(words: &[&str]) -> String {
     words.iter().filter_map(word).collect::<Vec<_>>().join(" ")
 }
 
-/// Song `n`: 3 to 7 sections of 4 to 6 lines; 30% with chords, 20% with a translation, half with an
-/// arrangement; tags, authors, CCLI numbers and keys on most.
 fn song(rng: &mut Rng, n: usize) -> Song {
     let (key, chords) = KEYS[rng.below(KEYS.len())];
     let chorded = rng.chance(30);
@@ -353,19 +338,15 @@ fn song(rng: &mut Rng, n: usize) -> Song {
     }
 }
 
-/// Chapters per book, Genesis to Revelation: 1,189.
 const CHAPTERS: [usize; 66] = [
     50, 40, 27, 36, 34, 24, 21, 4, 31, 24, 22, 25, 29, 36, 10, 13, 10, 42, 150, 31, 12, 8, 66, 52, 5, 48, 12, 14, 3,
     9, 1, 4, 7, 3, 3, 3, 2, 14, 4, 28, 16, 24, 21, 28, 16, 16, 13, 6, 6, 4, 4, 5, 3, 6, 4, 3, 1, 13, 5, 5, 3, 5, 1,
     1, 1, 22,
 ];
-/// Verses in a Protestant Bible.
 const VERSES: usize = 31_102;
 /// In six verses of the generated Bible, and nowhere else.
 const RARE_PHRASE: &str = "pillar of salt";
 
-/// A Zefania XML Bible with the real shape: 66 books, 1,189 chapters of 12 to 40 verses, 31,102
-/// verses of 8 to 30 words (about 4.6 MB).
 static BIBLE_XML: LazyLock<String> = LazyLock::new(|| {
     let mut rng = Rng(11);
     let mut counts: Vec<usize> = (0..CHAPTERS.iter().sum()).map(|_| 12 + rng.below(29)).collect();
@@ -401,7 +382,6 @@ static BIBLE_XML: LazyLock<String> = LazyLock::new(|| {
 
 static BIBLE: LazyLock<ParsedBible> = LazyLock::new(|| bible::parse_bible(BIBLE_XML.as_bytes(), "").unwrap());
 
-/// A file library: the songs, the Bible, a picture in the media bin and a service using them all.
 struct FileLibrary {
     db: Db,
     path: PathBuf,
@@ -438,7 +418,6 @@ fn file_library(dir: &Path) -> FileLibrary {
     FileLibrary { db, path, service }
 }
 
-/// A 1920 x 1080 JPEG background, written into `dir`.
 fn jpeg(dir: &Path) -> PathBuf {
     use image::ImageEncoder as _;
     let pixel = |x: u32, y: u32| image::Rgb([(x / 8) as u8, (y / 5) as u8, ((x ^ y) & 0xff) as u8]);
@@ -452,10 +431,8 @@ fn jpeg(dir: &Path) -> PathBuf {
     path
 }
 
-// ---- benchmarks ----------------------------------------------------------------------------
-
 /// The song list's search box: every keystroke runs `search_song_heads`, the rows the list shows (in memory: queries
-/// only, no file system). Before 2026-12-15 these timed `search_songs`, whole songs with lyrics.
+/// only, no file system).
 #[test]
 #[ignore]
 fn perf_song_search() {
@@ -487,7 +464,6 @@ fn perf_song_search() {
     assert_eq!(bench("song_search_whole_all_3000", "us", || db.search_songs("").unwrap()).len(), SONG_COUNT);
 }
 
-/// References from the Bible tab: parsed as typed, then a chapter read and a verse search (in memory).
 #[test]
 #[ignore]
 fn perf_bible() {
@@ -524,7 +500,6 @@ fn perf_bible() {
     assert!(quotes > 0);
 }
 
-/// Importing a Bible file: parsing the XML, then into a new library file each time.
 #[test]
 #[ignore]
 fn perf_bible_import() {
@@ -605,8 +580,6 @@ fn perf_migrate() {
     size("library_bytes_3000_5_bibles", library_bytes(&db, &dir.0));
 }
 
-/// Opening the library at startup, backing it up and restoring it, and a service package's round
-/// trip, all on a library file in the temp folder.
 #[test]
 #[ignore]
 fn perf_library() {
@@ -649,12 +622,10 @@ fn perf_library() {
         // The package goes after the clock stops: deleting its folder is not importing.
         (import(&db, &package, "Imported").unwrap(), package)
     });
-    // Every song was already in the library.
     assert_eq!((imported.1.songs_added, db.search_songs("").unwrap().len()), (0, SONG_COUNT));
     drop(db);
 }
 
-/// Pure song work: slides for the whole library, transposing, finding duplicates, reading song files.
 #[test]
 #[ignore]
 fn perf_songs() {
@@ -673,7 +644,6 @@ fn perf_songs() {
     let groups = bench("duplicates_find_3000", "ms", || crate::duplicates::find(&SONGS));
     assert!(groups.iter().filter(|g| g.confidence >= 40).count() >= REPEATED_TITLES.len(), "{}", groups.len());
 
-    // The first 100 songs as files of each format, read back.
     use crate::songfile;
     let songs = &SONGS[..100];
     let plain = |s: &Song| {
@@ -728,7 +698,6 @@ fn perf_songs() {
     }
 }
 
-/// The media bin's thumbnail of a full-HD picture.
 #[test]
 #[ignore]
 fn perf_media_thumb() {
@@ -787,7 +756,6 @@ fn perf_remote_tap() {
     let (server, _counts, mut asks) = server_tests::serve();
     let port = server.port();
     let mut screen = server_tests::stream(port);
-    // The main thread: each command publishes a slide, then answers.
     std::thread::spawn(move || {
         let mut n = 0;
         while let Some(asked) = futures::executor::block_on(asks.next()) {
@@ -914,7 +882,7 @@ fn qa_library() {
 
 /// A service package whose theme has a 200 MB video background already in the library, imported again: the file
 /// work (comparing the two copies byte for byte) is `prepare`'s, off the main thread; `import_prepared` is what
-/// is left on it. Before both were on the main thread.
+/// is left on it.
 #[test]
 #[ignore]
 fn perf_package_video() {
@@ -944,7 +912,7 @@ fn perf_package_video() {
 }
 
 /// The daily automatic backup of the 3,000-song library with a 100 MB video in its media folder, after the first
-/// one: before, each rewrote the whole media folder into its zip; now media is copied once beside the zips.
+/// one, which copies media once beside the zips rather than into each.
 #[test]
 #[ignore]
 fn perf_backup_auto() {
@@ -961,8 +929,6 @@ fn perf_backup_auto() {
     assert!(zip.is_file());
 }
 
-/// The data layer's other hot paths: importing songs, reading a service's songs, the tag list, a common word in the
-/// verse search, a setting's commit and a media file's copy, on library files in the temp folder.
 #[test]
 #[ignore]
 fn perf_data() {
@@ -1082,7 +1048,6 @@ fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Ve
     rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
 }
 
-/// Verse searches: common words, a rare phrase, a reference typed as text, no hits, no words, at several limits.
 const VERSE_QUERIES: [(&str, usize); 15] = [
     ("lord", 200),
     ("lord", 8),
@@ -1109,7 +1074,6 @@ const VERSE_QUERIES: [(&str, usize); 15] = [
 fn migrated_bibles_search_as_before() {
     let dir = TempDir::new("migrate-bibles");
     let backwards = ParsedBible { name: "Second".into(), verses: BIBLE.verses.iter().rev().cloned().collect(), ..BIBLE.clone() };
-    // One verse in each chapter changed, and Exodus gone.
     let mut changed = ParsedBible { verses: vec![], ..backwards.clone() };
     for v in BIBLE.verses.iter().filter(|v| v.book != 2) {
         let text = if v.verse == 1 { format!("{} zebra", v.text) } else { v.text.clone() };
@@ -1165,7 +1129,6 @@ fn migrated_bibles_search_as_before() {
     }
 }
 
-/// Songs that test the tokenizer and the query quoting beside the generated ones.
 fn odd_songs() -> Vec<Song> {
     let song = |title: &str, lyrics: &str, author: &str, tags: &str, number: &str, translation: &str| Song {
         title: title.into(),
@@ -1187,8 +1150,6 @@ fn odd_songs() -> Vec<Song> {
     ]
 }
 
-/// What a user may type in the song search: blank, letters, prefixes, words, a lyric phrase, tags, punctuation,
-/// non-ASCII, quotes and FTS operators taken as text.
 const TYPED_SONG_QUERIES: [&str; 38] = [
     "", "   ", "g", "G", "gr", "gra", "grace", "riv", "great is your mercy", "carry me home", "glory", "glo", "king",
     "gospel", "hymn", "classic", "100%", "100", "it_is", "o_e", "%", "jesus", "JÉSUS", "ô", "Χριστός", "χρι", "strasse",
@@ -1243,7 +1204,6 @@ fn song_index_is_sound(db: &Db) {
 fn migrated_libraries_search_as_before() {
     let dir = TempDir::new("migrate");
     let songs: Vec<Song> = SONGS.iter().cloned().chain(odd_songs()).collect();
-    // The same edits on any library: one edited (with chords), one deleted, two merged, one added.
     let edit = |db: &Db| {
         let mut s = db.song(5).unwrap().unwrap();
         s.title = "Renamed [D]river".into();

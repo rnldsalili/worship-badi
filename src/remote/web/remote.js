@@ -1,6 +1,4 @@
-/* The phone remote's core: signing in, the event stream, sending commands, the tabs and the toasts. Each tab is a
-   file of its own under tabs/ that calls Remote.tab(…) and Remote.on(…): adding one never changes this file
-   (docs/features/remote.md). No framework, no build step, nothing loaded from anywhere else. */
+/* Each tab is a file of its own under tabs/, joined after this one, that calls Remote.tab(…) and Remote.on(…). */
 (function () {
   'use strict';
 
@@ -9,10 +7,8 @@
   var PIN_KEY = 'worship-badi-pin', TAB_KEY = 'worship-badi-tab';
   var loadedAt = Date.now();
 
-  /* The page's words, from the app in its language: "Removed %{name}" with `name` filled in. Every word is a call
-     with the English text written out, as t('Undo'): the server finds them in the scripts and sends their
-     translations with the page (`http::script_words`), so a word passed around in a variable is t(…) where it is
-     written. */
+  /* The server finds every literal t(…) key in the scripts (`http::script_words`) and sends only their translations,
+     so a word kept in a variable must still be a t(…) call where it is written. */
   function t(key, values) {
     var text = config.t[key] || key;
     for (var name in values) {
@@ -50,12 +46,9 @@
   var tabs = [], panes = {}, current = null;
   var listeners = {}, state = {};
 
-  /* ---- presses ------------------------------------------------------------------------------- */
-
   function buzz() {
     if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { /* none */ }
   }
-  /* The pressed look at once; the stream confirms what happened. */
   function flash(node) {
     node.classList.add('down');
     setTimeout(function () { node.classList.remove('down'); }, 160);
@@ -67,13 +60,11 @@
     if (node.disabled) return;
     flash(node);
     buzz();
-    // No connection: the press would go nowhere (`body.offline` greys the buttons).
     if (connection === 'offline' && !$('app').hasAttribute('hidden')) return toast(REASONS.offline);
     if (node.hasAttribute('data-shows') && locked()) return toast(REASONS.locked);
     fn();
   }
-  /* Acts on touch-down, for buttons that are not in a scrolling list (Next, Previous). Marked `data-shows` when it
-     changes what the audience sees: greyed out, and refused here, while the output is locked. */
+  /* Acts on touch-down, so only for buttons outside a scrolling list. */
   function press(node, fn) {
     node.addEventListener('pointerdown', function (e) {
       if (e.button > 0) return;
@@ -88,10 +79,7 @@
     node.addEventListener('click', function () { act(node, fn); });
   }
 
-  /* ---- toasts -------------------------------------------------------------------------------- */
-
   var toastTimer = null;
-  /* A short line over the big buttons; with `action`, a button (Undo) that runs `then`. */
   function toast(text, action, then, ms) {
     var box = $('toast'), button = $('toast-action');
     setText($('toast-text'), text);
@@ -106,8 +94,6 @@
     show($('toast'), false);
   }
 
-  /* ---- commands ------------------------------------------------------------------------------ */
-
   /* What a refused command says, by the reason the computer gives. */
   var REASONS = {
     locked: t('Locked by the operator'),
@@ -120,8 +106,8 @@
     offline: t("Can't reach the computer. Check that this phone is on the church Wi-Fi.")
   };
 
-  /* POSTs `body` with the PIN; then(status, answer), status 0 when the computer can't be reached. The custom header
-     and the JSON type make it a request no page on another site can send. */
+  /* Status 0: the computer can't be reached. The custom header and the JSON type make it a request no page on
+     another site can send. */
   function post(body, then) {
     var request = new XMLHttpRequest();
     request.open('POST', '/remote/api');
@@ -137,7 +123,6 @@
     request.send(JSON.stringify(body));
   }
 
-  /* Sends a command; a refusal is shown as a toast. then(answer) gets {ok, data} or {ok: false, error}. */
   function send(body, then) {
     post(body, function (status, answer) {
       if (status === 401) return signedOut();
@@ -147,8 +132,6 @@
       if (then) then(answer);
     });
   }
-
-  /* ---- the stream ---------------------------------------------------------------------------- */
 
   var source = null, lastHeard = 0, failing = null, checking = null, connection = 'connecting', hellos = 0;
 
@@ -162,7 +145,6 @@
     post({ cmd: 'hello' }, function (status, answer) {
       if (n !== hellos) return;
       if (status === 200 && answer.data && answer.data.key) {
-        // Signed in: this phone never types the PIN again, not even after the app restarts.
         save(PIN_KEY, pin);
         return open(answer.data.key);
       }
@@ -207,7 +189,6 @@
     });
   }
 
-  /* Connects again after `after` ms: `connect` asks whether the PIN still works first. */
   function check(after) {
     if (checking) return;
     checking = setTimeout(function () {
@@ -216,7 +197,6 @@
     }, after);
   }
 
-  /* The computer's clock (ms), which the times it sends are on, as this phone's plus an offset. */
   var offset = 0;
   function heardNow(event) { offset = Number(event.data) - Date.now(); }
 
@@ -263,8 +243,6 @@
     }
   });
 
-  /* The line under the tabs: the connection first, then practice and the lock. `body.offline` while the computer can't be
-     reached (presses are refused with a toast). */
   function banner() {
     var box = $('banner'), text = '', cls = '';
     if (!source || source.readyState !== 1) {
@@ -284,8 +262,6 @@
     document.body.classList.toggle('locked', locked());
     document.body.classList.toggle('offline', connection === 'offline');
   }
-
-  /* ---- sign-in ------------------------------------------------------------------------------- */
 
   var typed = '', waitTimer = null;
 
@@ -370,7 +346,6 @@
     }
   }
 
-  /* A digit typed or deleted: the boxes, and how many there are now for a screen reader. */
   function typedChanged() {
     boxes();
     if (typed.length < 6) say(t('%{count} of 6 digits', { count: typed.length }));
@@ -384,8 +359,7 @@
     if (typed.length === 6) signIn(typed);
   }
 
-  /* `stored`: the PIN this phone kept, tried again after a wait. Refused, it has changed; the computer out of
-     reach, the tabs open and keep trying as after any outage. */
+  /* `stored`: the PIN this phone kept, tried again after a wait; refused, it has changed. */
   function signIn(candidate, stored) {
     setText($('signin-hint'), t('Signing in…'));
     say(t('Signing in…'));
@@ -436,8 +410,6 @@
     });
   }
 
-  /* ---- tabs ---------------------------------------------------------------------------------- */
-
   var built = false;
   function openApp() {
     show($('signin'), false);
@@ -480,8 +452,6 @@
     if (tab.show) tab.show();
   }
 
-  /* ---- the page itself ----------------------------------------------------------------------- */
-
   var reloading = false;
   /* The app was updated or its language changed: load the page it serves now (at most every 5 s). */
   function follow(stage) {
@@ -509,7 +479,6 @@
       listeners[name].push(fn);
       if (state[name]) fn(state[name]);
     },
-    /* The newest data of each event, by name. */
     state: state,
     send: send,
     toast: toast,

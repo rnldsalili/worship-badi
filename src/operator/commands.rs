@@ -1,26 +1,20 @@
-//! Commands from outside the operator window: `worshipbadi://` URLs, double-clicked service packages and files
-//! dropped from Finder.
 use super::*;
 use crate::bible;
 use crate::command_url::{UrlCommand, package_path, parse_command_url};
 use std::io::Read as _;
 use std::path::PathBuf;
 
-/// What a dropped file is, from its first bytes.
 #[derive(Debug, PartialEq)]
 enum Dropped {
     Package,
     Song,
     Bible,
-    /// An image, video, audio file or PDF, by its extension: it goes to the media bin.
     Media,
     /// Slides only their own app can draw: an old PowerPoint, Keynote or Impress file.
     Slides,
     Other,
 }
 
-/// Bible XML is told apart by its root element; other text goes to the song importers, which
-/// report what they can't read. Other binary files (archives…) are left alone.
 fn classify(head: &[u8]) -> Dropped {
     let utf16 = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
     if head.is_empty() || (!utf16 && head.contains(&0)) {
@@ -28,7 +22,7 @@ fn classify(head: &[u8]) -> Dropped {
     }
     let text = String::from_utf8_lossy(head).to_lowercase();
     // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong, USFX).
-    // shortcut: a UTF-16 Bible goes to the song importer, which reports it unreadable; sniff decoded text if that matters.
+    // A UTF-16 Bible goes to the song importer, which reports it unreadable.
     if ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
 }
 
@@ -36,8 +30,6 @@ pub(super) fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// What the dropped `path` is: service packages, Bibles from eBible.org (a zip, or its folder), then other folders, song databases and binary song
-/// files (ProPresenter 7, PowerPoint, Word), media by extension, else by its first bytes.
 fn dropped(path: &std::path::Path) -> Dropped {
     if crate::package::is_package(path) {
         Dropped::Package
@@ -66,8 +58,7 @@ fn read_head(path: &std::path::Path) -> Vec<u8> {
 }
 
 impl Operator {
-    /// A `worshipbadi://` URL: runs it, or logs it and does nothing when it isn't one. A service package (its path
-    /// or `file:` URL) is imported like a dropped one, in front: whoever opened the file wants to see it, unlike a link.
+    /// A package comes to the front, unlike a link: whoever opened the file wants to see it.
     pub fn open_url(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = package_path(url) {
             if !crate::qa::behind() {
@@ -81,7 +72,6 @@ impl Operator {
         }
     }
 
-    /// What a command URL asks for; the QA channel's lines come here too ([qa](crate::qa)).
     pub fn run_command(&mut self, command: UrlCommand, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             UrlCommand::Next => self.step(1, window, cx),
@@ -96,7 +86,6 @@ impl Operator {
             UrlCommand::Lock => self.toggle_lock(window, cx),
             UrlCommand::NextItem => _ = self.step_item(1, window, cx),
             UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
-            // Numbered as the service list numbers them: headers don't count.
             UrlCommand::Item(n) => match self.numbered(n) {
                 Some(ix) => self.load_entry(ix, window, cx),
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
@@ -116,26 +105,24 @@ impl Operator {
         }
     }
 
-    /// The index of the open service's item `n`, as the service list numbers them.
+    /// Item `n` as the service list numbers them: headers don't count.
     fn numbered(&self, n: usize) -> Option<usize> {
         service::item_numbers(&self.service).iter().position(|&m| m == Some(n))
     }
 
-    /// The QA channel's `edit/<n>`: item `n`'s pencil.
     pub fn qa_edit(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ix) = self.numbered(n) {
             self.edit_service_item(self.service[ix].id, window, cx);
         }
     }
 
-    /// The QA channel's `replace/<row>`: *Replace with…* in the row menu of row `row`, headers counted.
+    /// `row` counts headers.
     pub fn qa_replace(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = row.checked_sub(1).and_then(|ix| Some(self.service.get(ix)?.id)) {
             self.pick_replacement(id, window, cx);
         }
     }
 
-    /// The QA channel's `lines/<n>/<lines>`: *Lines per slide* in song item `n`'s row menu.
     pub fn qa_lines(&mut self, n: usize, lines: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.numbered(n) else { return };
         let mut item = self.service[ix].item.clone();
@@ -145,7 +132,6 @@ impl Operator {
         }
     }
 
-    /// The QA channel's `header/<add or restart>`: that button of the slide header.
     pub fn qa_header(&mut self, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
         match restart {
             true => self.restart_countdown(cx),
@@ -153,14 +139,13 @@ impl Operator {
         }
     }
 
-    /// The QA channel's `service/<name>`: that service in the services menu.
     pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
             self.reload_services(Some(id), window, cx);
         }
     }
 
-    /// The QA channel's `second_bible/<name>`: that Bible in the second-translation menu, or *None* for no such name.
+    /// No such name: no second Bible.
     pub fn qa_second_bible(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.set_second_bible(self.bibles.iter().find(|b| b.1 == name).map(|b| b.0), window, cx);
     }
@@ -170,7 +155,6 @@ impl Operator {
         window.push_notification(Notification::warning(message), cx);
     }
 
-    /// A song by id, else by title: an exact title first, then the best search match.
     fn find_song(&self, title: &str) -> Option<Song> {
         if let Ok(id) = title.parse() {
             return self.db.song(id).ok().flatten();
@@ -180,9 +164,8 @@ impl Operator {
         songs.into_iter().nth(exact.unwrap_or(0))
     }
 
-    /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
-    /// song search. `here`: picked in this window, whose keys move its slides from now on. A link or a phone leaves the
-    /// keys where they are: the operator may be typing, or about to.
+    /// `here`: picked in this window, whose keys move its slides from now on. A link or a phone leaves the keys where
+    /// they are: the operator may be typing, or about to.
     pub(super) fn cue_song(
         &mut self,
         song: Song,
@@ -202,7 +185,6 @@ impl Operator {
         });
     }
 
-    /// Loads a passage of the Bible tab's translation, cued, like Enter in the Bible field. `here` as in `cue_song`.
     pub(super) fn cue_passage(&mut self, r: bible::Reference, here: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else {
             return self.not_found(t!("Import a Bible first").into(), window, cx);
@@ -216,9 +198,6 @@ impl Operator {
         });
     }
 
-    /// Files dropped from Finder: service packages are imported as services, a single Word or PowerPoint file asks what
-    /// it is (`ask_office`), other song files go through the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
-    /// into the media bin, and anything else is named in a warning.
     pub fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let paths = paths.to_vec();
         cx.spawn_in(window, async move |this, cx| {
@@ -268,7 +247,6 @@ impl Operator {
         }
     }
 
-    /// The operator's and the live slide's fields of the QA channel's `state.json` ([qa](crate::qa)).
     pub fn qa_state(&self, state: &mut crate::qa::State, window: &mut Window, cx: &mut App) {
         state.small_slides = self.qa_small_slides(window, cx);
         state.outputs_open = self.open_outputs(cx).len();
@@ -329,7 +307,6 @@ impl Operator {
         self.qa_stage(state);
     }
 
-    /// The stage display's window, else the first open output's, for the QA channel's `window/` command.
     pub fn qa_window(&self, stage: bool, cx: &mut App) -> Option<AnyWindowHandle> {
         if stage { self.stage_window(cx) } else { self.open_outputs(cx).into_iter().next() }
     }

@@ -1,5 +1,3 @@
-//! What is on screen: shared live state, the projection window, and the slide renderer
-//! used by both the output window and the operator's preview.
 use crate::layers::{self, Layers, Message};
 use crate::media::{self, Shown};
 use crate::theme::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, VAlign};
@@ -10,84 +8,62 @@ use gpui_kit::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Starts a line of `Live.text` in the second language (a song's translation, a passage's second
-/// translation): drawn under the line above in the theme's secondary style, and fitted with it.
+/// Starts a second-language line of `Live.text`, drawn under the line above in the theme's secondary style. UI that
+/// shows slide text as text strips it with `plain_text`.
 pub const SECONDARY: char = '\u{1f}';
 
-/// `text` as the operator reads it in lists: second-language lines without their mark.
 pub fn plain_text(text: &str) -> String {
     text.replace(SECONDARY, "")
 }
 
-/// What the output shows. Empty `text` = cleared: caption and footer hidden, background kept.
+/// Empty `text` = cleared: caption and footer hidden, background kept. Whatever replaces it keeps the old `black` and
+/// `layers`, or the screen un-blacks and the message, overlay and captions go.
 #[derive(Clone, Default, PartialEq)]
 pub struct Live {
     pub text: SharedString,
-    /// Reference under the text, e.g. "John 3:16 (KJV)".
     pub caption: SharedString,
-    /// Small copyright line at the bottom of the screen.
     pub footer: SharedString,
-    /// The item's footer, on each of its slides: one keeps its room even when only the first slide draws it, so the
-    /// text stays put between slides, and people's phones show it under every slide ([wire](crate::remote::wire)).
+    /// One keeps its room even when only the first slide draws it, so the text stays put between slides.
     pub item_footer: SharedString,
-    /// Every slide of the current item (a song). With the theme's `one_size` the font size fits the
-    /// largest of them, so it doesn't jump between slides. Empty = fit `text` alone.
+    /// Every slide of the item (a song), which the theme's `one_size` fits together. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
-    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger, and a
-    /// look may give it a theme of its own. Kept when the text is cleared: its background stays up.
+    /// A Bible passage: its line breaks aren't the author's, so it wraps whenever that sets it bigger, and a look may
+    /// give it a theme of its own. Kept when the text is cleared: its background stays up.
     pub prose: bool,
-    /// The slide text takes at most this many rows, a second language's counted apart; 0 = any number. Only a
-    /// look sets it (`Look::apply`, which joins the lines of `text` and `group` to as many): a slide never has one.
+    /// The most rows, a second language's counted apart; 0 = any number. Only a look sets it (`Look::apply`).
     pub rows: u8,
-    /// How it looks: text style, layout and background.
     pub theme: Arc<Theme>,
-    /// Fade everything, background included, to black.
     pub black: bool,
-    /// When a running countdown reaches 0:00. The operator rewrites `text` as it ticks.
+    /// When a running countdown reaches 0:00; the operator rewrites `text` as it ticks.
     pub countdown: Option<Instant>,
-    /// The projector test pattern instead of the text, caption and footer.
     pub test_pattern: bool,
-    /// Audience message, corner overlay, captions and Clear background: kept across slide changes,
-    /// hidden by the test pattern (message, overlay, captions) and by Black ([layers](crate::layers)).
     pub layers: Layers,
-    /// A media-bin image, PDF page or video covering the background and text; it comes and goes
-    /// with the text's fade. Only the output plays a video's sound ([media](crate::media)).
     pub media: Option<Arc<Shown>>,
 }
 
 pub struct OutputView {
     shown: Live,
-    /// When `shown` started coming in (None = it is in place), and how strong its caption and footer
-    /// already were (`Moment::arriving`).
+    /// None = it is in place; with how strong its caption and footer already were.
     arriving: Option<(Instant, [f32; 2])>,
-    /// Slides on their way out, oldest first, each from where it had got to and on its own clock.
+    /// Oldest first.
     leaving: Vec<Leaving>,
-    /// The background being faded out (None = Clear background's black), and when. Only set when
-    /// the background changes, so stepping through slides never restarts or flickers it.
+    /// None = Clear background's black. Set only when the background changes, so stepping through slides never
+    /// restarts a video.
     prev_bg: Option<(Option<Arc<Theme>>, Instant)>,
-    /// The media being faded out (None = there was none), and when. Only set when the media changes,
-    /// so a change over the same picture or video never dips it.
+    /// None = there was none. Set only when the media changes, so the same picture or video never dips.
     prev_media: Option<(Option<Arc<Shown>>, Instant)>,
-    /// When the media last changed: a new picture holds the old one up until it is ready, not past
-    /// `PICTURE_WAIT` from here.
     media_changed: Instant,
-    /// The audience message being faded out (None = there was none), and when.
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
-    /// Black overlay level when `black` last changed, and when.
     black_fade: Option<(f32, Instant)>,
     /// No background at all, not even black: a Transparent look's clear window.
     clear: bool,
-    /// Where the app can't place windows, what the operator moves and fills it with.
     by_hand: Option<ByHand>,
-    /// The text, message and captions as views of their own, made at the first draw.
     parts: Option<Parts>,
-    /// The `Live` entity that feeds this output, which names it in `Cued`.
     feed: EntityId,
 }
 
-/// Parts of an output that GPUI draws again only when the output notifies them (a change they show)
-/// or while they move, and otherwise reuses: a video, ticker or caption frame doesn't rebuild the
-/// slide text and its shadow and outline copies.
+/// Views GPUI redraws only when the output notifies them or while they move, so a video, ticker or caption frame
+/// doesn't rebuild the slide text and its shadow and outline copies.
 struct Parts {
     text: Entity<Part>,
     message: Entity<Part>,
@@ -100,7 +76,6 @@ impl Parts {
         let mut part = |kind| cx.new(|_| Part { kind, view: view.clone() });
         let (text, message, captions) = (part(PartKind::Text), part(PartKind::Message), part(PartKind::Captions));
         let parts = Self { text, message, captions };
-        // A new cue is laid out unseen (`Part::render`), so Go finds its lines shaped and its glyphs drawn.
         let text = parts.text.downgrade();
         cx.observe_global::<Cued>(move |_, cx| _ = text.update(cx, |_, cx| cx.notify())).detach();
         parts
@@ -112,13 +87,10 @@ struct Part {
     view: WeakEntity<OutputView>,
 }
 
-/// What Go shows next on one output, through its look (`cue`).
 #[derive(PartialEq)]
 pub struct Cue {
-    /// The `Live` entity that feeds the output (`OutputView::feed`).
     feed: EntityId,
-    /// What was up on that output when the cue was made (`standing`). Once another slide is up the cue is an old one,
-    /// so it is not laid out in that slide's first frame, its transition or its last frame.
+    /// What was up when the cue was made: once another slide is up the cue is an old one and isn't laid out.
     over: SharedString,
     next: Live,
 }
@@ -128,13 +100,12 @@ impl Cue {
         Self { feed: feed.entity_id(), over: standing(feed.read(cx)), next }
     }
 
-    /// Whether the output fed by `feed` has this to lay out while `shown` is up, at rest.
     fn fits(&self, feed: EntityId, shown: &Live) -> bool {
         self.feed == feed && self.over == standing(shown) && self.next.text != shown.text
     }
 }
 
-/// The text of `live`, but not a countdown's: each tick would make the cue an old one.
+/// Not a countdown's: each tick would make the cue an old one.
 fn standing(live: &Live) -> SharedString {
     if live.countdown.is_some() { SharedString::default() } else { live.text.clone() }
 }
@@ -143,9 +114,8 @@ struct Cued(Vec<Cue>);
 
 impl Global for Cued {}
 
-/// Each output lays its cue's text out unseen, so the first frame of Go finds its lines shaped and its glyphs drawn
-/// instead of making them, which cost a slide never shown before 5 to 15 ms. Called while nothing moves
-/// (`Operator::look_ahead`): the layout costs the output a frame.
+/// Laid out unseen, so Go's first frame finds its lines shaped and glyphs drawn (5 to 15 ms for a slide never shown).
+/// Call it while nothing moves: the layout costs the output a frame.
 pub fn cue(cues: Vec<Cue>, cx: &mut App) {
     if cx.try_global::<Cued>().map_or(!cues.is_empty(), |c| c.0 != cues) {
         cx.set_global(Cued(cues));
@@ -154,35 +124,28 @@ pub fn cue(cues: Vec<Cue>, cx: &mut App) {
 
 #[derive(Clone, Copy)]
 enum PartKind {
-    /// The slides leaving, then the one shown.
     Text,
-    /// The audience message, fading in over the one it replaces.
     Message,
-    /// Live captions, past a message band on their edge.
     Captions,
 }
 
-/// A slide on its way out (`OutputView::leaving`).
 struct Leaving {
     live: Live,
-    /// How it stood when it was replaced; its `gone` runs from `start` over `length`.
     moment: Moment,
     start: Instant,
     length: Duration,
 }
 
-/// At most this many slides leave at once. Stepping faster drops the oldest, by then all but gone.
+/// Stepping faster drops the oldest, by then all but gone.
 const LEAVING: usize = 3;
 
-/// The black overlay's fade. Text and backgrounds take their theme's `transition`.
+/// Black's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
-/// The longest a new picture not yet decoded sharp holds the old media up (`media::ready`).
+/// The longest a new picture not yet decoded sharp holds the old media up.
 const PICTURE_WAIT: Duration = Duration::from_secs(1);
 
 impl OutputView {
-    /// Draws `live`, which the operator feeds through this output's look ([outputs](crate::outputs)).
-    /// `sound`: this output plays a media video's sound; only one output may. `clear`: draw no
-    /// background, for a window opened transparent.
+    /// `sound`: this output plays a media video's sound; only one output may. `clear`: a window opened transparent.
     pub fn new(live: Entity<Live>, sound: bool, clear: bool, cx: &mut Context<Self>) -> Self {
         cx.observe(&live, move |this, live, cx| {
             let new = live.read(cx).clone();
@@ -231,7 +194,6 @@ impl OutputView {
         let view = cx.entity_id();
         media::on_air(view, shown.media.clone(), cx);
         cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
-        // Closing the output silences a media video; the previews never play sound.
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
             crate::video::set_sound(self::sound(&shown), cx);
@@ -252,12 +214,10 @@ impl OutputView {
         }
     }
 
-    /// An output the operator drags onto its display and fills ([`ByHand`]).
     pub fn placed_by_hand(self, by_hand: ByHand) -> Self {
         Self { by_hand: Some(by_hand), ..self }
     }
 
-    /// How the shown slide stands now: coming in, or in place.
     fn arrival(&self, reduce_motion: bool) -> Moment {
         let style = motion(self.shown.theme.transition_style, reduce_motion);
         match self.arriving {
@@ -266,8 +226,6 @@ impl OutputView {
         }
     }
 
-    /// `new`'s text replaces the shown slide's: that one leaves from where it had got to, in `new`'s
-    /// style and length, and a caption or footer `new` holds carries on at the strength it had.
     fn hand_over(&mut self, new: &Live, now: Instant, reduce_motion: bool) {
         let at = self.arrival(reduce_motion);
         let (held, strength) = (holds(&self.shown, new), [at.caption, at.footer]);
@@ -282,7 +240,6 @@ impl OutputView {
         self.arriving = Some((now, [0, 1].map(|i| if held[i] { strength[i] } else { 0.0 })));
     }
 
-    /// 0 = no black overlay, 1 = all black.
     fn black_level(&self) -> f32 {
         let target = if self.shown.black { 1.0 } else { 0.0 };
         match self.black_fade {
@@ -292,18 +249,16 @@ impl OutputView {
     }
 }
 
-/// How far a fade of length `fade` that began at `start` has got, 0 to 1. Fades play under Reduce
-/// Motion too; only movement stops (`motion`).
+/// Fades play under Reduce Motion too; only movement stops (`motion`).
 pub fn progress(start: Instant, fade: Duration) -> f32 {
     fraction(start.elapsed(), fade)
 }
 
-/// `elapsed` as a share of `fade`, at most 1. A zero-length fade is a cut: done at once.
+/// A zero-length fade is a cut: done at once.
 fn fraction(elapsed: Duration, fade: Duration) -> f32 {
     if fade.is_zero() { 1.0 } else { (elapsed.as_secs_f32() / fade.as_secs_f32()).min(1.0) }
 }
 
-/// Transition length for text and backgrounds coming in with `theme`; the Cut style is zero.
 pub fn transition(theme: &Theme) -> Duration {
     match theme.transition_style {
         TransitionStyle::Cut => Duration::ZERO,
@@ -311,8 +266,6 @@ pub fn transition(theme: &Theme) -> Duration {
     }
 }
 
-/// The style a transition is drawn in: under Reduce Motion nothing moves, so the moving styles
-/// crossfade (a zero length still cuts).
 fn motion(style: TransitionStyle, reduce_motion: bool) -> TransitionStyle {
     match style {
         TransitionStyle::Slide | TransitionStyle::Zoom | TransitionStyle::Rise if reduce_motion => TransitionStyle::Fade,
@@ -320,38 +273,31 @@ fn motion(style: TransitionStyle, reduce_motion: bool) -> TransitionStyle {
     }
 }
 
-/// How far Slide moves the text, and Rise each line, as shares of the screen height.
+/// Shares of the screen height.
 const SLIDE: f32 = 0.06;
 const RISE: f32 = 0.03;
-/// The text size Zoom starts at, and the old text's size as it leaves, as shares of its own.
+/// Shares of the text's own size.
 const ZOOM: f32 = 0.92;
 const ZOOM_OUT: f32 = 1.04;
-/// Zoom's sizes keep to a grid of this many steps per size, so a zoom draws at most 25 sizes
-/// (0.92 to 1.04 in 0.5% steps), the same ones every time: glyphs are rasterised once per fitted size.
+/// Steps per size: a zoom draws at most 25 sizes, the same every time. GPUI keeps the glyphs of every size drawn until
+/// the window's scale changes, so sizes off this grid would add more at each Zoom, all service long.
 const ZOOM_STEPS: f32 = 200.0;
-/// The old text is gone by this share of the length. The new text comes in from the start, so
-/// the first words show at once; the old drops away fast under it, so the two are never both
-/// strongly visible.
+/// The old text is gone by this share of the length, so it and the new are never both strongly visible.
 const LEAVE: f32 = 0.25;
 
-/// A slide partway through a text transition (`fades` decides whether there is one; this says how
-/// it looks): how far it has come in and how far it has gone out, each 0 to 1 of its transition
-/// (not eased). A slide that is replaced before it is fully in leaves from where it got to.
+/// How far a slide has come in and gone out, each 0 to 1 of its transition, not eased.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Moment {
-    /// The style it came in with (its own theme's), and how far it got.
     style: TransitionStyle,
     t: f32,
-    /// The style it goes out in (the next slide's), and how far it has gone: 0 = it stays.
     out: TransitionStyle,
+    /// 0 = it stays.
     gone: f32,
-    /// How strong its caption and footer are before `gone` takes them away.
     caption: f32,
     footer: f32,
 }
 
-/// Where slide text is drawn: opacity, offset below its place (share of screen height; negative =
-/// above) and text size as a share of its own.
+/// `rise`: below its place, a share of the screen height (negative = above); `scale`: a share of its own size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
     opacity: f32,
@@ -360,29 +306,25 @@ struct Pose {
 }
 
 impl Moment {
-    /// Text at rest, as every preview draws it.
     const REST: Moment =
         Moment { style: TransitionStyle::Fade, t: 1.0, out: TransitionStyle::Fade, gone: 0.0, caption: 1.0, footer: 1.0 };
 
-    /// A slide coming in `t` of the way in `style`. `from`: how strong its caption and footer already
-    /// were (1 = the slide before had the same one in the same place, `holds`), so they never dip.
+    /// `from`: how strong its caption and footer already were (1 = held from the slide before, `holds`), so they
+    /// never dip.
     fn arriving(style: TransitionStyle, t: f32, from: [f32; 2]) -> Moment {
         let come = settle(Moment { t, ..Moment::REST }.came());
         let [caption, footer] = from.map(|f| f + (1.0 - f) * come);
         Moment { style, t, caption, footer, ..Moment::REST }
     }
 
-    /// How far it has come in, 0 to 1 (not eased): from the start of the transition.
     fn came(self) -> f32 {
         self.t.clamp(0.0, 1.0)
     }
 
-    /// How far it has gone out, 0 to 1 (not eased): done by `LEAVE`.
     fn went(self) -> f32 {
         (self.gone / LEAVE).min(1.0)
     }
 
-    /// What going out leaves of its opacity: it drops at once, then tails off.
     fn left(self) -> f32 {
         (1.0 - self.went()).powi(2)
     }
@@ -392,13 +334,10 @@ impl Moment {
         settle(self.came()) * self.left()
     }
 
-    /// Rise draws each line on its own while it plays.
     fn by_line(self) -> bool {
         self.style == TransitionStyle::Rise && self.t < 1.0
     }
 
-    /// Line `line` of `lines` of slide text (the whole block for every style but Rise: 0 of 1): how
-    /// far it came in, then how far it has gone out.
     fn pose(self, line: usize, lines: usize) -> Pose {
         let e = settle(self.came());
         let fade = Pose { opacity: e, rise: 0.0, scale: 1.0 };
@@ -423,13 +362,11 @@ impl Moment {
     }
 }
 
-/// Easing for text coming in: fast, then settling gently.
 fn settle(x: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
 
-/// Which of the caption and footer `new` takes over from `old` unchanged, in the same place and
-/// style: they stay at full strength rather than fading against themselves.
+/// Unchanged caption and footer stay at full strength rather than fading against themselves.
 fn holds(old: &Live, new: &Live) -> [bool; 2] {
     let t = &new.theme;
     let same = !old.text.is_empty()
@@ -448,25 +385,20 @@ fn holds(old: &Live, new: &Live) -> [bool; 2] {
     [placed && kept(&old.caption, &new.caption), kept(&old.footer, &new.footer)]
 }
 
-/// Whether the text box leaves room at the bottom for a footer.
 pub fn footer_room(live: &Live) -> bool {
     !live.item_footer.is_empty() || !live.footer.is_empty()
 }
 
-/// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
-/// and the last ends at 1, so the whole slide still takes the theme's length.
+/// The last line ends at 1, so the whole slide still takes the theme's length.
 fn line_progress(t: f32, line: usize, lines: usize) -> f32 {
     let gaps = lines.saturating_sub(1) as f32;
     let stagger = if gaps > 0.0 { (0.5 / gaps).min(0.15) } else { 0.0 };
     ((t - stagger * line as f32) / (1.0 - stagger * gaps)).clamp(0.0, 1.0)
 }
 
-/// Which layers crossfade going from `old` to `new`: (text, background). The background only
-/// when it really changes (Clear background included), so stepping through slides never restarts
-/// a video. A countdown ticking changes its digits without a fade. A message or overlay change
-/// leaves the text alone: the message fades on its own. An edit to the theme on screen (the same
-/// theme, the same slide: Settings → Themes) repaints at once, rather than fading at every step
-/// of a slider.
+/// (text, background). The background only when it really changes, so stepping through slides never restarts a video.
+/// A countdown tick never fades; a message or overlay change leaves the text alone; an edit to the theme on screen
+/// (same theme, same slide) repaints at once rather than fading at every slider step.
 pub fn fades(old: &Live, new: &Live) -> (bool, bool) {
     let edited = old.theme.id == new.theme.id
         && old.theme != new.theme
@@ -483,18 +415,16 @@ pub fn fades(old: &Live, new: &Live) -> (bool, bool) {
     (text, background)
 }
 
-/// The media video whose sound the output plays: the one on screen, unless Black is on.
 fn sound(live: &Live) -> Option<(&std::path::Path, u64)> {
     live.media.as_deref().filter(|_| !live.black).and_then(Shown::sound)
 }
 
-/// The background behind the text: the theme's, or None for Clear background's black.
+/// None = Clear background's black.
 fn backdrop(live: &Live) -> Option<Arc<Theme>> {
     (!live.layers.hide_background).then(|| live.theme.clone())
 }
 
-/// The videos `live` plays, as `video::media_video` takes them (path, take, plays again): its
-/// background's, the shared looping take 0, and its media's.
+/// (path, take, repeat): the background's shared looping take 0, then the media's.
 fn videos(live: &Live) -> impl Iterator<Item = (&std::path::Path, u64, bool)> {
     background_video(live).into_iter().chain(live.media.as_deref().and_then(Shown::video))
 }
@@ -506,10 +436,8 @@ fn background_video(live: &Live) -> Option<(&std::path::Path, u64, bool)> {
     }
 }
 
-/// Whether `live`'s media covers its background: `media::render` fills the whole frame, opaque
-/// (black round a letterboxed picture, black while a PDF page renders), so the background isn't
-/// built. Its video plays on undrawn (`video::keep`), as under Black, so it is where it should be
-/// when the media goes.
+/// `media::render` is opaque, so the background under it isn't built; its video plays on undrawn (`video::keep`), so it
+/// is where it should be when the media goes.
 fn under_media(live: &Live, motion: Motion, window: &mut Window, cx: &mut App) -> bool {
     if live.media.is_none() {
         return false;
@@ -522,15 +450,14 @@ fn under_media(live: &Live, motion: Motion, window: &mut Window, cx: &mut App) -
     true
 }
 
-/// While Black covers `live`: its videos play on, silent and undrawn (`video::keep`), so they are where
-/// they should be when it lifts, rather than dropped as unseen and started over.
+/// Silent and undrawn, so they are where they should be when Black lifts rather than dropped as unseen and started
+/// over.
 fn keep_videos(live: &Live, window: &mut Window, cx: &mut App) {
     for (path, take, repeat) in videos(live) {
         crate::video::keep(path, take, repeat, window, cx);
     }
 }
 
-/// One layer of a media change: a picture or video, or what shows where there is none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Sheet<'a> {
     Media(&'a Shown),
@@ -539,10 +466,9 @@ enum Sheet<'a> {
     Black,
 }
 
-/// What to draw, bottom first and at what opacity, for media `old` giving way to `new` `f` of the
-/// way: the new over the old. GPUI's `surface` ignores opacity, so a video can't fade: it goes
-/// underneath while what it replaces fades off it, and video to video dips through black. `bare`
-/// is what shows where there is no media and can fade: None in a clear window.
+/// Bottom first, with opacities: the new over the old. GPUI's `surface` ignores opacity, so a video goes underneath
+/// while what it replaces fades off it, and video to video dips through black. `bare`: what shows where there is no
+/// media; None in a clear window.
 fn media_change<'a>(
     old: Option<&'a Shown>,
     new: Option<&'a Shown>,
@@ -566,7 +492,6 @@ fn media_change<'a>(
     layers.into_iter().flatten().collect()
 }
 
-/// `render_background` of `theme`, or plain black for None.
 fn render_backdrop(theme: Option<&Theme>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     match theme {
         Some(theme) => render_background(theme, motion, window, cx),
@@ -587,7 +512,6 @@ impl Render for OutputView {
 impl OutputView {
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let size = window.viewport_size();
-        // The incoming slide's theme sets the length.
         let fade = transition(&self.shown.theme);
         let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
         let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
@@ -625,7 +549,8 @@ impl OutputView {
         let layer = |el: Div| el.absolute().inset_0();
         let root = div().size_full().relative().overflow_hidden().when(!self.clear, |d| d.bg(black()));
         // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
-        // its videos play on undrawn, so they are where they should be when Black lifts.
+        // its videos play on undrawn, so they are where they should be when Black lifts. Anything under Black
+        // must stay right without being drawn. `qa::frame` counts every draw, this return's too.
         if self.shown.black && self.black_fade.is_none() {
             crate::qa::frame(false, cx);
             keep_videos(&self.shown, window, cx);
@@ -641,9 +566,8 @@ impl OutputView {
 
         let shown_bg = backdrop(&self.shown);
         let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
-        // The new background fades in over the old one. A video ignores opacity (GPUI's `surface`, or
-        // the layer under the window, `video::video_plane`), so it can't fade: it goes underneath
-        // while the old background fades out instead, and video to video dips through black.
+        // A video ignores opacity (GPUI's `surface`, or `video::video_plane`'s layer), so it goes underneath while
+        // the old background fades out, and video to video dips through black.
         let root = match &self.prev_bg {
             // A clear look's background never changes (`Look::apply`), so it never fades either.
             _ if self.clear => root,
@@ -663,8 +587,6 @@ impl OutputView {
                 }
             }
         };
-        // Media crossfades over the background like a background, under all the text, which moves by
-        // the incoming theme's style.
         let new_media = self.shown.media.as_deref();
         let sheets = match &self.prev_media {
             Some((old, _)) => {
@@ -688,8 +610,7 @@ impl OutputView {
         }
         let parts = self.parts.get_or_insert_with(|| Parts::new(cx));
         let part = |part: &Entity<Part>| layer(div().child(part.clone().cached(StyleRefinement::default().size_full())));
-        // The text, then the overlay, the message and the captions (never faded: they change word by
-        // word); the test pattern hides those three.
+        // The overlay, message and captions never fade with the text: captions change word by word.
         root.child(part(&parts.text))
             .when(!self.shown.test_pattern, |d| {
                 d.children(self.shown.layers.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
@@ -747,12 +668,8 @@ impl Render for Part {
     }
 }
 
-/// What a projection window gets where the app can't place it (`platform::places_windows` false: GNOME,
-/// X11): it opens as an ordinary window wherever the desktop puts it, usually on the operator's screen.
-/// While windowed, a bar along its top to drag it by says where it goes, with *Fill screen*; filled, it
-/// shows nothing extra but, while it has the focus, how to leave. A double-click or F11 fills it or
-/// leaves; Esc leaves. Filling from the window hands the focus back to the operator's window. Shared by
-/// the outputs and the stage display ([rendering](../docs/agents/rendering.md#projector-window)).
+/// Where the app can't place windows (`platform::places_windows` false: GNOME, X11), a projection window opens as an
+/// ordinary window the operator drags onto its display and fills. Shared by the outputs and the stage display.
 pub struct ByHand {
     /// The display it is meant for ("Display 2 · 1280×720"), if the app knows one that isn't the
     /// operator's own.
@@ -781,12 +698,10 @@ impl ByHand {
             }
         })
         .detach();
-        // The hint for leaving shows only while the window has the focus.
         cx.observe_window_activation(window, |_, _, cx| cx.notify()).detach();
         Self { to, operator, focus }
     }
 
-    /// `drawn` with the bar (windowed) or the hint (filled and focused), and the window's keys.
     pub fn decorate(&self, drawn: Div, window: &Window) -> AnyElement {
         let operator = self.operator;
         let toggle = move |window: &mut Window, cx: &mut App| {
@@ -886,56 +801,45 @@ impl ByHand {
     }
 }
 
-/// Caption and footer line height.
 const LINE_HEIGHT: f32 = 1.2;
 
-/// How a slide draws its videos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
-    /// They play: the stage display, editors.
     Full,
-    /// They play, a background on the OS's own layer where there is one (`video::video_plane`): the output.
+    /// A background on the OS's own layer where there is one (`video::video_plane`).
     Plane,
-    /// They play at about 15 frames a second (`PREVIEW_EVERY`): the operator's LIVE preview.
     Preview,
-    /// Each shows its first frame (`media::poster`), but a media video's own take, cued paused on its first frame so
-    /// Go starts it at once, is drawn as it is: NEXT.
+    /// Stills, but a media video's own take, cued paused on its first frame so Go starts it at once, is drawn as it is.
     Next,
-    /// Each shows its first frame: thumbnails. No player is opened for them.
+    /// Stills; no player is opened.
     Still,
 }
 
-/// How often the LIVE preview's video is redrawn: about 15 frames a second, as Windows and Linux redraw small copies.
+/// About 15 fps, as Windows and Linux redraw small copies.
 const PREVIEW_EVERY: Duration = Duration::from_millis(66);
 
 impl Motion {
-    /// Its videos play (or are kept playing under Black or media).
     fn plays(self) -> bool {
         matches!(self, Motion::Full | Motion::Plane | Motion::Preview)
     }
 
-    /// How often a playing video is redrawn at most.
     pub fn every(self) -> Duration {
         if self == Motion::Preview { PREVIEW_EVERY } else { Duration::ZERO }
     }
 
-    /// Whether a video's showing `take` shows its poster rather than its player.
     pub fn still(self, take: u64) -> bool {
         self == Motion::Still || (self == Motion::Next && take == 0)
     }
 }
 
-/// A whole slide (background, media, text, overlay, message, captions and the black overlay) sized to fit `size`.
-/// Everything is a proportion of `size`, so the operator's small previews look exactly like the
-/// output. Thumbnails and NEXT pass slides with no layers.
+/// Everything is a proportion of `size`, so the operator's small previews look exactly like the output.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     render_slide_as(live, size, Motion::Full, window, cx)
 }
 
-/// `render_slide` with its videos drawn as `motion` says.
 pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     let slide = div().size_full().relative().overflow_hidden();
-    // Black covers it all: only black is built, and its videos play on, as on the output.
+    // Only black is built, and its videos play on, as on the output.
     if live.black {
         if motion.plays() {
             keep_videos(live, window, cx);
@@ -958,8 +862,7 @@ pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: 
         })
 }
 
-/// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (0 to 1, not
-/// eased), on `new`'s background. Slides with no layers or media, like the editor's samples.
+/// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (not eased).
 pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     let style = motion(new.theme.transition_style, cx.reduce_motion());
     let held = holds(old, new);
@@ -974,7 +877,6 @@ pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, win
         .child(render_text_at(new, size, window, Moment::arriving(style, t, held.map(f32::from))).absolute().inset_0())
 }
 
-/// The theme's background colour, image or video (scaled to cover, cropped; drawn as `motion` says) and its dim.
 pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     let base = div().size_full().relative().overflow_hidden();
     let media = match &theme.background {
@@ -990,13 +892,11 @@ pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx:
         .when(theme.dim > 0.0, |d| d.child(div().absolute().inset_0().bg(black().opacity(theme.dim.min(1.0)))))
 }
 
-/// The slide text, caption and footer on a transparent layer, styled and placed by the theme.
 pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
     render_text_at(live, size, window, Moment::REST)
 }
 
-/// `render_text` partway through a transition: the slide text takes the style's pose, the caption,
-/// footer and test pattern only fade.
+/// The caption, footer and test pattern only fade, whatever the style.
 fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: Moment) -> Div {
     if live.test_pattern {
         return render_test_pattern(size).opacity(moment.fade());
@@ -1083,7 +983,6 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
         })
 }
 
-/// A line's width in px in a font at a size, as the fit asks for it.
 fn line_width(window: &Window) -> impl Fn(&str, &Font, f32) -> f32 {
     |line, font, at| {
         let (font, color) = (font.clone(), white());
@@ -1102,8 +1001,7 @@ pub fn too_small(live: &Live, aspect: f32, window: &Window) -> bool {
     !live.text.is_empty() && fitted(&alone, (1080. * aspect, 1080.), line_width(window)).small(&live.theme)
 }
 
-/// Where the slide text's box sits on a screen `w`×`h` px, in px: side and top margins, the room
-/// at the bottom (a footer's included), and the caption's size and the height it takes.
+/// In px.
 struct Room {
     margin_x: f32,
     margin_y: f32,
@@ -1121,8 +1019,7 @@ fn room(live: &Live, w: f32, h: f32) -> Room {
     Room { margin_x, margin_y, bottom, caption_size, caption_h }
 }
 
-/// How the slide text is set on a screen: its size in px, and the text as drawn, in the theme's case and with each
-/// line that wraps cut into rows (`balanced`).
+/// `text` as drawn: in the theme's case, each line that wraps cut into rows (`balanced`).
 #[derive(Clone, Debug, PartialEq)]
 struct Fit {
     size: f32,
@@ -1132,15 +1029,12 @@ struct Fit {
 }
 
 impl Fit {
-    /// See `too_small`.
     fn small(&self, t: &Theme) -> bool {
         self.share < SMALL.min(t.max_text_size / 100. * 0.999)
     }
 }
 
-/// How the slide text is set on a `w`×`h` screen (`fit_text`), worked out once app-wide: every
-/// window draws on the main thread and it depends only on `FitKey`, so a repeated frame,
-/// another output or a preview of the same slide costs one lookup. `width` as for `fit_text`.
+/// Remembered app-wide: every window draws on the main thread and the fit depends only on `FitKey`.
 fn fitted(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> Fit {
     let key = FitKey {
         text: live.text.clone(),
@@ -1171,8 +1065,9 @@ thread_local! {
 }
 const FITS_KEPT: usize = 256;
 
-/// All `fit_text` reads: the slide and its group, the whole theme (fonts, sizes, margins, outline,
-/// case), whether a caption and a footer take room, prose, the most rows, and the screen size.
+/// All `fit_text` reads, so a new input of `fit_text` belongs here too: the slide and its group, the whole theme
+/// (fonts, sizes, margins, outline, case), whether a caption and a footer take room, prose, the most rows, and the
+/// screen size.
 #[derive(PartialEq)]
 struct FitKey {
     text: SharedString,
@@ -1194,11 +1089,9 @@ impl std::hash::Hash for FitKey {
     }
 }
 
-/// The size the slide text is set at on a `w`×`h` screen: the largest at which the slide, or with the
-/// theme's `one_size` every slide of the group, fits the text box (`fit_font`), then shrunk by how much
-/// wider the shown slide sets at that size than at 100 px; and where its long lines break, from their
-/// widths at 100 px, so the same in the output and every preview. `width`: a line's width in px in a
-/// font at a size.
+/// The largest size that fits (with `one_size`, every slide of the group), shrunk by how much wider the shown slide
+/// sets there than at 100 px; long lines break where their widths at 100 px say, so the output and every preview
+/// break alike.
 fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> Fit {
     let t = &*live.theme;
     let Room { margin_x, margin_y, bottom, caption_h, .. } = room(live, w, h);
@@ -1211,7 +1104,6 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
     let fonts = [slide_font(t), secondary_font(t)];
     let ratios = |text: &str, at: f32| line_ratios(text, t, &fonts, at, &width);
-    // Widths in ems of the slide text, as `ratios`'.
     let pieces = |line: &str| {
         let (mark, body) = marked(line);
         let (font, scale) = if mark.is_empty() { (&fonts[0], 1.0) } else { (&fonts[1], secondary_scale(t)) };
@@ -1219,7 +1111,6 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     };
     let fit = |text: &str, ratios: &[(f32, f32)]| {
         let lines: Vec<_> = ratios.iter().map(|(r, scale)| (r + 2.0 * outline * scale, *scale)).collect();
-        // Measured only where a slide with a limit has to wrap.
         let mut measured = None;
         let within = |size: f32| {
             live.rows == 0 || {
@@ -1266,7 +1157,6 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     Fit { size: small, text, share: size / h }
 }
 
-/// A line of slide text as its second-language mark, or "", and the rest.
 fn marked(line: &str) -> (&str, &str) {
     line.split_at(if line.starts_with(SECONDARY) { SECONDARY.len_utf8() } else { 0 })
 }
@@ -1275,16 +1165,13 @@ fn marked(line: &str) -> (&str, &str) {
 /// a little wider at some sizes.
 const FULL: f32 = 0.985;
 
-/// A line of slide text measured where it may break.
 struct Pieces {
     /// Each piece's left edge on one long line, its width without the spaces after it, and its first byte.
     at: Vec<(f32, f32, usize)>,
-    /// The line's width.
     end: f32,
 }
 
 impl Pieces {
-    /// `line` (without a mark) measured by `width`: a text's width, in any unit.
     fn of(line: &str, width: impl Fn(&str) -> f32) -> Pieces {
         let (space, mut pieces, mut start) = (width(" "), Pieces { at: vec![], end: 0.0 }, 0);
         for piece in layers::pieces(line) {
@@ -1297,8 +1184,7 @@ impl Pieces {
         pieces
     }
 
-    /// The rows GPUI wraps the line into, filling each in turn, `max` wide. None: a word is wider than a row, so it
-    /// breaks within one.
+    /// As GPUI fills rows. None: a word is wider than a row, so it breaks within one.
     fn rows(&self, max: f32) -> Option<usize> {
         let (mut rows, mut first) = (1, 0);
         for (i, &(_, w, _)) in self.at.iter().enumerate() {
@@ -1314,8 +1200,8 @@ impl Pieces {
         Some(rows)
     }
 
-    /// `line`, which this measured, cut into as many rows as GPUI would take (`rows`) but about equally long, none of
-    /// a single word where another break avoids it. None = leave it to GPUI: it fits, or holds a word wider than a row.
+    /// Cut into as many rows as GPUI would take but about equally long, none of a single word where another break
+    /// avoids it. None = leave it to GPUI: it fits, or holds a word wider than a row.
     fn balanced<'a>(&self, line: &'a str, max: f32) -> Option<Vec<&'a str>> {
         let rows = self.rows(max).filter(|rows| *rows > 1)?;
         let count = self.at.len();
@@ -1355,7 +1241,6 @@ impl Pieces {
     }
 }
 
-/// The font slide text is drawn and measured in.
 fn slide_font(t: &Theme) -> Font {
     let family = t.font_family.trim();
     let family = if family.is_empty() { ".SystemUIFont" } else { family };
@@ -1366,20 +1251,14 @@ fn slide_font(t: &Theme) -> Font {
     }
 }
 
-/// The font second-language lines are drawn and measured in.
 fn secondary_font(t: &Theme) -> Font {
     Font { style: if t.italic || t.secondary_italic { FontStyle::Italic } else { FontStyle::Normal }, ..slide_font(t) }
 }
 
-/// Second-language lines' size as a share of the slide text's.
 fn secondary_scale(t: &Theme) -> f32 {
     (t.secondary_size / 100.).max(0.1)
 }
 
-/// The slide text at `size` px in a box `width` px wide on a screen `h` px tall, posed by `moment`:
-/// one block, or a block per line when there are second-language lines (they take their own size,
-/// colour and style under the line they translate), while Rise brings the lines in one by one, or
-/// while Zoom scales them.
 fn slide_text(
     text: SharedString,
     size: f32,
@@ -1443,8 +1322,7 @@ fn slide_text(
     if by_line { block } else { posed(block, whole) }
 }
 
-/// `line` cut where GPUI wraps it at `size` px in `width` px. Each piece keeps the space before the
-/// break, as GPUI measures it, so it aligns as it does wrapped.
+/// Each piece keeps the space before the break, as GPUI measures it, so it aligns as it does wrapped.
 fn wrapped(line: &str, font: &Font, size: f32, width: f32, window: &Window) -> Vec<SharedString> {
     if line.is_empty() {
         // A row of its own needs a character to keep an empty line's height.
@@ -1464,9 +1342,8 @@ fn cased(text: &SharedString, t: &Theme) -> SharedString {
     if t.uppercase { text.to_uppercase().into() } else { text.clone() }
 }
 
-/// `text` over its shadow and outline copies. GPUI has neither text-shadow nor text-stroke; the
-/// copies share the width and inherited font, so they wrap identically. `opacity`: what the
-/// elements around it fade it to (`effect_copies`).
+/// GPUI has neither text-shadow nor text-stroke; the copies share the width and font, so they wrap identically.
+/// `opacity`: what the elements around it fade it to (`effect_copies`).
 fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32, color: Hsla, opacity: f32) -> Div {
     let aligned = div().relative().w_full().text_color(color);
     let aligned = match align {
@@ -1481,8 +1358,7 @@ fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32,
         .child(text)
 }
 
-/// Offset (x, y, px) and colour of each copy drawn under text of `size` px on a screen `h` px
-/// tall, the text being faded to `opacity`: the shadow first, then the outline.
+/// (x, y) offset in px and colour of each copy: the shadow first, then the outline.
 fn effect_copies(t: &Theme, size: f32, h: f32, opacity: f32) -> Vec<(f32, f32, Hsla)> {
     let mut copies = vec![];
     if opacity <= 0.0 {
@@ -1529,9 +1405,8 @@ fn faded_copy(a: f32, n: i32, p: f32) -> f32 {
     each.max(a * p.powi(8)) / p
 }
 
-/// Each line of `text`: its width in ems of the slide text, measured (`width`) in its font of
-/// `fonts` (slide text, second language) at `at` px, and its height in slide-text lines. A
-/// second-language line is smaller and in its style.
+/// Each line's width in ems of the slide text and height in slide-text lines, a second-language line in its own font
+/// and size.
 fn line_ratios(text: &str, t: &Theme, fonts: &[Font; 2], at: f32, width: impl Fn(&str, &Font, f32) -> f32) -> Vec<(f32, f32)> {
     text.lines()
         .map(|line| {
@@ -1544,11 +1419,9 @@ fn line_ratios(text: &str, t: &Theme, fonts: &[Font; 2], at: f32, width: impl Fn
         .collect()
 }
 
-/// Largest font size (px, at most `max`) at which lines of the given (em width, height in lines)
-/// fit a `w` x `h` box, `line_height` ems apart. Keeps each line unwrapped when that is still
-/// readable, else lets long lines wrap. `prose` keeps no line unwrapped for its own sake: it takes
-/// whichever is bigger, so a short verse doesn't stay smaller on one line than a longer one wraps. `within`:
-/// whether lines that wrap at a size keep to a look's most rows (`Live.rows`); unwrapped they always do.
+/// Px, at most `max`. Keeps each line unwrapped while that is readable, else lets long lines wrap; `prose` takes
+/// whichever is bigger, so a short verse never sets smaller than a longer one. `within`: whether lines wrapped at a
+/// size keep to `Live.rows`.
 fn fit_font(
     lines: &[(f32, f32)],
     w: f32,
@@ -1577,9 +1450,6 @@ fn fit_font(
     size.max(unwrapped)
 }
 
-/// A projector test pattern filling `size`, opaque: a grid of squares, circles that show the
-/// aspect ratio, colour bars, grey steps and the action- and title-safe edges (93% and 90%).
-/// Every size is a share of `size`, so previews match the output.
 pub fn render_test_pattern(size: Size<Pixels>) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let line = (h / 540.).max(1.);
@@ -1587,7 +1457,6 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
     let rect = |x: f32, y: f32, bw: f32, bh: f32| div().absolute().left(px(x)).top(px(y)).w(px(bw)).h(px(bh));
     let outline = |x: f32, y: f32, bw: f32, bh: f32, color: Hsla| rect(x, y, bw, bh).border(px(line)).border_color(color);
     let circle = |cx: f32, cy: f32, r: f32| outline(cx - r, cy - r, 2. * r, 2. * r, white()).rounded_full();
-    // Square cells, 16 across, lines centred on the screen.
     let cell = w / 16.;
     let (half_cols, half_rows) = (8, (h / cell / 2.).ceil() as i32);
     let columns = (-half_cols..=half_cols).map(|k| rect(w / 2. + k as f32 * cell - line / 2., 0., line, h));
@@ -1644,7 +1513,6 @@ mod tests {
         assert!(pair > fit(&[1.0, 1.0], 1600.0, 900.0, 1000.0, 1.0));
         // Width-limited by a long translation, measured at its own size (its width is already scaled).
         assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false, |_| true) - 200.0).abs() < 0.01);
-        // Wrapping counts each translation row at its height too, and still fits.
         let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, false, |_| true);
         let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
         assert!(rows * size * 1.2 <= 900.0);
@@ -1657,10 +1525,8 @@ mod tests {
         let slide = |text: &str| Live { text: text.into(), ..Live::default() };
         let cue = Cue { feed, over: standing(&slide("one")), next: slide("two") };
         assert!(cue.fits(feed, &slide("one")));
-        // Another output's; the cued slide itself; a slide gone to instead, before its own cue is made.
         assert!(!cue.fits(gpui_kit::EntityId::from(2), &slide("one")));
         assert!(!cue.fits(feed, &slide("two")) && !cue.fits(feed, &slide("three")));
-        // A countdown's ticks leave its cue standing.
         let tick = |text: &str| Live { countdown: Some(std::time::Instant::now()), ..slide(text) };
         let cue = Cue { feed, over: standing(&tick("0:10")), next: slide("two") };
         assert!(cue.fits(feed, &tick("0:09")));
@@ -1678,14 +1544,11 @@ mod tests {
     #[test]
     fn zero_transition_is_a_cut() {
         let cut = transition(&Theme { transition_ms: 0, ..Theme::default() });
-        // Done the moment it starts, never NaN.
         assert_eq!(fraction(Duration::ZERO, cut), 1.0);
-        // The layers still change, so the old ones are dropped on the next frame.
         let slide = |text: &str| Live { text: text.into(), theme: Arc::new(Theme { transition_ms: 0, ..Theme::default() }), ..Live::default() };
         assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
     }
 
-    /// A slide fully in, going out `t` of the way in `style`.
     fn leaving(style: TransitionStyle, t: f32) -> Moment {
         Moment { out: style, gone: t, ..Moment::REST }
     }
@@ -1708,16 +1571,12 @@ mod tests {
         for style in [Fade, Cut] {
             assert_eq!((poses(style, true), poses(style, false)), (fade_in, fade_out), "{style:?}");
         }
-        // Slide: in from below, out above.
         assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.875, 0.0075, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.0, -0.06, 1.0), (0.0, -0.06, 1.0)]);
-        // Zoom: grows into place (sizes on a 0.5% grid); the old text grows a little as it goes.
         assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.875, 0.0, 0.99), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Zoom, false), [(1.0, 0.0, 1.0), (0.0, 0.0, 1.04), (0.0, 0.0, 1.04)]);
-        // Rise, one line: rises a little; the old text just fades.
         assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.875, 0.0038, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Rise, false), fade_out);
-        // Only a Rise that is still coming in splits the lines; at rest nothing is posed.
         assert!(Moment::arriving(Rise, 0.5, [0.0; 2]).by_line());
         assert!(!Moment::arriving(Rise, 1.0, [0.0; 2]).by_line());
         assert!(!leaving(Rise, 0.5).by_line());
@@ -1734,7 +1593,6 @@ mod tests {
                 let (new, old) = (Moment::arriving(style, t, [0.0; 2]).pose(0, 1), leaving(style, t).pose(0, 1));
                 // The new text comes in at once, so for a few frames both show, neither much above 30%.
                 assert!(new.opacity.min(old.opacity) <= 0.31, "{style:?} at {t}: {new:?} {old:?}");
-                // Each only ever goes one way.
                 assert!(new.opacity >= last.0 && old.opacity <= last.1, "{style:?} at {t}");
                 last = (new.opacity, old.opacity);
             }
@@ -1756,20 +1614,16 @@ mod tests {
             theme: theme.clone(),
             ..Live::default()
         };
-        // The same reference pinned to the bottom, over the next part of a verse, stays put.
         assert_eq!(holds(&slide("a", "Jn 3:16", "", &pinned), &slide("b", "Jn 3:16", "", &pinned)), [true, false]);
         assert_eq!(holds(&slide("a", "Jn 3:16", "", &pinned), &slide("b", "Jn 3:17", "", &pinned)), [false, false]);
-        // Under the text it moves with the text's height, unless the text keeps to the bottom.
         let below = Arc::new(Theme::default());
         assert_eq!(holds(&slide("a", "Jn 3:16", "", &below), &slide("b", "Jn 3:16", "", &below)), [false, false]);
         let low = Arc::new(Theme { position: VAlign::Bottom, ..Theme::default() });
         assert_eq!(holds(&slide("a", "Jn 3:16", "", &low), &slide("b", "Jn 3:16", "", &low)), [true, false]);
-        // The same footer stays; another theme, a cleared slide or the footer going away fade as before.
         assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("b", "", "(c) 1779", &below)), [false, true]);
         assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("b", "", "(c) 1779", &low)), [false, false]);
         assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("", "", "(c) 1779", &below)), [false, false]);
         assert_eq!(holds(&slide("a", "Jn 3:16", "(c)", &pinned), &slide("b", "Jn 3:16", "", &pinned)), [false, false]);
-        // Held, it starts at full strength coming in, and the old slide's copy is not drawn.
         let held = Moment::arriving(TransitionStyle::Fade, 0.0, [1.0, 0.0]);
         assert_eq!((held.caption, held.footer), (1.0, 0.0));
     }
@@ -1778,7 +1632,6 @@ mod tests {
     fn every_slide_of_an_item_keeps_the_footer_room() {
         use crate::theme::CaptionPosition;
         let pinned = Arc::new(Theme { caption_position: CaptionPosition::Bottom, ..Theme::default() });
-        // As the operator, service, song and arrangement cards build an item's slides.
         let slides: Vec<Live> = (0..3)
             .map(|ix| Live {
                 text: format!("slide {ix}").into(),
@@ -1791,7 +1644,6 @@ mod tests {
             .collect();
         assert!(slides.iter().all(footer_room));
         assert!(!footer_room(&Live { item_footer: "".into(), ..slides[1].clone() }));
-        // So the pinned caption stays put from the slide with the footer to the next.
         assert_eq!(holds(&slides[0], &slides[1]), [true, false]);
     }
 
@@ -1799,11 +1651,9 @@ mod tests {
     fn an_interrupted_slide_leaves_from_where_it_got() {
         use TransitionStyle::*;
         for style in [Fade, Slide, Zoom, Rise] {
-            // Replaced 60% of the way in: it starts leaving exactly as it stood, line by line.
             let coming = Moment::arriving(style, 0.6, [0.0; 2]);
             let going = |gone| Moment { out: style, gone, ..coming };
             assert_eq!([0, 1, 2].map(|line| going(0.0).pose(line, 3)), [0, 1, 2].map(|line| coming.pose(line, 3)));
-            // Then fades from there, never brighter, and is gone by `LEAVE`.
             let opacity = |gone| going(gone).pose(0, 3).opacity;
             assert!(opacity(0.1) < opacity(0.0) && opacity(0.3) < opacity(0.1), "{style:?}");
             assert_eq!(opacity(0.4), 0.0, "{style:?}");
@@ -1829,28 +1679,24 @@ mod tests {
             parts: None,
             feed: gpui_kit::EntityId::from(0),
         };
-        // "one" is replaced well into its arrival: it leaves from there, not from its place at full strength.
         let at = view.arrival(false);
         view.hand_over(&slide("two"), Instant::now(), false);
         view.shown = slide("two");
         let left = view.leaving[0].moment;
         assert!(left.t > 0.6 && left.t < 0.7 && left.t <= at.t + 0.01, "{left:?}");
         assert_eq!((left.gone, left.out), (0.0, TransitionStyle::Slide));
-        // Four more presses at once: the slides already leaving keep leaving, at most `LEAVING` of them.
         for text in ["three", "four", "five", "six"] {
             view.hand_over(&slide(text), Instant::now(), false);
             view.shown = slide(text);
         }
         assert_eq!(view.leaving.len(), 3);
         assert_eq!(view.leaving.iter().map(|l| l.live.text.as_ref()).collect::<Vec<_>>(), ["three", "four", "five"]);
-        // Those had barely started coming in, so they leave nearly invisible.
         assert!(view.leaving.iter().all(|l| l.moment.pose(0, 1).opacity < 0.01));
     }
 
     #[test]
     fn zoom_draws_few_sizes() {
         use TransitionStyle::*;
-        // Coming in, going out, and replaced partway in then going out: every size on one grid.
         let mut scales = std::collections::BTreeSet::new();
         for i in 0..=400 {
             let t = i as f32 / 400.0;
@@ -1876,14 +1722,11 @@ mod tests {
         assert!((line_progress(0.3, 1, 4) - 0.15 / 0.55).abs() < 1e-5);
         assert_eq!(line_progress(0.45, 3, 4), 0.0);
         assert_eq!(line_progress(0.55, 0, 4), 1.0);
-        // Every line is in place exactly at the end, however many there are.
         for lines in [1, 2, 4, 12] {
             assert!((0..lines).all(|line| line_progress(1.0, line, lines) == 1.0), "{lines}");
             assert!(line_progress(0.999, lines - 1, lines) < 1.0, "{lines}");
         }
-        // Many lines share half the length as stagger, so each still gets the other half.
         assert!((line_progress(0.5 / 11.0 + 0.25, 1, 12) - 0.5).abs() < 1e-5);
-        // Lines further down are never ahead.
         let t = 0.4;
         assert!((1..6).all(|line| line_progress(t, line, 6) <= line_progress(t, line - 1, 6)));
         let line = |line| Moment::arriving(TransitionStyle::Rise, 0.4, [0.0; 2]).pose(line, 4);
@@ -1898,7 +1741,6 @@ mod tests {
             assert_eq!(motion(style, false), style);
         }
         assert_eq!(motion(Cut, true), Cut);
-        // Cut ignores the theme's length; a 0 ms length cuts in every style, Reduce Motion or not.
         assert_eq!(transition(&Theme { transition_style: Cut, ..Theme::default() }), Duration::ZERO);
         assert_eq!(transition(&Theme { transition_style: Slide, transition_ms: 0, ..Theme::default() }), Duration::ZERO);
         assert_eq!(transition(&Theme { transition_style: Zoom, ..Theme::default() }), Duration::from_millis(400));
@@ -1917,10 +1759,8 @@ mod tests {
             Some(Arc::new(Shown { name: "v".into(), source: Source::Video(path.into()), fill: false, repeat: false, take }))
         };
         let video = Live { media: shown("/m/a.mp4", 3), ..Live::default() };
-        // A new file, or the same one shown again (a new take), crossfades like text; the background stays.
         assert_eq!(fades(&Live::default(), &video), (true, false));
         assert_eq!(fades(&video, &Live { media: shown("/m/a.mp4", 4), ..video.clone() }), (true, false));
-        // The live take has the sound, until Black; take 0 (previews) never does.
         assert_eq!(sound(&video), Some((std::path::Path::new("/m/a.mp4"), 3)));
         assert_eq!(sound(&Live { black: true, ..video.clone() }), None);
         assert_eq!(sound(&Live { media: shown("/m/a.mp4", 0), ..Live::default() }), None);
@@ -1934,19 +1774,15 @@ mod tests {
         let (a, b) = (shown(Source::Image("/m/a.png".into())), shown(Source::Image("/m/b.png".into())));
         let (v, w) = (shown(Source::Video("/m/v.mp4".into())), shown(Source::Video("/m/w.mp4".into())));
         let at = |old, new, bare| media_change(old, new, 0.25, bare);
-        // Pictures: the new over the old at full, so the background never shows through; or the old fading off.
         assert_eq!(at(Some(&a), Some(&b), Some(Backdrop)), [(Media(&a), 1.0), (Media(&b), 0.25)]);
         assert_eq!(at(None, Some(&b), Some(Backdrop)), [(Media(&b), 0.25)]);
         assert_eq!(at(Some(&a), None, Some(Backdrop)), [(Media(&a), 0.75)]);
-        // A video coming goes underneath what it replaces, which fades off it.
         assert_eq!(at(Some(&a), Some(&v), Some(Backdrop)), [(Media(&v), 1.0), (Media(&a), 0.75)]);
         assert_eq!(at(None, Some(&v), Some(Backdrop)), [(Media(&v), 1.0), (Backdrop, 0.75)]);
         assert_eq!(at(None, Some(&v), Some(Black)), [(Media(&v), 1.0), (Black, 0.75)]);
-        // A video going stays underneath what replaces it; video to video dips through black.
         assert_eq!(at(Some(&v), Some(&a), Some(Backdrop)), [(Media(&v), 1.0), (Media(&a), 0.25)]);
         assert_eq!(at(Some(&v), None, Some(Backdrop)), [(Media(&v), 1.0), (Backdrop, 0.25)]);
         assert_eq!(at(Some(&v), Some(&w), Some(Backdrop)), [(Media(&w), 1.0), (Black, 0.75)]);
-        // A clear window has nothing to fade a video with: it comes or goes at once.
         assert_eq!(at(Some(&v), None, None), []);
         assert_eq!(at(None, Some(&v), None), [(Media(&v), 1.0)]);
     }
@@ -1958,10 +1794,8 @@ mod tests {
         let shown = |source, repeat, take| Some(Arc::new(Shown { name: "v".into(), source, fill: false, repeat, take }));
         let background = Arc::new(Theme { background: Background::Video("/b/loop.mp4".into()), ..Theme::default() });
         let live = Live { theme: background, media: shown(Source::Video("/m/a.mp4".into()), false, 3), ..Live::default() };
-        // The background's shared looping player, and the media's own take, played once as shown.
         let all: Vec<_> = videos(&live).collect();
         assert_eq!(all, [(Path::new("/b/loop.mp4"), 0, true), (Path::new("/m/a.mp4"), 3, false)]);
-        // Clear background hides the background's video; take 0 always loops; pictures and colours play nothing.
         let mut cleared = live.clone();
         cleared.layers.hide_background = true;
         cleared.media = shown(Source::Video("/m/a.mp4".into()), false, 0);
@@ -1988,13 +1822,11 @@ mod tests {
         };
         let theme = Theme { bold: false, one_size: true, ..Theme::default() };
         let group: Arc<[_]> = ["Amazing grace how sweet the sound\nThat saved a wretch like me".into(), "short".into()].into();
-        // Set by its width, by its height (eight short lines), and with a long translation.
         let wide = Live { text: "I once was lost but now am found".into(), group, theme: Arc::new(theme.clone()), ..Live::default() };
         let tall = Live { text: "a b\n".repeat(8).into(), group: Arc::from([]), ..wide.clone() };
         let second = Live { text: "a\n\u{1f}a translation that is much longer than its line".into(), ..tall.clone() };
         let themed = |live: &Live, t: Theme| Live { theme: Arc::new(t), ..live.clone() };
         let captioned = Live { caption: "John 3:16".into(), ..tall.clone() };
-        // Each a slide, then the same slide with one thing `fit_text` reads changed.
         let changes = [
             (wide.clone(), Live { text: "Was blind but now I see".into(), ..wide.clone() }),
             (wide.clone(), Live { group: Arc::from(["one long line of a hymn that goes on and on and on".into()]), ..wide.clone() }),
@@ -2022,7 +1854,6 @@ mod tests {
         ];
         let screens = [(1920.0, 1080.0), (1024.0, 768.0), (320.0, 180.0)];
         let fits = |live: &Live| screens.map(|screen| super::fitted(live, screen, width).size);
-        // Twice round, each slide and screen in turn: the second time every size is remembered.
         for round in 0..2 {
             for live in changes.iter().flat_map(|(a, b)| [a, b]) {
                 for screen in screens {
@@ -2039,7 +1870,6 @@ mod tests {
         }
     }
 
-    /// A character is one wide.
     fn chars(t: &str) -> f32 {
         t.chars().count() as f32
     }
@@ -2056,7 +1886,6 @@ mod tests {
         assert_eq!((filled.len(), filled[3].as_str()), (4, "thee"));
         let rows = balanced(line, 26.0).unwrap();
         assert_eq!(rows, ["Great is thy faithfulness", "O God my Father", "there is no shadow", "of turning with thee"]);
-        // It fits, or holds a word wider than a row: left as it is.
         assert_eq!(balanced("Great is thy faithfulness", 39.0), None);
         assert_eq!(balanced("a word that is incomprehensibilities long", 15.0), None);
         // Breaks go where GPUI's do: not at a no-break space, and never with a closing mark first on a row.
@@ -2082,7 +1911,6 @@ mod tests {
                 // As many rows (GPUI's way can take one more where a word ends at the very edge), and the same words.
                 assert!(rows.len() <= filled.len() + 1 && rows.join(" ") == line);
                 assert!(rows.iter().all(|r| chars(r) <= max as f32), "{max}: {rows:?}");
-                // One word is alone only where moving a neighbour to it has no room.
                 for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.contains(' ')) {
                     let before = i.checked_sub(1).map(|b| rows[b]).filter(|b| b.split(' ').count() > 2);
                     let grown = before.map(|b| format!("{} {row}", b.rsplit(' ').next().unwrap()));
@@ -2112,7 +1940,6 @@ mod tests {
         for len in 1..words.len() {
             let line = words[..len].trim();
             for rows in 1..=3 {
-                // One line that may wrap, as many lines as rows, and pairs of two languages.
                 let full = vec![line; rows as usize].join("\n");
                 let pairs = vec![format!("{line}\n{SECONDARY}{line}"); rows as usize].join("\n");
                 for text in [line.to_string(), full, pairs, format!("{line}\n{SECONDARY}{line}")] {
@@ -2128,7 +1955,6 @@ mod tests {
                 }
             }
         }
-        // With room for a second row a long line takes it, and sets bigger than on one.
         let long = |rows| super::fit_text(&Live { text: words.into(), rows, ..Live::default() }, (1920.0, 1080.0), width);
         assert_eq!((long(1).text.lines().count(), long(2).text.lines().count()), (1, 2));
         assert!(long(2).size > long(1).size * 1.5 && long(0).size > long(2).size);
@@ -2144,12 +1970,10 @@ mod tests {
         let line = "That saved a wretch like me";
         assert!(!small(4, line, Theme::default()) && !small(1, &[line; 3].join(" "), Theme::default()));
         assert!(small(24, line, Theme::default()) && small(1, &[line; 60].join(" "), Theme::default()));
-        // The theme's own largest size is small: not the slide's doing, until it has to go below even that.
         let quiet = || Theme { max_text_size: 3.0, ..Theme::default() };
         assert!(!small(4, line, quiet()) && small(40, line, quiet()));
     }
 
-    /// The operator's previews and the output set the same slide: one size as a share of the screen, the same rows.
     #[test]
     fn a_slide_breaks_alike_at_every_size() {
         let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at * (1.0 + 2.0 / at);
@@ -2160,7 +1984,6 @@ mod tests {
             let [output, preview, thumb] = [1080.0, 180.0, 84.0].map(|h| super::fit_text(&live, (h * 16.0 / 9.0, h), width));
             assert!(output.text.lines().count() > text.lines().count() + 1, "{:?}", output.text);
             assert_eq!((&preview.text, &thumb.text), (&output.text, &output.text));
-            // Every row of a second-language line is one, and no words are lost.
             assert_eq!(output.text.contains(SECONDARY), text.contains(SECONDARY));
             let words = |t: &str| t.replace(SECONDARY, "").split_whitespace().map(String::from).collect::<Vec<_>>();
             assert_eq!(words(&output.text), words(&text));
@@ -2182,7 +2005,6 @@ mod tests {
             group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width).size).collect::<Vec<_>>()
         };
         let (own, one) = (sizes(false), sizes(true));
-        // On its own a slide is as large as it fits, up to the theme's largest size.
         assert!(own[1] < own[0] && own[0] < own[2], "{own:?}");
         assert!((own[2] - 1080.0 * 0.18).abs() < 0.01, "{own:?}");
         assert_eq!(one, [own[1]; 3]);
@@ -2190,17 +2012,14 @@ mod tests {
 
     #[test]
     fn fit_font_keeps_lyrics_unwrapped() {
-        // Two lyric lines ~15 ems wide on a 1600x900 box: width-limited, no wrap.
         let size = fit(&[15.0, 12.0], 1600.0, 900.0, 200.0, 1.2);
         assert!((size - 1600.0 / 15.0).abs() < 0.01);
-        // Short text is capped.
         assert_eq!(fit(&[2.0], 1600.0, 900.0, 100.0, 1.2), 100.0);
         assert!(fit(&[], 100.0, 100.0, 10.0, 1.2) > 0.0);
     }
 
     #[test]
     fn fit_font_wraps_long_verses() {
-        // One 150-em bible verse: wrapping must kick in and still fit vertically.
         let size = fit(&[150.0], 1600.0, 900.0, 100.0, 1.2);
         assert!(size > 900.0 / 14.0 * 0.5);
         let lines = (150.0 * size / (1600.0 * 0.9)).ceil();
@@ -2214,7 +2033,6 @@ mod tests {
         // at 62 px; prose wraps to two lines at the full 100 px.
         assert!((fit(&[29.0], 1800.0, 840.0, 100.0, 1.2) - 1800.0 / 29.0).abs() < 0.01);
         assert_eq!(prose(29.0), 100.0);
-        // No cliff: a longer verse never sets bigger than a shorter one, and never below lyrics.
         let mut last = f32::MAX;
         for ems in (1..400).map(|n| n as f32 * 0.5) {
             let size = prose(ems);
@@ -2226,7 +2044,6 @@ mod tests {
 
     #[test]
     fn fit_font_scales_with_the_box() {
-        // Previews are the output scaled down: same proportions give the same relative size.
         for ratios in [&[15.0, 12.0][..], &[150.0], &[30.0; 8]] {
             let big = fit(ratios, 1820.0, 860.0, 100.0, 1.2);
             let small = fit(ratios, 1820.0 / 6.0, 860.0 / 6.0, 100.0 / 6.0, 1.2);
@@ -2257,21 +2074,18 @@ mod tests {
         let plain = Theme { shadow: None, outline: None, ..Theme::default() };
         assert!(effect_copies(&plain, 100.0, 1000.0, 1.0).is_empty());
 
-        // Hard shadow: one copy, offset by % of screen height, at the shadow's opacity.
         let hard = Theme { shadow: Some(Shadow { offset: 0.5, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
         let c = effect_copies(&hard, 100.0, 1000.0, 1.0);
         assert_eq!(c.len(), 1);
         assert_eq!((c[0].0, c[0].1), (5.0, 5.0));
         assert!((c[0].2.a - 0.6).abs() < 1e-4);
 
-        // Soft shadow: overlapping copies add up to the same opacity.
         let soft = Theme { shadow: Some(Shadow { blur: 1.0, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
         let c = effect_copies(&soft, 100.0, 1000.0, 1.0);
         assert_eq!(c.len(), 5);
         let total = 1.0 - c.iter().map(|x| 1.0 - x.2.a).product::<f32>();
         assert!((total - 0.6).abs() < 1e-3, "{total}");
 
-        // Outline: eight copies at width % of the text size.
         let outlined = Theme { outline: Some(Outline { color: 0xff0000, width: 5.0 }), ..plain };
         let c = effect_copies(&outlined, 200.0, 1000.0, 1.0);
         assert_eq!(c.len(), 8);
@@ -2292,13 +2106,12 @@ mod tests {
                 let stack = 1.0 - (1.0 - each).powi(n);
                 assert!((stack - rest * p * p).abs() < 1e-4, "{a} x{n} at {p}: {stack}");
             }
-            // A colour alpha, rising with the text, and a lone copy close to its rest alpha at the end.
             let alphas: Vec<f32> = (1..=100).map(|i| faded_copy(a, n, i as f32 / 100.0)).collect();
             assert!(alphas.iter().all(|&x| (0.0..=1.0).contains(&x)), "{a} x{n}");
             assert!(alphas.windows(2).all(|w| w[0] <= w[1] + 1e-6), "{a} x{n}");
             assert!(faded_copy(a, n, 0.998) * 0.998 > a * 0.98, "{a} x{n}");
         }
-        // The old way, at 15%: eight outline copies already summed to 73% under 15% text.
+        // Copies at their rest alpha would sum to 73% under 15% text.
         assert!(1.0 - (1.0 - faded_copy(1.0, 8, 0.15) * 0.15).powi(8) < 0.03);
         let outlined = Theme { outline: Some(Outline::default()), shadow: None, ..Theme::default() };
         assert!(effect_copies(&outlined, 100.0, 1000.0, 0.0).is_empty());
@@ -2308,14 +2121,11 @@ mod tests {
     fn only_real_background_changes_fade_the_background() {
         let theme = Arc::new(Theme { background: Background::Video("/m/loop.mp4".into()), ..Theme::default() });
         let slide = |text: &str| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
-        // Next slide, clear, black: the background stays put.
         assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
         assert_eq!(fades(&slide("one"), &slide("")), (true, false));
         assert_eq!(fades(&slide("one"), &Live { black: true, ..slide("one") }), (false, false));
-        // Another theme with the same background: only the text.
         let bold = Live { theme: Arc::new(Theme { id: 2, bold: false, ..(*theme).clone() }), ..slide("one") };
         assert_eq!(fades(&slide("one"), &bold), (true, false));
-        // Another background or dim: the background too.
         let dimmed = Live { theme: Arc::new(Theme { id: 2, dim: 0.5, ..(*theme).clone() }), ..slide("one") };
         assert_eq!(fades(&slide("one"), &dimmed), (true, true));
         let plain = Live { theme: Arc::new(Theme { id: 2, ..Theme::default() }), ..slide("one") };
@@ -2331,13 +2141,10 @@ mod tests {
         };
         let slide = |text: &str, theme: &Arc<Theme>| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
         let (saved, bigger, dimmed) = (theme(|_| {}), theme(|t| t.max_text_size = 12.0), theme(|t| t.dim = 0.4));
-        // A slider step on the live slide's theme, text or background: no fade at all.
         assert_eq!(fades(&slide("one", &saved), &slide("one", &bigger)), (false, false));
         assert_eq!(fades(&slide("one", &saved), &slide("one", &dimmed)), (false, false));
-        // A step while a caption word, a message or Black changes too is still an edit.
         let black = Live { black: true, ..slide("one", &bigger) };
         assert_eq!(fades(&slide("one", &saved), &black), (false, false));
-        // The next slide, or another theme, still fades.
         assert_eq!(fades(&slide("one", &saved), &slide("two", &bigger)), (true, false));
         let other = Arc::new(Theme { id: 5, dim: 0.4, ..Theme::default() });
         assert_eq!(fades(&slide("one", &saved), &slide("one", &other)), (true, true));
@@ -2349,7 +2156,6 @@ mod tests {
         let end = Some(now);
         let clock = |text: &str| Live { text: text.into(), caption: "Starts in".into(), countdown: end, ..Live::default() };
         assert_eq!(fades(&clock("4:59"), &clock("4:58")), (false, false));
-        // Going to or from a countdown, or another countdown, still fades.
         assert_eq!(fades(&Live { countdown: None, ..clock("4:59") }, &clock("4:59")), (true, false));
         assert_eq!(fades(&clock("0:00"), &Live { countdown: None, ..clock("Hello") }), (true, false));
         let other = Some(now + std::time::Duration::from_secs(1));
@@ -2363,26 +2169,20 @@ mod tests {
         let since = std::time::Instant::now();
         let message = Some(Arc::new(Message { text: "Car GBX 123".into(), style: MessageStyle::default(), since }));
         let shown = Layers { message, overlay: Some(Arc::new(Overlay::default())), ..Layers::default() };
-        // A message or overlay coming or going leaves text and background alone.
         assert_eq!(fades(&slide("one", Layers::default()), &slide("one", shown.clone())), (false, false));
         assert_eq!(fades(&slide("one", shown.clone()), &slide("one", Layers::default())), (false, false));
-        // Clear background fades the background only, both ways.
         let bare = Layers { hide_background: true, ..Layers::default() };
         assert_eq!(fades(&slide("one", Layers::default()), &slide("one", bare.clone())), (false, true));
         assert_eq!(fades(&slide("one", bare.clone()), &slide("one", Layers::default())), (false, true));
-        // The next slide under a message fades the text as before.
         assert_eq!(fades(&slide("one", shown.clone()), &slide("two", shown)), (true, false));
     }
 
     #[test]
     fn only_outputs_and_live_play_videos_and_thumbnails_open_no_player() {
-        // Outputs, the stage and editors play at the video's rate; the LIVE preview at about 15 fps.
         assert!(Motion::Full.plays() && Motion::Full.every().is_zero() && !Motion::Full.still(0));
         assert!(Motion::Plane.plays() && Motion::Plane.every().is_zero() && !Motion::Plane.still(0) && !Motion::Plane.still(7));
         assert!(Motion::Preview.plays() && Motion::Preview.every() >= Duration::from_millis(60) && !Motion::Preview.still(0));
-        // Thumbnails show a still of every video, a media video's own take too; nothing under them is kept playing.
         assert!(!Motion::Still.plays() && Motion::Still.still(0) && Motion::Still.still(7));
-        // NEXT shows stills, but draws the cued take as it is: opened paused on its first frame, so Go starts it at once.
         assert!(!Motion::Next.plays() && Motion::Next.still(0) && !Motion::Next.still(7));
     }
 
@@ -2394,12 +2194,10 @@ mod tests {
             ..Layers::default()
         };
         let slide = |text: &str, layers: Layers| Live { text: text.into(), layers, ..Live::default() };
-        // Turning them on or off, each new word and the recognizer chaining leave the slide alone.
         assert_eq!(fades(&slide("one", Layers::default()), &slide("one", said("", "grace"))), (false, false));
         assert_eq!(fades(&slide("one", said("", "grace")), &slide("one", said("", "grace and"))), (false, false));
         assert_eq!(fades(&slide("one", said("", "grace and")), &slide("one", said("grace and", ""))), (false, false));
         assert_eq!(fades(&slide("one", said("", "grace")), &slide("one", Layers::default())), (false, false));
-        // They stay up across the next slide, which fades as before.
         assert_eq!(fades(&slide("one", said("", "grace")), &slide("two", said("", "grace"))), (true, false));
     }
 }

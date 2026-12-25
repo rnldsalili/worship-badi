@@ -1,5 +1,3 @@
-//! Bible panel: reference lookup, book/chapter picker, text search, a second translation, and
-//! verse slides.
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
@@ -9,7 +7,6 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::menu::ContextMenuExt;
 
-/// Longer passages flow onto more slides; longer single verses are split.
 pub(super) const MAX_SLIDE_CHARS: usize = 320;
 
 pub(super) struct Chapter {
@@ -21,9 +18,7 @@ pub(super) struct Chapter {
     /// The reference's chapters (`Db::passage_verses`): a list's without the verses between its parts, so Next goes
     /// from one part to the next.
     pub verses: Vec<Verse>,
-    /// Verses shown together (a typed range or list, or grown with + or -).
     pub merged: Option<Range<usize>>,
-    /// A second translation's id and its verses of the same chapters, shown under each verse.
     pub second: Option<(i64, Vec<Verse>)>,
 }
 
@@ -131,7 +126,6 @@ impl Operator {
         .detach();
     }
 
-    /// Imports the Bible file at `path` and selects it: the menu's import, and a dropped file.
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.import_read_bible(move || bible::read_bible(&path), true, window, cx);
     }
@@ -176,7 +170,6 @@ impl Operator {
         .detach();
     }
 
-    /// Rename… in the translation menu: the Bible tab's translation. An empty name keeps the old one.
     fn rename_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let labels = (tk!("Rename Bible"), tk!("Name"), tk!("Rename"));
@@ -219,7 +212,6 @@ impl Operator {
                                 this.live_waits |= this.live_ix.is_some();
                                 this.build_slides(cx);
                             }
-                            // The passage on air behind it and the recent ones, likewise.
                             this.live_waits |= this.places.bible_removed(id);
                             this.reload_bibles(None, window, cx);
                         }
@@ -229,7 +221,6 @@ impl Operator {
         });
     }
 
-    /// Enter in the bible field: a reference loads its chapter, anything else searches the text.
     fn lookup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.reference.read(cx).value().trim().to_string();
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return };
@@ -253,13 +244,11 @@ impl Operator {
         cx.notify();
     }
 
-    /// The Bible tab's second translation for passages in `bible`: when installed and another one.
     fn second_for(&self, bible: i64) -> Option<i64> {
         self.second_bible.filter(|&id| id != bible && self.bibles.iter().any(|b| b.0 == id))
     }
 
-    /// Loads a chapter with the Bible tab's second translation; a reference with verses cues them
-    /// (a range shows together).
+    /// Asks nothing about unsaved edits: `cue_passage` does, then calls it.
     pub(super) fn load_chapter(&mut self, bible: i64, r: &Reference, window: &mut Window, cx: &mut Context<Self>) {
         self.load_passage(bible, self.second_for(bible), r, window, cx);
     }
@@ -296,7 +285,6 @@ impl Operator {
         true
     }
 
-    /// `r` as `load_passage` loads it, or the message why this Bible can't show it.
     pub(super) fn read_passage(&self, bible: i64, second: Option<i64>, r: &Reference) -> anyhow::Result<Result<Chapter, String>> {
         let verses = self.db.passage_verses(bible, r)?;
         if let Some(message) = not_there(self.book_name(r.book), r, &verses) {
@@ -315,14 +303,12 @@ impl Operator {
         Ok(Ok(chapter))
     }
 
-    /// A passage's slides, and the name of its translation or translations.
     pub(super) fn passage_slides(&self, ch: &Chapter) -> (Vec<SlideItem>, String) {
         let version = versions(self.bible_name(ch.bible), ch.second.as_ref().map(|s| self.bible_name(s.0)));
         let slides = chapter_slides(ch, &version);
         (slides, version)
     }
 
-    /// The loaded chapter's slides and the Bible theme.
     pub(super) fn build_chapter(&mut self, prefs: &Prefs) {
         let Some(ch) = &self.chapter else { return };
         let (slides, version) = self.passage_slides(ch);
@@ -351,7 +337,6 @@ impl Operator {
             None => {
                 let (chapter, verse_start) = (ch.verses[r.start].chapter, Some(ch.verses[r.start].verse));
                 let alone = Reference { book: ch.reference.book, chapter, verse_start, ..Reference::default() };
-                // With the verses a list left out.
                 let verses = match ch.reference.more.is_empty() {
                     true => None,
                     false => match self.db.verses(ch.bible, alone.book, chapter) {
@@ -416,8 +401,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// A passage of the Bible tab's translation (and second translation) for the service: verses
-    /// (one, a range, to the chapter's end), or the whole chapter.
     pub(super) fn passage(&self, r: &Reference) -> Option<Item> {
         let &(bible_id, _) = self.bibles.get(self.bible_ix)?;
         let label = super::palette::reference_label(self.book_name(r.book), r);
@@ -432,9 +415,7 @@ impl Operator {
         self.cue_passage(r, true, window, cx);
     }
 
-    // ---- rendering ---------------------------------------------------------------------
 
-    /// Opens book `book`'s chapter grid, with its number of chapters in the Bible tab's translation.
     fn browse(&mut self, book: u32) {
         let bible = self.bibles.get(self.bible_ix).map(|b| b.0);
         let count = bible.and_then(|bible| self.db.chapter_count(bible, book).ok()).unwrap_or(0);
@@ -458,7 +439,6 @@ impl Operator {
         }
     }
 
-    /// What Enter will do with the current input.
     fn hint(&self, cx: &App) -> String {
         let input = self.reference.read(cx).value();
         let input = input.trim();
@@ -720,17 +700,14 @@ impl Operator {
                             })),
                     ),
             )
-            // Only the rows in view are built.
             .child(list(self.hit_rows.clone(), cx.processor(|this, ix, _, cx| this.render_verse_hit(ix, cx))).flex_1())
     }
 
-    /// Row `ix` of the verse search's results.
     fn render_verse_hit(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(v) = self.verse_hits.get(ix) else { return div().into_any_element() };
         let theme = cx.theme();
         let verse = v.clone();
         let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.label());
-        // The hit whose verse the loaded chapter starts at, as clicking it does.
         let is_open = self.chapter.as_ref().is_some_and(|c| {
             (c.reference.book, c.reference.chapter, c.reference.verse_start) == (v.book, v.chapter, Some(v.verse))
         });
@@ -747,14 +724,12 @@ impl Operator {
             )
             .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
-        // Beside the reference, so the verse wraps as without it.
         let row = self.with_menu(row, key, is_open, Styled::top_0p5, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
         div().w_full().pt_1().child(row).into_any_element()
     }
 }
 
-/// Right-click menu of a verse or chapter: adds it to the service without loading it.
 fn add_menu(
     entity: WeakEntity<Operator>,
     book: u32,
@@ -792,12 +767,10 @@ fn grid_cell(id: impl Into<ElementId>, label: String, active: bool, cx: &App) ->
         .child(label)
 }
 
-/// The translation names a passage's caption and subtitle show: "KJV", or "KJV / ADB" with a second.
 pub(super) fn versions(primary: &str, second: Option<&str>) -> String {
     second.map_or(primary.to_string(), |second| format!("{primary} / {second}"))
 }
 
-/// A line of slide text and its second translation's under it; either may be missing.
 fn with_second(text: Option<&String>, second: Option<&String>) -> String {
     match (text, second) {
         (Some(text), Some(second)) => format!("{text}\n{SECONDARY}{second}"),
@@ -806,7 +779,6 @@ fn with_second(text: Option<&String>, second: Option<&String>) -> String {
     }
 }
 
-/// A verse's number or numbers raised: "¹⁷", "¹⁷⁻¹⁸".
 fn superscript(v: &Verse) -> String {
     let raise = |c: char| match c.to_digit(10) {
         Some(d) => "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(d as usize).unwrap_or(c),
@@ -815,7 +787,6 @@ fn superscript(v: &Verse) -> String {
     v.label().chars().map(raise).collect()
 }
 
-/// Why `r` can't be shown from `verses`, its chapters in a Bible whose name for the book is `book`. None when it can.
 fn not_there(book: &str, r: &Reference, verses: &[Verse]) -> Option<String> {
     let (chapter, verse) = r.missing(verses)?;
     Some(if verses.is_empty() {
@@ -825,7 +796,6 @@ fn not_there(book: &str, r: &Reference, verses: &[Verse]) -> Option<String> {
     })
 }
 
-/// The start of the first verse `r` names in `verses`, or `not_there`'s message.
 fn opening_words(book: &str, r: &Reference, verses: &[Verse]) -> Result<String, String> {
     if let Some(missing) = not_there(book, r, verses) {
         return Err(missing);
@@ -844,7 +814,6 @@ pub(super) fn merged_range(verses: &[Verse], r: &Reference) -> Option<Range<usiz
     Some(first..last + 1)
 }
 
-/// The slide showing verse `verse_ix` (an index into the chapter's verses).
 pub(super) fn slide_with_verse(slides: &[SlideItem], verse_ix: usize) -> Option<usize> {
     slides.iter().position(|s| s.verses.as_ref().is_some_and(|r| r.contains(&verse_ix)))
 }
@@ -855,8 +824,7 @@ pub(super) fn slide_with_verse(slides: &[SlideItem], verse_ix: usize) -> Option<
 pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
     let (verses, r, book) = (&ch.verses, &ch.reference, &ch.book_name);
     let second = ch.second.as_ref().map(|s| &s.1);
-    // shortcut: verses pair by number, so a translation numbered differently (e.g. Psalm titles as
-    // verse 1) pairs off by one; map versifications if a congregation needs one.
+    // Verses pair by number: a translation numbered differently (e.g. Psalm titles as verse 1) pairs off by one.
     // A verse that joins two has both of the other translation's under it, and one the other translation joins has
     // the joined verse, unless `before`, the verse above it on its slide, has it already.
     let other = |v: &Verse, before: Option<&Verse>| {
@@ -867,7 +835,6 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
         (!texts.is_empty()).then(|| texts.join(" "))
     };
     let len = |v: &Verse, before: Option<&Verse>| v.text.chars().count() + other(v, before).map_or(0, |t| t.chars().count());
-    // Each slide is of one chapter; its row says which when there are several.
     let caption = |first: &Verse, last: &Verse| -> SharedString {
         format!("{book} {}:{} ({version})", first.chapter, bible::numbers(first.verse, last.last)).into()
     };
@@ -879,7 +846,6 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
     let mut slides = vec![];
     let mut i = 0;
     while i < verses.len() {
-        // The verses from here of the same part, when they are shown together.
         let part = |i: usize| ch.merged.as_ref().filter(|m| m.contains(&i)).and_then(|_| r.part_of(&verses[i]));
         let end = part(i).map_or(i + 1, |p| (i + 1..verses.len()).find(|&j| part(j) != Some(p)).unwrap_or(verses.len()));
         if end > i + 1 {
@@ -923,7 +889,6 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
         let parts = match other(v, None) {
             None => bible::split_text(&v.text, MAX_SLIDE_CHARS),
             Some(other) => {
-                // Both halves in as many parts as the pair needs, each part under its own.
                 let k = len(v, None).div_ceil(MAX_SLIDE_CHARS).max(1);
                 let split = |t: &str| bible::split_text(t, t.chars().count().div_ceil(k));
                 let (a, b) = (split(&v.text), split(&other));
@@ -953,7 +918,6 @@ mod tests {
         words(lens, "a")
     }
 
-    /// `verses` of one chapter as slides, those of `merged` together.
     fn slides_of(
         verses: &[Verse],
         merged: Option<Range<usize>>,
@@ -973,7 +937,6 @@ mod tests {
         super::chapter_slides(&ch, version)
     }
 
-    /// Verses 1, 2… of about `lens` chars of `word`s.
     fn words(lens: &[usize], word: &str) -> Vec<Verse> {
         lens.iter()
             .enumerate()
@@ -985,24 +948,20 @@ mod tests {
     fn second_translation_pairs_each_verse() {
         let m = SECONDARY;
         let (kjv, adb) = (words(&[80, 80, 80, 900], "a"), words(&[80, 80, 80, 300], "b"));
-        // Verse 3 is missing from the second translation: it shows alone.
         let adb: Vec<Verse> = adb.into_iter().filter(|v| v.verse != 3).collect();
         let slides = slides_of(&kjv, None, "John", "KJV / ADB", Some(&adb));
         assert_eq!(slides[0].text.as_ref(), format!("{}\n{m}{}", kjv[0].text, adb[0].text));
         assert_eq!(slides[0].caption.as_ref(), "John 3:1 (KJV / ADB)");
         assert_eq!(slides[2].text.as_ref(), kjv[2].text);
-        // A long pair splits both halves into as many slides, each part under its own.
         let long: Vec<_> = slides.iter().filter(|s| s.verses == Some(3..4)).collect();
         assert_eq!(long.len(), 4);
         assert!(long.iter().all(|s| s.text.starts_with('a') && s.text.contains(&format!("\n{m}b"))));
         assert!(long[0].label.ends_with("(1/4)"));
-        // Merged verses take a line pair each, and both texts count towards a slide's room.
         let merged = slides_of(&kjv[..3], Some(0..3), "John", "KJV / ADB", Some(&adb));
         let labels: Vec<_> = merged.iter().map(|s| s.label.to_string()).collect();
         assert_eq!(labels, ["1–2", "3"]);
         let b = &adb[0].text;
         assert_eq!(merged[0].text.as_ref(), format!("¹ {}\n{m}{b}\n² {}\n{m}{b}", kjv[0].text, kjv[1].text));
-        // Without a second translation merged verses run on as before.
         let alone = slides_of(&kjv[..3], Some(0..3), "John", "KJV", None);
         assert_eq!(alone[0].text.as_ref(), format!("¹ {} ² {} ³ {}", kjv[0].text, kjv[1].text, kjv[2].text));
     }
@@ -1066,7 +1025,6 @@ mod tests {
         assert_eq!((slides[1].label.as_ref(), slides[1].caption.as_ref()), ("2–3", "Gen 1:2–3 (T)"));
         let slides = slides_of(&vs, found(1, Some(3)), "Gen", "T", None);
         assert_eq!((slides[0].label.as_ref(), slides[0].text.as_ref()), ("1–3", "¹ text 1 ²⁻³ text 2"));
-        // Another translation with both verses has both under the joined one.
         let slides = slides_of(&vs, None, "Gen", "T / U", Some(&[v(2, 2), v(3, 3)]));
         assert_eq!(slides[1].text.as_ref(), format!("text 2\n{SECONDARY}text 2 text 3"));
     }
@@ -1076,11 +1034,9 @@ mod tests {
         let v = |verse, last| Verse { book: 1, chapter: 1, verse, last, text: format!("text {verse}") };
         let m = SECONDARY;
         let (first, second) = ([v(16, 16), v(17, 17), v(18, 18), v(19, 20)], [v(16, 16), v(17, 18), v(20, 21)]);
-        // On slides of their own, both verses have the joined one, and so has one it only touches.
         let slides = slides_of(&first, None, "Gen", "T / U", Some(&second));
         let texts: Vec<_> = slides.iter().map(|s| s.text.to_string()).collect();
         assert_eq!(texts[1..], [format!("text 17\n{m}text 17"), format!("text 18\n{m}text 17"), format!("text 19\n{m}text 20")]);
-        // Shown together, once.
         let slides = slides_of(&first, Some(0..4), "Gen", "T / U", Some(&second));
         let expected = format!("¹⁶ text 16\n{m}text 16\n¹⁷ text 17\n{m}text 17\n¹⁸ text 18\n¹⁹⁻²⁰ text 19\n{m}text 20");
         assert_eq!((slides.len(), slides[0].text.as_ref()), (1, expected.as_str()));
@@ -1120,16 +1076,13 @@ mod tests {
         let short = |c, v| format!("text {c}:{v}");
         let slides = |input| loaded(input, short, None);
         let row = |label: &str, caption: &str, text: &str| (label.to_string(), format!("John {caption} (T)"), text.to_string());
-        // A part of one verse looks as that verse alone does: no number before it.
         assert_eq!(slides("jn 3:16,18"), [row("16", "3:16", "text 3:16"), row("18", "3:18", "text 3:18")]);
         assert_eq!(slides("jn 3:16,17").len(), 2);
         assert_eq!(slides("jn 3:16-17, 20"), [row("16–17", "3:16–17", "¹⁶ text 3:16 ¹⁷ text 3:17"), row("20", "3:20", "text 3:20")]);
-        // Over chapters each slide is of one, and its row says which.
         assert_eq!(slides("jn 3:35-4:2"), [
             row("3:35–36", "3:35–36", "³⁵ text 3:35 ³⁶ text 3:36"),
             row("4:1–2", "4:1–2", "¹ text 4:1 ² text 4:2"),
         ]);
-        // A long verse in a list splits, as alone.
         let long = |_, v| if v == 18 { "word ".repeat(150) } else { short(3, v) };
         let labels: Vec<String> = loaded("jn 3:16,18", long, None).into_iter().map(|s| s.0).collect();
         assert_eq!(labels, ["16", "18 (1/3)", "18 (2/3)", "18 (3/3)"]);

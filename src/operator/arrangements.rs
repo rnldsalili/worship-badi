@@ -1,12 +1,8 @@
-//! Named arrangements in the song editor, and a service song item's own arrangement, theme, lines
-//! per slide and translation shown or hidden: its row menu, badges and options panel.
 use super::service::Entry;
 use super::songs::{MAX_SONG_LINES, copyright_line, lines_label, song_slides};
 use super::*;
 use gpui_kit::component::tooltip::Tooltip;
 
-/// The item editor's state for a song item: its song (arrangement names, preview) and the item
-/// as edited.
 pub(super) struct SongOptions {
     pub song: Song,
     pub item: Item,
@@ -16,10 +12,8 @@ pub(super) struct SongOptions {
 type Choice = (SharedString, bool, Item);
 
 impl Operator {
-    // ---- song editor: named arrangements ------------------------------------------------
 
-    /// The song editor's arrangement picker: Default and the named orders (the Order field edits
-    /// the checked one), then adding, renaming and deleting named ones. All wait for Save.
+    /// Adding, renaming and deleting named orders all wait for Save.
     pub(super) fn render_order_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(ed) = &self.editor else { return div().into_any_element() };
         // The first is the song's own order, "Default" in the editor's data and shown translated.
@@ -63,7 +57,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// New arrangement…: named in a dialog, it starts from the order being edited.
     fn new_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New arrangement"), tk!("e.g. Short"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, name, window, cx| {
@@ -78,7 +71,6 @@ impl Operator {
         }, window, cx);
     }
 
-    /// Rename arrangement…: the named order being edited.
     fn rename_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((ix, name)) = self.editor.as_ref().map(|ed| (ed.order_ix, ed.orders[ed.order_ix].0.clone())) else {
             return;
@@ -97,7 +89,6 @@ impl Operator {
         }, window, cx);
     }
 
-    /// Delete arrangement: the named order being edited goes, and the Order field edits Default.
     fn delete_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = self.editor.as_mut().filter(|ed| ed.order_ix > 0) else { return };
         ed.orders.remove(ed.order_ix);
@@ -107,16 +98,12 @@ impl Operator {
         cx.notify();
     }
 
-    // ---- service song items -------------------------------------------------------------
 
-    /// Whether the loaded song follows a theme its service item chose; the theme menu then
-    /// changes the item's theme, not the song's.
     pub(super) fn item_theme_chosen(&self) -> bool {
         self.song.is_some() && matches!(self.song_item, Some(Item::Song { theme_id: Some(_), .. }))
     }
 
-    /// The theme menu on a song whose service item chose a theme, or a phone: the item gets the new one (None = the
-    /// song's own). The song itself is never saved.
+    /// `id` None = the song's own theme. The song itself is never saved.
     pub(super) fn choose_song_item_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut item) = self.song_item.clone() else { return };
         let Item::Song { theme_id, .. } = &mut item else { return };
@@ -146,8 +133,6 @@ impl Operator {
         }
     }
 
-    /// The item editor for a song item: its arrangement, theme, lines per slide and translation in
-    /// this service, its note, and the slides they give. Save and Cancel are the item editor's.
     pub(super) fn render_song_options(
         &mut self,
         note: Entity<InputState>,
@@ -167,7 +152,6 @@ impl Operator {
             _ => None,
         };
 
-        // Preview cards look like the output: the item's theme and its text sizes, copyright first.
         let shown = item.present(song.clone());
         let slides = song_slides(&shown, prefs.max_lines);
         let card = size(px(220.), px(220. / self.output_aspect(cx)));
@@ -215,7 +199,6 @@ impl Operator {
         let (theme_select, lines_select) = (select("item-theme", themes), select("item-lines", lines));
         let translation_select = select("item-translation", translation);
 
-        // With larger text the preview goes under the form when the pane has no room for both.
         let pane = window.viewport_size().width - px(PREVIEW_W) - self.library_w(cx);
         let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
         let theme = cx.theme();
@@ -321,9 +304,6 @@ impl Operator {
     }
 }
 
-/// The row menu's part for song item `id`: submenus for its arrangement, theme, lines per slide and
-/// (when the song has one) translation in this service, and the options panel with all of them.
-/// Nothing for other items or a deleted song.
 pub(super) fn song_item_menu(
     menu: PopupMenu,
     this: &WeakEntity<Operator>,
@@ -359,8 +339,6 @@ pub(super) fn song_item_menu(
     }))
 }
 
-/// Badges for a song item's own choices, each with a tooltip: its arrangement (in the warning
-/// colour when the song no longer has it), theme, lines per slide and a hidden translation.
 pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Vec<AnyElement> {
     let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = &e.item else { return vec![] };
     let colors = cx.theme();
@@ -402,13 +380,10 @@ pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Ve
     badges
 }
 
-/// What a song item whose arrangement the song no longer has does instead.
 pub(super) fn missing_arrangement(name: &str) -> String {
     t!("The song has no arrangement \"%{name}\" any more: it plays in its default order", name = name).into()
 }
 
-/// A song item's choices for its arrangement (`names`: the song's named ones), theme, lines per
-/// slide and translation, each list starting with the song's own.
 fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>; 4] {
     let Item::Song { song_id, title, arrangement, theme_id, max_lines, hide_translation } = item.clone() else {
         return Default::default();
@@ -448,7 +423,6 @@ fn name_free(orders: &[(String, String)], name: &str, except: Option<usize>) -> 
     !name.is_empty() && !orders.iter().enumerate().any(|(i, o)| Some(i) != except && o.0.to_lowercase() == name)
 }
 
-/// Says why a name wasn't taken; an empty one is just ignored, as for headers.
 fn taken(name: &str, window: &mut Window, cx: &mut App) {
     if !name.is_empty() {
         let text = t!("There's already an arrangement called \"%{name}\"", name = name);
@@ -468,7 +442,6 @@ mod tests {
         assert!(!name_free(&orders, "short", None));
         assert!(!name_free(&orders, "DEFAULT", None));
         assert!(!name_free(&orders, "", None));
-        // Renaming keeps its own name, in another case too.
         assert!(name_free(&orders, "SHORT", Some(1)));
         assert!(!name_free(&orders, "default", Some(1)));
     }
@@ -487,11 +460,9 @@ mod tests {
         let [arrangements, themes, lines, translation] = choices(&item, &["Short".into(), "Long".into()], &[]);
         let checked = |list: &[super::Choice]| list.iter().position(|c| c.1);
         assert_eq!((checked(&arrangements), checked(&themes), checked(&lines)), (Some(1), Some(0), Some(3)));
-        // Shown by default; hiding it keeps the other choices.
         assert_eq!(checked(&translation), Some(0));
         let Item::Song { hide_translation, max_lines, .. } = &translation[1].2 else { panic!() };
         assert_eq!((hide_translation, max_lines), (&true, &Some(2)));
-        // Each choice changes only its own field.
         let Item::Song { arrangement, max_lines, .. } = &arrangements[0].2 else { panic!() };
         assert_eq!((arrangement, max_lines), (&None, &Some(2)));
         let Item::Song { arrangement, max_lines, .. } = &lines[0].2 else { panic!() };

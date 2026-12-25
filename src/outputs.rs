@@ -1,6 +1,3 @@
-//! Outputs and looks: every window that shows the shared `Live`, and how each one draws it. Pure
-//! and tested; the operator opens the windows (operator/output_window.rs) and Settings → Outputs
-//! edits both lists (`outputs` and `looks` settings).
 use crate::layers::Layers;
 use crate::output::{Live, SECONDARY};
 use crate::theme::{Background, Theme};
@@ -9,29 +6,24 @@ use std::borrow::Cow;
 use gpui_kit::SharedString;
 use std::sync::Arc;
 
-// The built-in looks' names are saved in `outputs` as they are; only their display is translated
-// (`look_label`).
-/// The look every output starts with: the slides as they are.
+// The built-in looks' names are stored as they are; only their display is translated (`look_label`).
 pub const FULL: &str = tk!("Full");
 /// Also what the page for a video stream draws the words as ([remote](crate::remote)).
 pub const LOWER_THIRD: &str = tk!("Lower third on green");
 const TEXT_ONLY: &str = tk!("Text only");
-/// The preset theme "Lower third on green" draws in, found by name: renamed or deleted, the look
-/// keeps the slide's own theme.
+/// Found by name: renamed or deleted, the look keeps the slide's own theme.
 const LOWER_THIRD_THEME: &str = "Lower third";
 const BUILT_IN: [&str; 3] = [FULL, LOWER_THIRD, TEXT_ONLY];
 /// OBS's chroma key presets, so the key colour matches the filter's without typing a value.
 /// Names are translation keys.
 pub const KEY_COLOURS: [(u32, &str); 3] = [(0x00ff00, tk!("Green")), (0x0000ff, tk!("Blue")), (0xff00ff, tk!("Magenta"))];
 
-/// Where an output shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
-    /// Borderless over a display, by UUID. None = the first display that is neither the
-    /// operator's nor another output's.
+    /// None = the first display that is neither the operator's nor another output's.
     Display(Option<String>),
-    /// An ordinary titled window with a 16:9 picture, for screen capture (OBS window capture).
+    /// 16:9, for OBS window capture.
     Window,
 }
 
@@ -41,7 +33,7 @@ impl Default for Target {
     }
 }
 
-/// One output (`outputs` setting). The first is the audience output from before there were several.
+/// One output (`outputs` setting). The first is the audience output.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Output {
@@ -68,22 +60,18 @@ impl Output {
     }
 }
 
-/// What a look draws behind the slide.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Backdrop {
-    /// The theme's colour, image or video.
     #[default]
     Theme,
     Black,
-    /// The look's `chroma` colour, for a chroma-key filter.
     Chroma,
-    /// Nothing: the window is clear, and a window capture sees alpha.
+    /// A window capture sees alpha.
     Transparent,
 }
 
 impl Backdrop {
-    /// With translation keys for their names (`t!(label)` shows one).
     pub const ALL: [(Backdrop, &str); 4] = [
         (Backdrop::Theme, tk!("As the theme says")),
         (Backdrop::Black, tk!("Black")),
@@ -91,7 +79,6 @@ impl Backdrop {
         (Backdrop::Transparent, tk!("Transparent")),
     ];
 
-    /// The name's translation key.
     pub fn label(self) -> &'static str {
         Self::ALL.iter().find(|(b, _)| *b == self).map_or("", |(_, l)| l)
     }
@@ -102,7 +89,6 @@ impl Backdrop {
     }
 }
 
-/// How an output draws the shared `Live` (`looks` setting, plus the built-in ones).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
@@ -117,7 +103,6 @@ pub struct Look {
     /// 0xRRGGBB behind the slide for `Backdrop::Chroma`.
     pub chroma: u32,
     pub text: bool,
-    /// A media-bin picture, PDF page or video (`Live.media`).
     pub media: bool,
     pub message: bool,
     pub overlay: bool,
@@ -125,7 +110,6 @@ pub struct Look {
 }
 
 impl Default for Look {
-    /// "Full": everything, as the slide's theme says.
     fn default() -> Self {
         Self {
             name: FULL.into(),
@@ -190,7 +174,6 @@ fn joined(text: &SharedString, max: u8) -> SharedString {
     if max == 0 || text.lines().count() <= max {
         return text.clone();
     }
-    // Each line with its second-language lines.
     let mut lines: Vec<[Vec<&str>; 2]> = vec![];
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         match (line.strip_prefix(SECONDARY), lines.last_mut()) {
@@ -217,7 +200,6 @@ fn joined(text: &SharedString, max: u8) -> SharedString {
     out.join("\n").into()
 }
 
-/// The built-in looks then the user's own, so a name finds the same look everywhere.
 pub fn all_looks(own: &[Look], themes: &[Arc<Theme>]) -> Vec<Look> {
     let lower_third = themes.iter().find(|t| t.name == LOWER_THIRD_THEME).map(|t| t.id);
     let builtin = [
@@ -244,23 +226,19 @@ pub fn all_looks(own: &[Look], themes: &[Arc<Theme>]) -> Vec<Look> {
     builtin.into_iter().chain(own.iter().cloned()).collect()
 }
 
-/// Whether `name` is one of the looks the app comes with, which can't be edited.
 pub fn built_in(name: &str) -> bool {
     BUILT_IN.contains(&name)
 }
 
-/// A look's name as shown: a built-in look's in the app's language, the user's own as typed.
 pub fn look_label(name: &str) -> Cow<'_, str> {
     if built_in(name) { t!(name) } else { name.into() }
 }
 
-/// The look called `name` in `all_looks`, else "Full".
 pub fn find<'a>(looks: &'a [Look], name: &str) -> &'a Look {
     looks.iter().find(|l| l.name == name).unwrap_or(&looks[0])
 }
 
-/// The output whose window plays a media video's sound: the first enabled one on a display, else
-/// the first enabled window. The others mirror it silently.
+/// The first enabled output on a display, else the first enabled window.
 pub fn sound_output(outputs: &[Output]) -> Option<usize> {
     outputs.iter().position(|o| o.display().is_some()).or_else(|| outputs.iter().position(|o| o.enabled))
 }
@@ -297,7 +275,6 @@ pub fn parse_looks(json: Option<&str>) -> Vec<Look> {
         .collect()
 }
 
-/// A setting's JSON for the outputs or looks.
 pub fn to_setting<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("plain data serializes")
 }
@@ -308,7 +285,6 @@ mod tests {
     use crate::layers::{Message, MessageStyle, Overlay};
     use crate::media::{Shown, Source};
 
-    /// A slide with everything up: text, a video, message, overlay and Clear background.
     fn busy() -> Live {
         let video = Shown { name: "v".into(), source: Source::Video("/m/a.mp4".into()), fill: false, repeat: false, take: 2 };
         let message = Message { text: "Car".into(), style: MessageStyle::default(), since: std::time::Instant::now() };
@@ -336,7 +312,6 @@ mod tests {
         let live = busy();
         assert!(find(&looks, FULL).apply(&live, &themes()) == live);
         assert!(find(&looks, FULL).apply(&Live { black: true, ..live.clone() }, &themes()).black);
-        // An unknown name is Full.
         assert_eq!(find(&looks, "Gone").name, FULL);
     }
 
@@ -350,11 +325,9 @@ mod tests {
         assert_eq!((&shown.theme.background, shown.theme.dim), (&Background::Color(0x00ff00), 0.0));
         assert!(shown.media.is_none() && shown.layers.message.is_none() && shown.layers.overlay.is_none());
         assert!(!shown.layers.hide_background);
-        // Black empties the picture to green rather than covering the camera.
         let black = look.apply(&Live { black: true, ..busy() }, &themes());
         assert!(!black.black && black.text.is_empty());
         assert_eq!(black.theme.background, Background::Color(0x00ff00));
-        // No "Lower third" theme: the slide's own, still on green.
         let plain = find(&all_looks(&[], &[]), LOWER_THIRD).apply(&busy(), &[]);
         assert_eq!((plain.theme.id, &plain.theme.background), (1, &Background::Color(0x00ff00)));
     }
@@ -366,7 +339,6 @@ mod tests {
         assert_eq!((shown.text.as_ref(), shown.theme.id), ("Amazing grace", 1));
         assert_eq!(shown.theme.background, Background::Color(0x000000));
         assert!(shown.media.is_none() && shown.layers.message.is_none() && shown.layers.overlay.is_none());
-        // Black still fades to black: nothing is keyed here.
         assert!(find(&looks, TEXT_ONLY).apply(&Live { black: true, ..busy() }, &themes()).black);
     }
 
@@ -374,7 +346,6 @@ mod tests {
     fn transparent_and_custom_looks() {
         let clear = Look { name: "Stream".into(), background: Backdrop::Transparent, theme: Some(99), ..Look::default() };
         let shown = clear.apply(&busy(), &themes());
-        // A deleted theme falls back to the slide's.
         assert_eq!(shown.theme.id, 1);
         assert!(shown.media.is_some() && !shown.layers.hide_background);
         assert!(clear.apply(&Live { black: true, ..busy() }, &themes()).media.is_none());
@@ -390,9 +361,7 @@ mod tests {
         let passage = Live { prose: true, ..busy() };
         let drawn = |look: &Look, live: &Live| look.apply(live, &themes).theme.id;
         assert_eq!((drawn(&look, &song), drawn(&look, &passage)), (7, 8));
-        // Cleared by Clear all, the passage's background stays.
         assert_eq!(drawn(&look, &crate::layers::clear_all(&passage)), 8);
-        // None or deleted: the look's theme, then the slide's own.
         assert_eq!(drawn(&Look { bible_theme: None, ..look.clone() }, &passage), 7);
         assert_eq!(drawn(&Look { bible_theme: Some(99), ..look.clone() }, &passage), 7);
         assert_eq!(drawn(&Look { bible_theme: Some(99), theme: None, ..look }, &passage), 1);
@@ -411,14 +380,11 @@ mod tests {
         assert_eq!(text(1, "a\nb\nc"), "a / b / c");
         assert_eq!(text(3, "a\nb"), "a\nb");
         assert_eq!(text(2, ""), "");
-        // A line and its translation are one, also where a line has none; each language joins with its own.
         assert_eq!(text(2, "a\n\u{1f}A\nb\n\u{1f}B"), "a\n\u{1f}A\nb\n\u{1f}B");
         assert_eq!(text(2, "a\n\u{1f}A\nb\n\u{1f}B\nc\nd\n\u{1f}D"), "a / b\n\u{1f}A / B\nc / d\n\u{1f}D");
-        // The group joins alike, so one size still fits every slide.
         let song = Live { group: ["a\nb\nc\nd".into(), "e".into()].into(), ..slide("e") };
         let shown = drawn(2, &song);
         assert_eq!((&shown.group[..], shown.rows), (&["a / b\nc / d".into(), "e".into()][..], 2));
-        // No limit, or a passage: the slide as it is.
         assert!(drawn(0, &song) == song);
         let passage = Live { prose: true, ..song };
         assert!(drawn(2, &passage) == passage);
@@ -426,15 +392,12 @@ mod tests {
 
     #[test]
     fn outputs_setting_migrates_and_falls_back() {
-        // Before outputs: the saved display becomes the first output's.
         let migrated = parse_outputs(None, Some("PROJ-UUID"));
         assert_eq!(migrated, vec![Output { target: Target::Display(Some("PROJ-UUID".into())), ..Output::default() }]);
         assert_eq!(parse_outputs(None, None)[0].target, Target::Display(None));
         assert_eq!(parse_outputs(None, Some(""))[0].target, Target::Display(None));
-        // Unreadable or empty: the same fallback, never no output at all.
         assert_eq!(parse_outputs(Some("{oops"), Some("PROJ-UUID")), migrated);
         assert_eq!(parse_outputs(Some("[]"), Some("PROJ-UUID")), migrated);
-        // Saved: read as written, missing fields defaulted, blank names filled.
         let saved = r#"[{"name":"Main","target":{"display":"A"},"enabled":true,"look":"Full"},
                         {"name":" ","target":"window","look":"Lower third on green"},{"enabled":false}]"#;
         let outputs = parse_outputs(Some(saved), Some("PROJ-UUID"));
@@ -448,7 +411,6 @@ mod tests {
     fn looks_setting_drops_nameless_and_clashing_looks() {
         let json = r#"[{"name":"Blue key","background":"chroma","chroma":255,"overlay":false},
                        {"name":"Full"},{"name":""},{"name":"Blue key"},{"name":"Lobby","background":"sparkles"}]"#;
-        // One bad value makes the setting unreadable: none rather than a guess.
         assert!(parse_looks(Some(json)).is_empty());
         let json = json.replace("sparkles", "black");
         let looks = parse_looks(Some(&json));
@@ -465,10 +427,8 @@ mod tests {
         let stream = output(Target::Window, true);
         let main = output(Target::Display(Some("A".into())), true);
         let lobby = output(Target::Display(None), true);
-        // The first enabled output on a display, even after a window.
         assert_eq!(sound_output(&[stream.clone(), main.clone(), lobby.clone()]), Some(1));
         assert_eq!(sound_output(&[output(Target::Display(Some("A".into())), false), stream.clone(), lobby]), Some(2));
-        // Only windows: the first enabled one. Nothing enabled: no sound.
         assert_eq!(sound_output(&[output(Target::Window, false), stream]), Some(1));
         assert_eq!(sound_output(&[output(Target::Window, false)]), None);
     }

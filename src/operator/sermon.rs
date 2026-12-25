@@ -1,15 +1,11 @@
-//! A dropped Word or PowerPoint file: a song, or a sermon's notes, which open as a new custom slide split into slides.
-//! Once those are saved, the passages they name are offered for the service.
 use super::*;
 use crate::bible::{Reference, split_text};
 use crate::db::ServiceItem;
 use crate::songfile::Refused;
 use std::path::PathBuf;
 
-/// The notice with the passages of the notes saved last: a newer one takes its place.
 struct PassagesNotice;
 
-/// Passages the notice names.
 const MAX_NAMED: usize = 5;
 
 /// `text` with a blank line between slides: each of its slides as it is when it is short enough to read, else a slide
@@ -26,7 +22,7 @@ pub(super) fn split_slides(text: &str) -> String {
 }
 
 impl Operator {
-    /// Asks once what the dropped Word or PowerPoint file `path` is. Enter opens it as notes: nothing is saved yet.
+    /// Nothing is saved yet when Enter opens it as notes.
     pub(super) fn ask_office(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = commands::file_name(&path);
         let slides = crate::songimport::is_presentation(&path);
@@ -79,17 +75,14 @@ impl Operator {
                         )),
                 )
         });
-        // What Enter does.
         focus.focus(window, cx);
     }
 
-    /// Opens the words of `path` in the custom slide editor, as a new slide item named after the file.
     fn open_notes(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let (path, text) = cx
                 .background_spawn(async move {
                     let text = crate::songimport::notes(&path).map(|text| match crate::songimport::is_presentation(&path) {
-                        // Its own slides.
                         true => text,
                         false => split_slides(&text),
                     });
@@ -112,7 +105,6 @@ impl Operator {
         .detach();
     }
 
-    /// *Split into slides* in the custom slide editor. ⌘Z in the text undoes it.
     pub(super) fn split_item_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = &mut self.item_editor else { return };
         ed.notes = true;
@@ -124,7 +116,6 @@ impl Operator {
         });
     }
 
-    /// Names the passages in the notes just saved as service item `id`, and offers to add them after it.
     pub(super) fn offer_passages(&mut self, id: i64, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(file), Some(&(bible, _))) = (self.db.file(), self.bibles.get(self.bible_ix)) else { return };
         let books = self.books.clone();
@@ -159,7 +150,6 @@ impl Operator {
         window.push_notification(note, cx);
     }
 
-    /// *Add to service* in that notice: after the notes, or where any new item goes once they are gone.
     pub fn add_passages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, items)) = self.passages.take() else { return };
         if self.ix_of(Some(id)).is_some() {
@@ -176,17 +166,14 @@ mod tests {
 
     #[test]
     fn notes_are_split_where_a_slide_would_be_too_long() {
-        // Short: as it is, whatever its lines.
         assert_eq!(split_slides("Welcome\nto church\n\n\nGrace\n"), "Welcome\nto church\n\nGrace");
         assert_eq!(split_slides(""), "");
-        // Paragraphs without blank lines between them: a slide each, and a long one cut after a sentence.
         let sentence = "God so loved the world that he gave his only Son, and whoever believes in him shall live. ";
         let notes = format!("Grace\n{}\n2. Faith", sentence.repeat(6).trim());
         let split = split_slides(&notes);
         let slides: Vec<&str> = split.split("\n\n").collect();
         assert_eq!((slides[0], slides[slides.len() - 1], slides.len()), ("Grace", "2. Faith", 4));
         assert!(slides[1..3].iter().all(|s| s.ends_with("live.") && s.chars().count() <= MAX_SLIDE_CHARS), "{slides:?}");
-        // Every word is still there.
         assert_eq!(split.split_whitespace().collect::<Vec<_>>(), notes.split_whitespace().collect::<Vec<_>>());
     }
 }

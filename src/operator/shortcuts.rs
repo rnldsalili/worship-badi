@@ -1,7 +1,3 @@
-//! Help → Keyboard Shortcuts (⌘/): every key the app answers, grouped and searchable, built from
-//! `SHORTCUTS`. A test checks that table against every `KeyBinding::new` and `binding` in `src/`.
-//! Keys are written with GPUI's `secondary-` (⌘ on macOS, Ctrl on Windows and Linux) and shown in
-//! the OS's convention (`platform::MAC_CONVENTIONS`).
 use super::*;
 use crate::platform;
 use gpui_kit::component::input::InputEvent;
@@ -9,17 +5,14 @@ use std::cell::Cell;
 
 actions!(operator, [ShowShortcuts]);
 
-/// One row of the sheet. `group` and `what` are English keys (the palette reads them too), translated where shown.
+/// `group` and `what` are English translation keys; the palette reads `what` too.
 pub(super) struct Shortcut {
     pub group: &'static str,
-    /// GPUI keystrokes ("secondary-shift-o"); several are alternatives.
     pub keys: &'static [&'static str],
     pub what: &'static str,
-    /// The actions these keys are bound to with `KeyBinding::new`; empty = read in `Operator::on_key`.
-    /// Only the drift test reads it.
+    /// Empty = read by a key handler, not bound.
     #[cfg_attr(not(test), expect(dead_code))]
     pub actions: &'static [&'static str],
-    /// False where this system lacks the feature (`platform`'s consts): the sheet leaves the row out.
     pub shows: bool,
 }
 
@@ -32,7 +25,6 @@ const fn row(
     row_if(true, group, keys, what, actions)
 }
 
-/// A row for a feature this system may lack.
 const fn row_if(
     shows: bool,
     group: &'static str,
@@ -43,8 +35,7 @@ const fn row_if(
     Shortcut { group, keys, what, actions, shows }
 }
 
-/// `KeyBinding::new` for keys with GPUI's `secondary-` (⌘ on macOS, Ctrl elsewhere), which
-/// `KeyBinding::new` can't parse: it doesn't know the OS.
+/// `KeyBinding::new` can't parse `secondary-` (⌘ on macOS, Ctrl elsewhere): it doesn't know the OS.
 pub(crate) fn binding<A: Action>(keys: &str, action: A, context: Option<&str>, cx: &App) -> KeyBinding {
     let context = context.map(|c| KeyBindingContextPredicate::parse(c).unwrap().into());
     KeyBinding::load(keys, Box::new(action), context, false, None, cx).unwrap()
@@ -56,7 +47,6 @@ const LIBRARY: &str = tk!("Library and search");
 const SERVICES: &str = tk!("Services");
 const WINDOWS: &str = tk!("Windows and tools");
 
-/// Every key, in sheet order. Rows with no actions are keys read in `Operator::on_key`.
 pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIVE, &["escape"], tk!("Clear the text; press again to bring it back"), &["ToggleClear"]),
     row(
@@ -69,8 +59,8 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         },
         &["ClearAll"],
     ),
-    row(LIVE, &["."], tk!("Fade to black; press again to bring it back"), &[]), // on_key
-    row(LIVE, &["l"], tk!("Show the logo; press again to leave it"), &[]),      // on_key
+    row(LIVE, &["."], tk!("Fade to black; press again to bring it back"), &[]),
+    row(LIVE, &["l"], tk!("Show the logo; press again to leave it"), &[]),
     row(LIVE, &["secondary-t"], tk!("Quick text: show a line typed now"), &["QuickText"]),
     row(LIVE, &["secondary-l"], tk!("Lock or unlock the output"), &["ToggleLock"]),
     row(LIVE, &["secondary-j"], tk!("Messages for the audience"), &["OpenMessages"]),
@@ -94,11 +84,11 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(MOVING, &["left", "up", "pageup"], tk!("Previous slide"), &["PrevSlide"]),
     row(MOVING, &["home"], tk!("First slide"), &["FirstSlide"]),
     row(MOVING, &["end"], tk!("Last slide"), &["LastSlide"]),
-    row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]), // on_key
-    row(MOVING, &["1–9"], tk!("Verse n"), &[]),                                          // on_key
-    row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]), // on_key
-    row(MOVING, &["-"], tk!("Add the verse before to the passage on screen"), &[]), // on_key
-    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide cued"), &[]), // on_key
+    row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]),
+    row(MOVING, &["1–9"], tk!("Verse n"), &[]),
+    row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]),
+    row(MOVING, &["-"], tk!("Add the verse before to the passage on screen"), &[]),
+    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide cued"), &[]),
     row(LIBRARY, &["secondary-f"], tk!("Jump to the search box, or search everything on a tab without one"), &["FindFocus"]),
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),
@@ -143,27 +133,22 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(WINDOWS, &["secondary-,"], tk!("Settings"), &["OpenSettings", "ShowSettings"]),
     row(WINDOWS, &["secondary-w"], tk!("Close Settings"), &["CloseSettings"]),
     row(WINDOWS, &["secondary-/"], tk!("Keyboard shortcuts"), &["ShowShortcuts"]),
-    // Mac only: Windows and Linux quit with the window's close button or Alt+F4 (src/main.rs).
+    // Mac only: Ctrl+Q is too easy to hit mid-service; elsewhere the window's close button or Alt+F4 quits.
     row_if(platform::MAC_CONVENTIONS, WINDOWS, &["cmd-q"], tk!("Quit"), &["Quit"]),
 ];
 
-/// A GPUI keystroke as shown and as a screen reader says it, in this OS's convention.
 fn key_text(key: &str) -> (String, String) {
     format_key(key, platform::MAC_CONVENTIONS)
 }
 
-/// A key as shown, for a tooltip or a sentence: "⌘⇧O" on the Mac, "Ctrl+Shift+O" on Windows and Linux.
 pub(crate) fn key_label(key: &str) -> String {
     key_text(key).0
 }
 
-/// The `secondary` modifier alone, as in "⌘-click" or "Ctrl-click".
 pub(crate) fn secondary_label() -> &'static str {
     if platform::MAC_CONVENTIONS { "⌘" } else { "Ctrl" }
 }
 
-/// `key` as shown and spoken. `mac`: "⌘⇧O" and "Command Shift O"; else "Ctrl+Shift+O" and
-/// "Control Shift O", with Alt for Option.
 fn format_key(key: &str, mac: bool) -> (String, String) {
     let (mods, name) = key.rsplit_once('-').unwrap_or(("", key));
     let mods: Vec<_> = mods
@@ -224,13 +209,10 @@ fn format_key(key: &str, mac: bool) -> (String, String) {
     };
     let upper = name.to_uppercase();
     shown.push_str(if sign.is_empty() { &upper } else { sign });
-    // The key caps (⌘⇧O, Esc) stay as printed; the words VoiceOver reads are translated.
     spoken.push(if word.is_empty() { upper } else { t!(word).into_owned() });
     (shown, spoken.join(" "))
 }
 
-/// Whether `row` has every word of `query` in its action, group or keys (as shown, spoken or bound),
-/// in the language showing or in English.
 fn row_matches(query: &str, row: &Shortcut) -> bool {
     let mut text = format!("{} {} {} {}", t!(row.what), t!(row.group), row.what, row.group);
     for k in row.keys {
@@ -241,7 +223,6 @@ fn row_matches(query: &str, row: &Shortcut) -> bool {
     query.to_lowercase().split_whitespace().all(|w| text.contains(w))
 }
 
-/// The sheet's body: the search field and the filtered table.
 struct ShortcutsSheet {
     query: Entity<InputState>,
     _changed: Subscription,
@@ -285,7 +266,6 @@ impl Render for ShortcutsSheet {
 }
 
 impl Operator {
-    /// ⌘/ and Help → Keyboard Shortcuts: the sheet, its search field focused. Esc closes it.
     pub(super) fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = t!("Search actions or keys, e.g. black or %{keys}", keys = key_label("secondary-k"));
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
@@ -299,6 +279,7 @@ impl Operator {
         });
         let first = Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
+            // A dialog with nothing focused inside takes no Esc and leaves the keys dead.
             if first.replace(false) {
                 query.update(cx, |q, cx| q.focus(window, cx));
             }
@@ -323,7 +304,7 @@ mod tests {
         }
     }
 
-    /// Every key binding in `src/`, as (file, key, action name, made with `KeyBinding::new`).
+    /// (file, key, action name, made with `KeyBinding::new`)
     fn source_bindings() -> Vec<(String, String, String, bool)> {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![];
@@ -359,10 +340,9 @@ mod tests {
             assert!(
                 SHORTCUTS.iter().any(|s| s.keys.contains(&key.as_str()) && s.actions.contains(&action.as_str())),
                 "`{action}` bound to \"{key}\" in src/{file} has no row in SHORTCUTS (src/operator/shortcuts.rs): \
-                 add one so Help → Keyboard Shortcuts lists it, and update the README key table and docs/agents/ui.md"
+                 add one so Help → Keyboard Shortcuts lists it, and update the README key table"
             );
         }
-        // And no stale rows: each bound action is still bound to one of its row's keys.
         for s in SHORTCUTS {
             for action in s.actions {
                 assert!(
@@ -388,7 +368,6 @@ mod tests {
         assert_eq!(mac("c"), ("C".into(), "C".into()));
     }
 
-    /// Windows and Linux: Ctrl for ⌘, Alt for Option, words joined by +.
     #[test]
     fn keys_on_windows_and_linux() {
         let pc = |key| format_key(key, false);

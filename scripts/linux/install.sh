@@ -86,7 +86,6 @@ if command -v update-mime-database >/dev/null 2>&1; then
 else
   files=no
 fi
-# Tells icon caches the folder changed.
 touch "$data/icons/hicolor" 2>/dev/null || true
 
 say "Installed Worship Badi for $(id -un):"
@@ -99,7 +98,6 @@ case ":${PATH:-}:" in
   *) say "" ; say "$bin isn't on your PATH, so typing worship-badi in a terminal won't find it; the app menu will." ;;
 esac
 
-# --- What this system still lacks ------------------------------------------------------------------------
 # Nothing here fails the install: the app starts without most of it and says what is missing when it is needed.
 missing=0
 lack() {

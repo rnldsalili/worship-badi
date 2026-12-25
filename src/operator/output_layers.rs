@@ -1,6 +1,3 @@
-//! Output layers from the operator's side: audience messages (⌘J), the corner overlay, Clear
-//! background and Clear all (⇧Esc). Each one changes `Live.layers`, which slide changes keep, and
-//! each goes through the output lock. Drawing: [layers](crate::layers).
 use super::*;
 use crate::layers::{self, Message, MessageStyle, Saved, fill};
 use gpui_kit::component::Disableable;
@@ -31,7 +28,6 @@ pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 5] 
 }
 
 impl Operator {
-    /// The handlers of this module's actions, on the operator's root element.
     pub(super) fn layer_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &OpenMessages, window, cx| this.open_messages(window, cx)))
             .on_action(cx.listener(|this, _: &HideMessage, window, cx| this.hide_message(window, cx)))
@@ -53,8 +49,6 @@ impl Operator {
         });
     }
 
-    /// Puts `text` up as the audience message, over whatever is on screen, until hidden (or for
-    /// the style's auto-hide minutes).
     pub(super) fn show_message(&mut self, text: String, style: MessageStyle, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -83,7 +77,6 @@ impl Operator {
         self.set_layers(cx, |l| l.message = None);
     }
 
-    /// Shows or hides the overlay chosen in Settings → Outputs.
     pub(super) fn toggle_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -99,7 +92,7 @@ impl Operator {
         }
     }
 
-    /// A shown overlay follows its settings as they change in Settings. Called by `restyle`.
+    /// Called by `restyle`, which skips it while locked.
     pub(super) fn refresh_overlay(&mut self, cx: &mut Context<Self>) {
         let overlay = self.prefs.read(cx).overlay.clone();
         if self.layers(cx).overlay.is_some_and(|o| *o != overlay) {
@@ -107,15 +100,12 @@ impl Operator {
         }
     }
 
-    /// Black instead of the theme's background, behind the text; again brings it back.
     pub(super) fn toggle_clear_background(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.locked_out(window, cx) {
             self.set_layers(cx, |l| l.hide_background = !l.hide_background);
         }
     }
 
-    /// ⇧Esc: text, background, message, overlay and captions off at once (listening goes on); Black
-    /// stays. Esc brings the text back, Clear background the background, ⌘⇧C the captions.
     pub(super) fn clear_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -132,7 +122,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// ⌘J: saved messages, a field for a new one and the placeholder, and how messages look.
     pub(super) fn open_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity().downgrade();
         let panel = cx.new(|cx| MessagesPanel::new(operator, &self.db, window, cx));
@@ -141,9 +130,6 @@ impl Operator {
         field.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    // ---- rendering ---------------------------------------------------------------------
-
-    /// The caret joined to Clear (a split button, filled with it): each layer on its own, and all of them.
     pub(super) fn render_clear_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (cleared, l) = (self.cleared, self.layers(cx));
         let focus = self.focus.clone();
@@ -291,7 +277,6 @@ impl MessagesPanel {
         cx.notify();
     }
 
-    /// What Show puts up: the text with its placeholder filled, if it is ready.
     fn ready(&self, cx: &App) -> Option<String> {
         fill(&self.text.read(cx).value(), &self.value.read(cx).value())
     }
@@ -315,8 +300,6 @@ impl MessagesPanel {
         cx.notify();
     }
 
-    /// The name Save stores the message under: the name field, else the text's start. None
-    /// without text.
     fn save_name(&self, cx: &App) -> Option<String> {
         let text = self.text.read(cx).value();
         let text = text.trim();
@@ -327,7 +310,6 @@ impl MessagesPanel {
         }
     }
 
-    /// Saves the message field as a saved message; one with the same name is replaced.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.save_name(cx) else { return };
         let saved = Saved { name, text: self.text.read(cx).value().trim().to_string() };
@@ -440,7 +422,6 @@ impl Render for MessagesPanel {
         let divider = || div().h_px().bg(theme.border);
         v_flex()
             .gap_3()
-            // What to show now.
             .child(heading(tk!("Message")))
             .child(Input::new(&self.text))
             .when(placeholder, |d| d.child(Input::new(&self.value)))

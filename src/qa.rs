@@ -8,7 +8,7 @@
 //! window takes the keyboard anyway is the desktop's choice. macOS: seen not to. Windows: it does when the window
 //! asks, so while `behind()` the operator, Settings and startup-error windows open with `focus: false`, as outputs
 //! and the stage always do, and Settings is not activated when asked for again; they open on top of the user's
-//! windows without the keyboard. Linux: not yet tried.
+//! windows without the keyboard.
 //! With it on, the app also starts no automatic backups (`main`): a driven library may be a copy of a real one,
 //! still naming its owner's backup folder. `auto_backup` runs one check on demand.
 //!
@@ -130,18 +130,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// How often the commands are read and the state compared.
 const TICK: Duration = Duration::from_millis(30);
 
-/// The channel's folder, and when `main` started.
 pub struct Qa {
     dir: PathBuf,
     started: Instant,
-    /// `WORSHIP_BADI_QA_FRONT` is set: come to the front at launch, as without the channel.
     pub front: bool,
 }
 
-/// The channel, when `WORSHIP_BADI_QA` asks for it. Call first in `main`: `startup_ms` counts from here.
+/// Call first in `main`: `startup_ms` counts from here.
 pub fn from_env() -> Option<Qa> {
     let dir = PathBuf::from(std::env::var_os("WORSHIP_BADI_QA")?);
     if !dir.is_dir() {
@@ -228,7 +225,6 @@ impl Qa {
     }
 }
 
-/// `commands.txt` and how much of it has been run.
 struct Reader {
     path: PathBuf,
     /// Bytes taken so far: whole lines only.
@@ -236,8 +232,6 @@ struct Reader {
 }
 
 impl Reader {
-    /// The next whole line without its line end, or None while there is none (no file yet, nothing
-    /// new, or a line still being written).
     fn next_line(&mut self) -> Option<Vec<u8>> {
         let mut file = std::fs::File::open(&self.path).ok()?;
         file.seek(std::io::SeekFrom::Start(self.offset)).ok()?;
@@ -254,7 +248,6 @@ impl Reader {
     }
 }
 
-/// A window `key/`, `type/` and `action/` can go to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
     Operator,
@@ -263,12 +256,10 @@ enum Target {
     Stage,
 }
 
-/// A line of `commands.txt`.
 #[derive(Debug, PartialEq)]
 enum Command {
     Url(UrlCommand),
     Quit,
-    /// `key/` and `type/`: the keys to press, in turn.
     Keys(Vec<Keystroke>),
     Click(MouseButton, Point<Pixels>),
     Action(String),
@@ -301,8 +292,8 @@ enum Command {
     AutoBackup,
 }
 
-/// Reads a line; `os` says what `secondary-` is. The names here are tried first and never reach the URL
-/// parser, so no link can spell them.
+/// `os` says what `secondary-` is. The names here are tried first and never reach the URL parser, so no link can
+/// spell them.
 fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     let (name, arg) = line.split_once('/').unwrap_or((line, ""));
     let absolute = |arg: &str| Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute());
@@ -336,7 +327,6 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
-        // As written, spaces included.
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "click" => {
             let mut parts = arg.trim().splitn(3, '/');
@@ -386,14 +376,12 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     })
 }
 
-/// The key a keyboard sends for a typed character.
 fn typed(ch: char) -> Keystroke {
     let key = if ch == ' ' { "space".to_string() } else { ch.to_lowercase().to_string() };
     let modifiers = Modifiers { shift: ch.is_uppercase(), ..Modifiers::default() };
     Keystroke { modifiers, key, key_char: Some(ch.to_string()) }
 }
 
-/// The running channel.
 struct Channel {
     dir: PathBuf,
     commands: Reader,
@@ -402,7 +390,6 @@ struct Channel {
     window: AnyWindowHandle,
     /// The key window.
     target: Target,
-    /// `state.json` as last written.
     written: String,
     /// `seq`, `bad`, `last_bad`, `pid`, `startup_ms` and `first_frame_ms`; the rest is filled in at each look.
     counts: State,
@@ -411,7 +398,7 @@ struct Channel {
 }
 
 impl Channel {
-    /// Runs a command; false when it names something that isn't there.
+    /// False when it names something that isn't there.
     fn run(&mut self, command: Command, cx: &mut AsyncApp) -> bool {
         match command {
             Command::Url(command) => {
@@ -529,7 +516,7 @@ impl Channel {
         cx.update(|cx| _ = self.key_window(cx).update(cx, |_, window, cx| window.draw(cx).clear(cx)));
     }
 
-    /// Calls the operator in its window; false when it is gone.
+    /// False when the operator is gone.
     fn operate(&self, cx: &mut App, f: impl FnOnce(&mut Operator, &mut Window, &mut Context<Operator>)) -> bool {
         let operator = self.operator.clone();
         let ran = self.window.update(cx, |_, window, cx| operator.update(cx, |operator, cx| f(operator, window, cx)).is_ok());
@@ -554,7 +541,7 @@ impl Channel {
         })
     }
 
-    /// Writes `state.json` if it would differ from the one written last; false once the operator is gone.
+    /// False once the operator is gone.
     fn write_state(&mut self, cx: &mut App) -> bool {
         self.key_window(cx);
         let mut state = State {
@@ -600,7 +587,6 @@ impl Channel {
 }
 
 /// `state.json`: its keys are these fields' names, described at the top of this file.
-/// `Operator::qa_state` fills the operator's and the live slide's.
 #[derive(Clone, Default, serde::Serialize)]
 pub struct State {
     pub seq: u64,
@@ -695,11 +681,9 @@ fn ms(d: Duration) -> f64 {
     (d.as_secs_f64() * 10_000.).round() / 10.
 }
 
-/// The output windows' draws; see `output_renders` and `transition_*` at the top of this file.
 #[derive(Clone)]
 struct Pacing {
     renders: u64,
-    /// A transition was under way at the last draw.
     moving: bool,
     frames: u32,
     first: Instant,
@@ -715,7 +699,6 @@ impl Default for Pacing {
     }
 }
 
-/// The latest line's way to the output; see `key_*` at the top of this file.
 #[derive(Default)]
 struct Press {
     at: Option<Instant>,
@@ -735,15 +718,13 @@ impl Press {
 /// `transition_gaps_ms` keeps the first this many waits of a run: 2.5 s at 120 Hz.
 const MAX_GAPS: usize = 300;
 
-/// What the channel counts while it is on.
 #[derive(Default)]
 struct Probe {
     pacing: Pacing,
     renders: std::collections::BTreeMap<&'static str, u64>,
     press: Press,
-    /// See `text_size` at the top of this file; a share of the height here.
+    /// A share of the output's height here.
     text_size: Option<f32>,
-    /// See `stage_song` at the top of this file.
     stage_song: Option<String>,
 }
 
@@ -804,12 +785,10 @@ pub fn text_size(share: f32) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.text_size = Some(share)));
 }
 
-/// From the stage display, as what it shows changes: the slide *Whole song* lights.
 pub fn stage_song(lit: Option<&str>) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.stage_song = lit.map(str::to_string)));
 }
 
-/// From a view's render: counts it under `name` (see `renders`), and times the operator's draw after a line.
 pub fn render(name: &'static str, cx: &mut App) {
     if PROBE.with_borrow_mut(|probe| probe.as_mut().is_some_and(|p| p.render(name, Instant::now()))) {
         let done = |p: &mut Probe| p.press.operator = p.press.operator_from.map(|at| at.elapsed());
@@ -830,7 +809,6 @@ mod tests {
         super::parse(line, OperatingSystem::Mac)
     }
 
-    /// A commands file in a folder of its own, and a reader at its top.
     fn commands(name: &str) -> (std::path::PathBuf, Reader) {
         let dir = std::env::temp_dir().join(format!("worship-badi-qa-{name}-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
@@ -846,7 +824,6 @@ mod tests {
     #[test]
     fn whole_lines_are_taken_once_across_appends() {
         let (path, mut reader) = commands("appends");
-        // No file yet.
         assert_eq!(reader.next_line(), None);
         append(&path, b"next\nbla");
         assert_eq!(reader.next_line().as_deref(), Some(&b"next"[..]));
@@ -929,7 +906,6 @@ mod tests {
         }
     }
 
-    /// Any web page can open a link: the commands only this channel has must stay off it.
     #[test]
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.

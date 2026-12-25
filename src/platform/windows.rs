@@ -1,5 +1,3 @@
-//! Windows: the Win32 locale and time zone APIs for dates and times, Windows.Data.Pdf for PDF
-//! pages. Outputs and capture windows are fixed up through window subclasses; video is src/video_windows.rs.
 use super::{DateStyle, instance};
 use anyhow::{Context as _, Result, anyhow, bail};
 use gpui_kit::*;
@@ -40,17 +38,12 @@ pub const SPEECH: bool = false;
 /// Media Foundation plays videos and audio (src/video_windows.rs). Windows N editions without the Media
 /// Feature Pack lack it: the media bin then refuses each file when it can't read its length.
 pub const VIDEO: bool = true;
-/// The media bin's PDFs as slides (Windows.Data.Pdf: `pdf_pages`, `render_pdf`).
 pub const PDF_SLIDES: bool = true;
-/// HEIC pictures in the media bin: the `image` crate can't read them, and this system's decoder isn't used.
 pub const HEIC: bool = false;
-/// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in: the UI font (it has no Hangul; Malgun Gothic fills in).
 pub const UI_FONT_FAMILY: &str = "Segoe UI";
 
-/// `UI_FONT_FAMILY`'s regular, bold, italic and bold italic files, those found: a print reads only these until it
-/// needs a glyph they lack.
 pub fn print_font_files() -> Vec<std::path::PathBuf> {
     let windows = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
     let dir = std::path::Path::new(&windows).join("Fonts");
@@ -58,23 +51,16 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
 }
 
-/// Keys as Ctrl+Shift+O and neutral words, not the Mac's ⌘⇧O and "this Mac".
 pub const MAC_CONVENTIONS: bool = false;
 
-/// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = false;
 
-/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
-/// (`db::import_media`'s fast copy); else it copies the bytes alone.
 pub fn copies_plainly(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     // The copy carries the attributes: FILE_ATTRIBUTE_HIDDEN and _SYSTEM. Read-only is reset after it.
     meta.file_attributes() & (0x2 | 0x4) == 0
 }
 
-// ---- language, dates and times --------------------------------------------------------------
-
-/// The user's preferred display languages as BCP 47 tags, most preferred first.
 pub fn preferred_languages() -> Vec<String> {
     let (mut count, mut len) = (0u32, 0u32);
     // SAFETY: the first call only measures; the second writes at most `len` chars into `buf`.
@@ -90,7 +76,6 @@ pub fn preferred_languages() -> Vec<String> {
     }
 }
 
-/// The user's locale name ("en-PH").
 pub fn locale_id() -> String {
     let mut buf = [0u16; 128];
     // SAFETY: writes at most the buffer's length.
@@ -98,7 +83,6 @@ pub fn locale_id() -> String {
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { "en-US".into() }
 }
 
-/// The local time zone's offset from UTC at `at` (Unix seconds), in seconds.
 pub fn utc_offset(at: f64) -> i64 {
     let Some(local) = local_time(at) else { return 0 };
     let mut file = FILETIME::default();
@@ -111,40 +95,34 @@ pub fn utc_offset(at: f64) -> i64 {
     (ticks / 10_000_000) as i64 - EPOCH_1601 - at.floor() as i64
 }
 
-/// The date at `at` (local time zone) in `style`. Windows has short and long dates: medium is short.
+/// Windows has short and long dates: medium is short.
 pub fn date(at: f64, style: DateStyle, locale: Option<&str>) -> String {
     let flags = if style == DateStyle::Medium { DATE_SHORTDATE } else { DATE_LONGDATE };
     format_date(at, flags, None, locale)
 }
 
-/// The date at `at` short with its weekday: the locale's month and day ("Sun Dec 13"), or its
-/// short date with the year ("Sun 12/13/2026"). Windows has no skeletons, so the weekday leads.
+/// Windows has no skeletons, so the weekday leads the locale's month and day, or its short date with the year.
 pub fn weekday_date(at: f64, with_year: bool, locale: Option<&str>) -> String {
     let name = locale_name(locale);
     let pattern = locale_info(&name, if with_year { LOCALE_SSHORTDATE } else { LOCALE_SMONTHDAY }).unwrap_or_default();
     format_date(at, ENUM_DATE_FORMATS_FLAGS(0), Some(&format!("ddd {}", pattern.replace("MMMM", "MMM"))), locale)
 }
 
-/// The time of day at `at`, the locale's short time ("10:00 AM", "10:00").
 pub fn short_time(at: f64, locale: Option<&str>) -> String {
     let (name, Some(time)) = (locale_name(locale), local_time(at)) else { return String::new() };
     wide_out(|buf| unsafe { GetTimeFormatEx(ptr(&name), TIME_NOSECONDS, Some(&time), PCWSTR::null(), Some(buf)) })
 }
 
-/// Whether `locale` writes times on a 12-hour clock (its short time has an AM/PM field, `t`).
 pub fn twelve_hour(locale: Option<&str>) -> bool {
     let pattern = locale_info(&locale_name(locale), LOCALE_SSHORTTIME).unwrap_or_default();
     // Quoted parts are literal text.
     pattern.split('\'').step_by(2).any(|part| part.contains('t'))
 }
 
-/// Whether the user's region measures in metric (A4 paper) rather than US units (Letter).
 pub fn uses_metric() -> bool {
     locale_info(&None, LOCALE_IMEASURE).as_deref() != Some("1")
 }
 
-/// A language's name in the user's display language ("English (United States)"); the tag when
-/// Windows has no name for it.
 pub fn language_name(tag: &str) -> String {
     locale_info(&Some(wide(tag)), LOCALE_SLOCALIZEDDISPLAYNAME).unwrap_or_else(|| tag.to_string())
 }
@@ -152,7 +130,6 @@ pub fn language_name(tag: &str) -> String {
 /// Seconds from 1601-01-01 (FILETIME's start) to 1970-01-01.
 const EPOCH_1601: i64 = 11_644_473_600;
 
-/// `at` (Unix seconds) as the local wall clock, through the current time zone's rules for that year.
 fn local_time(at: f64) -> Option<SYSTEMTIME> {
     let ticks = ((at + EPOCH_1601 as f64) * 1e7) as u64;
     let file = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
@@ -173,8 +150,7 @@ fn format_date(at: f64, flags: ENUM_DATE_FORMATS_FLAGS, format: Option<&str>, lo
     wide_out(|buf| unsafe { GetDateFormatEx(ptr(&name), flags, Some(&date), picture, Some(buf), PCWSTR::null()) })
 }
 
-/// `locale` as a Windows locale name, NUL-terminated; None (the user's own locale, their
-/// overrides included) when `locale` is None or unknown to this Windows.
+/// NUL-terminated; None (the user's own locale, their overrides included) when `locale` is None or unknown here.
 fn locale_name(locale: Option<&str>) -> Option<Vec<u16>> {
     // Mac-style identifiers and keywords ("es_PH@rg=phzzzz") become "es-PH".
     let name = wide(&locale?.split('@').next()?.replace('_', "-"));
@@ -203,9 +179,7 @@ fn wide_out(call: impl FnOnce(&mut [u16]) -> i32) -> String {
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() }
 }
 
-// ---- the system -------------------------------------------------------------------------
-
-/// "Windows 10.0.26100", for crash reports. RtlGetVersion tells the truth whatever the manifest says.
+/// RtlGetVersion tells the truth whatever the manifest says.
 pub fn os_version() -> String {
     let mut info = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
     // SAFETY: `info` is sized as the call expects; it can't fail.
@@ -213,22 +187,18 @@ pub fn os_version() -> String {
     format!("Windows {}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
 }
 
-/// More files and sockets for the local-network server, where the system gives an app few (macOS): Windows has no such limit on files and sockets.
 pub fn raise_file_limit() {}
 
-/// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
 pub fn local_host_name() -> Option<String> {
     None
 }
 
-/// GPUI's restart: it waits for this process to end, then starts the binary again with the same
-/// environment (`WORSHIP_BADI_DB` included), and quits.
+/// GPUI's restart waits for this process to end and keeps the environment (`WORSHIP_BADI_DB`).
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     cx.restart();
     Ok(())
 }
 
-/// Leaves opening a printed PDF to `cx.open_with_system` (the default PDF viewer).
 pub fn open_print_preview(_path: &Path) -> Result<bool> {
     Ok(false)
 }
@@ -245,17 +215,10 @@ pub fn microphones() -> Vec<String> {
     vec![]
 }
 
-// ---- one running copy -------------------------------------------------------------------
-
-/// Makes this process the library's one running copy, or hands `urls` to the copy already running.
-/// True: carry on; what later launches send arrives on `later`: their URLs, or an empty list for a
-/// plain launch (bring the window to the front; a link never takes the focus mid-service). False: the running copy has them (or can't be reached):
-/// exit without touching the library, which two processes must never open.
-///
-/// Windows starts a new process for every clicked link and launch, and GPUI never calls
-/// `on_open_urls` here. The running copy holds a named pipe per user and library; it is local
-/// only (`PIPE_REJECT_REMOTE_CLIENTS`), not network access. Its default DACL lets other users
-/// read but not write, so only this user's launches (and administrators) can send to it.
+/// False: the running copy has `urls` (or can't be reached), so exit without touching the library, which two processes
+/// must never open. An empty list on `later` asks for the window; a link never takes the focus mid-service.
+/// Windows starts a process for every clicked link, and GPUI never calls `on_open_urls` here. The pipe is local only
+/// (`PIPE_REJECT_REMOTE_CLIENTS`), and its default DACL lets other users read but not write.
 pub fn claim_instance(library: &Path, urls: &[String], later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
     let library = std::path::absolute(library).unwrap_or_else(|_| library.to_path_buf());
     let key = library.to_string_lossy().to_lowercase();
@@ -300,8 +263,7 @@ fn create_pipe(name: &str) -> std::io::Result<std::fs::File> {
     Ok(unsafe { std::fs::File::from_raw_handle(pipe.0) })
 }
 
-/// Serves later launches one at a time, for as long as the app runs. Never returns: dropping
-/// the pipe would free the name and let another copy open the library.
+/// Never returns: dropping the pipe would free the name and let another copy open the library.
 fn listen(pipe: std::fs::File, later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> ! {
     let handle = HANDLE(pipe.as_raw_handle());
     loop {
@@ -327,11 +289,10 @@ fn listen(pipe: std::fs::File, later: futures::channel::mpsc::UnboundedSender<Ve
     }
 }
 
-/// Hands `urls` to the running copy and lets it take the foreground. NotFound: it has just quit.
+/// NotFound: the running copy has just quit.
 fn send_to_running(name: &str, urls: &[String]) -> std::io::Result<()> {
     let mut pipe = loop {
         match std::fs::OpenOptions::new().write(true).open(name) {
-            // Another launch is talking to it: wait our turn.
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
                 // SAFETY: a NUL-terminated name.
                 if !unsafe { WaitNamedPipeW(PCWSTR(wide(name).as_ptr()), 5000) }.as_bool() {
@@ -360,8 +321,6 @@ fn send_to_running(name: &str, urls: &[String]) -> std::io::Result<()> {
     pipe.sync_all()
 }
 
-// ---- windows --------------------------------------------------------------------------------
-//
 // GPUI owns each window's procedure. Where a window needs an answer GPUI doesn't give, a comctl32
 // subclass (`SetWindowSubclass`) sees the message first and hands every other one on unchanged;
 // GPUI's procedure is never replaced. Rejected: replacing GWLP_WNDPROC (GPUI's state hangs off
@@ -381,40 +340,33 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 
-/// Subclass ids, one per tweak, and the messages `cover_screen` and `borderless` post to themselves.
 const COVER: usize = 1;
 const ASPECT: usize = 2;
 const BADGE: usize = 3;
 const WM_COVER: u32 = WM_APP + 0x57;
 const WM_FIT: u32 = WM_APP + 0x58;
 
-/// The HWND behind a GPUI window.
 fn hwnd(window: &Window) -> Option<HWND> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
     Some(HWND(handle.hwnd.get() as *mut _))
 }
 
-/// Whether the app puts a projection window over a chosen display itself. Always here: Win32 places it.
 pub fn places_windows(_cx: &App) -> bool {
     true
 }
 
-/// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.
 pub fn overlay(options: WindowOptions, _cover: bool, _cx: &App) -> WindowOptions {
     options
 }
 
-/// The primary monitor, which outputs never cover by default.
 pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     cx.primary_display()
 }
 
-/// Stretches an output or stage window over its whole monitor, taskbar included, above the taskbar,
-/// and keeps clicks from giving it the focus. GPUI opens it as a topmost pop-up but (checked on a
-/// 125% operator screen and a 100% projector) at the size scaled for the operator's DPI, 1536×864 of
-/// 1920×1080, with a caption-style frame and its NonRudeHWND mark, which keeps the taskbar above it.
-/// The work is posted: a resize while GPUI builds or updates the window is lost on GPUI's side.
+/// GPUI opens it as a topmost pop-up, but sized for the operator's DPI (1536×864 of 1920×1080 beside a 125% screen),
+/// with a caption-style frame and its NonRudeHWND mark, which keeps the taskbar above it. Posted: GPUI loses a resize
+/// made while it builds or updates the window.
 pub fn cover_screen(window: &Window) {
     let Some(hwnd) = hwnd(window) else { return };
     // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
@@ -445,7 +397,6 @@ unsafe extern "system" fn cover_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
     }
 }
 
-/// Frameless, unmarked and topmost over the monitor the window is on (GPUI opened it there).
 fn cover(hwnd: HWND) {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     // SAFETY: a live window of this thread; `info` is a sized MONITORINFO.
@@ -466,8 +417,6 @@ fn cover(hwnd: HWND) {
     }
 }
 
-/// Keeps a capture window's picture 16:9 while it is resized by its edges (WM_SIZING). Maximized it
-/// fills the screen, and the slides letterbox inside it.
 pub fn keep_aspect(window: &Window) {
     if let Some(hwnd) = hwnd(window) {
         // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
@@ -496,9 +445,7 @@ unsafe extern "system" fn aspect_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
-/// The window rect `drag` (being dragged by `edge`, a WMSZ_ value) changed so its client area, the
-/// rect less `frame` (width, height), is 16:9: a top or bottom edge sets the width, anything else
-/// the height, on the side being dragged.
+/// `frame` is the non-client (width, height); a top or bottom edge sets the width, anything else the height.
 fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
     let (width, height) = (drag.right - drag.left - frame.0, drag.bottom - drag.top - frame.1);
     let fit = |n: i32, num: i32, den: i32| (n as f32 * num as f32 / den as f32).round() as i32;
@@ -510,10 +457,8 @@ fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
     drag
 }
 
-/// Nothing to do: GPUI's Windows backend reports a covered window as visible (Windows has no
-/// occlusion event) and keeps presenting its frames. Checked by PrintWindow (PW_RENDERFULLCONTENT,
-/// what window capture reads) of a capture window fully under the operator's: each slide change
-/// and the frames of its fade arrived. OBS itself was not run.
+/// Nothing to do: GPUI's Windows backend reports a covered window as visible (no occlusion event) and keeps
+/// presenting its frames, as PrintWindow (PW_RENDERFULLCONTENT, what window capture reads) showed.
 pub fn keep_drawing<T: 'static>(
     _window: &Window,
     _cx: &mut App,
@@ -522,9 +467,7 @@ pub fn keep_drawing<T: 'static>(
 ) {
 }
 
-/// Keeps the displays awake, and the PC from idle sleep, while it lives: an output shows the service, and a slide can
-/// stand still for a whole sermon. Made and dropped on the main thread, whose execution state it sets; Windows clears
-/// it when the app quits.
+/// Made and dropped on the main thread, whose execution state it sets.
 pub struct DisplayAwake;
 
 impl DisplayAwake {
@@ -542,11 +485,8 @@ impl Drop for DisplayAwake {
     }
 }
 
-/// Sizes a badge to `size` (logical px of its own monitor) and centres it there. GPUI already hides a
-/// pop-up's caption (WM_NCCALCSIZE) and its Windows 11 border, so it has no title bar or frame. But on
-/// a monitor of another scale than the operator's GPUI sizes it for the operator's DPI (350×191 for
-/// 440×240 at 100% beside 125%), and Windows keeps only its left edge. Posted, like `cover_screen`;
-/// a badge already right (the operator's monitor) is left alone.
+/// `size` in logical px of its own monitor. On a monitor of another scale than the operator's GPUI sizes it for the
+/// operator's DPI (350×191 for 440×240 at 100% beside 125%). Posted, like `cover_screen`.
 pub fn borderless(window: &Window, size: Size<Pixels>) {
     let Some(hwnd) = hwnd(window) else { return };
     let (width, height) = (f32::from(size.width).round() as usize, f32::from(size.height).round() as isize);
@@ -572,8 +512,7 @@ unsafe extern "system" fn badge_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
-/// Gives the window a client area of `width`×`height` logical px at its monitor's DPI, centred on that
-/// monitor, keeping its frame (the sides and bottom GPUI's WM_NCCALCSIZE leaves). No-op when it already is.
+/// Logical px at its monitor's DPI, keeping the frame GPUI's WM_NCCALCSIZE leaves (sides and bottom).
 fn fit_centred(hwnd: HWND, width: i32, height: i32) {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     let (mut outer, mut client, mut origin) = (RECT::default(), RECT::default(), POINT::default());
@@ -593,7 +532,6 @@ fn fit_centred(hwnd: HWND, width: i32, height: i32) {
         if (client.right - w).abs() <= 1 && (client.bottom - h).abs() <= 1 && (origin.x - left).abs() <= 1 && (origin.y - top).abs() <= 1 {
             return;
         }
-        // The frame around the client area, per side.
         let (frame_left, frame_top) = (origin.x - outer.left, origin.y - outer.top);
         let (frame_w, frame_h) = (outer.right - outer.left - client.right, outer.bottom - outer.top - client.bottom);
         let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
@@ -603,8 +541,6 @@ fn fit_centred(hwnd: HWND, width: i32, height: i32) {
     }
 }
 
-// ---- PDF pages ------------------------------------------------------------------------------
-//
 // Windows.Data.Pdf is WinRT, and its calls are async: `join` blocks the calling thread until each
 // is done. Blocking is fine in the multithreaded apartment, and GPUI's background threads (pool
 // threads that never initialize COM) are in it: windows-rs joins the process to the MTA
@@ -617,15 +553,12 @@ fn fit_centred(hwnd: HWND, width: i32, height: i32) {
 // `Rotation`; the bitmap is exactly the destination width and height, stretched if their ratio isn't
 // the page's, times the system DPI's scale (the PNG says 120 dpi at 125%), so `render_page` checks it.
 
-/// The number of pages of the PDF at `path`. Blocks: call it off the main thread when you can.
 pub fn pdf_pages(path: &Path) -> Result<u32> {
     std::thread::scope(|s| s.spawn(|| Ok(open_pdf(path)?.PageCount()?)).join())
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Renders every page of the PDF at `path` as large as fits each of `fits` (px), on white paper,
-/// turned as the PDF says, and hands each to `save` with its page number (from 1) and the index
-/// of its fit. Returns the number of pages. Never call it on the UI thread (see above).
+/// Never on the UI thread (see above).
 pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
     let doc = open_pdf(path)?;
     let n = doc.PageCount()?;
@@ -654,8 +587,7 @@ fn open_pdf(path: &Path) -> Result<PdfDocument> {
     })
 }
 
-/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says. `zoom` is how many
-/// pixels the renderer draws per pixel asked for, learnt from the bitmaps it hands back (1 to start).
+/// `zoom` is how many pixels the renderer draws per pixel asked for, learnt from the bitmaps it hands back (1 to start).
 fn render_page(page: &PdfPage, fit: (f32, f32), zoom: &mut f64) -> Result<image::RgbaImage> {
     // In DIPs (1/96 in), from the crop box, turned by the page's rotation.
     let size = page.Size()?;
@@ -684,7 +616,7 @@ fn render_page(page: &PdfPage, fit: (f32, f32), zoom: &mut f64) -> Result<image:
     Ok(bitmap)
 }
 
-/// `page` rendered at `w` x `h` DIPs, stretched to that, on white paper.
+/// `w` x `h` in DIPs.
 fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     let options = PdfPageRenderOptions::new()?;
     options.SetDestinationWidth(w)?;
@@ -704,7 +636,6 @@ fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     Ok(image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)?.into_rgba8())
 }
 
-/// Pictures the `image` crate can't read: none here (`HEIC`).
 pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
 }
@@ -725,15 +656,12 @@ mod tests {
         // A 16-px frame around the sides and bottom, 39 px of caption: (16, 47).
         let frame = (16, 47);
         let size = |r: RECT| (r.right - r.left - frame.0, r.bottom - r.top - frame.1);
-        // Wider by the right edge or a corner: taller below, the top stays.
         let r = aspect_rect(WMSZ_RIGHT, rect(100, 100, 100 + 1600 + 16, 100 + 500), frame);
         assert_eq!((r.top, size(r)), (100, (1600, 900)));
         assert_eq!(size(aspect_rect(WMSZ_BOTTOMRIGHT, rect(0, 0, 976, 100), frame)), (960, 540));
         assert_eq!(aspect_rect(WMSZ_LEFT, rect(-50, 0, 926, 100), frame).left, -50);
-        // Taller by the bottom edge: wider to the right.
         let r = aspect_rect(WMSZ_BOTTOM, rect(10, 20, 30, 20 + 720 + 47), frame);
         assert_eq!((r.left, size(r)), (10, (1280, 720)));
-        // By a top corner: the top moves, the bottom stays.
         let r = aspect_rect(WMSZ_TOPLEFT, rect(0, 0, 640 + 16, 1000), frame);
         assert_eq!((r.bottom, size(r)), (1000, (640, 360)));
     }

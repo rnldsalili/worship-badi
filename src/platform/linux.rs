@@ -1,9 +1,3 @@
-//! Linux: the locale environment variables and glibc's locale data for the language and the clock,
-//! jiff (already in the tree via GPUI) for the time zone, a Unix socket for one running copy, and
-//! wlr-layer-shell surfaces for outputs on Wayland. Video and audio play through GStreamer when it is
-//! installed (`src/video_linux.rs`); PDF slides through Poppler's command-line tools when they are
-//! installed (`linux_pdf.rs`); speech is off; print works through the portable writer
-//! (docs/agents/platform.md).
 use super::{DateStyle, instance};
 use anyhow::Result;
 use gpui_kit::*;
@@ -13,19 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const SPEECH: bool = false;
-/// Built with the GStreamer backend; whether GStreamer is installed is known only at run time: `video_plays`.
 pub const VIDEO: bool = true;
-/// Built with the Poppler-tools backend; whether they are installed is known only at run time: `pdf_slides`.
 pub const PDF_SLIDES: bool = true;
-/// HEIC pictures in the media bin: the `image` crate can't read them, and this system's decoder isn't used.
 pub const HEIC: bool = false;
-/// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
-/// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
-/// `UI_FONT_FAMILY`'s regular, bold, italic and bold italic files, from the first of the folders distributions put
-/// them in that has the regular one: a print reads only these until it needs a glyph they lack. Empty when none has.
 pub fn print_font_files() -> Vec<std::path::PathBuf> {
     let dirs =
         ["/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto", "/usr/share/fonts/google-noto", "/usr/share/fonts/opentype/noto"];
@@ -34,12 +21,10 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
 }
 
-/// Whether videos and audio play: GStreamer and its base plugins load (once, on the first call).
 pub fn video_plays() -> bool {
     VIDEO && crate::video::available()
 }
 
-/// Why the media bin refuses videos and audio here, for its message: None when they play.
 pub fn video_missing() -> Option<String> {
     (!video_plays())
         .then(|| t!("Videos and audio need GStreamer and its base plugins, which aren't installed on this system.").into())
@@ -49,44 +34,33 @@ pub fn video_missing() -> Option<String> {
 mod pdf;
 pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
-/// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
 
-/// Some desktops here (GNOME, X11) can't have their projection windows placed by the app (`places_windows`), so
-/// the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = true;
 
-/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
-/// (`db::import_media`'s fast copy); else it copies the bytes alone.
 pub fn copies_plainly(_meta: &std::fs::Metadata) -> bool {
     // It carries the permissions alone (reset after it), not `chattr` flags.
     true
 }
 
-// ---- language and locale --------------------------------------------------------------------
-//
 // POSIX order: LC_ALL beats the category's own variable (LC_TIME, LC_MESSAGES…), which beats LANG.
 // GNU gettext's LANGUAGE, a colon-separated list, names the languages for messages, most wanted
 // first, unless the messages locale is C. Desktops set these at login; a running app never sees them
 // change.
 
-/// An environment variable when set and not empty.
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// The locale a category follows ("es_PH.UTF-8"), as the C library would pick it.
 fn category(name: &str) -> Option<String> {
     env("LC_ALL").or_else(|| env(name)).or_else(|| env("LANG"))
 }
 
-/// A POSIX locale name as a BCP 47-ish tag: "es_PH.UTF-8@euro" → "es-PH"; None for C and POSIX.
 fn tag_of(locale: &str) -> Option<String> {
     let tag = locale.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
     (!tag.is_empty() && tag != "C" && tag != "POSIX").then_some(tag)
 }
 
-/// The languages for messages, most wanted first: LANGUAGE's list, then the messages locale.
 pub fn preferred_languages() -> Vec<String> {
     languages(env("LANGUAGE").as_deref(), category("LC_MESSAGES").as_deref())
 }
@@ -102,12 +76,10 @@ fn languages(language: Option<&str>, messages: Option<&str>) -> Vec<String> {
     tags
 }
 
-/// The locale dates and times follow (LC_TIME's), as a tag ("es-PH"); "en" when it is C or unset.
 pub fn locale_id() -> String {
     category("LC_TIME").as_deref().and_then(tag_of).unwrap_or_else(|| "en".into())
 }
 
-/// A tag's language and region: "es-PH" → ("es", Some("PH")), "en_US.UTF-8" → ("en", Some("US")).
 fn split_tag(tag: &str) -> (String, Option<String>) {
     let tag = tag.split(['.', '@']).next().unwrap_or_default();
     let mut parts = tag.split(['-', '_']);
@@ -119,8 +91,6 @@ fn split_tag(tag: &str) -> (String, Option<String>) {
     (lang, region.map(|r| r.to_ascii_uppercase()))
 }
 
-// ---- dates and times --------------------------------------------------------------------------
-//
 // glibc has no long or full date formats and only names months in locales the system generated
 // (often only en_US), so a Spanish interface on an English system would get English months. The
 // app's own languages (`i18n::LANGUAGES`, which `formatter_locale` always names) carry their names and
@@ -129,7 +99,6 @@ fn split_tag(tag: &str) -> (String, Option<String>) {
 // Linux user picks one (en_US: 12, en_GB or C.UTF-8: 24); the region's custom when that locale isn't
 // generated.
 
-/// Month and weekday names and the day periods for one language.
 struct Names {
     months: [String; 12],
     short_months: [String; 12],
@@ -157,7 +126,6 @@ impl Names {
     }
 }
 
-/// The order a language writes day, month and year in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Order {
     Dmy,
@@ -165,8 +133,6 @@ enum Order {
     Ymd,
 }
 
-/// What a formatter writes, as in macOS's file: `date` in a style, `weekday_date` with or without the
-/// year, `short_time`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Date(DateStyle),
@@ -174,7 +140,6 @@ enum Kind {
     Time,
 }
 
-/// Everything needed to write dates and times in one locale.
 struct Format {
     names: Names,
     /// CLDR-style patterns: EEEE/EEE weekday, MMMM/MMM/M month, d day, y year, HH/H/h hour, mm minute,
@@ -189,8 +154,6 @@ struct Format {
     twelve: bool,
 }
 
-/// The app's languages, after CLDR. Built in so dates read in the interface's language whatever
-/// locales the system generated.
 fn built_in(lang: &str, region: Option<&str>) -> Option<Format> {
     let en = || {
         Names::of(
@@ -303,7 +266,6 @@ const TWELVE_HOUR: [&str; 22] = [
     "MY", "PR",
 ];
 
-/// Patterns for `order` with English-like punctuation; `names` gives the words.
 fn generic(names: Names, order: Order) -> Format {
     let (medium, long, full, weekday, weekday_year) = match order {
         Order::Mdy => ("MMM d, y", "MMMM d, y", "EEEE, MMMM d, y", "EEE, MMM d", "EEE, MMM d, y"),
@@ -313,7 +275,6 @@ fn generic(names: Names, order: Order) -> Format {
     Format { names, medium, long, full, weekday, weekday_year, time12: "h:mm\u{a0}a", time24: "HH:mm", twelve: false }
 }
 
-/// A glibc locale for one category, freed when dropped. None when the system hasn't generated it.
 struct CLocale(libc::locale_t);
 
 impl CLocale {
@@ -345,13 +306,11 @@ impl CLocale {
         unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned()
     }
 
-    /// Whether this locale's time format runs on a 12-hour clock.
     fn twelve_hour(&self) -> bool {
         let format = self.item(libc::T_FMT);
         ["%r", "%I", "%l", "%p", "%P"].iter().any(|f| format.contains(f))
     }
 
-    /// Its names, and the day order of its numeric date format.
     fn names_and_order(&self) -> (Names, Order) {
         let list = |first: libc::nl_item, n: libc::nl_item| (0..n).map(|i| self.item(first + i)).collect::<Vec<_>>().join("|");
         let names = Names::of(
@@ -373,7 +332,6 @@ impl Drop for CLocale {
     }
 }
 
-/// The order of day, month and year in a strftime date format ("%m/%d/%y" → Mdy).
 fn order_of(format: &str) -> Order {
     let format = format.replace("%D", "%m/%d/%y").replace("%F", "%Y-%m-%d").replace("%x", "%m/%d/%y");
     let at = |codes: &[&str]| codes.iter().filter_map(|c| format.find(c)).min().unwrap_or(usize::MAX);
@@ -387,7 +345,6 @@ fn order_of(format: &str) -> Order {
     }
 }
 
-/// Whether the system's clock is 12-hour: its LC_TIME locale's time format, else its region's custom.
 fn system_twelve_hour() -> bool {
     let locale = category("LC_TIME");
     match locale.as_deref().and_then(|name| CLocale::new(libc::LC_TIME_MASK, name)) {
@@ -403,7 +360,6 @@ fn region_twelve_hour(tag: &str) -> bool {
     }
 }
 
-/// The format for `tag` on a `twelve`-hour clock.
 fn format_for(tag: &str, twelve: bool) -> Format {
     let (lang, region) = split_tag(tag);
     let format = built_in(&lang, region.as_deref()).unwrap_or_else(|| match CLocale::time(tag) {
@@ -421,8 +377,7 @@ thread_local! {
     static FORMATS: std::cell::RefCell<Vec<(Option<String>, std::rc::Rc<Format>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The format for `locale`; None = the system's (LC_TIME's) own. Made once per locale, so the stage
-/// clock and service rows may ask often.
+/// `locale` None = the system's (LC_TIME's) own.
 fn format(locale: Option<&str>) -> std::rc::Rc<Format> {
     FORMATS.with_borrow_mut(|cache| {
         if let Some((_, f)) = cache.iter().find(|(l, _)| l.as_deref() == locale) {
@@ -435,7 +390,6 @@ fn format(locale: Option<&str>) -> std::rc::Rc<Format> {
     })
 }
 
-/// The local wall-clock fields of a moment.
 struct Local {
     year: i32,
     /// 1–12.
@@ -462,7 +416,6 @@ fn local(at: f64) -> Local {
     }
 }
 
-/// Writes `t` by `pattern` (see `Format`).
 fn write(pattern: &str, t: &Local, names: &Names) -> String {
     let mut out = String::new();
     let mut chars = pattern.chars().peekable();
@@ -513,23 +466,19 @@ fn write_kind(kind: Kind, at: f64, locale: Option<&str>) -> String {
     write(pattern, &local(at), &f.names)
 }
 
-/// The local time zone's offset from UTC at `at` (Unix seconds), in seconds.
 pub fn utc_offset(at: f64) -> i64 {
     let moment = jiff::Timestamp::from_second(at.floor() as i64).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
     i64::from(jiff::tz::TimeZone::system().to_offset(moment).seconds())
 }
 
-/// The date at `at` (Unix seconds, local time zone) in `style`, without a time.
 pub fn date(at: f64, style: DateStyle, locale: Option<&str>) -> String {
     write_kind(Kind::Date(style), at, locale)
 }
 
-/// The date at `at` short with its weekday ("Sun 13 Dec"), with the year when `with_year`.
 pub fn weekday_date(at: f64, with_year: bool, locale: Option<&str>) -> String {
     write_kind(Kind::Weekday(with_year), at, locale)
 }
 
-/// The time of day at `at`, short ("10:00 AM", "10:00").
 pub fn short_time(at: f64, locale: Option<&str>) -> String {
     write_kind(Kind::Time, at, locale)
 }
@@ -539,7 +488,6 @@ pub fn twelve_hour(locale: Option<&str>) -> bool {
     format(locale).twelve
 }
 
-/// Whether the region prints on A4 rather than US Letter: LC_PAPER's region against CLDR's Letter list.
 pub fn uses_metric() -> bool {
     a4(category("LC_PAPER").as_deref())
 }
@@ -549,8 +497,7 @@ fn a4(locale: Option<&str>) -> bool {
     locale.and_then(tag_of).and_then(|tag| split_tag(&tag).1).is_none_or(|region| !LETTER.contains(&region.as_str()))
 }
 
-/// The app's languages in themselves; other tags as they are (Linux has no list of language names).
-/// Only the Sermon Listener asks, and it is off here.
+/// Linux has no list of language names; only the Sermon Listener asks, and it is off here.
 pub fn language_name(tag: &str) -> String {
     let (lang, _) = split_tag(tag);
     let name = match lang.as_str() {
@@ -565,9 +512,6 @@ pub fn language_name(tag: &str) -> String {
     name.to_string()
 }
 
-// ---- the system -------------------------------------------------------------------------
-
-/// "Arch Linux · Linux 6.12.4-arch1-1 aarch64", for crash reports.
 pub fn os_version() -> String {
     let release = std::fs::read_to_string("/etc/os-release").or_else(|_| std::fs::read_to_string("/usr/lib/os-release"));
     let field = |text: &str, key: &str| {
@@ -581,19 +525,13 @@ pub fn os_version() -> String {
     format!("{distro} · Linux {kernel} {}", std::env::consts::ARCH)
 }
 
-/// More files and sockets for the local-network server, where the system gives an app few (macOS): Linux gives every app 1,024 as it is.
 pub fn raise_file_limit() {}
 
-/// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
 pub fn local_host_name() -> Option<String> {
     None
 }
 
-/// One running copy per library: the copy holds an exclusive lock on `<name>.lock` and listens on
-/// `<name>.sock`, both in the per-user runtime directory, named by `instance_name` of the user id and
-/// the library's absolute path (case-sensitive, symlinked folders resolved). The lock dies with its
-/// process, so a crashed copy leaves nothing that blocks the next launch: a socket file it left is
-/// replaced. A later launch connects, sends its URLs and waits until they are read.
+/// The lock on `<name>.lock` dies with its process, so a crashed copy blocks nothing and its socket file is replaced.
 pub fn claim_instance(library: &Path, urls: &[String], later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
     let Some(dir) = runtime_dir() else {
         log::error!("no private runtime directory, so a second copy could open this library too");
@@ -619,8 +557,7 @@ pub fn claim_instance(library: &Path, urls: &[String], later: futures::channel::
     }
 }
 
-/// The library's path as two launches agree on it: absolute, its folder's symlinks resolved (the file
-/// itself may not exist yet), case kept.
+/// Its folder's symlinks resolved (the file itself may not exist yet), case kept.
 fn library_key(library: &Path) -> PathBuf {
     let library = std::path::absolute(library).unwrap_or_else(|_| library.to_path_buf());
     match (library.parent().and_then(|p| std::fs::canonicalize(p).ok()), library.file_name()) {
@@ -645,17 +582,14 @@ fn runtime_dir() -> Option<PathBuf> {
 }
 
 enum Claim {
-    /// This process is the running copy; later launches connect here.
     Running(UnixListener),
-    /// The running copy has the URLs.
     Handed,
     /// Another process holds the lock but didn't take the URLs: hung, or still starting after `patience`.
     Unreachable(std::io::Error),
 }
 
-/// Takes the lock at `<base>.lock` and listens at `<base>.sock`, or hands `urls` to whoever holds
-/// the lock. The holder binds right after locking, so a launch that finds the lock taken but nobody
-/// listening yet retries for up to `patience`; if the holder quits meanwhile, the lock is free again.
+/// The holder binds right after locking, so a launch that finds the lock taken but nobody listening yet retries for up
+/// to `patience`; if the holder quits meanwhile, the lock is free again.
 fn claim(base: &Path, urls: &[String], patience: Duration) -> std::io::Result<Claim> {
     use std::io::ErrorKind;
     let (lock_path, sock_path) = (base.with_extension("lock"), base.with_extension("sock"));
@@ -688,7 +622,6 @@ fn claim(base: &Path, urls: &[String], patience: Duration) -> std::io::Result<Cl
     }
 }
 
-/// Writes `urls`, then waits until the running copy has read them and hung up.
 fn send_to_running(sock: &Path, urls: &[String]) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(sock)?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -700,7 +633,6 @@ fn send_to_running(sock: &Path, urls: &[String]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Serves later launches one at a time, for as long as the app runs.
 fn listen(listener: UnixListener, later: futures::channel::mpsc::UnboundedSender<Vec<String>>) {
     for stream in listener.incoming() {
         let mut stream = match stream {
@@ -727,9 +659,7 @@ fn listen(listener: UnixListener, later: futures::channel::mpsc::UnboundedSender
     }
 }
 
-/// Quits, and starts the app again once this process has gone, keeping the environment
-/// (`WORSHIP_BADI_DB`). The same `/bin/sh` loop as macOS; GPUI's `cx.restart()` does the same through
-/// bash, which a minimal system may lack.
+/// The same `/bin/sh` loop as macOS: GPUI's `cx.restart()` goes through bash, which a minimal system may lack.
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     // /proc/self/exe names a binary replaced while running (an upgrade, a rebuild) "… (deleted)".
@@ -746,7 +676,6 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Leaves opening a printed PDF to `cx.open_with_system` (the desktop's PDF viewer).
 pub fn open_print_preview(_path: &Path) -> Result<bool> {
     Ok(false)
 }
@@ -763,8 +692,6 @@ pub fn microphones() -> Vec<String> {
     vec![]
 }
 
-// ---- windows --------------------------------------------------------------------------------
-//
 // Wayland lets no client place its own windows, and GPUI opens `PopUp` as an ordinary toplevel that
 // the compositor puts wherever it likes. On compositors with wlr-layer-shell (Hyprland, sway, KDE
 // Plasma, river, niri, COSMIC…) `overlay` makes outputs, the stage display and the identify badge
@@ -779,18 +706,14 @@ pub fn microphones() -> Vec<String> {
 //   sends `set_fullscreen(NULL)`, which fills the monitor the window is on. The window's `display()`
 //   follows `wl_surface.enter` (sticky to the output it was on until it has left it entirely).
 // - X11: GPUI reports one display, the whole X screen (UUID all zeros), never reports a change of
-//   monitors, ignores `display_id`, and makes a `PopUp` override-redirect at its bounds. Placing
-//   windows per monitor would need RandR monitors offered as displays through every `cx.displays()`
-//   in shared code; not done. `toggle_fullscreen` asks the window manager (EWMH), which fills the
-//   monitor the window is on.
+//   monitors, ignores `display_id`, and makes a `PopUp` override-redirect at its bounds.
+//   `toggle_fullscreen` asks the window manager (EWMH), which fills the monitor the window is on.
 
-/// Whether the Wayland compositor offers wlr-layer-shell: asked once, on a connection of our own.
 fn layer_shell() -> bool {
     static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| wayland_globals().is_some_and(|globals| globals.iter().any(|g| g == "zwlr_layer_shell_v1")))
 }
 
-/// The interfaces the Wayland compositor advertises.
 fn wayland_globals() -> Option<Vec<String>> {
     use wayland_client::protocol::wl_registry;
     struct Globals(Vec<String>);
@@ -816,14 +739,11 @@ fn wayland_globals() -> Option<Vec<String>> {
     Some(globals.0)
 }
 
-/// Whether the app puts a projection window over a chosen display itself: on Wayland with layer shell.
-/// Elsewhere (GNOME, X11) outputs open as windows the operator moves and fills.
 pub fn places_windows(cx: &App) -> bool {
     cx.compositor_name() == "Wayland" && layer_shell()
 }
 
-/// Makes `options` (a borderless `PopUp` on `display_id`) an overlay of its display where the
-/// compositor allows: `cover` = over the whole display, else centred at its size.
+/// `cover` = over the whole display, else centred at its size.
 pub fn overlay(mut options: WindowOptions, cover: bool, cx: &App) -> WindowOptions {
     use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
     if !places_windows(cx) {
@@ -845,7 +765,7 @@ pub fn overlay(mut options: WindowOptions, cover: bool, cx: &App) -> WindowOptio
 
 /// The display that counts as the operator's own screen (the one outputs never cover by default). GPUI
 /// names none on Wayland; then the display at the origin of the desktop, where compositors put the
-/// first (usually the built-in) one, else the only one.
+/// first (usually the built-in) one, else the only one. Shared code asks this, never `cx.primary_display()`.
 pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     if let Some(primary) = cx.primary_display() {
         return Some(primary);
@@ -858,17 +778,13 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     displays.iter().min_by(|a, b| at(a).partial_cmp(&at(b)).unwrap_or(std::cmp::Ordering::Equal)).cloned()
 }
 
-/// A layer-shell overlay already covers its output (`overlay`); elsewhere windows stay as GPUI opens them.
 pub fn cover_screen(_window: &Window) {}
 
 /// Neither Wayland nor GPUI's X11 windows take an aspect ratio; the capture window resizes freely.
 pub fn keep_aspect(_window: &Window) {}
 
-/// Keeps the display from blanking or locking while it lives (an output shows the service, and a slide can stand
-/// still for a whole sermon): the desktop portal's Inhibit with its Idle flag (GPUI's own portal call asks only for
-/// Suspend), over the session's D-Bus, a local socket, on a thread of its own; dropped, it closes the request. GNOME's
-/// and KDE's portals take it; where the portal has no Inhibit (wlroots' alone) it logs why and the display blanks as
-/// before. Compiled, never run (2026-12-15).
+/// The desktop portal's Inhibit with its Idle flag (GPUI's own portal call asks only for Suspend). Where the portal has
+/// no Inhibit (wlroots' alone) it logs why and the display blanks.
 pub struct DisplayAwake {
     /// Dropped, it ends the thread's wait.
     _done: smol::channel::Sender<()>,
@@ -915,10 +831,8 @@ pub fn keep_drawing<T: 'static>(
 ) {
 }
 
-/// A layer-shell badge has no frame and opens at `size` (`overlay`).
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
 
-/// Pictures the `image` crate can't read: none here (`HEIC`).
 pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
 }
@@ -928,13 +842,12 @@ pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
 /// `Arc<wgpu::Device>` otherwise runs `eglTerminate` on a freed `wl_display` (SIGSEGV). Deliberately blocks
 /// synchronously up to 500 ms (past GPUI's 200 ms `SHUTDOWN_TIMEOUT`, since the reclaim thread backs off up to
 /// 250 ms and an async timer would be cut off), so other `on_app_quit` handlers must stay ready on their first
-/// poll. Returns at once when no such thread runs; recheck on GPUI upgrades.
+/// poll. Returns at once when no such thread runs.
 pub fn finish_quit() {
     wait_for_thread("wgpu-atlas-recl", std::time::Duration::from_millis(500));
 }
 
-/// Waits up to `limit` for any thread of this process named `name` (Linux `/proc/self/task/*/comm`, 15-byte cap)
-/// to exit.
+/// `name` as `/proc/self/task/*/comm` has it, cut at 15 bytes.
 fn wait_for_thread(name: &str, limit: std::time::Duration) {
     let deadline = std::time::Instant::now() + limit;
     while has_thread(name) && std::time::Instant::now() < deadline {
@@ -1057,7 +970,6 @@ mod tests {
         assert!(os_version().contains(" · Linux "), "{}", os_version());
     }
 
-    /// A fresh folder in the temp dir, removed when the guard drops.
     struct Scratch(PathBuf);
 
     impl Drop for Scratch {
@@ -1073,7 +985,6 @@ mod tests {
         Scratch(dir)
     }
 
-    /// Serves `listener` the way the app does, collecting what arrives.
     fn serve(listener: UnixListener) -> futures::channel::mpsc::UnboundedReceiver<Vec<String>> {
         let (tx, rx) = futures::channel::mpsc::unbounded();
         std::thread::spawn(move || listen(listener, tx));
@@ -1094,7 +1005,6 @@ mod tests {
         // The lock is per open file, so a second claim in this process stands in for a second launch.
         assert!(matches!(claim(&base, &link, Duration::from_secs(1)), Ok(Claim::Handed)));
         assert_eq!(next(&mut rx), link);
-        // No link: bring the window to the front.
         assert!(matches!(claim(&base, &[], Duration::from_secs(1)), Ok(Claim::Handed)));
         assert_eq!(next(&mut rx), Vec::<String>::new());
     }
@@ -1146,7 +1056,6 @@ mod tests {
         assert_eq!(library_key(&dir.join("link/library.db")), library_key(&dir.join("real/library.db")));
         // Case matters on Linux: two folders, two libraries.
         assert_ne!(library_key(&dir.join("real/library.db")), library_key(&dir.join("Real/library.db")));
-        // A scratch library beside the real one: two names, two running copies.
         let (a, b) = (dir.join("a"), dir.join("b"));
         assert!(matches!(claim(&a, &[], Duration::from_secs(1)), Ok(Claim::Running(_))));
         assert!(matches!(claim(&b, &[], Duration::from_secs(1)), Ok(Claim::Running(_))));

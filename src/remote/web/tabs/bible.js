@@ -1,8 +1,4 @@
-/* The Bible tab: type a reference (jn 3:16, ps 23, 1 cor 13:4-) or words to find, or pick book, chapter and verse
-   in three taps; a result has Load (cued), Show (on screen at once) and Add (to the end of the service). Passages
-   used here are kept on this phone only, newest first, a pinned one at the top. Draws the `bible` event (the
-   translations, the loaded passage); asks `books` once per translation and `find_verses` as the field changes
-   (docs/features/remote-tabs.md). */
+/* Passages used here are kept on this phone only. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
@@ -56,8 +52,6 @@
     return document.getElementById(id);
   }
 
-  /* A search field for a phone's keyboard: no capitals, corrections or spelling marks; × empties it. `changed` on
-     every change, `enter` on the keyboard's Search key. The Songs tab's field looks the same (bible.css). */
   function field(word, changed, enter) {
     var box = el('div', 'find');
     var input = el('input');
@@ -85,8 +79,6 @@
     return box;
   }
 
-  /* ---- the translation and its books ------------------------------------------------------- */
-
   function drawBible(next) {
     var changed = !bible || bible.id !== next.id;
     bible = next;
@@ -111,7 +103,6 @@
         booksOf = id;
         draw();
       });
-      // In the new translation's words.
       if (nodes.field.value.trim()) find(true);
     }
     draw();
@@ -121,10 +112,7 @@
     return books.filter(function (b) { return b[0] === number; })[0];
   }
 
-  /* ---- searching ----------------------------------------------------------------------------- */
-
-  /* Asks about the field's text WAIT ms after the last change (at once with `now`); an answer to an older question
-     is dropped. */
+  /* An answer to an older question is dropped. */
   function find(now) {
     if (timer) clearTimeout(timer);
     var text = nodes.field.value.trim();
@@ -144,13 +132,11 @@
     }, now ? 0 : WAIT);
   }
 
-  /* Types `text` into the field and finds it. */
   function look(text) {
     nodes.field.value = text;
     find(true);
   }
 
-  /* "John 3:16-18,20" from its numbers, in this translation's book names. */
   function typed(p) {
     var b = book(p.book);
     var text = (b ? b[1] : p.label.replace(/\s+\d.*$/, '')) + ' ' + p.chapter;
@@ -168,8 +154,6 @@
     }
     return text;
   }
-
-  /* ---- what the list shows ------------------------------------------------------------------- */
 
   function go(next) {
     mode = next;
@@ -220,7 +204,6 @@
     });
   }
 
-  /* The chapters of book `number`: a tap types the reference. */
   function drawChapters(list, number) {
     var b = book(number);
     if (!b) return;
@@ -242,10 +225,8 @@
     var r = result.reference;
     if (!r) return drawHits(list);
     if (!r.count) return list.appendChild(el('p', 'empty', t("That chapter isn't in this Bible")));
-    // Only a book so far (jo, 1 cor): its chapters.
     if (/^\s*\d?\s*[^\d\s][^\d]*$/.test(result.text)) return drawChapters(list, r.book);
     var b = book(r.book);
-    // A verse this Bible doesn't have: nothing to load or show, as on the computer; the verses it has instead.
     if (r.missing) {
       var place = (b ? b[1] : r.label.replace(/\s+\d+:.*$/, '')) + ' ' + r.missing[0];
       list.appendChild(el('p', 'empty', t('%{place} has no verse %{verse}', { place: place, verse: r.missing[1] })));
@@ -256,7 +237,6 @@
     list.appendChild(numbers(r.count, r.start, function (n) { look((b ? b[1] : '') + ' ' + r.chapter + ':' + n); }));
   }
 
-  /* A passage with its three buttons and its pin. */
   function card(r) {
     var box = el('div', 'card');
     var head = el('div', 'card-head');
@@ -302,8 +282,6 @@
     });
   }
 
-  /* ---- pinned and recent, on this phone only ------------------------------------------------- */
-
   function stored() {
     try {
       var list = JSON.parse(localStorage.getItem(STORE) || '[]');
@@ -314,7 +292,7 @@
     try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) { /* not kept */ }
   }
   function same(a, b) {
-    // One kept before lists has no `more`.
+    // One stored by an older page has no `more`.
     return a.book === b.book && a.chapter === b.chapter && a.start === b.start && a.end === b.end
       && String(a.more || '') === String(b.more || '');
   }

@@ -1,6 +1,3 @@
-//! Live output controls: the logo screen (L), quick text (⌘T), the output lock (⌘L), the
-//! projector test pattern and identifying displays. Each one changes the shared `Live` like a
-//! slide does, so the output and every preview show it.
 use super::output_window::{badge_size, badge_window};
 use super::*;
 use gpui_kit::component::input::InputEvent;
@@ -18,14 +15,11 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Shown in place of the loaded item's slides until a slide is shown or Esc clears it.
 pub(super) enum Override {
     /// The logo theme's background. Holds the screen it covers, which leaving the logo brings back, and the quick text or
     /// test pattern that screen is.
     Logo { under: Live, was: Option<Box<Override>> },
-    /// A one-off slide typed with ⌘T.
     QuickText,
-    /// The projector test pattern.
     TestPattern,
 }
 
@@ -37,7 +31,6 @@ impl Override {
 }
 
 impl Operator {
-    /// The handlers of this module's actions, on the operator's root element.
     pub(super) fn control_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &QuickText, window, cx| this.open_quick_text(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleLock, window, cx| this.toggle_lock(window, cx)))
@@ -45,8 +38,6 @@ impl Operator {
             .on_action(cx.listener(|this, _: &IdentifyDisplays, window, cx| this.identify_displays(window, cx)))
             .on_action(cx.listener(|this, _: &ShowTestPattern, window, cx| this.show_test_pattern(window, cx)))
     }
-
-    // ---- output lock -------------------------------------------------------------------
 
     /// ⌘L and the toolbar's lock: while locked only Black changes what the audience sees. Not saved.
     pub(super) fn toggle_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -60,8 +51,7 @@ impl Operator {
         cx.notify();
     }
 
-    /// The output lock's gate, at every action that changes the output: true, after telling the
-    /// operator, while the lock stops it.
+    /// True while locked, after telling the operator. Called at every action that changes the output.
     pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
         if self.output_locked {
             let keys = key_label("secondary-l");
@@ -71,13 +61,10 @@ impl Operator {
         self.output_locked
     }
 
-    // ---- logo --------------------------------------------------------------------------
-
     pub(super) fn logo_up(&self) -> bool {
         matches!(self.over, Some(Override::Logo { .. }))
     }
 
-    /// The end of the countdown the logo covers.
     pub(super) fn logo_countdown(&mut self) -> Option<&mut Option<Instant>> {
         match &mut self.over {
             Some(Override::Logo { under, .. }) => Some(&mut under.countdown).filter(|end| end.is_some()),
@@ -85,8 +72,7 @@ impl Operator {
         }
     }
 
-    /// L and the toolbar's Logo: shows the logo theme's background with no text, or leaves it for
-    /// the screen it covered. The place in the item and the cue stay as they are.
+    /// The place in the item and the cue stay as they are.
     pub(super) fn toggle_logo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -135,8 +121,7 @@ impl Operator {
         }
     }
 
-    /// Esc: ends the logo, quick text or test pattern, if one is up, and gives the theme whose
-    /// background stays on screen, and whether that is a passage's (`Live.prose`).
+    /// Gives the theme whose background stays on screen, and whether it is a passage's (`Live.prose`).
     pub(super) fn leave_override(&mut self, cx: &App) -> Option<(Arc<Theme>, bool)> {
         Some(match self.over.take()? {
             Override::Logo { under, .. } => (under.theme, under.prose),
@@ -156,10 +141,7 @@ impl Operator {
         cx.notify();
     }
 
-    // ---- quick text --------------------------------------------------------------------
-
-    /// ⌘T: one field in a dialog. Enter shows its text at once; Esc cancels. Slide keys stay off
-    /// while it is open: the dialog sits outside the operator's key context.
+    /// Slide keys stay off while it is open: the dialog sits outside the operator's key context.
     pub(super) fn open_quick_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -198,8 +180,7 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        // An explicit action, like clicking a slide, in the default song theme. Not saved; the
-        // place and cue stay, so Next goes on from the slide shown before it.
+        // The place and cue stay, so Next goes on from the slide shown before it.
         let theme = {
             let prefs = self.prefs.read(cx);
             theme::pick(&prefs.themes, &[prefs.song_theme])
@@ -209,9 +190,6 @@ impl Operator {
         self.set_live(Live { text: text.to_string().into(), theme, ..Live::default() }, cx);
     }
 
-    // ---- test pattern and identifying displays -----------------------------------------
-
-    /// The output display menu's test pattern; Esc or the next slide takes it away.
     pub(super) fn show_test_pattern(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -221,8 +199,6 @@ impl Operator {
         self.set_live(Live { theme, test_pattern: true, ..Live::default() }, cx);
     }
 
-    /// Each display's number and name, and the outputs it shows, for 3 s in a small window on it that
-    /// never takes focus.
     pub(super) fn identify_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The badge shows on the audience's screen too.
         if self.locked_out(window, cx) {
@@ -275,8 +251,6 @@ impl Operator {
         .detach();
     }
 
-    // ---- rendering ---------------------------------------------------------------------
-
     /// The toolbar's Logo button and output lock, filled while on. `short`: the lock shows only its icon;
     /// `short_logo`: the logo too.
     pub(super) fn render_live_controls(&self, short: bool, short_logo: bool, cx: &mut Context<Self>) -> (Button, Button) {
@@ -311,7 +285,6 @@ impl Operator {
         (logo, lock)
     }
 
-    /// The output display menu's tools, after the displays.
     pub(super) fn display_tools(menu: PopupMenu, entity: &WeakEntity<Self>) -> PopupMenu {
         let (identify, pattern) = (entity.clone(), entity.clone());
         menu.separator()
@@ -323,7 +296,6 @@ impl Operator {
             }))
     }
 
-    /// The LIVE preview's tag for the logo or the test pattern.
     pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
             Some(Override::Logo { .. }) => Some(t!("LOGO · L to leave")),
@@ -333,7 +305,6 @@ impl Operator {
     }
 }
 
-/// A display's number and name, and the names of the outputs on it, shown on it by "Identify displays".
 struct DisplayBadge {
     number: usize,
     label: SharedString,

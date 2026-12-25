@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the two Linux packages for this machine's architecture in target/linux/ (docs/release.md#linux):
+# Builds the two Linux packages for this machine's architecture in target/linux/:
 #   Worship-Badi-<version>-<amd64|arm64>.deb                 Debian, Ubuntu, Mint: apt installs what it needs
 #   Worship-Badi-<version>-linux-<x86_64|arm64>.tar.gz       any distribution: install.sh / uninstall.sh per user
 #
@@ -7,7 +7,7 @@
 #   scripts/linux/package.sh --no-build  packages the release binary this script built before
 #
 # The version comes from Cargo.toml. The packages carry a stripped binary; its line tables and symbols go to
-# target/linux/Worship-Badi-<version>-linux-<arch>.debug, which names crash.log's frames (docs/release.md#crash-logs).
+# target/linux/Worship-Badi-<version>-linux-<arch>.debug, which names crash.log's frames.
 # Environment (optional): CARGO_TARGET_DIR; DEB_MAINTAINER ("Name <address>"); SOURCE_DATE_EPOCH, every file's
 # time in both packages (default: the last commit's), so the same binary always gives the same packages.
 # Needs dpkg-deb and dpkg-shlibdeps (Debian's dpkg and dpkg-dev, on every GitHub Ubuntu runner), GNU tar, gzip.
@@ -36,7 +36,7 @@ done
 tar --version | grep -q 'GNU tar' || die "needs GNU tar (for --sort and --owner)"
 
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
-HOLDER=$(sed -n 's/^Copyright (c) [0-9]* //p' LICENSE | head -n1)    # "Some Name"
+HOLDER=$(sed -n 's/^Copyright (c) [0-9]* //p' LICENSE | head -n1)
 YEAR=$(sed -n 's/^Copyright (c) \([0-9]*\) .*/\1/p' LICENSE | head -n1)
 [[ -n $VERSION && -n $HOLDER && -n $YEAR ]] || die "can't read the version from Cargo.toml or the holder from LICENSE"
 # Debian sorts "1.0.0-beta.1" after "1.0.0"; "~" sorts before.
@@ -58,7 +58,6 @@ TGZ_NAME="Worship-Badi-$VERSION-linux-$TAR_ARCH"
 TGZ="$OUT/$TGZ_NAME.tar.gz"
 DEBUG="$OUT/$TGZ_NAME.debug"
 
-# --- 1. Build -------------------------------------------------------------------------------
 if $build; then
   step "Building release for $(uname -m)"
   # Unstripped, with the line tables in the binary: split here instead, since split-debuginfo's .dwp is no use
@@ -67,7 +66,6 @@ if $build; then
 fi
 [[ -x $BIN ]] || die "$BIN is missing: build it, or leave out --no-build"
 readelf -S "$BIN" | grep -q '\.debug_line' || die "$BIN has no line tables: build it with this script (leave out --no-build)"
-# GStreamer and Poppler are loaded or run at run time, never linked (docs/agents/platform.md).
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*(gst|glib|gobject|poppler)'; then
   die "$BIN links GStreamer, GLib or Poppler: the packages promise it runs without them"
 fi
@@ -76,20 +74,17 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 umask 022
 
-# The debug file keeps the symbols and line tables; the packaged binary names it (.gnu_debuglink) and has neither.
 mkdir -p "$OUT"
 objcopy --only-keep-debug "$BIN" "$DEBUG"
 objcopy --strip-all --add-gnu-debuglink="$DEBUG" "$BIN" "$stage/$EXE"
 BIN="$stage/$EXE"
 
-# Every file 0644 and every folder 0755 unless made executable below; one time for all.
 normalize() {
   find "$1" -type d -exec chmod 0755 {} +
   find "$1" -type f -exec chmod 0644 {} +
 }
 stamp() { find "$1" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +; }
 
-# The files both packages install, under a prefix: share/applications, share/icons, share/metainfo, share/mime.
 put_share() {
   local share=$1
   install -D -m 0644 "assets/linux/$APP_ID.desktop" "$share/applications/$APP_ID.desktop"
@@ -101,7 +96,6 @@ put_share() {
   done
 }
 
-# --- 2. The .deb ----------------------------------------------------------------------------
 step "Assembling $DEB"
 # Under debian/<package>, where dpkg-shlibdeps expects a package's files.
 root="$stage/src/debian/$PKG"
@@ -122,7 +116,7 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo "License: MIT"
   sed '1,/^Copyright/d' LICENSE | sed -e 's/^$/./' -e 's/^/ /' | sed '1{/^ \.$/d}'
 } >"$doc/copyright"
-# Credits the Bible and the hymns the app holds; it goes wherever the app goes.
+# NOTICES.md credits the Bible and the hymns the app holds: it goes wherever the app goes.
 cp NOTICES.md "$doc/NOTICES.md"
 {
   echo "$PKG ($DEB_VERSION) stable; urgency=medium"
@@ -133,12 +127,12 @@ cp NOTICES.md "$doc/NOTICES.md"
   echo " -- $MAINTAINER  $(date -u -R -d "@$SOURCE_DATE_EPOCH")"
 } | gzip -9n >"$doc/changelog.gz"
 
-# Depends: what the binary links, as dpkg-shlibdeps reads it on this system (its versions set the oldest release
-# the package installs on), then what the app loads or runs at run time. Recommends: what only some files or
-# features need. Package names are Debian's and Ubuntu's from Debian 12 and Ubuntu 22.04 on (docs/release.md#linux).
+# dpkg-shlibdeps' versions on this system set the oldest release the package installs on. Run-time needs are
+# Depends, not Recommends: Mint's and some other graphical .deb installers skip Recommends. Every name must exist
+# from Debian 12 and Ubuntu 22.04 on.
 printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$PKG" "$PKG" >"$stage/src/debian/control"
 linked=$(cd "$stage/src" && dpkg-shlibdeps -O "-edebian/$PKG/usr/bin/$EXE") \
-  || die "dpkg-shlibdeps failed: install the -dev packages docs/agents/development.md lists"
+  || die "dpkg-shlibdeps failed: install the -dev packages docs/development.md lists"
 linked=${linked#shlibs:Depends=}
 # Ubuntu 24.04 and Debian 13 renamed the ALSA library for 64-bit time; the old name stays for older releases.
 linked=$(sed -E 's/(^|, )libasound2 (\([^)]*\))/\1libasound2t64 \2 | libasound2 \2/' <<<"$linked")
@@ -197,7 +191,6 @@ mkdir -p "$OUT"
 rm -f "$DEB"
 dpkg-deb --root-owner-group -Zxz --build "$root" "$DEB" >/dev/null
 
-# --- 3. The .tar.gz -------------------------------------------------------------------------
 step "Assembling $TGZ"
 dir="$stage/tar/$TGZ_NAME"
 mkdir -p "$dir"
@@ -213,7 +206,6 @@ rm -f "$TGZ"
 tar -C "$stage/tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
   --format=gnu -cf - "$TGZ_NAME" | gzip -9n >"$TGZ"
 
-# --- 4. Summary -----------------------------------------------------------------------------
 mb() { awk -v b="$(stat -c %s "$1")" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
 cat <<EOF
 

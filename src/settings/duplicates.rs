@@ -1,5 +1,3 @@
-//! Settings → Library → Find duplicates: groups of songs that are probably one song
-//! ([crate::duplicates]), each to merge into the song kept or to mark as not duplicates.
 use super::{library, report};
 use crate::db::{Db, MergeReport, Song};
 use crate::duplicates::{self, Group};
@@ -14,10 +12,8 @@ use gpui_kit::*;
 use anyhow::Context as _;
 use std::collections::{HashMap, HashSet};
 
-/// The `duplicates_dismissed` setting: JSON list of id sets marked not duplicates.
 const DISMISSED: &str = "duplicates_dismissed";
-// shortcut: only the most likely groups are drawn (the list isn't virtualized); merging or
-// dismissing brings the next ones up. Upgrade to a uniform list if libraries show hundreds.
+/// Only the most likely groups are drawn (the list isn't virtualized); merging or dismissing brings the next ones up.
 const SHOWN: usize = 40;
 
 pub(super) fn open(window: &mut Window, cx: &mut App) {
@@ -31,8 +27,6 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// One group as offered: which song to keep, songs left out of the merge, lyrics side by side,
-/// and the merge preview while confirming.
 struct Card {
     group: Group,
     keep: i64,
@@ -42,7 +36,6 @@ struct Card {
 }
 
 impl Card {
-    /// The songs merged into `keep`.
     fn merged(&self) -> Vec<i64> {
         self.group.ids.iter().copied().filter(|id| *id != self.keep && !self.left_out.contains(id)).collect()
     }
@@ -50,7 +43,6 @@ impl Card {
 
 #[derive(Default)]
 struct Panel {
-    /// Reading the library on another thread; the cards shown, if any, are the last read's.
     loading: bool,
     /// Reloads started; a read that lands after a later one started is dropped, being older.
     reloads: u64,
@@ -97,7 +89,6 @@ impl Panel {
                 this.loading = false;
                 match report(panel, window, cx) {
                     Some(panel) => *this = Panel { reloads: reload, ..panel },
-                    // Nothing read yet: no dialog, as before it opened only once the library was read.
                     None if this.songs.is_empty() => window.close_dialog(cx),
                     None => {}
                 }
@@ -124,7 +115,6 @@ impl Panel {
         }
     }
 
-    /// Merge…: a dry run of the merge, shown in the card to confirm.
     fn preview(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let card = &self.cards[ix];
         let preview = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx);
@@ -339,14 +329,13 @@ impl Render for Panel {
     }
 }
 
-/// The first lyric line, without chords.
 fn first_line(lyrics: &str) -> String {
     let text = crate::chords::strip_lyrics(lyrics);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !crate::chords::is_section(l));
     line.map_or_else(|| t!("(no lyrics)").into_owned(), str::to_string)
 }
 
-/// What merging into `title` does (`done` false: will do), in a sentence or two.
+/// `done` false: what merging will do.
 fn summary(title: &str, report: &MergeReport, done: bool) -> String {
     let removed = report.removed.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
     let mut parts = vec![

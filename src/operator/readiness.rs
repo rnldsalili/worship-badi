@@ -1,5 +1,3 @@
-//! Check service…: what would go wrong during the service, found before it starts: in its items, and in
-//! the room (displays, fonts, the last backup).
 use super::arrangements::missing_arrangement;
 use super::service::{Entry, edit_label, iso_days, item_numbers, item_theme, local_day, local_secs_of_day, time_label, today_iso};
 use super::*;
@@ -8,30 +6,23 @@ use crate::song::arrangement_problems;
 use crate::theme::Background;
 use std::path::Path;
 
-/// Something in a service to fix before it starts, or (a warning) worth a look.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Problem {
-    /// Index of the item in the service.
     pub ix: usize,
     pub warning: bool,
     pub text: String,
 }
 
-/// What the check reads besides the items.
 pub(super) struct Lookup<'a> {
     pub song: &'a dyn Fn(i64) -> Option<Song>,
     pub prefs: &'a Prefs,
     pub exists: &'a dyn Fn(&Path) -> bool,
-    /// The media bin's file by id.
     pub media: &'a dyn Fn(i64) -> Option<crate::db::Media>,
     /// Minutes since local midnight, when the service is dated today; else None.
     pub now: Option<u32>,
-    /// The installed Bible translations, for passages' second translations.
     pub bibles: &'a [(i64, String)],
 }
 
-/// Every problem in `entries`, in service order. A passage's translation is checked through its
-/// entry's `available`, its second translation in `lookup.bibles`.
 pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     let prefs = lookup.prefs;
     let mut found = vec![];
@@ -49,7 +40,6 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
             Background::Color(_) => None,
         });
-        // A named arrangement the song no longer has.
         let gone = |name: &str| song.as_ref().is_some_and(|s| s.named_arrangement(name).is_none());
         match &e.item {
             Item::Song { .. } if song.is_none() => add(false, t!("The song was deleted").into()),
@@ -108,7 +98,6 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     found
 }
 
-/// The theme `item` shows in, picked as loading it would; `song` is a song item's, in its choices.
 fn shown_theme(item: &Item, song: Option<&Song>, prefs: &Prefs) -> Option<Arc<Theme>> {
     match item {
         Item::Song { .. } => song.map(|s| theme::pick(&prefs.themes, &[s.theme_id, prefs.song_theme])),
@@ -118,21 +107,15 @@ fn shown_theme(item: &Item, song: Option<&Song>, prefs: &Prefs) -> Option<Arc<Th
     }
 }
 
-/// Days a backup may be old before the check says so.
 const BACKUP_DAYS: i64 = 14;
 
-/// The room as `check_service` finds it, for `room_problems`.
 #[derive(Default)]
 struct Room {
-    /// The outputs that are on but have no display (`Operator::outputs_without_display`), by name.
     no_display: Vec<String>,
     /// No output is open or waiting for its display.
     hidden: bool,
-    /// Why the stage display, though chosen, isn't showing.
     stage: Option<SharedString>,
-    /// The themes the service's items show in.
     themes: Vec<Arc<Theme>>,
-    /// The font families installed on this computer.
     fonts: Vec<String>,
     /// The `last_backup` setting (yyyy-mm-dd).
     last_backup: Option<String>,
@@ -140,7 +123,6 @@ struct Room {
     today: i64,
 }
 
-/// What a line's button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Act {
     /// Selects the item with this id, and with `true` opens its editor.
@@ -149,9 +131,7 @@ enum Act {
     Settings(Section),
 }
 
-/// A line of the check.
 struct Row {
-    /// The item's name ("3. Amazing Grace"); none for the room.
     item: Option<SharedString>,
     text: SharedString,
     warning: bool,
@@ -159,7 +139,6 @@ struct Row {
     button: Option<(&'static str, Act)>,
 }
 
-/// What is wrong in the room, the screens first. `prefs` gives the outputs, their looks and the themes.
 fn room_problems(room: &Room, prefs: &Prefs) -> Vec<Row> {
     let mut found = vec![];
     let mut add = |warning: bool, text: SharedString, button| found.push(Row { item: None, text, warning, button });
@@ -210,9 +189,8 @@ fn room_problems(room: &Room, prefs: &Prefs) -> Vec<Row> {
 }
 
 impl Operator {
-    /// Check service… in the services menu: a dialog listing what is wrong in the room and in the open
-    /// service's items, each with a button that leads to it. The library, the media files and the font list
-    /// are read in the background: none of it may hold up the outputs' thread.
+    /// The library, the media files and the font list are read in the background: none of it may hold up the
+    /// outputs' thread.
     pub fn check_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(service) = self.services.iter().find(|s| Some(s.0) == self.service_id) else { return };
         let (id, name) = (service.0, service.1.clone());
@@ -242,6 +220,7 @@ impl Operator {
                 let song = if let Item::Song { song_id, .. } = e.item { song(song_id).map(|s| e.item.present(s)) } else { None };
                 shown_theme(&e.item, song.as_ref(), &prefs)
             });
+            // The setting, never the backup folder: that may be an unplugged or slow drive.
             let (themes, last_backup) = (themes.collect(), db.setting("last_backup")?);
             let room = room_problems(&Room { themes, fonts: fonts.all_font_names(), last_backup, ..room }, &prefs);
             anyhow::Ok((room, item_rows(&entries, &problems(&entries, &lookup)), item_numbers(&entries).iter().flatten().count()))
@@ -261,7 +240,6 @@ impl Operator {
         .detach();
     }
 
-    /// The check's dialog: what it found in the room and in the service's `items` items.
     fn show_check(&mut self, name: &str, room: Vec<Row>, rows: Vec<Row>, items: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (name, room, rows) = (SharedString::from(name.to_string()), Rc::new(room), Rc::new(rows));
         let this = cx.entity().downgrade();
@@ -305,7 +283,6 @@ impl Operator {
         });
     }
 
-    /// A line's button.
     fn act_on_problem(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Item(id, edit) => self.show_problem(id, edit, window, cx),
@@ -316,7 +293,6 @@ impl Operator {
         }
     }
 
-    /// A problem's button: selects item `id` and, with `edit`, opens its editor.
     fn show_problem(&mut self, id: i64, edit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.service.iter().position(|e| e.id == id) else { return };
         self.service_sel = Some(id);
@@ -347,7 +323,6 @@ fn item_rows(entries: &[Entry], problems: &[Problem]) -> Vec<Row> {
         .collect()
 }
 
-/// A line of the dialog: an item's name over what is wrong with it, or what is wrong in the room.
 fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let (icon, color) = match row.warning {
@@ -457,11 +432,9 @@ mod tests {
             (true, "No CCLI song number"),
             (true, "No copyright"),
         ]);
-        // Complete, in a theme without media, its track there: nothing.
         assert_eq!(at(1), []);
         assert_eq!(at(10), [(false, "The file of its backing track \"M2\" is missing from the library folder")]);
         assert_eq!(at(2), [(false, "The song was deleted")]);
-        // The removed translation, and the Bible theme's missing image.
         assert_eq!(at(3), [
             (false, "Its Bible translation was removed"),
             (false, "Theme \"T2\" is missing its background file \"gone.jpg\""),
@@ -471,7 +444,6 @@ mod tests {
         // Empty over a video that exists: an intended background-only slide.
         assert_eq!(at(6), []);
         assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
-        // A second translation no longer installed; an installed one is fine (only the theme).
         let theme = (false, "Theme \"T2\" is missing its background file \"gone.jpg\"");
         assert_eq!(at(8), [(false, "Its second translation was removed: it shows in one language"), theme]);
         assert_eq!(at(9), [theme]);
@@ -490,7 +462,6 @@ mod tests {
         assert_eq!(at(0), []);
         assert_eq!(at(1), [(false, "Order: Unknown section \"X\"")]);
         assert_eq!(at(2), [(false, "The song has no arrangement \"Long\" any more: it plays in its default order")]);
-        // The item's theme is the one shown, so its missing image counts.
         assert_eq!(at(3), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
     }
 
@@ -498,7 +469,6 @@ mod tests {
     fn until_countdowns_count_as_past_only_on_the_service_day() {
         let countdown = |until| entry(Item::Countdown { label: "".into(), minutes: 5, until, theme_id: None }, true);
         let entries = [countdown(Some(10 * 60)), countdown(None)];
-        // Not dated today: nothing to say about the time.
         assert_eq!(found(&entries, None), []);
         assert_eq!(found(&entries, Some(9 * 60 + 59)), []);
         let past = found(&entries, Some(10 * 60));
@@ -574,7 +544,6 @@ mod tests {
             outputs: vec![output("Stream", true), output("Off", false), output("Old", true)],
             ..Prefs::default()
         };
-        // The system's font, and a name in another case, are there; a theme two items share is said once.
         let themes = [1, 2, 3, 2].map(|id: usize| prefs.themes[id - 1].clone()).to_vec();
         let found = room_problems(&Room { themes, ..room() }, &prefs);
         assert_eq!(found[0].button, Some(("Open Settings", Act::Settings(Section::Themes(Some(2))))));

@@ -1,7 +1,7 @@
 _version: 2
 
 # The Settings window (src/settings/).
-# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+# Machine-written translations: native speakers should review them (docs/translating.md).
 
 "Interface":
   en: "Interface"

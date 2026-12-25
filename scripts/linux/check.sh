@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs CI's Linux job (.github/workflows/ci.yml) on a Mac or any machine with Docker, in an Ubuntu 24.04
-# container of the machine's own architecture (docs/agents/development.md#linux-check-in-docker):
+# Runs CI's Linux job on a Mac or any machine with Docker, in an Ubuntu 24.04 container of the machine's own
+# architecture:
 #
 #   scripts/linux/check.sh                         cargo clippy --all-targets -- -D warnings, then cargo test --no-run
 #   scripts/linux/check.sh cargo test --bin worship-badi    any other command, run in the repo

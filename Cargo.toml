@@ -7,107 +7,87 @@ license = "MIT"
 [dependencies]
 anyhow = "1.0.105"
 dirs = "7.0.0"
-# `speech`: on-device SFSpeechRecognizer for the Sermon Listener (src/listener.rs); audio never leaves the Mac.
+# `speech`: on-device SFSpeechRecognizer; audio never leaves the Mac.
 gpui-kit = { version = "1.1.0", features = ["speech"] }
-# Already in the tree via gpui-kit's `speech` (same version): the Sermon Listener's microphone gathers 100 ms of audio on
-# Core Audio's thread before waking the main thread (src/operator/listener.rs `Microphone`).
+# Already in the tree via gpui-kit's `speech` (same version).
 cpal = "0.15.3"
-# Already in the tree via GPUI; its channel carries worshipbadi:// URLs to the operator (main.rs).
+# Already in the tree via GPUI.
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
-# Already in the tree via GPUI; diag.rs installs the logger GPUI reports errors through.
+# Already in the tree via GPUI.
 log = "0.4.35"
 quick-xml = { version = "0.43.0", features = ["encoding"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-# Already in the tree via gpui-component; `t!` and locales/*.yml translate the app (src/i18n.rs).
+# Already in the tree via gpui-component.
 rust-i18n = "4.2.4"
-# Already in the tree via GPUI with these decoders; the media bin's image thumbnails and PDF pages (src/media.rs).
+# Already in the tree via GPUI with these decoders.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
-# Already in the tree via GPUI (async-net, async-io, async-executor, async-channel): the opt-in local-network server
-# for the wireless stage display (src/remote/), on a thread of its own. It only accepts connections; nothing connects out.
+# Already in the tree via GPUI (async-net, async-io, async-executor, async-channel). The local-network server only accepts
+# connections; nothing connects out.
 smol = "2.0.2"
-# Already in the tree via GPUI (rand_core) on every target: the phone remote's random PIN (src/remote/guard.rs).
+# Already in the tree via GPUI (rand_core) on every target.
 getrandom = "0.3.4"
-# No dependencies of its own: the QR code in "Connect a phone or screen" (src/settings/remote.rs).
+# No dependencies of its own.
 qrcodegen = "1.8.0"
-# Backups, .wbservice packages and .docx/.pptx (src/backup.rs `zip_to`/`unzip`), the same on every OS in place of
-# macOS's ditto. Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
+# Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# The same flate2 zip builds: the local-network server gzips its pages and scripts once (src/remote/http.rs).
+# The same flate2 zip builds.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
-# Already in the tree via GPUI (same features), which wraps text by its line-break rules: balanced slide rows and caption
-# lines break where GPUI would (src/layers.rs `pieces`).
+# Already in the tree via GPUI (same features), so slide rows and caption lines break where GPUI's text would.
 icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
-# Already in the tree via zip and flate2: the check that an automatic backup's mirrored media comes back unchanged
-# (src/backup.rs `restore_media`).
+# Already in the tree via zip and flate2.
 crc32fast = "1.5.6"
 
-# Already in the tree via GPUI; used to make the output window cover the menu bar.
+# Already in the tree via GPUI.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSScreen"] }
 raw-window-handle = "0.6.2"
-# Video backgrounds (src/video.rs): AVFoundation decodes, GPUI draws the CVPixelBuffers; an AVAssetImageGenerator
-# makes the stills thumbnails and NEXT show.
-# NSDateFormatter gives the stage display's clock the user's locale and time zone.
 objc2 = "0.6.5"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAssetImageGenerator", "AVAsynchronousKeyValueLoading", "AVCaptureDevice", "AVMediaFormat", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "AVVideoComposition", "block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "objc2-core-video"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "CFDate", "CFRunLoop"] }
-# Already in the tree via objc2-av-foundation: the type of the times src/video.rs seeks to.
+# Already in the tree via objc2-av-foundation.
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMTime"] }
-# Already in the tree via objc2-av-foundation: a window tweak waits for the next run loop turn (src/platform/macos.rs `later`).
+# Already in the tree via objc2-av-foundation.
 block2 = "0.6.2"
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
-# Already in the tree via GPUI; print hand-outs (src/operator/print/): Core Text sets the text, a CGPDFContext writes it.
-# The media bin (src/media.rs) draws PDF pages into a bitmap context.
+# Already in the tree via GPUI.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage", "CGPath"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
 
-# Already in the tree via GPUI's Windows backend (same version); src/platform/windows.rs formats
-# dates and times with the Win32 locale and time zone APIs and reads the OS version; its named pipe keeps one
-# running copy per library (Pipes, FileSystem, Security for the pipe; RemoteDesktop, WindowsAndMessaging for the handover);
-# Power keeps the display awake while an output shows.
-# src/video_windows.rs plays video with Media Foundation and Direct3D 11 (mfplat.dll is loaded at run time, not
-# linked); tests/video.rs pumps window messages.
+# Already in the tree via GPUI's Windows backend (same version). mfplat.dll is loaded at run time, never linked:
+# Windows N editions lack it, and a linked one would stop the app from starting.
 [target.'cfg(target_os = "windows")'.dependencies]
-# Data_Pdf, Storage_Streams, Graphics_Imaging and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
 windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
-# render_pdf's pages come as BMPs (GPUI's Windows backend already builds the decoder).
+# GPUI's Windows backend already builds the decoder.
 image = { version = "0.25.10", default-features = false, features = ["bmp"] }
-# The `implement` macro (src/video_windows.rs's media engine callback) names this crate.
+# The `implement` macro names this crate.
 windows-core = "0.62.2"
-# Already in the tree via GPUI: the HWND behind a GPUI window, for the output and capture window tweaks
-# (with Gdi's MonitorFromWindow, HiDpi's GetDpiForWindow and Shell's SetWindowSubclass, features GPUI already builds).
+# Already in the tree via GPUI.
 raw-window-handle = "0.6.2"
 
-# Already in the tree via GPUI's Linux backend (same versions). src/platform/linux.rs: jiff gives the local time zone
-# (TZ, else /etc/localtime); libc reads glibc's locale data (newlocale, nl_langinfo_l) and the user id, and loads
-# GStreamer at run time for src/video_linux.rs (dlopen, so a system without it still starts); wayland-client asks the
-# compositor once whether it has wlr-layer-shell, which outputs cover their display with.
+# Already in the tree via GPUI's Linux backend (same versions). GStreamer is loaded at run time (dlopen), never linked,
+# so a system without it still starts.
 [target.'cfg(target_os = "linux")'.dependencies]
 jiff = "1.1.1"
 libc = "0.2.191"
 wayland-client = "0.31.15"
-# Already in the tree via gpui-kit on Linux, with these features and more: platform::DisplayAwake asks the desktop
-# portal (the session's D-Bus, a local socket) to keep the display awake while an output shows.
+# Already in the tree via gpui-kit on Linux, with these features and more.
 ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "inhibit"] }
 
-# Print hand-outs where there is no Core Text (src/operator/print/pdf_portable.rs): cosmic-text (already in the
-# lockfile via GPUI's Linux backend) shapes and wraps with the system's fonts and their fallbacks, krilla writes the
-# PDF with the fonts embedded and subsetted. No default features: no image decoders, no network.
+# cosmic-text is already in the lockfile via GPUI's Linux backend. No default features: no image decoders, no network.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std"] }
 krilla = { version = "0.8.2", default-features = false }
 
-# The same writer, built in tests on macOS too (print/mod.rs).
+# The portable PDF writer, built in tests on macOS too.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std"] }
 krilla = { version = "0.8.2", default-features = false }
 
-# Already in the tree as GPUI's own build dependency (it embeds GPUI's Windows manifest the same way); build.rs
-# puts the icon and version info into the Windows .exe. Not target-gated: build-dependency cfgs follow the host,
-# and the Windows build is cross-checked from a Mac.
+# Already in the tree as GPUI's own build dependency. Not target-gated: build-dependency cfgs follow the host, and the
+# Windows build is cross-checked from a Mac.
 [build-dependencies]
 embed-resource = "3.0.12"
 

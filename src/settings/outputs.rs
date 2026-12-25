@@ -1,6 +1,3 @@
-//! Settings → Outputs: the output windows (name, where, on or off, look) and the user's own looks
-//! (`outputs` and `looks` settings, [outputs](crate::outputs)). Changes save at once; the operator
-//! reopens or redraws the outputs they touch.
 use super::{group, library, report, scaled, scaled_px};
 use crate::operator::lines_label;
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
@@ -16,7 +13,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
 
-/// Output row columns, shared with their headings.
 const SWITCH_W: f32 = 36.;
 const TARGET_W: f32 = 130.;
 /// The display menu's width when the row has room: a display's full name fits.
@@ -25,15 +21,11 @@ const NAME_MIN_W: f32 = 96.;
 const LOOK_W: f32 = 140.;
 const ACTIONS_W: f32 = 56.;
 
-/// The display column of an output row and of the headings: wide when there is room, down to `TARGET_W` at the
-/// window's minimum width.
 fn target_cell() -> Div {
     div().w(px(TARGET_WIDE)).min_w(px(TARGET_W))
 }
-/// A look row's labels.
 const LOOK_LABEL_W: f32 = 112.;
 
-/// Changes the outputs, saves them and shares them through `Prefs`.
 fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Output>)) {
     let (db, prefs) = library(cx);
     let mut list = prefs.read(cx).outputs.clone();
@@ -46,7 +38,6 @@ fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Outpu
     }
 }
 
-/// Changes the user's looks (and the outputs, which name them), saves both and shares them.
 fn edit_looks(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Look>, &mut Vec<Output>)) {
     let (db, prefs) = library(cx);
     let (mut looks, mut list) = (prefs.read(cx).looks.clone(), prefs.read(cx).outputs.clone());
@@ -62,7 +53,6 @@ fn edit_looks(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Look>, 
     }
 }
 
-/// Changes the user's look `name`.
 fn edit_look(name: &str, window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Look)) {
     edit_looks(window, cx, |looks, _| {
         if let Some(look) = looks.iter_mut().find(|l| l.name == name) {
@@ -71,7 +61,7 @@ fn edit_look(name: &str, window: &mut Window, cx: &mut App, f: impl FnOnce(&mut 
     });
 }
 
-/// Asks for a name in a dialog; `done` gets it trimmed and returns whether the dialog may close.
+/// `done` gets the name trimmed and returns whether the dialog may close.
 fn ask_name(
     title: SharedString,
     current: &str,
@@ -114,7 +104,6 @@ fn ask_name(
     field.update(cx, |s, cx| s.focus(window, cx));
 }
 
-/// The look name `wanted`, or with " 2", " 3"… added until no look has it.
 fn free_name(wanted: &str, looks: &[Look]) -> String {
     let taken = |n: &str| looks.iter().any(|l| l.name == n);
     std::iter::once(wanted.to_string())
@@ -123,7 +112,6 @@ fn free_name(wanted: &str, looks: &[Look]) -> String {
         .expect("an unused number")
 }
 
-/// One line on what a look shows, for its row: theme · background · layers.
 fn describe(look: &Look, themes: &[std::sync::Arc<crate::theme::Theme>]) -> String {
     let theme = look.theme.and_then(|id| themes.iter().find(|t| t.id == id));
     let theme = theme.map_or(t!("Slide's own theme"), |t| t!("%{theme} theme", theme = t.name));
@@ -149,7 +137,6 @@ fn key_name(chroma: u32) -> String {
     KEY_COLOURS.iter().find(|(c, _)| *c == chroma).map_or(format!("#{chroma:06X}"), |&(_, name)| t!(name).into_owned())
 }
 
-/// The page, read from `Prefs` each time it draws; Settings adds the logo theme and overlay below.
 pub fn render(cx: &mut App) -> Stateful<Div> {
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
@@ -338,13 +325,11 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .into_any_element()
 }
 
-/// Red text, no fill: for deleting from a list of many rows.
 fn quiet_danger(cx: &App) -> ButtonCustomVariant {
     let danger = cx.theme().danger;
     ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
 }
 
-/// The outputs group's column headings, lined up with `output_row`.
 fn output_header(cx: &App) -> AnyElement {
     let heading = |text: Cow<'static, str>| div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text);
     h_flex()
@@ -359,12 +344,11 @@ fn output_header(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A small icon-only button that names itself in a tooltip and to VoiceOver.
 fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
     Button::new(id).small().ghost().icon(icon).tooltip(label.clone()).accessibility_label(label)
 }
 
-/// A menu of one of the look's values, showing `current`'s name (a deleted theme's: the first choice's).
+/// A deleted theme shows as the first choice.
 fn choice<T: Copy + PartialEq + 'static>(
     id: ElementId,
     label: Cow<'static, str>,
@@ -550,7 +534,6 @@ mod tests {
     #[test]
     fn a_look_is_described_in_one_line() {
         let keyed = Look { background: Backdrop::Chroma, chroma: 0x0000ff, media: false, overlay: false, ..Look::default() };
-        // Captions are a layer only where the Sermon Listener works.
         let layers = if crate::platform::SPEECH { "text, message, captions" } else { "text, message" };
         assert_eq!(describe(&keyed, &[]), format!("Slide's own theme · Blue key · {layers}"));
         let odd = Look { chroma: 0x123456, ..keyed };

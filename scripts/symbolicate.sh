@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Names the frames of the last panic in a crash.log, from the debug files of the build that crashed
-# (docs/release.md#crash-logs):
+# Names the frames of the last panic in a crash.log, from the debug files of the build
+# that crashed:
 #
 #   scripts/symbolicate.sh crash.log Worship-Badi-<version>-<target>.dSYM   macOS: atos (Xcode's command-line tools)
 #   scripts/symbolicate.sh crash.log Worship-Badi-<version>-<arch>.debug    Linux: nm and addr2line (binutils)
@@ -12,7 +12,6 @@ set -euo pipefail
 log=$1
 debug=$2
 
-# The last entry: from its "=== " line to the end of the file.
 entry=$(awk '/^=== /{text=""} {text=text $0 "\n"} END{printf "%s", text}' "$log")
 anchor=$(sed -n 's/^build .* · anchor \(0x[0-9a-f]*\)$/\1/p' <<<"$entry")
 arch=$(sed -n 's/^build .* · \([a-z0-9_]*\) · anchor .*/\1/p' <<<"$entry")

@@ -1,15 +1,13 @@
-//! How slides look: text style, layout and background. One theme is the default for songs,
-//! one for Bible passages, and a song can pick its own. Stored as JSON in the `themes` table,
-//! so new fields only need a default here.
+//! Stored as JSON in the `themes` table: a new field needs only a serde default and no migration, and an older
+//! version that saves the theme drops the fields it doesn't know.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Sizes are percentages of the screen, so the output and every preview look the same.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {
-    /// Row id; 0 = not saved yet. Not part of the JSON.
+    /// 0 = not saved yet.
     #[serde(skip)]
     pub id: i64,
     #[serde(skip)]
@@ -21,16 +19,14 @@ pub struct Theme {
     pub italic: bool,
     /// 0xRRGGBB
     pub text_color: u32,
-    /// Largest text size, % of screen height. Text shrinks below this to fit.
+    /// % of screen height.
     pub max_text_size: f32,
-    /// Every slide of a song at one size, the smallest any of them needs, so the text doesn't change
-    /// size between slides. Off: each slide as large as it fits.
+    /// Every slide of a song at one size, the smallest any of them needs.
     pub one_size: bool,
     /// Line height as a multiple of the text size.
     pub line_spacing: f32,
     pub align: HAlign,
     pub position: VAlign,
-    /// Show slide text in capitals.
     pub uppercase: bool,
     /// Left/right margin, % of screen width.
     pub margin_x: f32,
@@ -39,7 +35,6 @@ pub struct Theme {
     pub shadow: Option<Shadow>,
     pub outline: Option<Outline>,
 
-    /// The Bible reference shown with a passage.
     pub caption_color: u32,
     /// % of screen height.
     pub caption_size: f32,
@@ -48,16 +43,15 @@ pub struct Theme {
     pub caption_align: Option<HAlign>,
 
     pub background: Background,
-    /// Black overlay over an image or video background, 0 (none) to 1 (black).
+    /// 0 (none) to 1 (black).
     pub dim: f32,
-    /// Crossfade, in ms, for slides and backgrounds coming in with this theme; 0 = hard cut.
+    /// 0 = hard cut.
     pub transition_ms: u32,
-    /// How the text of slides coming in with this theme changes. Backgrounds always crossfade.
     pub transition_style: TransitionStyle,
 
-    /// Second-language lines (a song's translation, a passage's second translation), drawn under
-    /// each line: size as % of the slide text's, colour (None = the text colour) and italic.
+    /// % of the slide text's size.
     pub secondary_size: f32,
+    /// None = the text colour.
     pub secondary_color: Option<u32>,
     pub secondary_italic: bool,
 }
@@ -78,24 +72,16 @@ pub enum VAlign {
     Bottom,
 }
 
-/// How slide text changes over `transition_ms` ([output](crate::output)). Reduce Motion turns
-/// the moving styles into Fade.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransitionStyle {
-    /// Old text fades out while the new fades in.
     #[default]
     Fade,
-    /// No fade: text and background change at once, whatever `transition_ms` says.
     Cut,
-    /// The new text moves up into place, the old up and out.
     Slide,
-    /// The new text grows slightly into place while fading in.
     Zoom,
-    /// The new slide's lines fade and rise in one after another.
     Rise,
 }
 
-/// Where the caption goes: with the text block, or pinned to the top or bottom of the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CaptionPosition {
     #[default]
@@ -127,20 +113,16 @@ pub struct Outline {
     pub width: f32,
 }
 
-/// Image and video paths point into the library's media folder (see `db::import_media`). Stored
-/// relative to it; `Db::themes` hands them out absolute.
+/// Image and video paths are stored relative to the media folder; `Db::themes` hands them out absolute.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Background {
     /// 0xRRGGBB
     Color(u32),
-    /// Scaled to cover the screen.
     Image(PathBuf),
-    /// Muted, looping, scaled to cover the screen.
     Video(PathBuf),
 }
 
 impl Default for Theme {
-    /// The look before themes existed: bold white system text on black.
     fn default() -> Self {
         Self {
             id: 0,
@@ -175,9 +157,7 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// A start for a theme people with low vision or dyslexia read more easily: large bold upright text in the plain
-    /// system font, from the left so every row starts in one place, with room between rows, white on a dark blue
-    /// that glares less than black.
+    /// For people with low vision or dyslexia; dark blue glares less than black.
     pub fn easy_to_read() -> Self {
         Self {
             max_text_size: 12.0,
@@ -219,8 +199,6 @@ impl Background {
     }
 }
 
-/// The first of `choices` that names one of `themes`, else the first theme, else the default.
-/// E.g. a song's own theme, then the `song_theme` setting.
 pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
     choices
         .iter()
@@ -238,7 +216,6 @@ mod tests {
 
     #[test]
     fn caption_placement_defaults_and_round_trips() {
-        // Themes saved before caption placement existed keep the caption under the text.
         let old: Theme = serde_json::from_str(r#"{"caption_size": 5.0}"#).unwrap();
         assert_eq!((old.caption_position, old.caption_align), (CaptionPosition::BelowText, None));
         let t = Theme { caption_position: CaptionPosition::Top, caption_align: Some(HAlign::Right), ..Theme::default() };
@@ -266,7 +243,6 @@ mod tests {
 
     #[test]
     fn secondary_style_defaults_and_round_trips() {
-        // Themes saved before second languages: smaller italic lines in the text colour.
         let old: Theme = serde_json::from_str(r#"{"text_color": 1193046}"#).unwrap();
         assert_eq!((old.secondary_size, old.secondary_color, old.secondary_italic), (80.0, None, true));
         let t = Theme { secondary_size: 60.0, secondary_color: Some(0xffcc00), secondary_italic: false, ..Theme::default() };
@@ -275,7 +251,6 @@ mod tests {
 
     #[test]
     fn one_size_defaults_to_off_and_round_trips() {
-        // Themes saved before the choice existed size each slide on its own, as new ones do.
         let old: Theme = serde_json::from_str(r#"{"max_text_size": 18.6}"#).unwrap();
         assert_eq!((old.one_size, old.max_text_size), (false, 18.6));
         let t = Theme { one_size: true, ..Theme::default() };
@@ -284,7 +259,6 @@ mod tests {
 
     #[test]
     fn transition_style_defaults_to_fade_and_round_trips() {
-        // Themes saved before transition styles keep today's crossfade.
         let old: Theme = serde_json::from_str(r#"{"transition_ms": 800}"#).unwrap();
         assert_eq!((old.transition_style, old.transition_ms), (TransitionStyle::Fade, 800));
         let t = Theme { transition_style: TransitionStyle::Rise, ..Theme::default() };

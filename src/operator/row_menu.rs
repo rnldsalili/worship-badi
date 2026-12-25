@@ -1,20 +1,16 @@
-//! "⋯" on the rows of the library lists: the sign that a row has a menu. It opens the row's right-click menu. Only the row
-//! under the pointer, the selected one and the one whose menu is open have it, so the others cost no more to draw.
+//! Only the hovered, the selected and the menu-open row have "⋯", so a long list costs no more to draw.
 use super::*;
 use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 
-/// A row, as the two parts of its element id.
 pub(super) type RowKey = (&'static str, u64);
 
-/// What "⋯" takes at the end of a row's line. The text there gives way, so neither the row's height nor a tag on
-/// another line changes.
+/// At the end of a row's last line: the text gives way, so neither the row's height nor a tag on another line changes.
 pub(super) const ROOM: f32 = 20.;
 
 pub(super) struct RowMenu {
     hovered: Option<RowKey>,
-    /// The row whose "⋯" opened its menu: the pointer is on the menu by then, and the menu goes with its button.
+    /// Its row keeps "⋯" while the pointer is on the menu, which goes with its button.
     open: Option<RowKey>,
-    /// On the selected row's "⋯", so Shift+F10 finds the row. A click never focuses it.
     selected: FocusHandle,
 }
 
@@ -30,12 +26,10 @@ impl RowMenu {
 }
 
 impl Operator {
-    /// Whether row `key` has "⋯" now: its last line leaves `ROOM` for it.
     pub(super) fn has_dots(&self, key: RowKey, selected: bool) -> bool {
         selected || self.row_menu.hovered == Some(key) || self.row_menu.open == Some(key)
     }
 
-    /// `row` with `menu`, on a right click, "⋯" (put in the row by `at`) and, on the `selected` row, Shift+F10.
     pub(super) fn with_menu(
         &self,
         row: Stateful<Div>,
@@ -77,8 +71,7 @@ impl Operator {
             .into_any_element()
     }
 
-    /// Shift+F10 with no row or field in focus that has a menu: the selected row's, if it is in view. The keyboard
-    /// returns to where it was when the menu closes.
+    /// Only a drawn row has the focus handle, so the selected row's menu opens only while it is in view.
     pub(super) fn open_row_menu(&mut self, _: &ShowContextMenu, window: &mut Window, cx: &mut Context<Self>) {
         let row = self.row_menu.selected.clone();
         // The row's menu asks the operator for what it shows.

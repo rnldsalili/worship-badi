@@ -1,10 +1,9 @@
-# Windows and Linux build gates while those ports are in progress (docs/agents/platform.md). macOS is
-# checked locally before every commit (AGENTS.md).
+# macOS is checked locally with qa.py check.
 name: CI
 
 on:
   push:
-    # release/X.Y.Z branches take hotfixes (.agents/skills/release/SKILL.md#hotfix).
+    # release/X.Y.Z branches take hotfixes.
     branches: [main, 'release/**']
   pull_request:
 
@@ -13,7 +12,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      # Installs the toolchain rust-toolchain.toml names, with clippy.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # tests/video.rs makes its clips with ffmpeg and skips without it.
@@ -25,14 +23,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      # Installs the toolchain rust-toolchain.toml names, with clippy.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # GPUI's Linux backend links ALSA, FreeType, xcb and xkbcommon (fontconfig and Wayland through pkg-config);
-      # print's tests need Noto Sans (UI_FONT_FAMILY) and a Hangul font. tests/video.rs plays clips ffmpeg makes
-      # through GStreamer (loaded at run time, never linked): base, good and libav plugins; no sound device here,
-      # so its sound steps play into GStreamer's silent sink. The PDF tests run Poppler's pdfinfo and pdftoppm
-      # (poppler-utils; with CI set, they fail rather than skip without them).
+      # Print's tests need Noto Sans (UI_FONT_FAMILY) and a Hangul font. tests/video.rs needs ffmpeg and GStreamer's
+      # base, good and libav plugins (loaded at run time). With CI set, the PDF tests fail without poppler-utils.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \

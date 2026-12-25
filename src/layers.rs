@@ -1,8 +1,4 @@
-//! Output layers over the slide: the audience message (alert band or ticker), the corner overlay
-//! and live captions of the sermon, plus Clear background. They live in `Live.layers`, so slide
-//! changes keep them and the output and the LIVE preview draw them from one source. Drawing order:
-//! background, slide text, overlay, message, captions, then Black over everything. Pure: no
-//! settings or `Db` reads while drawing.
+//! Pure: no settings or `Db` reads while drawing.
 use crate::output::Live;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -11,19 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// What sits over (or instead of) the slide until the operator takes it away.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layers {
     pub message: Option<Arc<Message>>,
     pub overlay: Option<Arc<Overlay>>,
-    /// Clear background: black behind the text instead of the theme's colour, image or video.
     pub hide_background: bool,
-    /// Live captions of what the Sermon Listener hears; None = captions off.
+    /// None = captions off.
     pub captions: Option<Arc<Captions>>,
 }
 
-/// An audience message as shown: its text with the placeholder filled, how it looks, and when it
-/// went up (the ticker scrolls from then).
+/// `since`: the ticker scrolls from then, and auto-hide knows its message by it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
     pub text: SharedString,
@@ -31,15 +24,12 @@ pub struct Message {
     pub since: Instant,
 }
 
-/// How messages look (`message_style` setting). Sizes are shares of the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MessageStyle {
-    /// The band across the top of the screen, else the bottom.
     pub top: bool,
     /// Text size, % of the screen height.
     pub size: f32,
-    /// Scrolls right to left instead of standing still.
     pub ticker: bool,
     /// Ticker speed, % of the screen width per second.
     pub speed: f32,
@@ -57,7 +47,6 @@ impl MessageStyle {
     pub const SIZES: (f32, f32) = (2.0, 12.0);
     pub const SPEEDS: (f32, f32) = (2.0, 40.0);
 
-    /// The `message_style` setting; missing or unreadable is the default, values clamped.
     pub fn parse(json: Option<&str>) -> MessageStyle {
         let s: MessageStyle = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
         MessageStyle {
@@ -69,15 +58,13 @@ impl MessageStyle {
     }
 }
 
-/// A saved message: a name for the list and its text, which may hold one `{}` placeholder.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub name: String,
     pub text: String,
 }
 
-/// The `messages` setting: the saved messages, or two examples until it has been saved once (an
-/// unreadable value too, so the dialog is never empty by accident).
+/// Two examples until it has been saved once (an unreadable value too, so the dialog is never empty by accident).
 pub fn parse_saved(json: Option<&str>) -> Vec<Saved> {
     json.and_then(|j| serde_json::from_str(j).inspect_err(|e| log::error!("messages setting: {e}")).ok())
         .unwrap_or_else(|| {
@@ -90,8 +77,6 @@ pub fn parse_saved(json: Option<&str>) -> Vec<Saved> {
         })
 }
 
-/// The text to show: `text` with its `{}` replaced by `value`. None when there is nothing to show
-/// or the placeholder still needs filling.
 pub fn fill(text: &str, value: &str) -> Option<String> {
     let (text, value) = (text.trim(), value.trim());
     match text.contains("{}") {
@@ -102,7 +87,6 @@ pub fn fill(text: &str, value: &str) -> Option<String> {
     }
 }
 
-/// The corner the overlay sits in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Corner {
@@ -114,7 +98,6 @@ pub enum Corner {
 }
 
 impl Corner {
-    /// With translation keys for their names (`t!(label)` shows one).
     pub const ALL: [(Corner, &'static str); 4] = [
         (Corner::TopLeft, tk!("Top left")),
         (Corner::TopRight, tk!("Top right")),
@@ -122,14 +105,11 @@ impl Corner {
         (Corner::BottomRight, tk!("Bottom right")),
     ];
 
-    /// The name's translation key.
     pub fn label(self) -> &'static str {
         Self::ALL.iter().find(|(c, _)| *c == self).map_or("", |(_, l)| l)
     }
 }
 
-/// The corner overlay (`overlay` setting): one image in the media folder. Stored by file name;
-/// `parse` makes it absolute, `to_setting` stores the name again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlay {
@@ -140,7 +120,6 @@ pub struct Overlay {
     pub size: f32,
     /// Gap to the screen's edges, % of the screen height on both sides.
     pub margin: f32,
-    /// 0 to 1.
     pub opacity: f32,
 }
 
@@ -155,8 +134,6 @@ impl Overlay {
     pub const MARGINS: (f32, f32) = (0.0, 20.0);
     pub const OPACITIES: (f32, f32) = (0.1, 1.0);
 
-    /// The `overlay` setting with its image resolved in `media`; missing or unreadable is the
-    /// default (no image), values clamped.
     pub fn parse(json: Option<&str>, media: &Path) -> Overlay {
         let o: Overlay = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
         Overlay {
@@ -192,8 +169,7 @@ impl Overlay {
     }
 }
 
-/// Captions as shown: the recognizer's text, in memory only, and how it looks. Each request's text
-/// is kept apart so its lines stay put when the recognizer chains to the next request.
+/// Each request's text is kept apart so its lines stay put when the recognizer chains to the next request.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Captions {
     /// What the request before the running one heard.
@@ -203,19 +179,14 @@ pub struct Captions {
     pub style: CaptionStyle,
 }
 
-/// How captions look (`captions` setting). Sizes are shares of the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CaptionStyle {
-    /// Lines shown, 1 to 3; older ones scroll off the top.
     pub lines: u8,
     /// Text size, % of the screen height.
     pub size: f32,
-    /// At the top of the screen, else the bottom.
     pub top: bool,
-    /// The background behind each line, 0 to 1.
     pub opacity: f32,
-    /// The stage display shows them too.
     pub stage: bool,
 }
 
@@ -230,7 +201,6 @@ impl CaptionStyle {
     pub const SIZES: (f32, f32) = (2.0, 10.0);
     pub const OPACITIES: (f32, f32) = (0.0, 1.0);
 
-    /// The `captions` setting; missing or unreadable is the default, values clamped.
     pub fn parse(json: Option<&str>) -> CaptionStyle {
         let s: CaptionStyle = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
         CaptionStyle {
@@ -280,8 +250,6 @@ pub fn wrap(text: &str, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Ve
     lines
 }
 
-/// A text wrapped by `wrap`, kept so the next draw costs nothing while it stays the same, and only
-/// its last lines while it grows at its end, as a request's text does word by word.
 #[derive(Default)]
 struct Wrapped {
     text: SharedString,
@@ -314,10 +282,8 @@ thread_local! {
     static CAPTION_LINES: std::cell::RefCell<std::collections::HashMap<u32, [Wrapped; 2]>> = Default::default();
 }
 
-/// The caption lines on screen: each request's text wrapped on its own, then the last
-/// `style.lines`. When the recognizer chains, the running request's text becomes the previous one
-/// unchanged, so the lines stay exactly where they were: no jump, no blank. Wrapped from what an
-/// earlier draw wrapped where it can be (`Wrapped`).
+/// When the recognizer chains, the running request's text becomes the previous one unchanged, so the lines stay
+/// exactly where they were.
 fn caption_lines(c: &Captions, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
     CAPTION_LINES.with_borrow_mut(|kept| {
         if kept.len() >= 8 && !kept.contains_key(&max.to_bits()) {
@@ -337,9 +303,7 @@ const CAPTION_MARGIN: f32 = 5.0;
 /// Gap between the captions and a message band on the same edge, % of the screen height.
 const CAPTION_GAP: f32 = 1.5;
 
-/// The captions' distance in px from their edge of a screen `h` px tall. A message band on the
-/// same edge (`band`: top?, height px) pushes them past it, so both stay readable; one on the
-/// other edge changes nothing.
+/// In px from their edge. A message band on the same edge (`band`: top?, height px) pushes them past it.
 pub fn captions_offset(top: bool, h: f32, band: Option<(bool, f32)>) -> f32 {
     match band {
         Some((band_top, band_h)) if band_top == top => band_h + h * CAPTION_GAP / 100.,
@@ -347,8 +311,7 @@ pub fn captions_offset(top: bool, h: f32, band: Option<(bool, f32)>) -> f32 {
     }
 }
 
-/// The message band's height in px on a screen `h` px tall, with `lines` lines of text (the
-/// ticker one, a still message at most two): `render_message`'s line height and padding.
+/// `render_message`'s line height and padding; `lines`: the ticker one, a still message at most two.
 pub fn band_height(style: &MessageStyle, h: f32, lines: u32) -> f32 {
     let text_size = h * style.size / 100.;
     text_size * 1.25 * lines.clamp(1, 2) as f32 + 2. * text_size * BAND_PAD
@@ -357,15 +320,13 @@ pub fn band_height(style: &MessageStyle, h: f32, lines: u32) -> f32 {
 /// The message band's padding above and below the text, in text sizes.
 const BAND_PAD: f32 = 0.35;
 
-/// Clear all (⇧Esc): no text, background, message, overlay or captions (listening goes on). Black
-/// stays, and so do the theme and `prose`, which say what background comes back on each output.
+/// ⇧Esc empties the screen (listening goes on). Black stays, and so do the theme and `prose`, which say what
+/// background comes back on each output.
 pub fn clear_all(live: &Live) -> Live {
     let layers = Layers { message: None, overlay: None, hide_background: true, captions: None };
     Live { theme: live.theme.clone(), prose: live.prose, black: live.black, layers, ..Live::default() }
 }
 
-/// The ticker text's left edge, px from the band's left, `secs` after it started: it comes in at
-/// the right edge, crosses at `speed` px a second, leaves at the left and comes round again.
 pub fn ticker_x(secs: f32, speed: f32, band_w: f32, text_w: f32) -> f32 {
     let lap = band_w + text_w;
     if lap <= 0.0 || speed <= 0.0 {
@@ -374,9 +335,6 @@ pub fn ticker_x(secs: f32, speed: f32, band_w: f32, text_w: f32) -> f32 {
     band_w - (secs * speed) % lap
 }
 
-// ---- drawing ---------------------------------------------------------------------------
-
-/// The overlay image on a transparent layer filling `size`.
 pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
     let ([top, right, bottom, left], height) = o.place(f32::from(size.height));
     let image = img(o.image.clone()).h(px(height)).opacity(o.opacity);
@@ -390,9 +348,6 @@ pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
     div().size_full().relative().child(placed)
 }
 
-/// The message band on a transparent layer filling `size`: white text on a translucent dark band
-/// across the top or bottom. A ticker scrolls (asking for the next frame); with Reduce Motion it
-/// stands still, wrapped to two lines at most.
 pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: &App) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_size = h * m.style.size / 100.;
@@ -421,9 +376,7 @@ pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: 
     div().size_full().relative().child(band)
 }
 
-/// The captions on a transparent layer filling `size`: white text, each line on its own translucent
-/// dark strip, left-aligned in a centred column so the line being spoken grows without shifting.
-/// They sit above (or below) a message band on the same edge.
+/// Each line left-aligned in a centred column, so the line being spoken grows without shifting.
 pub fn render_captions(c: &Captions, message: Option<&Message>, size: Size<Pixels>, window: &mut Window, cx: &App) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_size = h * c.style.size / 100.;
@@ -485,7 +438,6 @@ fn ticker_line(text: &SharedString, size: f32, window: &Window) -> (SharedString
     (line, width)
 }
 
-/// Width in px of `text` on one line, `size` px tall, in the band's font.
 fn text_width(text: &SharedString, size: f32, window: &Window) -> f32 {
     let run = TextRun {
         len: text.len(),
@@ -582,7 +534,6 @@ mod tests {
         assert_eq!(ticker_x(5.9, 250.0, 1000.0, 500.0), 1000.0 - 1475.0);
         assert_eq!(ticker_x(6.0, 250.0, 1000.0, 500.0), 1000.0);
         assert_eq!(ticker_x(8.0, 250.0, 1000.0, 500.0), 500.0);
-        // Nothing to scroll, or no speed: stands at the left.
         assert_eq!(ticker_x(3.0, 0.0, 1000.0, 500.0), 0.0);
         assert_eq!(ticker_x(3.0, 250.0, 0.0, 0.0), 0.0);
     }
@@ -604,9 +555,7 @@ mod tests {
         let cleared = clear_all(&live);
         assert!(cleared.text.is_empty() && cleared.caption.is_empty() && cleared.footer.is_empty());
         assert!(cleared.black && Arc::ptr_eq(&cleared.theme, &theme));
-        // Captions go too; listening goes on in the operator.
         assert_eq!(cleared.layers, Layers { message: None, overlay: None, hide_background: true, captions: None });
-        // Again changes nothing.
         assert!(clear_all(&cleared) == cleared);
     }
 
@@ -634,7 +583,6 @@ mod tests {
     fn words_wrap_at_spaces() {
         assert_eq!(wrap("the grace of God has appeared", 12.0, 1.0, chars), ["the grace of", "God has", "appeared"]);
         assert_eq!(wrap("  ", 12.0, 1.0, chars), Vec::<String>::new());
-        // A word too long for a line stands alone.
         assert_eq!(wrap("a unquestionably b", 5.0, 1.0, chars), ["a", "unquestionably", "b"]);
     }
 
@@ -652,7 +600,6 @@ mod tests {
         let mut c = captions("", "for God so loved the world that he gave");
         c.style.lines = 2;
         assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave"]);
-        // The next word arrives: the bottom line grows, then rolls up when full.
         c.current = "for God so loved the world that he gave his".into();
         assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave his"]);
         c.current = "for God so loved the world that he gave his only".into();
@@ -717,28 +664,22 @@ mod tests {
 
     #[test]
     fn chaining_requests_leaves_the_lines_where_they_were() {
-        // The running request ends: its text becomes the previous one and the next starts empty.
         let before = captions("earlier words here", "and so we come to the end");
         let after = captions("and so we come to the end", "");
         let lines = caption_lines(&before, 12.0, 1.0, chars);
         assert_eq!(lines, caption_lines(&after, 12.0, 1.0, chars));
         assert_eq!(lines, ["come to the", "end"]);
-        // The next request's first words start a line of their own below.
         let next = captions("and so we come to the end", "amen");
         assert_eq!(caption_lines(&next, 12.0, 1.0, chars), ["end", "amen"]);
     }
 
     #[test]
     fn captions_stack_past_a_message_on_the_same_edge() {
-        // Alone: 5% of the screen height from their edge.
         assert_eq!(captions_offset(false, 1000.0, None), 50.0);
         assert_eq!(captions_offset(true, 1000.0, None), 50.0);
-        // A message band on the other edge changes nothing.
         assert_eq!(captions_offset(false, 1000.0, Some((true, 80.0))), 50.0);
-        // On the same edge: just past the band.
         assert_eq!(captions_offset(false, 1000.0, Some((false, 80.0))), 95.0);
         assert_eq!(captions_offset(true, 1000.0, Some((true, 120.0))), 135.0);
-        // The band's height follows the message size and its lines, at most two.
         let style = MessageStyle { size: 4.0, ..MessageStyle::default() };
         assert!((band_height(&style, 1000.0, 1) - 78.0).abs() < 1e-3);
         assert!((band_height(&style, 1000.0, 2) - 128.0).abs() < 1e-3);

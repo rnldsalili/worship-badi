@@ -1,7 +1,5 @@
-/* The phone remote: high-contrast, for a thumb in a dim room or a bright one. Every target is at least 48 px; a press
-   looks pressed at once (.down, set on touch-down, and :active); nothing selects, zooms or highlights by accident.
-   The tabs' own styles are in tabs/; other screen sizes at the end. Every colour is a property here: dark, or light
-   when the phone asks for it (the block after this one). */
+/* Every target is at least 36 px. Every colour is a property here, redefined in the light block after this one; the
+   tabs' styles only use them. */
 :root {
   color-scheme: dark light;
   --bg: #0a0a0a;
@@ -102,21 +100,17 @@ button:active, button.down { filter: var(--press); transform: scale(.97); }
 button:disabled { opacity: .3; filter: none; transform: none; }
 button:focus { outline: none; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-/* What changes the screen, while the operator has locked the output. */
 body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
-/* While the computer can't be reached every press is refused: what needs it greys as the lock does. A list row
-   stays readable (its words are what is on the page); the banner says why. */
+/* Offline, a list row stays readable: its words are what is on the page. */
 body.offline #app [data-shows], body.offline #panes button, body.offline #panes select, body.offline #go button {
   opacity: .3; filter: none; transform: none;
 }
 body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-name) { opacity: .6; }
-/* For screen readers only. */
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
 
-/* ---- sign-in ----------------------------------------------------------------------------------- */
 #signin {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -160,7 +154,6 @@ body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-na
 #keypad .key.blank { visibility: hidden; }
 body.waiting #keypad .key { opacity: .3; }
 
-/* ---- the app ----------------------------------------------------------------------------------- */
 #app {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -192,7 +185,6 @@ body.waiting #keypad .key { opacity: .3; }
   flex-direction: column;
   padding: 8px calc(var(--right) + 12px) 0 calc(var(--left) + 12px);
 }
-/* A list that scrolls inside its tab, under the finger, without moving the page. */
 .pane .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .empty { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
 .small { min-height: 36px; font-size: 14px; font-weight: 600; }
@@ -232,7 +224,6 @@ body.waiting #keypad .key { opacity: .3; }
 #toast-text { flex: 1; }
 #toast-action { background: var(--toast-action-bg); color: var(--toast-action-text); }
 
-/* ---- other screens ----------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   #boxes.shake { animation: none; }
   button:active, button.down { transform: none; }
@@ -243,7 +234,6 @@ body.waiting #keypad .key { opacity: .3; }
   #boxes { gap: 6px; }
   #boxes i { width: 38px; }
 }
-/* A short screen: the keypad fits without scrolling. */
 @media (max-height: 600px) {
   :root { --go: 48px; }
   #signin { padding-top: calc(var(--top) + 12px); }
@@ -253,8 +243,6 @@ body.waiting #keypad .key { opacity: .3; }
   #keypad { gap: 8px; }
   #keypad .key { height: 56px; }
 }
-/* A phone on its side: the keypad beside the boxes, and Previous/Next a column on the right, so the lists keep the
-   height. */
 @media (orientation: landscape) and (max-height: 500px) {
   #signin { flex-direction: row; align-items: center; gap: 24px; }
   #keypad { flex: 1; }
@@ -271,7 +259,6 @@ body.waiting #keypad .key { opacity: .3; }
   #go .big { height: auto; }
   #toast { right: calc(22% + 12px); bottom: calc(var(--bottom) + 12px); }
 }
-/* A tablet: a phone's column, centred, not rows as wide as the screen. */
 @media (min-width: 700px) and (min-height: 501px) {
   #app, #toast { max-width: 640px; margin: 0 auto; }
 }

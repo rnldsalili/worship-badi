@@ -1,7 +1,5 @@
-//! The optional local-network server ([remote](../../docs/features/remote.md)): off unless Settings → Remote turns it
-//! on, it answers browsers on the same network (a TV, a tablet, a phone) with the wireless stage display. It only
-//! accepts connections; nothing here connects anywhere. All of the app's network code is in this folder: the guard
-//! test below keeps it there.
+//! It only accepts connections; nothing here connects anywhere. All of the app's network code is in this folder: the
+//! guard test below keeps it there.
 pub mod command;
 pub mod guard;
 pub mod http;
@@ -15,8 +13,7 @@ pub(crate) use server::tests as server_tests;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
 use std::time::Instant;
 
-/// Ports tried in turn: the one typed in Settings, else 80 (the address is then only the numbers), 4747, then any
-/// free one. A driven app (the QA channel) takes any free one, so copies running side by side never meet.
+/// 80 first: the address is then only the numbers. Under QA any free port, so copies running side by side never meet.
 pub fn ports(chosen: Option<u16>, qa: bool) -> Vec<u16> {
     match (chosen, qa) {
         (_, true) => vec![0],
@@ -25,8 +22,7 @@ pub fn ports(chosen: Option<u16>, qa: bool) -> Vec<u16> {
     }
 }
 
-/// Listens on the first of `ports` that is free, on every network the computer is on (only on this computer itself
-/// for `loopback`, which asks the firewall nothing). The error, when all are taken, is for the operator to read.
+/// `loopback` asks the firewall nothing. The error is for the operator to read.
 pub fn bind(ports: &[u16], loopback: bool) -> Result<TcpListener, String> {
     let ip = if loopback { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
     let mut last = None;
@@ -46,8 +42,7 @@ pub fn bind(ports: &[u16], loopback: bool) -> Result<TcpListener, String> {
     .into_owned())
 }
 
-/// This computer's address on its network: the one its traffic would leave by. Asks the system for the route to a
-/// reserved address (TEST-NET-1, never anyone's) without sending anything; None when there is no network.
+/// Asks the system for the route to a reserved address (TEST-NET-1, never anyone's): a UDP connect sends nothing.
 pub fn lan_ip() -> Option<String> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
@@ -57,7 +52,6 @@ pub fn lan_ip() -> Option<String> {
     }
 }
 
-/// What a person types into a browser: the host alone on port 80, else with its port ("192.168.1.20:4747").
 pub fn typed(host: &str, port: u16) -> String {
     match port {
         80 => host.to_string(),
@@ -65,24 +59,21 @@ pub fn typed(host: &str, port: u16) -> String {
     }
 }
 
-/// The stage page's address for a QR code: capitals, which a QR code holds in fewer, bigger squares (the scheme and
-/// host ignore case, and so do the server's paths).
+/// Capitals, which a QR code holds in fewer, bigger squares; the scheme, the host and the server's paths ignore case.
 pub fn stage_qr(host: &str, port: u16) -> String {
     format!("HTTP://{}/STAGE", typed(host, port)).to_uppercase()
 }
 
-/// The address of the words on people's phones, for a QR code.
 pub fn words_qr(host: &str, port: u16) -> String {
     format!("HTTP://{}/WORDS", typed(host, port)).to_uppercase()
 }
 
-/// The phone remote's address for a QR code, with the PIN in it: one scan signs the phone in. In the path, not after
-/// a `?`, which would cost the code its compact capitals-and-digits mode.
+/// The PIN goes in the path, not after a `?`, which would cost the code its compact capitals-and-digits mode.
 pub fn remote_qr(host: &str, port: u16, pin: &str) -> String {
     format!("HTTP://{}/REMOTE/{pin}", typed(host, port)).to_uppercase()
 }
 
-/// "123 456": a PIN as Settings and the connect dialog show it, easy to read out and type.
+/// "123 456".
 pub fn grouped(pin: &str) -> String {
     match pin.split_at_checked(3) {
         Some((a, b)) if pin.len() == 6 => format!("{a} {b}"),
@@ -90,9 +81,8 @@ pub fn grouped(pin: &str) -> String {
     }
 }
 
-/// `at` in ms on one clock for the whole run: the wall clock at the first call, then the steady clock, so times sent
-/// stay comparable with each other even if the system's clock is set meanwhile. Pages only compare them with each
-/// message's `now`.
+/// The wall clock at the first call, then the steady clock, so times sent stay comparable even if the system's clock
+/// is set meanwhile. Pages only compare them with the `now` the stream sent.
 pub fn ms(at: Instant) -> i64 {
     static ORIGIN: std::sync::OnceLock<(Instant, i64)> = std::sync::OnceLock::new();
     let &(origin, wall) = ORIGIN.get_or_init(|| (Instant::now(), (crate::platform::now() * 1000.) as i64));
@@ -104,18 +94,15 @@ pub fn ms(at: Instant) -> i64 {
     wall + nanos.div_euclid(1_000_000) as i64
 }
 
-/// The server as Settings and the connect dialog show it; the operator, which runs the server, keeps it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
-    /// The port it listens on, while it runs.
     pub port: Option<u16>,
-    /// Why it doesn't run although it is on, in the interface language.
+    /// In the interface language.
     pub error: Option<String>,
-    /// Screens showing the stage display, and pages for a video stream, now.
+    /// Pages for a video stream count as screens.
     pub screens: usize,
-    /// Phones signed in to the remote now.
     pub phones: usize,
-    /// People's phones following the words, at most a second ago.
+    /// At most a second old.
     pub readers: usize,
 }
 
@@ -131,7 +118,6 @@ mod tests {
     fn automatic_tries_80_then_4747_then_any_and_a_typed_port_alone() {
         assert_eq!(ports(None, false), [80, 4747, 0]);
         assert_eq!(ports(Some(8080), false), [8080]);
-        // Driven copies never fight over a port.
         assert_eq!(ports(None, true), [0]);
         assert_eq!(ports(Some(8080), true), [0]);
         assert_eq!(typed("192.168.1.20", 80), "192.168.1.20");
@@ -162,8 +148,7 @@ mod tests {
         assert_eq!(a - ms(now - Duration::from_secs(5)), 5_000);
     }
 
-    /// All network code stays in src/remote/, which only listens: a hit elsewhere, or a connect here outside tests,
-    /// means network use went around it. Linux's single-instance socket (a Unix socket, not the network) may shut down.
+    /// Linux's single-instance socket (a Unix socket, not the network) may shut down.
     #[test]
     fn network_code_stays_in_remote() {
         const NEEDLES: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
@@ -197,7 +182,8 @@ mod tests {
             }
         }
         let found = found.join("\n");
-        let why = "network code outside src/remote/, or a connect in it (docs/features/remote.md)";
+        let why = "the app never connects to the internet: network code belongs in src/remote/, which only listens \
+            for local devices, and makes no outgoing connection outside tests";
         assert!(found.is_empty(), "{why}:\n{found}");
     }
 }

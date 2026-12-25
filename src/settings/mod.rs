@@ -1,6 +1,4 @@
-//! The Settings window (⌘,): general options, the library's files and backups, and the theme
-//! editor. Changes apply as they are made: saved to the library first, then shared through
-//! `Prefs` for the operator to redraw.
+//! Changes are saved to the library first, then shared through `Prefs` for the operator to redraw.
 mod captions;
 mod duplicates;
 mod library;
@@ -34,33 +32,24 @@ pub use usage::export as export_song_usage;
 
 actions!(settings, [ShowSettings, CloseSettings]);
 
-/// Which page the window opens on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
-    /// Appearance, language and song slides.
     #[default]
     General,
-    /// The output windows and their looks, the logo theme and the overlay.
     Outputs,
-    /// The Sermon Listener's language and captions.
     Listener,
-    /// Song import and export, duplicates, backup and restore, the song usage report.
     Library,
-    /// The local-network server for wireless stage screens.
     Remote,
-    /// The themes page, with this theme selected for editing (None = keep the selection).
+    /// The theme to select; None = keep the selection.
     Themes(Option<i64>),
 }
 
-/// Most lines per song slide the setting accepts.
 const MAX_LINES: usize = 20;
 
-/// The pages' list: 180 pt, and 215 with larger text, which is room for its words and leaves the pages theirs.
 fn sidebar_w(cx: &App) -> Pixels {
     px(40.) + scaled_px(140., cx)
 }
 
-/// The one Settings window: being opened (on this section), or open.
 enum Open {
     Opening(Section),
     Shown(AnyWindowHandle, WeakEntity<SettingsView>),
@@ -70,7 +59,6 @@ struct SettingsWindow(Option<Open>);
 
 impl Global for SettingsWindow {}
 
-/// ⌘, and the app menu's "Settings…" open the window; ⌘W closes it.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         crate::operator::binding("secondary-,", ShowSettings, None, cx),
@@ -86,7 +74,6 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// A setting a drag has changed in `Prefs` but not yet in the library.
 #[derive(Clone, Copy, PartialEq)]
 enum Unsaved {
     Theme(i64),
@@ -94,8 +81,8 @@ enum Unsaved {
     Captions,
 }
 
-/// What drags hold back, so a drag is one commit and not one per mouse move. Written when the drag
-/// ends (`SliderEvent::Release`), pauses for `HOLD_PAUSE`, Settings closes or the app quits.
+/// Held back so a drag is one commit, not one per mouse move. Written when the drag ends, pauses for `HOLD_PAUSE`,
+/// Settings closes or the app quits.
 #[derive(Default)]
 struct Held {
     unsaved: Vec<Unsaved>,
@@ -107,7 +94,6 @@ impl Global for Held {}
 /// A colour picker has no release event: its drag is written after this pause.
 const HOLD_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// Marks `what` as changed in `Prefs` only, and (re)starts the pause that writes it.
 fn hold(what: Unsaved, window: &mut Window, cx: &mut App) {
     let pause = window.spawn(cx, async move |cx| {
         cx.background_executor().timer(HOLD_PAUSE).await;
@@ -120,8 +106,7 @@ fn hold(what: Unsaved, window: &mut Window, cx: &mut App) {
     held.pause = Some(pause);
 }
 
-/// Writes what drags held back, as `Prefs` has it now; returns the first error. What failed stays
-/// held, so the next release, pause or close tries it again.
+/// What fails to write stays held, so the next release, pause or close tries it again.
 fn write_held(cx: &mut App) -> anyhow::Result<()> {
     if cx.try_global::<Held>().is_none_or(|h| h.unsaved.is_empty()) {
         return Ok(());
@@ -138,7 +123,6 @@ fn write_held(cx: &mut App) -> anyhow::Result<()> {
     result
 }
 
-/// Writes each of `unsaved` from `p` to `db`; gives back the ones that failed and the first error.
 fn write_unsaved(db: &Db, p: &Prefs, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, anyhow::Result<()>) {
     let mut result = Ok(());
     let mut failed = Vec::new();
@@ -157,7 +141,6 @@ fn write_unsaved(db: &Db, p: &Prefs, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, an
     (failed, result)
 }
 
-/// The Settings window, once it has opened and while it is open.
 pub fn window(cx: &App) -> Option<AnyWindowHandle> {
     match cx.try_global::<SettingsWindow>()?.0 {
         Some(Open::Shown(handle, _)) => Some(handle),
@@ -165,8 +148,6 @@ pub fn window(cx: &App) -> Option<AnyWindowHandle> {
     }
 }
 
-/// Opens the Settings window on `section`, or brings it forward if it is already open.
-/// Reads and writes through the `Library` global.
 pub fn open(section: Section, cx: &mut App) {
     match cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) {
         Some(Open::Opening(_)) => return cx.set_global(SettingsWindow(Some(Open::Opening(section)))),
@@ -213,7 +194,6 @@ pub fn open(section: Section, cx: &mut App) {
     .detach();
 }
 
-/// The look of the app's own windows (not of slides), from the `appearance` setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Appearance {
     Dark,
@@ -253,8 +233,6 @@ impl Appearance {
     }
 }
 
-/// Applies the `appearance` setting to the app's UI and every window's native title bar. Needs
-/// the `Library` global.
 pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
     let forced = match Appearance::load(cx) {
         Appearance::Dark => Some(WindowAppearance::Dark),
@@ -267,8 +245,7 @@ pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
     UiTheme::change(forced.unwrap_or_else(|| cx.window_appearance()), window, cx);
 }
 
-/// Follows the system's light/dark switch while `appearance` is "Match system". Call it for a
-/// window that lives as long as the app.
+/// Attach it to a window that lives as long as the app.
 pub fn follow_system_appearance(window: &Window) {
     window
         .observe_window_appearance(|window, cx| {
@@ -279,8 +256,7 @@ pub fn follow_system_appearance(window: &Window) {
         .detach();
 }
 
-/// How large the app's own windows write, from the `text_size` setting. Never what the audience, the stage display,
-/// phones or print show: their windows don't use the kit's root, which is what reads this size.
+/// Only the app's own windows: outputs, the stage display, phones and print don't use the kit's root, which reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TextSize {
     Normal,
@@ -311,7 +287,6 @@ impl TextSize {
         }
     }
 
-    /// One rem, which every `text_…`, gap and button of the kit is a share of.
     fn rem(self) -> Pixels {
         match self {
             TextSize::Normal => px(NORMAL_REM),
@@ -327,25 +302,22 @@ impl TextSize {
 /// The kit's own rem.
 const NORMAL_REM: f32 = 16.;
 
-/// Applies the `text_size` setting to the app's windows, open ones included. Needs the `Library` global and the kit's
-/// theme (`apply_appearance` first).
+/// After `apply_appearance`, which makes the kit's theme.
 pub fn apply_text_size(cx: &mut App) {
     let rem = TextSize::load(cx).rem();
     UiTheme::update(cx, |theme| theme.font_size = rem);
 }
 
-/// `pt` points at the Normal text size, more with Large: for a fixed size that has to hold text. Only in the app's own
-/// windows, never in an output or the stage display.
+/// `pt` at the Normal text size: for a fixed size that has to hold text. Never in an output, the stage display, print,
+/// phones or a slide preview, which draw slides at their own size.
 pub(crate) fn scaled(pt: f32) -> Rems {
     rems(pt / NORMAL_REM)
 }
 
-/// `scaled`, in pixels.
 pub(crate) fn scaled_px(pt: f32, cx: &App) -> Pixels {
     cx.theme().font_size * (pt / NORMAL_REM)
 }
 
-/// Whether the app's windows write larger than Normal.
 pub(crate) fn large_text(cx: &App) -> bool {
     cx.theme().font_size > px(NORMAL_REM)
 }
@@ -355,7 +327,6 @@ fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
     (library.db.clone(), library.prefs.clone())
 }
 
-/// Shows the error as a notification and turns the result into an Option.
 fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Option<T> {
     result
         .map_err(|e| {
@@ -365,7 +336,6 @@ fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Op
         .ok()
 }
 
-/// "4" → 4, capped at `MAX_LINES`; None while the field doesn't hold a number.
 fn parse_lines(text: &str) -> Option<usize> {
     text.trim().parse::<usize>().ok().map(|n| n.min(MAX_LINES))
 }
@@ -376,18 +346,14 @@ pub struct SettingsView {
     page: Section,
     lines: Entity<InputState>,
     ccli: Entity<InputState>,
-    /// Automatic backups to keep, on the Library page.
     backup_keep: Entity<InputState>,
-    /// Settings → Remote → Advanced: the port, empty = automatic.
+    /// Empty = automatic.
     remote_port: Entity<InputState>,
-    /// Settings → Themes, made when first shown (it reads every font and makes about 45 controls).
+    /// Made when first shown: it reads every font and makes about 45 controls.
     themes: Option<Entity<ThemesPage>>,
-    /// Settings → Outputs → Overlay, made when first shown.
     overlay: Option<Entity<overlay::OverlayGroup>>,
-    /// Settings → Sermon Listener → Captions, made when first shown.
     captions: Option<Entity<captions::CaptionsGroup>>,
-    /// The `appearance`, `text_size`, `i18n::SETTING`, `LOCALE_SETTING` and `INPUT_SETTING` settings, read once, not at
-    /// every render; only this window changes them.
+    /// Read once, not at every render: only this window changes these settings.
     appearance: Appearance,
     text_size: TextSize,
     ui_language: String,
@@ -539,8 +505,7 @@ impl SettingsView {
         }
     }
 
-    /// Settings → General's app language: System (the Mac's), or one of `i18n::LANGUAGES`, each
-    /// named in itself so anyone can find their own.
+    /// Each language named in itself, so anyone can find their own.
     fn render_language_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == self.ui_language).unwrap_or_default();
         let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
@@ -575,7 +540,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Settings → Outputs' logo theme picker: None, or any theme.
     fn render_logo_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let prefs = library(cx).1.read(cx);
         let logo = prefs.logo();
@@ -601,8 +565,7 @@ impl SettingsView {
             })
     }
 
-    /// Settings → Sermon Listener's language: only languages this Mac recognizes on the
-    /// device, so audio never leaves it.
+    /// Only languages recognized on the device, so audio never leaves it.
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let saved = self.listener_locale.clone();
         let entity = cx.entity().downgrade();
@@ -634,7 +597,6 @@ impl SettingsView {
             })
     }
 
-    /// Settings → Sermon Listener's microphone, by name: the system's default or a connected one.
     fn render_listener_input(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let saved = self.listener_input.clone();
         let entity = cx.entity().downgrade();
@@ -735,7 +697,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The outputs and looks, then what else draws on them: the logo theme and the overlay.
     fn render_outputs(&self, cx: &mut Context<Self>) -> AnyElement {
         let logo_picker = self.render_logo_picker(cx);
         let logo = group(
@@ -786,7 +747,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The library's files and backups, then the song usage report.
     fn render_library(&self, cx: &mut Context<Self>) -> AnyElement {
         let usage = group(
             [setting_row(
@@ -865,18 +825,15 @@ impl Render for SettingsView {
     }
 }
 
-/// A Settings page: its title over sections, scrolling.
 fn page(id: &'static str, title: impl Into<SharedString>) -> Stateful<Div> {
     v_flex().id(id).size_full().overflow_y_scroll().p(px(24.)).gap_5().child(div().text_xl().font_semibold().child(title.into()))
 }
 
-/// A page's group of settings under a small heading.
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> Div {
     let heading = div().px_1().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title.into());
     v_flex().gap_2().child(heading).child(body)
 }
 
-/// A rounded box of rows with lines between them, like System Settings.
 fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let border = cx.theme().border;
     v_flex()

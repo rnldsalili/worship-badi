@@ -1,18 +1,16 @@
-//! What goes on which page, and where: the run sheet and lyric sheets as paragraphs, and their
-//! pagination into columns and pages. Pure; `pdf` measures and draws.
+//! Pure: `pdf` measures and draws through `Typeset`, which tests fake. Lengths are in points.
 use crate::chords::{self, Kind, Line};
 use crate::db::{Item, Song, SongHead};
 use crate::song;
 use icu_segmenter::GraphemeClusterSegmenter;
 
-/// Paper sizes: setting value, label, width and height in points.
+/// Setting value, label, width, height.
 // "A4" is in no locale file: `t!` shows it as it is.
 pub(crate) const PAPERS: [(&str, &str, f64, f64); 2] = [("a4", "A4", 595.28, 841.89), ("letter", tk!("US Letter"), 612., 792.)];
-/// Margins on every side: setting value, label, points.
+/// Setting value, label, size.
 pub(crate) const MARGINS: [(&str, &str, f64); 3] =
     [("narrow", tk!("Narrow"), 36.), ("normal", tk!("Normal"), 54.), ("wide", tk!("Wide"), 72.)];
-/// Body text sizes: setting value, label, points. The last two are for reading from a stand or with weak eyes; their
-/// labels are in no locale file, like "A4".
+/// Setting value, label, size. The last two labels are in no locale file, like "A4".
 pub(crate) const SIZES: [(&str, &str, f64); 5] = [
     ("small", tk!("Small"), 10.),
     ("normal", tk!("Normal"), 12.),
@@ -21,22 +19,19 @@ pub(crate) const SIZES: [(&str, &str, f64); 5] = [
     ("24", "24 pt", 24.),
 ];
 
-/// Page setup, saved in the `print_*` settings. Margin and size are indexes into their tables.
+/// Margin and size are indexes into their tables.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Setup {
     pub paper: usize,
     pub margin: usize,
     pub size: usize,
-    /// Columns on lyric sheets (1 or 2); the run sheet always has one.
+    /// 1 or 2.
     pub columns: usize,
-    /// Each song of a service's lyric sheets starts a page.
     pub new_page: bool,
-    /// Lyric sheets have their chords above the words.
     pub chords: bool,
 }
 
 impl Setup {
-    /// From the settings (`get`), defaulting the paper to what the locale measures in.
     pub fn load(get: impl Fn(&str) -> Option<String>, metric: bool) -> Setup {
         let ix = |key: &str, keys: &[&str], default: usize| {
             get(key).and_then(|v| keys.iter().position(|k| *k == v)).unwrap_or(default)
@@ -51,7 +46,6 @@ impl Setup {
         }
     }
 
-    /// The settings to save.
     pub fn settings(&self) -> [(&'static str, String); 6] {
         let switch = |on| String::from(if on { "on" } else { "off" });
         [
@@ -64,12 +58,10 @@ impl Setup {
         ]
     }
 
-    /// Page width and height in points.
     pub fn page(&self) -> (f64, f64) {
         (PAPERS[self.paper].2, PAPERS[self.paper].3)
     }
 
-    /// Body text size in points.
     pub fn base(&self) -> f64 {
         SIZES[self.size].2
     }
@@ -77,22 +69,15 @@ impl Setup {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Style {
-    /// Service name, song title.
     Title,
-    /// Service date, song author (grey).
     Subtitle,
-    /// A numbered run sheet item.
     Heading,
-    /// A service header: a divider, not numbered.
     Section,
-    /// A lyric section's name ("Chorus"), small and grey.
     Label,
     Body,
     /// A chord above the words: bold and a little smaller, so it tells itself from them without colour.
     Chord,
-    /// An operator note, in italics.
     Note,
-    /// Copyright line and footer (grey).
     Small,
 }
 
@@ -109,7 +94,6 @@ impl Style {
         Style::Small,
     ];
 
-    /// Point size at body size `base`.
     pub fn size(self, base: f64) -> f64 {
         match self {
             Style::Title => base * 1.6,
@@ -145,7 +129,6 @@ pub(crate) struct Para {
     pub gap: f64,
     /// Stays in one column with the next paragraph, when they fit in one.
     pub keep: bool,
-    /// Starts a new page.
     pub page: bool,
     /// `text` has `[G]` chords to set above its words.
     pub chords: bool,
@@ -155,8 +138,7 @@ fn para(text: impl Into<String>, style: Style, gap: f64, keep: bool) -> Para {
     Para { text: text.into(), style, gap, keep, page: false, chords: false }
 }
 
-/// A paragraph placed on a page: `y` is its top, from the page's top edge, in points. `shaped` is what
-/// `Typeset::measure` made of it, for drawing it without shaping it again.
+/// `y` is its top, from the page's top edge.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Placed<T = ()> {
     pub text: String,
@@ -171,21 +153,19 @@ pub(crate) struct Placed<T = ()> {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Page<T = ()> {
     pub items: Vec<Placed<T>>,
-    /// Footer: "Printed <date>" on the left, "Page n of m" on the right.
     pub footer: (String, String),
 }
 
 /// Sets text in the fonts it will be drawn with: `pdf` does, tests fake it.
 pub(crate) trait Typeset {
     type Shaped;
-    /// The height of `text` wrapped at `width`, in points, and the text shaped (kept in its `Placed`).
+    /// The height of `text` wrapped at `width`, and the text shaped.
     fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Self::Shaped);
     /// Where `text`'s byte `at` starts when it is set on one line, from its left edge.
     fn offset(&self, text: &str, style: Style, at: usize) -> f64;
     /// How far under its top the first baseline of a text measured `w` by `h` is. Fonts differ (Latin, Hangul).
     fn baseline(&self, shaped: &Self::Shaped, w: f64, h: f64) -> f64;
 
-    /// Width of one line of `text`.
     fn width(&self, text: &str, style: Style) -> f64 {
         self.offset(text, style, text.len())
     }
@@ -199,9 +179,7 @@ pub(crate) struct RunItem {
     pub note: String,
 }
 
-/// What a run sheet says of an item besides its title: kind, and for a song its author, key,
-/// tempo and order. `listed` is what the service list shows under it (translation, countdown
-/// length, "Song deleted").
+/// `listed` is what the service list shows under it (translation, countdown length, "Song deleted").
 pub(crate) fn item_detail(item: &Item, song: Option<&Song>, listed: &str) -> String {
     match (item, song) {
         (Item::Song { .. }, Some(s)) => {
@@ -217,8 +195,6 @@ pub(crate) fn item_detail(item: &Item, song: Option<&Song>, listed: &str) -> Str
     }
 }
 
-/// The run sheet: service name and date, then each item numbered as the service list numbers it,
-/// headers as unnumbered dividers, with its detail and the operator's note in italics.
 pub(crate) fn run_sheet(name: &str, date: Option<&str>, items: &[RunItem]) -> Vec<Para> {
     let mut out = vec![para(name, Style::Title, 0., date.is_some())];
     out.extend(date.map(|d| para(d, Style::Subtitle, 0.2, false)));
@@ -239,9 +215,6 @@ pub(crate) fn run_sheet(name: &str, date: Option<&str>, items: &[RunItem]) -> Ve
     out
 }
 
-/// Lyric sheets: each song's title and author, its sections in arrangement order (lyrics order
-/// if none), and `copyright` (the output's copyright line) under it. With `with_chords` a song that has chords
-/// gets them, its chord-only lines and its key; without, or for a song without any, none of it.
 pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool, with_chords: bool) -> Vec<Para> {
     let mut out = vec![];
     for (ix, (song, copyright)) in songs.iter().enumerate() {
@@ -284,7 +257,6 @@ pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool, with_chords
     out
 }
 
-/// The song index: every song in `songs`' order, its author and key under its title.
 pub(crate) fn song_index(songs: &[SongHead]) -> Vec<Para> {
     let mut out = vec![para(t!("Song index"), Style::Title, 0., true)];
     for s in songs {
@@ -299,7 +271,6 @@ pub(crate) fn song_index(songs: &[SongHead]) -> Vec<Para> {
     out
 }
 
-/// The one-page guide: each key with what it does, then what to do when the screen is wrong. `more` names the rest.
 pub(crate) fn guide(keys: &[(String, String)], help: &[(String, String)], more: &str) -> Vec<Para> {
     let mut out = vec![para("Worship Badi", Style::Title, 0., true), para(t!("One-page guide"), Style::Subtitle, 0.1, true)];
     for (title, rows) in [(t!("Keys"), keys), (t!("When the screen is wrong"), help)] {
@@ -313,7 +284,6 @@ pub(crate) fn guide(keys: &[(String, String)], help: &[(String, String)], more: 
     out
 }
 
-/// `text` in pieces that each fit a column: its lines, and a line too tall for one halved at its spaces.
 fn pieces<'a>(text: &'a str, fits: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
     text.lines()
         .flat_map(|line| {
@@ -326,10 +296,8 @@ fn pieces<'a>(text: &'a str, fits: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
         .collect()
 }
 
-/// Texts beside each other on a row, each with its left edge.
 type Runs = Vec<(String, f64)>;
 
-/// Chords and the text under them on one row.
 struct Row {
     chords: Runs,
     words: Runs,
@@ -342,8 +310,7 @@ struct Row {
 /// One word's parts, (chord, text) as `chords::Line` splits them, from `x` on: each chord where its syllable starts in
 /// the word as it is drawn. A chord that would touch the one before it moves right of it with its syllable (at least
 /// `pad` apart), and one with no text of its own takes its own width.
-// shortcut: words run left to right, as on the stage's Chords layout; a right-to-left lyric with chords needs its rows
-// mirrored.
+// Words run left to right, as on the stage's Chords layout: a right-to-left lyric with chords prints its words reversed.
 fn set_word<S: Typeset>(ts: &S, parts: &[(&str, &str)], x: f64, mut clear: f64, pad: f64) -> Row {
     let (mut chords, mut words, mut run, mut from) = (vec![], vec![], String::new(), x);
     for &(chord, text) in parts {
@@ -368,7 +335,7 @@ fn set_word<S: Typeset>(ts: &S, parts: &[(&str, &str)], x: f64, mut clear: f64, 
     Row { chords, words, end, clear }
 }
 
-/// `words` on rows at most `width` wide. A word and its chords never part, unless the word alone is wider than a row.
+/// A word and its chords never part, unless the word alone is wider than a row.
 fn set_rows<S: Typeset>(ts: &S, words: &[Vec<(&str, &str)>], width: f64, pad: f64) -> Vec<Row> {
     let fits = |row: &Row| row.end.max(row.clear - pad) <= width;
     let space = ts.offset("n n", Style::Body, 2) - ts.offset("n n", Style::Body, 1);
@@ -413,7 +380,6 @@ fn set_rows<S: Typeset>(ts: &S, words: &[Vec<(&str, &str)>], width: f64, pad: f6
     rows
 }
 
-/// What stays in one piece on a page: a paragraph, or a part of one taller than a column.
 struct Block<T> {
     /// Space above, in points; dropped at the top of a column.
     gap: f64,
@@ -428,7 +394,6 @@ fn block<T>(gap: f64, h: f64, items: Vec<Placed<T>>) -> Block<T> {
     Block { gap, keep: false, page: false, h, items }
 }
 
-/// `runs` beside each other on one baseline, under `y`: the row's height and what is drawn.
 fn set_runs<S: Typeset>(ts: &S, runs: Runs, style: Style, y: f64) -> (f64, Vec<Placed<S::Shaped>>) {
     let runs = runs.into_iter().filter(|(text, _)| !text.is_empty());
     let mut items: Vec<_> = runs
@@ -447,9 +412,7 @@ fn set_runs<S: Typeset>(ts: &S, runs: Runs, style: Style, y: f64) -> (f64, Vec<P
     (items.iter().map(|p| p.y - y + p.h).fold(0., f64::max), items)
 }
 
-/// A verse with `[G]` chords in rows that each stay in one piece: chords with the words under them, a chord-only line
-/// as a row of chords, a line without chords as it prints in any verse. A little space above a chord row ties it to the
-/// words under it, not to the line above.
+/// A little space above a chord row ties it to the words under it, not to the line above.
 fn chord_rows<S: Typeset>(ts: &S, text: &str, width: f64, tall: f64, base: f64) -> Vec<Block<S::Shaped>> {
     let mut out = vec![];
     for line in text.lines().map(Line::parse) {
@@ -471,7 +434,6 @@ fn chord_rows<S: Typeset>(ts: &S, text: &str, width: f64, tall: f64, base: f64) 
     out
 }
 
-/// `text` in one piece, or in `pieces` when it is taller than a column (`tall`).
 fn whole_or_pieces<S: Typeset>(ts: &S, text: &str, style: Style, w: f64, tall: f64) -> Vec<Block<S::Shaped>> {
     let piece =
         |text: &str, (h, shaped)| block(0., h, vec![Placed { text: text.into(), style, x: 0., y: 0., w, h, shaped }]);
@@ -483,7 +445,6 @@ fn whole_or_pieces<S: Typeset>(ts: &S, text: &str, style: Style, w: f64, tall: f
     pieces(text, &fits).into_iter().map(|line| piece(line, ts.measure(line, style, w))).collect()
 }
 
-/// Lays `paras` out on pages of `setup` in `columns` columns, set by `ts`; `printed` goes in every page's footer.
 pub(crate) fn layout<S: Typeset>(
     paras: &[Para],
     setup: &Setup,
@@ -576,7 +537,6 @@ pub(crate) fn layout<S: Typeset>(
         .collect()
 }
 
-/// Height kept free above the bottom margin for the footer.
 pub(crate) fn footer_height(base: f64) -> f64 {
     Style::Small.size(base) * 1.5 + base
 }
@@ -610,8 +570,7 @@ pub(super) mod tests {
         page.items.iter().map(|p| p.text.as_str()).collect()
     }
 
-    /// Run by both writers' tests with their fonts: chords over syllables in kerned, ligature, accented and Korean text,
-    /// within the column, not touching, and every word of a row on one baseline.
+    /// Run by both writers' tests with their real fonts.
     pub(in crate::operator::print) fn sets_chords_over_their_words<S: Typeset>(ts: &S) {
         let lines = ["[G]AVATo[C]WAy f[D]inest of[G]fice", "Cora[Bb]ção é[Ebmaj7] ni[F]ño", "[G]주 하나[C]님 Lord [D]지으[Em7]신 모든", "[G]see[C][G]"];
         for (line, width) in lines.iter().flat_map(|l| [(l, 70.), (l, 150.), (l, 400.)]) {
@@ -758,7 +717,6 @@ pub(super) mod tests {
         let plain = lyric_sheets(&[(Song { arrangement: String::new(), ..song.clone() }, String::new())], true, false);
         assert_eq!(plain.iter().filter(|p| p.text == "My chains").count(), 1);
         assert_eq!(plain.last().map(|p| p.text.as_str()), Some("Twas grace"));
-        // Each song on a new page: the second title starts one.
         let two = lyric_sheets(&[(song.clone(), String::new()), (song, String::new())], true, false);
         assert_eq!(two.iter().filter(|p| p.page).count(), 1);
     }
@@ -789,12 +747,10 @@ pub(super) mod tests {
         let sheet = |song: &Song, chords| lyric_sheets(&[(song.clone(), "©".into())], false, chords);
         let got: Vec<_> = sheet(&song, true).into_iter().map(|p| (p.text, p.chords)).collect();
         let verse = [("Verse 1", false), ("[G]Amazing grace\nhow sweet", true)];
-        // `[A]` alone is a section; a section of chord-only lines prints; the order and its repeats hold.
         let middle = [("Intro", false), ("[G] [C]", true), ("A", false), ("no chords", false)];
         let expected = [&[("Amazing Grace", false), ("John Newton · Key G", false)][..], &verse, &middle, &verse, &[("©", false)]];
         assert_eq!(got, expected.concat().into_iter().map(|(t, c)| (t.to_string(), c)).collect::<Vec<_>>());
         assert!(sheet(&song, false).iter().all(|p| !p.chords && !p.text.contains("Key")));
-        // A song without chords prints the same either way, its key left out.
         let plain = Song { lyrics: "[C]\nMy chains\n\n[x] are [gone]\n[Verse]\nla".into(), arrangement: String::new(), ..song };
         assert_eq!(sheet(&plain, true), sheet(&plain, false));
     }
@@ -811,12 +767,9 @@ pub(super) mod tests {
             rows("[Gmaj7]a[C]ble [D]God", 400.),
             [(at(&[("Gmaj7", 0.), ("C", 34.), ("D", 58.)]), at(&[("a", 0.), ("ble", 34.), ("God", 58.)]))]
         );
-        // A chord reaches over words without one of their own.
         assert_eq!(rows("[Ebmaj7]I am he", 400.)[0].1, at(&[("I", 0.), ("am", 12.), ("he", 30.)]));
-        // At a line's end, and between words: it takes its own width.
         assert_eq!(rows("end[D][G]", 400.), [(at(&[("D", 18.), ("G", 28.)]), at(&[("end", 0.)]))]);
         assert_eq!(rows("a [G] b", 400.), [(at(&[("G", 12.)]), at(&[("a", 0.), ("b", 24.)]))]);
-        // A chord-only line is a row of chords, and a line without chords has no empty row above it.
         assert_eq!(
             rows("[G] [C]\nno chords here", 400.),
             [(at(&[("G", 0.), ("C", 16.)]), vec![]), (vec![], at(&[("no chords here", 0.)]))]
@@ -831,7 +784,6 @@ pub(super) mod tests {
             rows("[G]Amazing gra[C]ce now", 60.),
             [(at(&[("G", 0.)]), at(&[("Amazing", 0.)])), (at(&[("C", 18.)]), at(&[("grace", 0.), ("now", 36.)]))]
         );
-        // A chord past the last word that doesn't fit takes its word down with it.
         assert_eq!(rows("a longer[Gm]", 55.), [(vec![], at(&[("a", 0.)])), (at(&[("Gm", 36.)]), at(&[("longer", 0.)]))]);
         // A word wider than the row breaks between characters (never inside one: é as e and an accent), chords over theirs.
         let long = rows("[G]hallelujah[C]halle[D]lujahe\u{301}e\u{301}", 60.);
@@ -843,13 +795,11 @@ pub(super) mod tests {
                 (vec![], at(&[("e\u{301}e\u{301}", 0.)])),
             ]
         );
-        // Chords wider than any row still end.
         assert_eq!(rows("[Ebmaj7/Bb][Ebmaj7/Bb]a", 10.).len(), 2);
     }
 
     #[test]
     fn a_chord_row_stays_with_its_words_across_columns() {
-        // 50 chorded lines of 40 pt and the space above fill several columns; every row stays in one piece.
         let verse = vec!["[G]Amazing [C]grace"; 50].join("\n");
         let paras = [para("Verse", Style::Label, 1., true), Para { chords: true, ..para(verse, Style::Body, 0.15, false) }];
         let pages = layout(&paras, &SETUP, 2, "", &Fake);
@@ -862,10 +812,8 @@ pub(super) mod tests {
                 assert!(page.items.iter().any(|w| w.style == Style::Body && (w.x, w.y) == (chord.x, chord.y + 20.)));
             }
         }
-        // The first column starts with the label, the next ones with a chord at the very top.
         assert_eq!((pages[0].items[0].text.as_str(), pages[0].items[1].style), ("Verse", Style::Chord));
         assert!(pages[1].items[0].style == Style::Chord && pages[1].items[0].y == 54.);
-        // A verse that fits a column alone, but not with its label, breaks rather than leave the label behind.
         let verse = vec!["[G]Amazing"; 16].join("\n");
         let paras = [para("Verse", Style::Label, 1., true), Para { chords: true, ..para(verse, Style::Body, 0.15, false) }];
         let pages = layout(&paras, &SETUP, 1, "", &Fake);
@@ -882,7 +830,6 @@ pub(super) mod tests {
         assert_eq!(pages[0].footer, ("Printed 12 December 2026".into(), "Page 1 of 3".into()));
         assert_eq!(pages[2].footer.1, "Page 3 of 3");
         assert_eq!(pages[1].items[0].text, "line 35");
-        // Nothing runs into the footer.
         let bottom = 841.89 - 54. - footer_height(12.);
         assert!(pages.iter().flat_map(|p| &p.items).all(|p| p.y + p.h <= bottom));
     }
@@ -908,12 +855,10 @@ pub(super) mod tests {
         // One line was left on page 1, but the title moved over with its two-line verse.
         assert_eq!(texts(&pages[0]).len(), 34);
         assert_eq!(texts(&pages[1]), ["Title", "verse\nverse"]);
-        // A 50-line stanza can't fit any page: it breaks between its lines.
         let long = (0..50).map(|i| format!("l{i}")).collect::<Vec<_>>().join("\n");
         let pages = layout(&[para(long, Style::Body, 0., false)], &SETUP, 1, "", &Fake);
         assert_eq!(pages.len(), 2);
         assert_eq!(pages[1].items[0].text, "l35");
-        // Nor can 50 lines of one long note: it breaks at spaces, and loses no word.
         let long = (0..800).map(|i| format!("{i:04}")).collect::<Vec<_>>().join(" ");
         let pages = layout(&[para(&long, Style::Note, 0., false)], &SETUP, 1, "", &Fake);
         assert!(pages.len() > 1);
@@ -935,7 +880,6 @@ pub(super) mod tests {
         let paras = song_index(&[song("Amazing Grace", "John Newton", "G"), song("Doxology", "", ""), song("Joy", "", "D")]);
         let got: Vec<&str> = paras.iter().map(|p| p.text.as_str()).collect();
         assert_eq!(got, ["Song index", "Amazing Grace", "John Newton · Key G", "Doxology", "Joy", "Key D"]);
-        // A title stays with its author; a bare title doesn't hold the next song.
         assert!(paras[1].keep && !paras[2].keep && !paras[3].keep);
     }
 
@@ -947,9 +891,7 @@ pub(super) mod tests {
         ];
         let pages = layout(&paras, &SETUP, 1, "", &Fake);
         assert_eq!(pages.len(), 2);
-        // The gap above "two" is dropped at the top of its page.
         assert_eq!(pages[1].items[0].y, 54.);
-        // A break on the first paragraph doesn't leave an empty page.
         assert_eq!(layout(&paras[1..], &SETUP, 1, "", &Fake).len(), 1);
     }
 }

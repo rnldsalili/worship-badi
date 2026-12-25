@@ -1,7 +1,5 @@
-/* The Tools tab: the sermon and service timers (start, pause, reset; they tick here from the `stage` event, no
-   message per second), the message to the stage (typed, a preset, Clear), the overlay and captions, and which theme the loaded service item, songs and Bible passages use. Draws `stage`
-   (timers, the stage message), `tools` and `themes`. What the audience sees is marked data-shows: the output lock
-   refuses it; timers and the stage message work while locked. */
+/* What the audience sees is marked data-shows, which the output lock refuses; timers and the stage message work while
+   locked. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
@@ -87,10 +85,7 @@
     R.on('live', drawThemes);
   }
 
-  /* ---- timers -------------------------------------------------------------------------------- */
-
-  /* A timer's card: its name and time on the left, Start or Pause on the right; Reset small, under the time, far
-     from Start. */
+  /* Reset small and far from Start. */
   function timer(box, which, name) {
     var card = el('div', 'timer');
     var left = el('div', 'timer-left');
@@ -122,8 +117,7 @@
     return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
   }
 
-  /* The times, once a second while one runs (just after its second turns); as the stage page counts them, from the
-     operator's clock. */
+  /* Just after a running time's second turns, on the operator's clock, as the stage page counts them. */
   function tick() {
     if (ticker) clearTimeout(ticker);
     ticker = null;
@@ -172,8 +166,6 @@
     R.send({ cmd: 'stage_message', text: text }, function (answer) { if (answer.ok && then) then(); });
   }
 
-  /* ---- overlay and captions ------------------------------------------------------------------ */
-
   function drawTools(next) {
     var first = !tools;
     tools = next;
@@ -190,7 +182,6 @@
     if (next.captions !== null) nodes.captions.set(next.captions);
   }
 
-  /* A button that turns something on the output on or off, saying which it is. */
   function toggle(row, word, cmd) {
     var node = el('button', 'toggle');
     node.type = 'button';
@@ -209,8 +200,6 @@
       }
     };
   }
-
-  /* ---- themes -------------------------------------------------------------------------------- */
 
   /* A row with the phone's own picker. `body(theme)` is the command for a choice (null = the item's own default). */
   function picker(box, word, body) {
@@ -242,7 +231,6 @@
     return p;
   }
 
-  /* The pickers from the newest `themes`; one being used is left alone. */
   function drawThemes() {
     var next = R.state.themes;
     if (!next) return;

@@ -2,7 +2,7 @@
 """Worship Badi's quality gates, static health metrics and benchmarks, compared with this machine's earlier runs.
 
 Usage (from any directory inside the checkout; `python -I` on Windows):
-    python3 -I .agents/skills/quality/qa.py check [--only test,clippy,docs,static] [--record] [--strict] [--json]
+    python3 -I .agents/skills/quality/qa.py check [--only test,clippy,static] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py bench [--only perf,app] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py e2e [--only SCENARIO,...] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py compare [REF_A [REF_B]] [--strict] [--json]
@@ -30,7 +30,6 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-# .agents/skills/quality/qa.py -> checkout root (also via the .claude/skills symlink)
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RECORDS = HERE / 'records'
@@ -40,10 +39,9 @@ TARGET = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target')  # an absolute CARG
 QA_DIR = TARGET / 'qa'
 ENV = dict(os.environ, CARGO_TERM_COLOR='never')
 SCHEMA = 1
-BASELINE_RECORDS = 5  # the baseline is the per-metric median of this many latest records
+BASELINE_RECORDS = 5
 PERF_RUNS = 3  # a flagged or busy benchmark run is repeated up to this many times in all, keeping each fastest time
 
-# The comparison tolerances: the one table to tune.
 TOLERANCE = {
     'time_rel': 0.15,  # a benchmark regressed/improved by more than 15% ...
     'time_floor_us': 50.0,  # ... and by more than 50 µs
@@ -67,9 +65,9 @@ CATALOG = {
     'app_first_frame_ms': 0.20,
     'app_startup_3000_ms': 0.20,
     'app_first_frame_3000_ms': 0.20,
-    'app_capture_transition_ms': 0.05,  # app_transition_ms before 2026-12-14
+    'app_capture_transition_ms': 0.05,
     'app_capture_transition_max_gap_ms': 0.30,  # a dropped frame doubles it
-    # Spreads below: two runs on a busy M-series MacBook (METRICS.md beside app.py says what each measures).
+    # Spreads below: two runs on a busy M-series MacBook.
     'app_idle_capture_cpu_pct': 0.30,
     'app_idle_display_cpu_pct': 0.30,
     'app_idle_capture_wakeups_per_s': 0.25,
@@ -110,19 +108,15 @@ NETWORK_CRATES = {
 }
 TARGETS = ('aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu',
            'aarch64-unknown-linux-gnu')
-STEPS = ('test', 'clippy', 'docs', 'static')
+STEPS = ('test', 'clippy', 'static')
 SUITES = {'check': STEPS, 'bench': ('perf', 'app'), 'e2e': ('e2e',)}
-E2E_ONLY = None  # e2e --only: the scenarios to run
+E2E_ONLY = None
 BENCH_CMD = ['test', '--release', '--bin', 'worship-badi', '--', '--ignored', '--nocapture', '--test-threads=1', 'perf_']
 SHOW = 10  # at most this many detail lines per failing gate or list of changes
 
 
 class Unusable(Exception):
     """The tool itself cannot run (exit 2)."""
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# Processes and files
 
 
 def cargo() -> str:
@@ -174,10 +168,6 @@ def clip(text: str, width: int = 160) -> str:
 def first_lines(name: str, lines: list[str]) -> str:
     """A failing test in one line: its name, where it panicked and the assertion with both sides."""
     return clip(f'{name}: ' + ' | '.join(lines[:4]).replace(': | ', ': ', 1), 240)
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# Parsers (pure: the selftest feeds them captured output)
 
 
 def parse_cargo_test(text: str) -> dict:
@@ -252,12 +242,6 @@ def parse_clippy(stdout: str) -> list[dict]:
     return out
 
 
-def parse_docs(text: str) -> tuple[int, int, list[str]]:
-    m = re.search(r'docs check: (\d+) error\(s\), (\d+) warning\(s\)', text)
-    lines = [line for line in text.splitlines() if line.startswith(('ERROR', 'WARNING'))]
-    return (int(m.group(1)), int(m.group(2)), lines) if m else (-1, -1, lines)
-
-
 def parse_perf(text: str) -> tuple[dict, list[str]]:
     """PERF {"name":…,"unit":…,"median":…,"min":…} lines -> {name: [median, min, unit]}, malformed lines."""
     metrics, bad = {}, []
@@ -319,7 +303,7 @@ def source_metrics(files: dict[str, str]) -> tuple[dict, str]:
                  for mod in re.findall(r'^[ \t]*#\[cfg\(test\)\][ \t]*\n[ \t]*mod (\w+);', text, re.M)}
     for name, text in sorted(files.items()):
         code = '' if name in test_only else split_tests(name, text)[0]
-        # shortcut: a `//` inside a string ending a line can hide code after it; consistent run to run, so a fair ratchet
+        # A `//` inside a string can hide the code after it on that line; it does so every run, so the ratchet stays fair.
         lines = code.splitlines()
         bare = '\n'.join(re.sub(r'(^|\s)//.*$', '', line) for line in lines)
         m['src.unsafe'] += len(re.findall(r'\bunsafe\b', bare))
@@ -334,10 +318,6 @@ def source_metrics(files: dict[str, str]) -> tuple[dict, str]:
         m['src.untested_files'] += tests == 0
     m['src.largest_file'] = largest[1]
     return m, largest[0]
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# Machine and records
 
 
 def machine_id(system: str, arch: str, host: str) -> str:
@@ -451,10 +431,6 @@ def git_facts() -> dict:
     return {'commit': commit, 'branch': branch, 'rustc': m.group(1) if m else 'unknown'}
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# Comparison
-
-
 def kind_of(name: str, value) -> str:
     for key, kind in CATALOG.items():
         if name == key or (key[-1] in '._' and name.startswith(key)):
@@ -486,7 +462,7 @@ def fastest(a: dict, b: dict) -> dict:
 def step_of(name: str) -> str:
     """Which step makes a metric, so a step that didn't run doesn't report its metrics as gone."""
     head = re.split(r'[._]', name)[0]
-    return {'test': 'test', 'video': 'test', 'clippy': 'clippy', 'docs': 'docs', 'deps': 'static', 'src': 'static',
+    return {'test': 'test', 'video': 'test', 'clippy': 'clippy', 'deps': 'static', 'src': 'static',
             'tests': 'static', 'app': 'app', 'e2e': 'e2e'}.get(head, 'perf')
 
 
@@ -581,8 +557,7 @@ def counts(cmp: dict) -> str:
     return ', '.join(f'{k} {len(v)}' for k, v in cmp.items() if k != 'busy')
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# Suites: each step returns {'gates', 'metrics', 'lines', 'failures', 'logs'}; another suite (e2e) adds a function.
+# Each step returns {'gates', 'metrics', 'lines', 'failures', 'logs'}; another suite (e2e) adds a function.
 
 
 def step(**kw) -> dict:
@@ -638,22 +613,6 @@ def step_clippy() -> dict:
     return s
 
 
-def step_docs() -> dict:
-    code, out, _, secs = sh([sys.executable, '-I', str(ROOT / '.agents/skills/maintain-docs/check_docs.py')])
-    log = write_log('check-docs.log', out)
-    errors, warnings, lines = parse_docs(out)
-    failed = code != 0 or errors != 0
-    s = step(metrics={'docs.errors': errors, 'docs.warnings': warnings, 'docs.seconds': round(secs, 1)},
-             logs={'docs': log})
-    s['gates']['docs'] = 'fail' if failed else 'pass'
-    s['lines'].append(f"docs    {'FAIL' if failed else 'PASS'} {errors} errors, {warnings} warnings")
-    shown = lines[:SHOW] + ([f'... and {len(lines) - SHOW} more'] if len(lines) > SHOW else [])
-    s['lines'] += [f'  {clip(line)}' for line in shown] + ([f'  log: {log}'] if failed else [])
-    if failed:
-        s['failures']['docs'] = shown or [clip(line) for line in out.strip().splitlines()[-5:]]
-    return s
-
-
 def step_static() -> dict:
     start, cg, log = time.monotonic(), cargo(), []
     found, unresolved = {}, []
@@ -704,7 +663,7 @@ def step_static() -> dict:
     return s
 
 
-STEP_FUNCS = {'test': step_test, 'clippy': step_clippy, 'docs': step_docs, 'static': step_static}
+STEP_FUNCS = {'test': step_test, 'clippy': step_clippy, 'static': step_static}
 
 
 def suite_bench() -> dict:
@@ -764,10 +723,6 @@ def step_app() -> dict:
 
 
 STEP_FUNCS.update(perf=suite_bench, app=step_app, e2e=step_e2e)
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# Commands
 
 
 def emit(args, res: dict, lines: list[str]) -> None:
@@ -950,7 +905,6 @@ def cmd_history(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------------------------------------------
 # Selftest: stdlib asserts over captured output in samples/, no cargo and no git
 
 
@@ -1014,8 +968,6 @@ def test_tree_and_source() -> None:
     tree = 'worship-badi v0.1.2 (/checkout)\nanyhow v1.0.105\ngpui-pre-reqwest v0.12.15\nhyper v1.13.1\nhyper v1.13.1 (*)\n'
     assert network_crates(tree_packages(tree)) == ['gpui-pre-reqwest v0.12.15', 'hyper v1.13.1']
     assert duplicate_crates('bitflags v1.3.2\n\nbitflags v2.13.2\n\ndirs v5.0.1\n\nzip v8.6.0\n') == ['bitflags']
-    assert parse_docs('ERROR   docs/x.md: broken link -> y.md\ndocs check: 1 error(s), 0 warning(s)\n') == \
-        (1, 0, ['ERROR   docs/x.md: broken link -> y.md'])
     code = ('// unsafe in a comment, x.unwrap() too\nfn a() { unsafe { b() }.unwrap(); c.expect("x"); }\n'
             'fn unsafe_name() {} // shortcut: one pass, upgrade when it matters\n'
             '#[cfg(test)]\npub fn helper() { d.unwrap(); }\n'
@@ -1049,6 +1001,7 @@ def test_comparison_rules() -> None:
     assert verdicts({'src.lines': 90000}, [{'src.lines': 100}]) == {}  # informational: never flagged
     assert verdicts({'t2': us(5), 'src.lines': 1}, [{'t': us(5)}]) == {'new': ['t2'], 'gone': ['t']}
     assert verdicts({}, [{'src.unwrap': 1}], ran={'test'}) == {}  # static didn't run: not gone
+    assert verdicts({'src.unwrap': 1}, [{'src.unwrap': 1, 'docs.errors': 0}], ran=set(STEPS)) == {}  # older records
     five = [{'t': us(v)} for v in (400, 410, 4000, 405, 415)]  # one outlier: the median ignores it
     assert verdicts({'t': us(420)}, five) == {}
     assert baseline([{'suite': 'bench', 'metrics': m} for m in five], 'bench')[1]['t'][0] == 410
@@ -1123,9 +1076,6 @@ def cmd_selftest(args) -> int:
     passed = len(tests) - len(failures)
     emit(args, res, failures + [f"QA selftest: {res['verdict']} ({passed}/{len(tests)} tests) in {secs:.2f}s"])
     return res['exit']
-
-
-# ---------------------------------------------------------------------------------------------------------------
 
 
 def main(argv: list[str]) -> int:

@@ -18,10 +18,8 @@ const SECTIONS: [(char, &str); 10] = [
     ('I', "Intro"), ('O', "Outro"), ('N', "Interlude"),
 ];
 
-/// Most entries a `.vpc` may have.
 const MAX_ENTRIES: usize = 10_000;
 
-/// The songbook text zipped in a `.vpc`, at most `max` bytes of it.
 pub fn unzip(bytes: &[u8], max: u64) -> Result<Vec<u8>> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
     // Names, links, entry count and declared size, as for every zip; media beside the text may be larger than it.
@@ -36,7 +34,6 @@ pub fn unzip(bytes: &[u8], max: u64) -> Result<Vec<u8>> {
     Ok(text)
 }
 
-/// The songs of a songbook; None if the file isn't one.
 pub fn songs(bytes: &[u8]) -> Option<Vec<Song>> {
     let text = decode(bytes);
     // Most files aren't: look before reading one whole.
@@ -49,19 +46,16 @@ pub fn songs(bytes: &[u8]) -> Option<Vec<Song>> {
     Some(songs)
 }
 
-/// The parts of a songbook the import uses, read without keeping the rest: a tree of every value took 2.7 GB for a
-/// 32 MB file of small ones.
+/// A tree of every value took 2.7 GB for a 32 MB file of small ones.
 #[derive(Default)]
 struct RawBook {
     name: String,
     songs: RawSongs,
 }
 
-/// The songs that have words, each made as it is read; None when `Songs` isn't a list.
 #[derive(Default)]
 struct RawSongs(Option<Vec<Song>>);
 
-/// A song's text fields by name, and its verses' texts.
 #[derive(Default)]
 struct RawSong {
     fields: HashMap<&'static str, String>,
@@ -85,7 +79,6 @@ trait Kept: Default {
     fn element<'de, A: SeqAccess<'de>>(&mut self, list: &mut A) -> Result<bool, A::Error> {
         Ok(list.next_element::<IgnoredAny>()?.is_some())
     }
-    /// The value of an object's `key`.
     fn entry<'de, A: MapAccess<'de>>(&mut self, _key: &str, object: &mut A) -> Result<(), A::Error> {
         object.next_value::<IgnoredAny>().map(drop)
     }
@@ -149,7 +142,6 @@ impl Kept for RawVerse {
     }
 }
 
-/// Any JSON value, read as a `T`.
 struct Read<T>(T);
 
 impl<'de, T: Kept> Deserialize<'de> for Read<T> {
@@ -294,7 +286,6 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// VideoPsalm's text as JSON: bare words quoted, raw line breaks and tabs in strings escaped.
 fn repair(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut chars = text.chars().peekable();
@@ -358,7 +349,6 @@ mod tests {
         );
         let order: Vec<String> = crate::song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.label).collect();
         assert_eq!(order, ["Verse 1", "Verse 1", "Chorus 1", "Verse 2", "Chorus 1"]);
-        // A sequence that doesn't fit the verses: numbered, in their order. No title: the first line.
         let s = &songs[1];
         assert_eq!((s.title.as_str(), s.arrangement.as_str()), ("One", ""));
         assert_eq!(s.lyrics, "[Verse 1]\nOne\n\n[Verse 2]\nTwo\n\n[Verse 4]\nFour");
@@ -389,7 +379,6 @@ mod tests {
         Ok(())
     }
 
-    /// Fields of the wrong kind count as missing, unused ones are passed over, and a list of nothing gives nothing.
     #[test]
     fn odd_fields_are_tolerated() {
         let book = "{Songs:[1,\"x\",null,[2],{Text:[3],ID:{a:1},CCLI:12345,Author:true,Composer:\"Ana\",Verses:[{Text:\"One\",Text:\"Two\"},5,\
@@ -428,7 +417,6 @@ mod tests {
             _ = songs(text.as_bytes());
         }
         assert!(songs(format!("{{Songs:{}", "[".repeat(100_000)).as_bytes()).is_none());
-        // A long line of unclosed brackets is read in one pass.
         let started = std::time::Instant::now();
         let long = format!("{{Songs:[{{Verses:[{{Text:\"{}\"}}]}}]}}", "[<".repeat(50_000));
         assert_eq!(songs(long.as_bytes()).unwrap().len(), 1);

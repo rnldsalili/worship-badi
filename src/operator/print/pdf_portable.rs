@@ -1,7 +1,4 @@
-//! `pdf.rs` where there is no Core Text (picked in `print/mod.rs`; tests build it on macOS too):
-//! cosmic-text shapes and wraps the text in the system UI font, falling back through the installed
-//! fonts for any script it lacks, and krilla writes the PDF with those fonts embedded and subsetted,
-//! so the text stays selectable. Portable Rust, no OS calls. Safe off the main thread.
+//! Portable Rust, no OS calls. Safe off the main thread.
 use super::layout::{self, Page, Para, Placed, Setup, Style, Typeset};
 use anyhow::{Context as _, Result, anyhow};
 use cosmic_text::fontdb::{ID, Query, Source};
@@ -18,9 +15,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-/// The fonts read so far, and whether they are all the installed ones. At first only the UI family's files
-/// (`platform::print_font_files`); every installed font (up to a second to read) the first time a print needs a
-/// glyph those lack, or when they aren't found.
+/// And whether they are all the installed ones. Reading every installed font takes up to a second, so at first only
+/// `platform::print_font_files`; the rest the first time a print needs a glyph those lack.
 static FONTS: LazyLock<Mutex<(FontSystem, bool)>> = LazyLock::new(|| {
     let mut db = cosmic_text::fontdb::Database::new();
     for file in crate::platform::print_font_files() {
@@ -38,12 +34,11 @@ static FONTS: LazyLock<Mutex<(FontSystem, bool)>> = LazyLock::new(|| {
 /// Grey text, as `pdf.rs` draws it (40% of white).
 const GREY: u8 = 102;
 
-/// Shapes and draws text at one body size. Drawing draws the lines `measure` shaped, so the lines
-/// drawn are the lines measured.
+/// Draws the lines `measure` shaped, so the lines drawn are the lines measured.
 struct Typesetter {
     fonts: RefCell<MutexGuard<'static, (FontSystem, bool)>>,
     base: f64,
-    /// Each style's line height in points.
+    /// Points.
     heights: Vec<(Style, f32)>,
     /// krilla's copy of each font a glyph came from, by face and weight (a variable font's instance).
     embedded: RefCell<HashMap<(ID, u16), Option<Font>>>,
@@ -80,7 +75,6 @@ impl Typesetter {
         Typesetter { fonts: RefCell::new(fonts), base, heights, embedded: RefCell::default() }
     }
 
-    /// Whether a glyph of `pages` (their footers too) is missing from the fonts read.
     fn missing(&self, pages: &[Page<Buffer>]) -> bool {
         let missing = |b: &Buffer| b.layout_runs().any(|run| run.glyphs.iter().any(|g| g.glyph_id == 0));
         let footer = pages.first().map(|p| [&p.footer.0, &p.footer.1]).into_iter().flatten();
@@ -88,7 +82,7 @@ impl Typesetter {
             || footer.map(|text| self.shape(text, Style::Small, None)).any(|b| missing(&b))
     }
 
-    /// Reads every installed font, unless they are read already; true when it did.
+    /// True when it read them now.
     fn read_all_fonts(&mut self) -> bool {
         let fonts = &mut *self.fonts.borrow_mut();
         if fonts.1 {
@@ -100,7 +94,6 @@ impl Typesetter {
         true
     }
 
-    /// `text` shaped and wrapped at `width` (unwrapped without one).
     fn shape(&self, text: &str, style: Style, width: Option<f32>) -> Buffer {
         let height = self.heights.iter().find(|h| h.0 == style).expect("every style has a height").1;
         let mut buffer = Buffer::new_empty(Metrics::new(style.size(self.base) as f32, height));
@@ -110,7 +103,6 @@ impl Typesetter {
         buffer
     }
 
-    /// The font `id` at `weight` for krilla; None (logged) when krilla can't read it.
     fn embedded(&self, id: ID, weight: Weight) -> Option<Font> {
         let mut embedded = self.embedded.borrow_mut();
         let font = embedded.entry((id, weight.0)).or_insert_with(|| {
@@ -178,8 +170,6 @@ impl Typeset for Typesetter {
     }
 }
 
-/// Lays out `paras` on `setup`'s pages in `columns` columns and writes them to `path` as a PDF,
-/// replacing it. Returns the number of pages.
 pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, printed: &str) -> Result<usize> {
     let mut ts = Typesetter::new(setup.base());
     let mut pages = layout::layout(paras, setup, columns, printed, &ts);
@@ -188,7 +178,6 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
         pages = layout::layout(paras, setup, columns, printed, &ts);
     }
     let (page_w, page_h) = setup.page();
-    // The footer's height is the same on every page.
     let footer_h = ts.measure("Page", Style::Small, page_w).0;
     let mut doc = Document::new();
     for page in &pages {
@@ -207,7 +196,6 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
     Ok(pages.len())
 }
 
-/// The footer, in the space `layout` keeps above the bottom margin: left and right aligned.
 fn draw_footer(ts: &Typesetter, surface: &mut Surface, page: &Page<Buffer>, setup: &Setup, h: f64) {
     let (page_w, page_h) = setup.page();
     let margin = layout::MARGINS[setup.margin].2;
@@ -254,9 +242,6 @@ mod tests {
         ]
     }
 
-    /// Lyric sheets with each song on a new page, and a run sheet long enough for several pages, on
-    /// both papers: the page count `write` returns is the one in the file, every page is that paper,
-    /// and where this system reads PDFs (`platform::pdf_slides`) it opens them and finds ink on them.
     #[test]
     fn writes_lyric_and_run_sheets_on_a4_and_letter() {
         let dir = temp_dir("portable-print");
@@ -299,8 +284,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Latin with accents and Korean find real glyphs, Korean through a fallback font; the PDF embeds
-    /// both. A Linux CI job needs a Hangul font installed (fonts-noto-cjk).
+    /// A Linux CI job needs a Hangul font installed (fonts-noto-cjk).
     #[test]
     fn latin_and_korean_get_real_glyphs() {
         let mut ts = Typesetter::new(12.);
@@ -331,8 +315,6 @@ mod tests {
         layout::tests::sets_chords_over_their_words(&ts);
     }
 
-    /// What `measure` reserves is what `draw` fills: every line drawn inside the paragraph's box,
-    /// a long line wrapping, a word longer than the column breaking.
     #[test]
     fn measure_and_draw_agree() {
         let ts = Typesetter::new(12.);

@@ -1,5 +1,3 @@
-//! Service packages from the services menu, dropped files and the inbox, and the toolbar's Inbox
-//! menu. The format and the import are in `package.rs`, the folder watching in `inbox.rs`.
 use super::*;
 use crate::inbox::{self, Found};
 use crate::db::Words;
@@ -9,8 +7,6 @@ use gpui_kit::component::badge::Badge;
 use std::path::PathBuf;
 
 impl Operator {
-    /// Export service… in the services menu: a save panel, then the package is written in the
-    /// background.
     pub(super) fn export_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name, date, _)) = self.services.iter().find(|s| Some(s.0) == self.service_id).cloned() else { return };
         let file = package::file_name(&name, &date.unwrap_or_else(service::today_iso));
@@ -32,7 +28,6 @@ impl Operator {
         .detach();
     }
 
-    /// Import service… in the services menu.
     pub(super) fn import_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -65,9 +60,7 @@ impl Operator {
         }
     }
 
-    /// Unpacks the package at `path` in the background, adds it to the library and opens its
-    /// service, with nothing loaded: the output doesn't change. Songs here with other words are asked about first, once
-    /// for all. An inbox file is remembered once imported.
+    /// Opens the service with nothing loaded: the output doesn't change.
     pub(super) fn import_package(
         &mut self,
         path: PathBuf,
@@ -154,7 +147,6 @@ impl Operator {
         .detach();
     }
 
-    /// Import in the Inbox menu: a package as a service, a song file through the Library import.
     fn import_inbox(&mut self, file: Found, window: &mut Window, cx: &mut Context<Self>) {
         if file.is_package() {
             self.import_package(file.path.clone(), Some(file), window, cx);
@@ -163,7 +155,6 @@ impl Operator {
         }
     }
 
-    /// *Import* for the file of that name in the Inbox menu, for the QA channel.
     pub fn qa_inbox(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let offered = cx.try_global::<inbox::Inbox>().and_then(|i| i.files.iter().find(|f| f.seen.name == name));
         if let Some(file) = offered.cloned() {
@@ -171,8 +162,6 @@ impl Operator {
         }
     }
 
-    /// The toolbar's Inbox menu, while an inbox folder is set: the new files, counted on a badge,
-    /// each with Import and Dismiss, and Check inbox.
     pub(super) fn render_inbox(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let inbox = cx.try_global::<inbox::Inbox>()?;
         inbox.dir.as_ref()?;

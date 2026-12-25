@@ -1,4 +1,3 @@
-//! Bible file parsing (Zefania, OSIS, Beblia, OpenSong XML, eBible.org's USFX zip) and verse reference parsing.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -28,13 +27,11 @@ pub struct Verse {
 }
 
 impl Verse {
-    /// "17", or "17–18" for joined verses.
     pub fn label(&self) -> String {
         numbers(self.verse, self.last)
     }
 }
 
-/// "17", or "17–18" for more than one verse.
 pub fn numbers(first: u32, last: u32) -> String {
     if first == last { first.to_string() } else { format!("{first}–{last}") }
 }
@@ -42,7 +39,6 @@ pub fn numbers(first: u32, last: u32) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParsedBible {
     pub name: String,
-    /// The file's own copyright and licence line; empty when it has none.
     pub copyright: String,
     pub books: Vec<Book>,
     pub verses: Vec<Verse>,
@@ -73,7 +69,6 @@ impl Reference {
         std::iter::once(first).chain(self.more.iter().copied())
     }
 
-    /// Which of its parts `v` is in, whole or joined with others.
     pub fn part_of(&self, v: &Verse) -> Option<usize> {
         self.parts().position(|(chapter, first, last)| v.chapter == chapter && v.last >= first && v.verse <= last)
     }
@@ -82,7 +77,6 @@ impl Reference {
         self.part_of(v).is_some()
     }
 
-    /// The last chapter it names.
     pub fn last_chapter(&self) -> u32 {
         self.more.last().map_or(self.chapter, |part| part.0)
     }
@@ -134,8 +128,6 @@ pub const BOOK_ABBREVIATIONS: [&str; 66] = [
     "Heb", "Jas", "1 Pet", "2 Pet", "1 Jn", "2 Jn", "3 Jn", "Jude", "Rev",
 ];
 
-/// "John 3", "John 3:16", "John 3:16–18, 20", "John 3:36–4:2", "John 3:16 to the end": how the operator and the phone
-/// name a reference.
 pub fn reference_label(book: &str, r: &Reference) -> String {
     if r.verse_start.is_none() {
         return format!("{book} {}", r.chapter);
@@ -239,7 +231,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 
-/// The attribute's value as written, borrowed where it has no entities.
 fn value<'a>(e: &'a BytesStart, key: &str) -> Option<Cow<'a, str>> {
     let a = e.attributes().flatten().find(|a| a.key.local_name().as_ref().eq_ignore_ascii_case(key))?;
     a.normalized_value(XmlVersion::Implicit1_0).ok()
@@ -292,7 +283,6 @@ const USFM_BOOKS: [&str; 81] = [
 /// Books with an id this app doesn't know are numbered from here, in order of appearance.
 const UNKNOWN_BOOKS: u32 = 100;
 
-/// The app's English name for a book number.
 fn default_name(number: u32) -> String {
     let i = number as usize;
     let name = i.checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
@@ -302,7 +292,6 @@ fn default_name(number: u32) -> String {
     }
 }
 
-/// An English book name or common alias ("Psalm", "Song of Songs", "Tobit") -> book number.
 fn book_by_name(name: &str) -> Option<u32> {
     let name = key(name);
     let names = STANDARD_BOOKS.iter().copied().zip(1..).chain(DEUTEROCANON.iter().map(|d| d.1).zip(67..));
@@ -310,12 +299,10 @@ fn book_by_name(name: &str) -> Option<u32> {
     names.find(|(s, _)| *s == name).map(|(_, n)| n).or_else(|| ALIASES.iter().find(|(a, _)| *a == name).map(|(_, n)| *n))
 }
 
-/// OSIS book id ("Gen", "1Macc") -> book number.
 fn osis_book(id: &str, unknown: &mut Vec<String>) -> u32 {
     book_by_id(OSIS_BOOKS.iter().copied().chain(DEUTEROCANON.iter().map(|d| d.0)), id, unknown)
 }
 
-/// `id`'s place among the `known` ids, counted from 1; other ids get numbers from `UNKNOWN_BOOKS`.
 fn book_by_id<'a>(mut known: impl Iterator<Item = &'a str>, id: &str, unknown: &mut Vec<String>) -> u32 {
     if let Some(i) = known.position(|b| b.eq_ignore_ascii_case(id)) {
         return i as u32 + 1;
@@ -342,7 +329,6 @@ fn add_book(books: &mut Vec<Book>, number: u32, name: impl FnOnce() -> String) {
     }
 }
 
-/// `raw` with every run of whitespace as one space.
 fn collapse(raw: &str) -> String {
     let mut text = String::with_capacity(raw.len());
     for word in raw.split_whitespace() {
@@ -354,8 +340,6 @@ fn collapse(raw: &str) -> String {
     text
 }
 
-/// Stores an open verse (its text still as in the file) unless its text is empty. `name` is its book's, when the
-/// file has given one and the book isn't in `books` yet.
 fn finish_verse(verse: Option<Verse>, name: &str, books: &mut Vec<Book>, verses: &mut Vec<Verse>) {
     let Some(mut verse) = verse else { return };
     verse.text = collapse(&verse.text);
@@ -422,7 +406,6 @@ fn is_usfx_name(name: &str) -> bool {
     name.ends_with(USFX) && !name.starts_with("__MACOSX/") && !name.rsplit('/').next().is_some_and(|n| n.starts_with("._"))
 }
 
-/// `path` as a zip file; None when it isn't one, by its first bytes.
 fn open_zip(path: &Path) -> Option<BibleZip> {
     use std::io::{Read as _, Seek as _};
     let (mut file, mut head) = (std::fs::File::open(path).ok()?, [0; 4]);
@@ -445,8 +428,7 @@ fn read_capped(from: impl std::io::Read, max: u64) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Reads a Bible file in any supported format, or eBible.org's USFX zip (or the folder unpacked from it); the file
-/// name stands in for a missing translation name. The one entry point for importing a Bible file.
+/// The one entry point for importing a Bible file.
 pub fn read_bible(path: &Path) -> anyhow::Result<ParsedBible> {
     let stem = |path: &Path| path.file_stem().map(|s| s.to_string_lossy().trim_end_matches("_usfx").to_string()).unwrap_or_default();
     let Some(mut zip) = open_zip(path) else {
@@ -479,10 +461,9 @@ fn read_details(from: impl std::io::Read) -> anyhow::Result<String> {
     Ok(decode(&bytes).into_owned())
 }
 
-/// The translation's name and licence line from eBible.org's metadata file: the first line of its copyright
-/// statement, and the Creative Commons licence its notice links to. The English name, because many of the local
-/// ones only say "Holy Bible", and a Bible replaces the one with its name; the local one when that is the shorter of
-/// the two and the English one is too long for a caption.
+/// The English name, because many local ones only say "Holy Bible" and a Bible replaces the one with its name; the
+/// local one when that is the shorter and the English one is too long for a caption. Never cut short: two editions cut to one name would replace
+/// each other.
 fn add_details(bible: &mut ParsedBible, xml: &str) {
     let mut reader = Reader::from_str(xml);
     let (mut path, mut name, mut local, mut statement) = (Vec::<String>::new(), String::new(), String::new(), String::new());
@@ -520,7 +501,6 @@ fn add_details(bible: &mut ParsedBible, xml: &str) {
         bible.name = name;
     }
     let line = statement.lines().map(collapse).find(|l| !l.is_empty()).unwrap_or_default();
-    // "creativecommons.org/licenses/by-sa/4.0/" -> "CC BY-SA 4.0"
     let licence = xml.split_once("creativecommons.org/licenses/").map(|(_, rest)| {
         let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || "-./".contains(c))).unwrap_or(rest.len());
         let parts: Vec<&str> = rest[..end].split('/').filter(|p| p.len() > 1).take(3).collect();
@@ -532,10 +512,6 @@ fn add_details(bible: &mut ParsedBible, xml: &str) {
     bible.copyright = lines.into_iter().flatten().collect::<Vec<_>>().join(", ").chars().take(200).collect();
 }
 
-/// Parses a Zefania (`XMLBIBLE`), OSIS (`osis`), Beblia (`bible`/`book`/`chapter`/`verse`), OpenSong
-/// (`bible`/`b`/`c`/`v`) or USFX (`usfx`/`book`/`c`/`v`…`ve`) XML Bible, told apart by the root element and the
-/// element names. Other XML is rejected. The name comes from the file (Zefania `biblename` or title, OSIS work title, Beblia
-/// `translation`), else `fallback_name`.
 pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBible> {
     let text = decode(bytes);
     let mut reader = Reader::from_str(&text);
@@ -548,7 +524,6 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     let mut verse: Option<Verse> = None;
     // USFX names a book (`h`) before it is known to hold verses: prefaces and glossaries hold none.
     let (mut usfx, mut book_name, mut in_name) = (false, String::new(), false);
-    // Notes and in-text titles (headings, footnotes, cross-references) are skipped.
     let (mut in_title, mut skip_depth) = (false, 0u32);
     // In a USFX heading paragraph, whose text is skipped up to a verse in it ("BETH. <v id="2"/>En toi…").
     let mut in_heading = false;
@@ -745,7 +720,6 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     Ok(ParsedBible { name, copyright: String::new(), books, verses })
 }
 
-/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias".
 fn key(s: &str) -> String {
     fold_name(s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect())
 }
@@ -755,14 +729,11 @@ pub(crate) fn fold_name(name: String) -> String {
     if name == "jó" { name } else { name.chars().map(fold).collect() }
 }
 
-/// Splits off the book part (everything up to the last letter: "1 cor", "song of solomon") and
-/// resolves it against `books`. Returns the book number and the rest of the input.
 fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
     let input = input.trim();
     let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
     let book = key(&input[..split]);
 
-    // Match against the bible's own names and the English ones, limited to books it contains.
     let names = || {
         books.iter().map(|b| (b.number, key(&b.name))).chain(
             STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| books.iter().any(|b| b.number == *n)).map(|(s, n)| (n, key(s))),
@@ -785,7 +756,7 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
 /// Also "john 3.16", "john 3 16", "matt 1 2 3" (1:2-3), "john 3:16–18" and "john 3:16-" (to the end of the chapter);
 /// lists and ranges over chapters ("john 3:16,18", "john 3:36-4:2", "john 3:16; 4:2"), "john 3,16" (3:16) and
 /// "john 3:16a" (verse 16: the file doesn't say where a verse divides). A backward range is its first verse; parts out of
-/// Bible order are no reference.
+/// Bible order are no reference. Any start of a book name matches, so a line of prose goes to `listener::written`.
 pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     let input = without_verse_letters(input);
     let (book, rest) = resolve_book(&input, books)?;
@@ -795,7 +766,6 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     let (mut chapter, mut parts, mut comma) = (None, vec![], false);
     for piece in rest.split_inclusive([',', ';']) {
         let text = piece.trim_end_matches([',', ';']).trim_end();
-        // The numbers on each side of its dashes.
         let sides = text.split(['-', '–']).map(|side| {
             side.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).map(str::parse).collect::<Result<Vec<u32>, _>>()
         });
@@ -864,7 +834,6 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     r.is_sound().then_some(r)
 }
 
-/// The verse `numbers` name, in chapter `at` unless they say another: "16", "4:2".
 fn place(numbers: &[u32], at: u32) -> Option<(u32, u32)> {
     match *numbers {
         [verse] => Some((at, verse)),
@@ -902,12 +871,10 @@ mod tests {
         let r = |start: Option<u32>, end: Option<u32>| Reference { book: 19, chapter: 119, verse_start: start, verse_end: end, ..Reference::default() };
         assert!(r(None, None).missing(&chapter).is_none());
         assert!(r(Some(176), None).missing(&chapter).is_none());
-        // Starts inside, runs past the end: cut there.
         assert!(r(Some(170), Some(180)).missing(&chapter).is_none());
         assert!(r(Some(176), Some(u32::MAX)).missing(&chapter).is_none());
         assert!(r(Some(177), None).missing(&chapter).is_some());
         assert!(r(Some(177), Some(180)).missing(&chapter).is_some());
-        // No such chapter.
         assert!(r(None, None).missing(&[]).is_some());
         // A verse this Bible leaves out: the next one is no answer, but a range has the rest.
         let without: Vec<Verse> = chapter.into_iter().filter(|v| v.verse != 4).collect();
@@ -965,7 +932,6 @@ mod tests {
         let b = parse_bible(latin1, "").unwrap();
         assert_eq!((b.name.as_str(), b.books[0].name.as_str()), ("Bible", "Exodus"));
         assert_eq!(b.verses[0].text, "Café \u{201C}q\u{201D}");
-        // Only USFX files lose their paragraph marks.
         let xml = SAMPLE.replace("For God", "¶ For God");
         assert_eq!(parse_bible(xml.as_bytes(), "").unwrap().verses[2].text, "¶ For God so loved");
     }
@@ -1035,7 +1001,6 @@ mod tests {
 
     #[test]
     fn parses_opensong() {
-        // English names map to their book; unknown names follow the previous book.
         let xml = r#"<?xml version="1.0" encoding="UTF-8"?><bible>
 <b n="Genesis"><c n="1"><v n="1">Alpha</v></c></b><b n="Exodo"><c n="1"><v n="1">Beta</v></c></b>
 <b n="Psalm"><c n="23"><v n="1">Gamma</v><v n="2"/></c></b><b n="Tobit"><c n="1"><v n="1">Delta</v></c></b></bible>"#;
@@ -1070,7 +1035,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
     #[test]
     fn parses_usfx() {
         let b = parse_bible(USFX_SAMPLE.as_bytes(), "file").unwrap();
-        // The preface holds no verses; a book with no name of its own has the app's, an unknown one its code.
         let books: Vec<_> = b.books.iter().map(|b| (b.number, b.name.as_str())).collect();
         assert_eq!(books, [(1, "Unang Aklat"), (19, "Psalms"), (69, "Tobit"), (101, "XXA")]);
         let found: Vec<_> = b.verses.iter().map(|v| (v.book, v.chapter, v.verse, v.last, v.text.as_str())).collect();
@@ -1084,7 +1048,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             (69, 1, 1, 1, "Tobit"),
             (101, 1, 1, 1, "Extra"),
         ]);
-        // Cut anywhere, it gives an error or the verses before the cut, never a panic.
         for end in (0..USFX_SAMPLE.len()).filter(|&end| USFX_SAMPLE.is_char_boundary(end)) {
             _ = parse_bible(&USFX_SAMPLE.as_bytes()[..end], "");
         }
@@ -1136,18 +1099,15 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
     #[test]
     fn a_verse_given_twice_is_refused() {
         let db = crate::db::Db::open_in_memory().unwrap();
-        // The New Testament numbered from 1 again.
         let beblia = r#"<bible><testament><book number="1"><chapter number="1"><verse number="1">In the beginning</verse></chapter></book></testament>
 <testament><book number="1"><chapter number="1"><verse number="1">The book of</verse></chapter></book></testament></bible>"#;
         let osis = r#"<osis><div type="book" osisID="Gen"><verse osisID="Gen.1.1">One</verse><verse osisID="Gen.1.1">Two</verse></div></osis>"#;
-        // Parts of one verse with another between them.
         let usfx = r#"<usfx><book id="GEN"><c id="1"/><v id="1a"/>One<ve/><v id="2"/>Two<ve/><v id="1b"/>Three<ve/></book></usfx>"#;
         for xml in [beblia, osis, usfx] {
             let err = db.import_bible(&parse_bible(xml.as_bytes(), "Twice").unwrap()).unwrap_err();
             assert_eq!(format!("{err:#}"), "This Bible file has Genesis 1:1 twice, so it wasn't imported.");
         }
         assert!(db.bibles().unwrap().is_empty());
-        // Many parts of one verse are read in one pass.
         let parts = "<v id=\"1a\"/>word<ve/>".repeat(200_000);
         let started = std::time::Instant::now();
         let b = parse_bible(format!("<usfx><book id=\"GEN\"><c id=\"1\"/>{parts}</book></usfx>").as_bytes(), "").unwrap();
@@ -1180,19 +1140,16 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         let b = read_bible(&zip).unwrap();
         assert_eq!((b.name.as_str(), b.copyright.as_str()), ("Test Bible", "Copyright © 2020 Somebody, CC BY-SA 4.0"));
         assert_eq!(b.verses.len(), 8);
-        // The folder Safari leaves in place of the zip, and the text file in it.
         let folder = dir.join("test_usfx");
         std::fs::create_dir(&folder).unwrap();
         assert!(is_usfx(&zip) && !is_usfx(&folder));
         std::fs::write(folder.join("test_usfx.xml"), USFX_SAMPLE).unwrap();
-        // Without the details, the file's name is the Bible's.
         let alone = read_bible(&folder).unwrap();
         assert_eq!((alone.name.as_str(), alone.copyright.as_str()), ("test", ""));
         std::fs::write(folder.join("testmetadata.xml"), USFX_DETAILS).unwrap();
         assert!(is_usfx(&folder));
         assert_eq!(read_bible(&folder).unwrap(), b);
         assert_eq!(read_bible(&folder.join("test_usfx.xml")).unwrap(), b);
-        // What macOS leaves beside files on other disks, and puts in its zips, is never the Bible.
         let usb = dir.join("usb");
         std::fs::create_dir(&usb).unwrap();
         std::fs::write(usb.join("._x_usfx.xml"), "junk").unwrap();
@@ -1208,7 +1165,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         zip_of(&mac, &[("__MACOSX/._x_usfx.xml", "junk"), ("a/._x_usfx.xml", "junk"), ("a/x_usfx.xml", USFX_SAMPLE)]);
         assert!(is_usfx(&mac));
         assert_eq!(read_bible(&mac).unwrap().verses, b.verses);
-        // Another zip isn't a Bible; one with a path out of it is refused, and a damaged one is an error.
         let other = dir.join("other.zip");
         zip_of(&other, &[("readme.txt", "hello")]);
         assert!(!is_usfx(&other) && read_bible(&other).is_err());
@@ -1219,7 +1175,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             std::fs::write(&other, &bytes[..end]).unwrap();
             assert!(read_bible(&other).is_err(), "cut at {end}");
         }
-        // A size past the cap is refused however the file states it.
         assert!(read_capped(&[0u8; 11][..], 10).is_err() && read_capped(&[0u8; 10][..], 10).is_ok());
     }
 
@@ -1236,7 +1191,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert_eq!(b.copyright, "");
     }
 
-    /// Files made to take forever: tags nested deep in the details, and more books than any Bible has.
     #[test]
     fn hostile_files_take_no_time() {
         let mut b = ParsedBible { name: "x".into(), copyright: String::new(), books: vec![], verses: vec![] };
@@ -1308,7 +1262,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         for bad in ["", "hello 3:16", "3:16", "john 0", "john 3:16:1:2", "john x3", "john 3-4:2", "john 3:0", "john 3:16ff"] {
             assert_eq!(r(bad), None, "{bad}");
         }
-        // Only books the bible contains match.
         assert_eq!(parse_reference("gen 1", &books[39..]), None);
 
         let max = Some(u32::MAX);
@@ -1342,24 +1295,19 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             ("John 3:16; 18", john(&[(3, 16, 16), (3, 18, 18)])),
             ("John 3:16, 18-", john(&[(3, 16, 16), (3, 18, END)])),
             ("John 3:16, 20-18", john(&[(3, 16, 16), (3, 20, 20)])),
-            // A comma after a chapter marks its verse.
             ("John 3,16", john(&[(3, 16, 16)])),
             ("John 3,16-18", john(&[(3, 16, 18)])),
             ("John 3,16,18", john(&[(3, 16, 16), (3, 18, 18)])),
-            // Half typed.
             ("John 3,", john(&[(3, 0, END)])),
             ("John 3:16,", john(&[(3, 16, 16)])),
             ("John 3:16-18; ", john(&[(3, 16, 18)])),
             ("John, 3:16", john(&[(3, 16, 16)])),
-            // Part of a verse.
             ("John 3:16a", john(&[(3, 16, 16)])),
             ("John 3:16B-18a, 20c", john(&[(3, 16, 18), (3, 20, 20)])),
-            // A letter after a number is a book's start before the first verse.
             ("1c 3:16", Some((13, vec![(3, 16, 16)]))),
             ("1c", Some((13, vec![(1, 0, END)]))),
             ("1 john 3a", None),
             ("john 3:16d", None),
-            // Out of order, over one another, or too far apart.
             ("John 3:18,16", None),
             ("John 3:16-18, 18", None),
             ("John 3:16, 16", None),
@@ -1395,7 +1343,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             ("jn 3:16-; 5:2", "John 3:16–; 5:2"),
         ] {
             assert_eq!(label(input), want);
-            // What a label says loads the same, but for the words of "to the end".
             if !want.ends_with("end") {
                 assert_eq!(parse_reference(want, &books), parse_reference(input, &books), "{want}");
             }
@@ -1449,19 +1396,15 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
     fn splits_long_text() {
         assert_eq!(split_text("Short verse.", 20), vec!["Short verse."]);
 
-        // Prefers the sentence end near the middle over the exact midpoint.
         let text = "In the beginning God created the heaven. And the earth was without form and void.";
         assert_eq!(split_text(text, 50), vec!["In the beginning God created the heaven.", "And the earth was without form and void."]);
 
-        // Comma beats a plain space; with neither in the window, the nearest space wins.
         assert_eq!(split_text("aaaa bbbb, cccc dddd eeee", 15), vec!["aaaa bbbb,", "cccc dddd eeee"]);
         assert_eq!(split_text("aaaa bbbb cccc dddd", 10), vec!["aaaa bbbb", "cccc dddd"]);
 
-        // Never inside a word, even far from the target; a single word stays whole.
         assert_eq!(split_text("a bbbbbbbbbbbbbbbbbbbb", 12), vec!["a", "bbbbbbbbbbbbbbbbbbbb"]);
         assert_eq!(split_text("abcdefghij", 3), vec!["abcdefghij"]);
 
-        // Non-ASCII is cut on chars, and long text gets balanced parts.
         let long = "Él dijo: ¿quién sabe? Nadie, señor. ".repeat(12);
         let parts = split_text(&long, 100);
         assert_eq!(parts.len(), long.chars().count().div_ceil(100));

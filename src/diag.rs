@@ -1,16 +1,13 @@
-//! Local diagnostics: panics go to `crash.log`, errors to `errors.log`, both beside the library.
-//! Nothing is sent anywhere; the user attaches the files to a bug report if they choose.
+//! Nothing is sent anywhere: the user attaches the log files to a bug report if they choose.
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A log bigger than this at startup is kept as `<name>.old` and a new one started.
 const MAX_LOG: u64 = 1 << 20;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Writes logs into `dir` from now on: panics, and `log::error!` from the app and GPUI.
 pub fn init(dir: &Path) {
     _ = std::fs::create_dir_all(dir);
     for name in ["crash.log", "errors.log"] {
@@ -124,7 +121,6 @@ mod tests {
         assert_eq!(utc(1_796_990_400), "2026-12-11 12:00:00 UTC");
     }
 
-    /// Only GPUI's/wgpu's own debug-build graphics probes are left out, and only in a debug build.
     #[test]
     fn harmless_debug_probes_are_ignored() {
         let asked = Some(r"C:\registry\gpui_renderer_d3d11-0.3.0\src\directx_devices.rs");

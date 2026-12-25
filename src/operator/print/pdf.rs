@@ -1,6 +1,4 @@
-//! Draws laid-out pages into a PDF: Core Text sets the text (system font, with the system's
-//! fallback fonts for any script), Core Graphics writes the file. Safe off the main thread: each
-//! document has its own context and fonts.
+//! Safe off the main thread: each document has its own context and fonts.
 use super::layout::{self, Page, Para, Placed, Setup, Style, Typeset};
 use anyhow::{Result, bail};
 use objc2_core_foundation::{CFAttributedString, CFDictionary, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
@@ -15,7 +13,6 @@ use objc2_core_text::{
 use std::path::Path;
 use std::ptr::NonNull;
 
-/// Text attributes for each style at one body size.
 struct Typesetter {
     styles: Vec<(Style, CFRetained<CFDictionary<CFString, CFType>>)>,
 }
@@ -71,7 +68,6 @@ impl Typesetter {
 /// One point of slack under a frame, so rounding never drops its last line.
 const SLACK: f64 = 1.;
 
-/// All of `setter`'s text in a frame `w` wide and `h` (and the slack) tall, `at` its bottom left.
 fn frame(setter: &Setter, at: CGPoint, w: f64, h: f64) -> CFRetained<CTFrame> {
     // SAFETY: a valid rect and no transform; the frame covers the whole string.
     unsafe {
@@ -114,11 +110,8 @@ impl Typeset for Typesetter {
     }
 }
 
-/// A paragraph's text set by Core Text: measured, then drawn.
 type Setter = CFRetained<CTFramesetter>;
 
-/// Lays out `paras` on `setup`'s pages in `columns` columns and writes them to `path` as a PDF,
-/// replacing it. Returns the number of pages.
 pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, printed: &str) -> Result<usize> {
     let ts = Typesetter::new(setup.base());
     let pages = layout::layout(paras, setup, columns, printed, &ts);
@@ -129,7 +122,6 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
     let Some(cx) = (unsafe { CGPDFContextCreateWithURL(Some(&url), &media, None) }) else {
         bail!("can't write {}", path.display())
     };
-    // The footer's height is the same on every page.
     let footer_h = ts.measure("Page", Style::Small, page_w).0;
     for page in &pages {
         // SAFETY: no page info: every page uses the media box.
@@ -145,7 +137,6 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
     Ok(pages.len())
 }
 
-/// The footer, in the space `layout` keeps above the bottom margin: left and right aligned.
 fn draw_footer(ts: &Typesetter, cx: &CGContext, page: &Page<Setter>, setup: &Setup, h: f64) {
     let (page_w, page_h) = setup.page();
     let margin = layout::MARGINS[setup.margin].2;

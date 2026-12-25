@@ -1,8 +1,5 @@
-//! Sermon Listener (⌘⇧L): the Mac's on-device speech recognizer listens to the preacher and the
-//! Bible references they say queue up in the Listen tab, for the operator to load with one click.
-//! Audio and transcripts stay in memory on this Mac: nothing is recorded, stored or sent. Loading
-//! only cues, like Enter in the Bible field. Detection is in `crate::listener`. Captions (⌘⇧C) put
-//! what is heard on the output as a layer ([layers](crate::layers::Captions)), in memory only.
+//! Recognition is on-device only. Audio, transcripts and captions stay in memory: nothing is recorded, stored, logged
+//! or sent. Loading a heard reference only cues it.
 use super::stage::time_of_day;
 use super::*;
 use crate::bible::{Reference, STANDARD_BOOKS};
@@ -18,16 +15,13 @@ use std::time::Duration;
 
 actions!(operator, [ToggleListening, ShowListener, ToggleCaptions]);
 
-/// The Listen tab's index among the library tabs.
 pub(super) const TAB: usize = 3;
 /// macOS ends a recognition request after about a minute: renew it at the first pause after this.
 const RENEW_AFTER: Duration = Duration::from_secs(50);
-/// Silence that counts as a pause.
 const PAUSE: Duration = Duration::from_millis(1200);
 /// A request that ends sooner than this counts towards giving up, and the next waits a little.
 const FAST_END: Duration = Duration::from_secs(2);
 const MAX_FAST_ENDS: u32 = 5;
-/// Steps of the Listen tab's level bar.
 const LEVELS: u8 = 10;
 /// Recognized text kept of the previous request: the rolling transcript is two requests at most.
 const KEEP_CHARS: usize = 2000;
@@ -44,8 +38,7 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The palette's Listener rows (`palette_groups`): English keys, which the palette translates.
-/// None where speech can't be recognized.
+/// English keys, which the palette translates.
 pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> {
     if !crate::platform::SPEECH {
         return vec![];
@@ -57,7 +50,6 @@ pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> 
     ]
 }
 
-/// Said wherever captions are turned on.
 const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so \
                                 they can be wrong; nothing is recorded.");
 
@@ -67,24 +59,18 @@ pub(super) struct Listener {
     speech: Option<(Entity<SpeechState>, [Subscription; 2])>,
     /// How loud the microphone is, as the Listen tab's bar shows it: 0 to `LEVELS`.
     level: u8,
-    /// The language listened in, by name.
     language: SharedString,
     /// What the request before this one heard, so a reference spoken across the two is found.
     previous: String,
-    /// What the running request has heard so far.
     current: String,
     queue: Queue,
     /// Queue entry Enter loads; else the newest.
     selected: Option<u64>,
-    /// When the running request started, and when it last heard something.
     started: Option<Instant>,
     heard: Option<Instant>,
     fast_ends: u32,
-    /// Book names to look for, and the Bible they came from.
     names: Option<(Option<i64>, BookNames)>,
-    /// `previous` and `current` as `detect` reads them.
     transcript: Transcript,
-    /// Renews the request at a pause.
     ticker: Option<Task<()>>,
 }
 
@@ -95,15 +81,13 @@ impl Listener {
 }
 
 impl Operator {
-    /// The handlers of this module's actions, on the operator's root element.
     pub(super) fn listener_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &ToggleListening, window, cx| this.toggle_listening(window, cx)))
             .on_action(cx.listener(|this, _: &ShowListener, window, cx| this.set_tab(TAB, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleCaptions, window, cx| this.toggle_captions(window, cx)))
     }
 
-    /// ⌘⇧L and the toolbar's Listen: starts or stops listening. Stopping takes captions down, so
-    /// with captions up it goes through the output lock.
+    /// Stopping takes captions down, so with captions up it goes through the output lock.
     fn toggle_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.listener.speech {
             Some(_) if self.layers(cx).captions.is_some() && self.locked_out(window, cx) => {}
@@ -112,8 +96,7 @@ impl Operator {
         }
     }
 
-    /// ⌘⇧C, the Listen tab, ⌘K and `worshipbadi://captions`: captions on the output on or off.
-    /// Turning them on starts listening if needed; they are never saved as on.
+    /// Captions are never saved as on.
     pub(super) fn toggle_captions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -131,7 +114,6 @@ impl Operator {
         }
     }
 
-    /// What captions show now: the transcript in memory and the style from Settings.
     fn captions(&self, cx: &App) -> Arc<Captions> {
         let l = &self.listener;
         let style = self.prefs.read(cx).captions;
@@ -140,7 +122,7 @@ impl Operator {
 
     /// Shown captions follow what is heard and their settings. Not gated by the lock, like a
     /// countdown's ticks: the operator turned them on.
-    // shortcut: the last words stay up through a silence until captions or listening go off; add an idle timeout if operators ask.
+    // The last words stay up through a silence until captions or listening go off.
     pub(super) fn refresh_captions(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = self.layers(cx).captions else { return };
         let captions = self.captions(cx);
@@ -186,7 +168,8 @@ impl Operator {
             None
         });
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
-        // shortcut: hints are the Bible tab's names at start; a translation switched mid-sermon keeps them until a restart.
+        // The hints are the Bible tab's names now: a translation switched mid-sermon keeps the old ones until
+        // listening starts again.
         let recognizer = SystemRecognizer::new().locale(locale).expected_phrases(listener::contextual_strings(&self.books));
         let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).input(Microphone(microphone)).stop_timeout(Duration::from_secs(1)));
         let events = [cx.subscribe_in(&speech, window, Self::on_speech), cx.observe(&speech, Self::on_level)];
@@ -224,7 +207,7 @@ impl Operator {
         cx.notify();
     }
 
-    /// The speech session measured the microphone again (12 times a second): the bar redraws when it moves a step.
+    /// 12 times a second: the bar redraws only when it moves a step.
     fn on_level(&mut self, speech: Entity<SpeechState>, cx: &mut Context<Self>) {
         // A new request starts with none: the bar stays where it is until there is one.
         let Some(level) = speech.read(cx).levels().last().map(level_step) else { return };
@@ -285,7 +268,7 @@ impl Operator {
         // Shown captions redraw through `set_layers`.
         self.refresh_captions(cx);
         // Words heard and the queue they add to show only on the Listen tab, in the library: a word said
-        // while another tab shows changes nothing on screen.
+        // while another tab shows changes nothing on screen, and a view elsewhere that shows them must notify itself.
         match event {
             SpeechEvent::Partial(_) if self.tab == TAB => self.redraw([Some(&self.panes.library)], cx),
             SpeechEvent::Partial(_) => {}
@@ -293,8 +276,6 @@ impl Operator {
         }
     }
 
-    /// A request ended: its last words count, then the next request starts, unless requests keep
-    /// ending at once (`failed` says why the last one did), which stops listening.
     fn request_ended(
         &mut self,
         speech: &Entity<SpeechState>,
@@ -332,13 +313,12 @@ impl Operator {
         .detach();
     }
 
-    /// `text` is all the running request has heard so far (a partial result); the QA channel's `hear/` comes here too.
+    /// `text` is all the running request has heard so far.
     pub(crate) fn hear(&mut self, text: &str) {
         self.listener.current = text.to_string();
         self.detect(false);
     }
 
-    /// The verses of the live slide, else of the cued one, when a Bible passage is loaded.
     fn loaded_verses(&self) -> Option<Reference> {
         let ch = self.chapter.as_ref()?;
         let range = self.slides.get(self.live_ix.or(self.cue)?)?.verses.clone()?;
@@ -348,9 +328,7 @@ impl Operator {
         Some(Reference { book, chapter, verse_start: Some(first.verse), verse_end: Some(last), ..Reference::default() })
     }
 
-    /// Queues the references in the rolling transcript, then the verses quoted without one. A reference still being said
-    /// at the end of a request queues when the next request adds a word: listening goes on. `whole`: the request ended,
-    /// so its last word is final.
+    /// `whole`: the request ended, so its last word is final.
     fn detect(&mut self, whole: bool) {
         let bible = self.bibles.get(self.bible_ix).map(|b| b.0);
         if self.listener.names.as_ref().is_none_or(|(id, _)| *id != bible) {
@@ -389,8 +367,7 @@ impl Operator {
         }
     }
 
-    /// Loads queue entry `id` (else the selected one, else the newest) cued, like Enter in the
-    /// Bible field. Enter on the Listen tab with nothing queued goes on to whoever had it.
+    /// Enter on the Listen tab with nothing queued goes on to whoever had it.
     pub(super) fn load_heard(&mut self, id: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
         let entries = &self.listener.queue.entries;
         let id = id.or(self.listener.selected);
@@ -406,7 +383,6 @@ impl Operator {
         palette::reference_label(book.or(english).unwrap_or("?"), r)
     }
 
-    /// The queue's references as the Listen tab shows them, for the QA channel.
     pub(super) fn qa_heard(&self) -> Vec<String> {
         let label = |e: &listener::Entry| self.heard_label(&e.reference) + if e.quoted { " (quoted)" } else { "" };
         self.listener.queue.entries.iter().map(label).collect()
@@ -417,7 +393,7 @@ impl Operator {
         self.listener.queue.entries.iter_mut().for_each(|e| e.text = None);
     }
 
-    /// The verse text of queue entry `ix` in the Bible tab's translation, read once per translation.
+    /// Read once per translation.
     fn heard_text(&mut self, ix: usize) -> SharedString {
         let Some((bible, version)) = self.bibles.get(self.bible_ix).cloned() else {
             return t!("Import a Bible to see the verse").into();
@@ -443,7 +419,7 @@ impl Operator {
         text.into()
     }
 
-    /// The toolbar's Listen toggle, filled red while listening. `short`: only its icon.
+    /// `short`: only its icon.
     pub(super) fn render_listen_toggle(&self, short: bool, cx: &mut Context<Self>) -> Button {
         let (listening, language) = (self.listener.speech.is_some(), &self.listener.language);
         filled(Button::new("listen").small().icon(IconName::Mic), listening, rgb(LIVE_RED).into(), white(), cx)
@@ -458,7 +434,6 @@ impl Operator {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
     }
 
-    /// The Listen tab: start/stop, what is heard, and the queue, newest first.
     pub(super) fn render_listener(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let listening = self.listener.speech.is_some();
         let captions = self.layers(cx).captions.is_some();
@@ -595,7 +570,6 @@ impl Operator {
                                         h_flex()
                                             .gap_2()
                                             .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
-                                            // Found by its words alone, so less sure than a reference.
                                             .when(quoted, |d| {
                                                 d.child(div().flex_shrink_0().text_xs().text_color(theme.muted_foreground).child(t!("Quoted")))
                                             })
@@ -647,9 +621,8 @@ fn devices() -> impl Iterator<Item = cpal::Device> {
     cpal::default_host().devices().inspect_err(|e| log::error!("audio devices: {e}")).into_iter().flatten()
 }
 
-/// The input device of this name, else the system's default, as gpui-kit's own `Microphone` captures that one (same
-/// mixdown, resampling and errors), but mixed, resampled and gathered into `BATCH`es on the audio thread: about 10
-/// main-thread wake-ups a second where the kit's took about 100 (one per ~10 ms Core Audio buffer), for a whole sermon.
+/// Captures as gpui-kit's own `Microphone` does (same mixdown, resampling and errors), but in `BATCH`es gathered on the
+/// audio thread: about 10 main-thread wake-ups a second where the kit's took about 100, for a whole sermon.
 struct Microphone(Option<String>);
 
 impl AudioInput for Microphone {
@@ -691,8 +664,6 @@ impl AudioInput for Microphone {
     }
 }
 
-/// Opens `device`'s input stream; its callback, on the audio thread, hands `batcher` each buffer and sends what
-/// it gives back. A stream error is sent at once.
 fn input_stream<T>(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -716,7 +687,6 @@ where
     })
 }
 
-/// Mixes the device's frames down to mono, converts them to the recognizer's format and gathers a `BATCH`.
 /// Its buffers are reused, so the audio thread allocates once per batch.
 struct Batcher {
     channels: usize,
@@ -734,9 +704,7 @@ impl Batcher {
         Self { channels: channels.max(1) as usize, mono: Vec::new(), converter, batch: Vec::with_capacity(size * 2), size }
     }
 
-    // shortcut: every channel counts the same, so one live input of a 16-channel mixer arrives 24 dB quieter; let the
-    // operator pick the channel if a real mixer needs it.
-    /// Takes one buffer of interleaved frames; returns a batch once one is full.
+    // Every channel counts the same, so one live input of a 16-channel mixer arrives 24 dB quieter.
     fn push<T>(&mut self, data: &[T]) -> Option<Vec<i16>>
     where
         T: SizedSample,
@@ -848,8 +816,6 @@ mod tests {
         assert_eq!([0., 0.04, 0.06, 0.5, 1.].map(level_step), [0, 0, 1, 5, LEVELS]);
     }
 
-    /// A second of 48 kHz stereo in 10 ms buffers comes out as 10 batches of 100 ms, the same samples the kit's
-    /// path made by mixing each buffer down and converting what had queued on the main thread.
     #[test]
     fn batches_hold_the_kits_samples() {
         let frames: Vec<f32> = (0..96_000).map(|i| ((i / 2) as f32 * 0.05).sin() * if i % 2 == 0 { 0.9 } else { 0.3 }).collect();

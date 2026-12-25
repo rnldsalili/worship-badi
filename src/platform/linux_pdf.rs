@@ -1,24 +1,10 @@
-//! Linux's PDF pages (`linux.rs` includes this file): Poppler's command-line tools, run as child
-//! processes. Poppler is GPL and this app MIT, so the library is never linked or loaded; no other PDF
-//! library is used either. The tools are found on `PATH` at each call (`pdf_slides`): without them the
-//! app runs and the media bin refuses PDFs, as it refuses videos without GStreamer.
-//!
-//! `pdfinfo -box -f 1 -l <MAX_PAGES>` gives the page count and each page's crop box and rotation (as on
-//! macOS and Windows, the crop box turned by `/Rotate` is the page). Pages of the same size form a run;
-//! each run is rendered by one `pdftoppm -cropbox -r <dpi> -f <first> -l <last>` per fit, every fit's
-//! process at once. One resolution for both axes, so the tools' own handling of rotation can't stretch a
-//! page: `-scale-to-x`/`-scale-to-y` apply to the unturned page (26.12 drew 270×203 when asked for
-//! 203×270 of a page turned a quarter), and other versions may differ. pdftoppm writes the pages to its stdout one after another as binary PPM (P6: a short text
-//! header, then RGB bytes), read straight from the pipe: no temporary files, and no decoder (the `image`
-//! crate here reads only PNG, JPEG and GIF). `save` gets each page's fits in order, page by page, as on
-//! macOS.
-//!
-//! Every tool runs with an empty environment except `LC_ALL=C` (so neither `-r 259.2` nor the numbers
-//! `pdfinfo` writes can depend on the user's locale) and what fontconfig needs to find fonts and its
-//! cache (`HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`), stdin from `/dev/null`, in `/`,
-//! at a lower priority, and dies with the app (`PR_SET_PDEATHSIG`). The file is passed as an absolute
-//! path, so it can never read as an option. Timeouts and limits are the constants below; a tool that
-//! hangs or is killed fails that PDF, and the `Tool` guard kills and reaps its process on every path.
+//! Poppler is GPL and this app MIT, so the library is never linked or loaded: its command-line tools run as child
+//! processes, and no other PDF library is used. One `pdftoppm -r` serves both axes: `-scale-to-x`/`-scale-to-y` apply
+//! to the unturned page (26.12 drew 270×203 when asked for 203×270 of a page turned a quarter). Pages come from the pipe
+//! as binary PPM: no temporary files, and no decoder (the `image` crate here reads only PNG, JPEG and GIF).
+//! `LC_ALL=C`, so neither `-r 259.2` nor the numbers `pdfinfo` writes depend on the user's locale; the file goes as an
+//! absolute path, so it never reads as an option.
+//! A library, plugin or tool used at run time needs its package in scripts/linux/package.sh and a check in install.sh.
 use anyhow::{Context as _, Result, bail};
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
@@ -28,11 +14,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// How long `pdfinfo` may take: it reads only the file's structure, a few ms even for a 500-page manual.
 /// Package import asks for page counts on the UI thread, so this is also the longest it can stall there.
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long `pdftoppm` may take over one page (the first, or each next one). A heavy page at 1920×1080
-/// takes well under a second; a minute means it has hung, and a whole deck has no limit of its own.
+/// Per page: a heavy page at 1920×1080 takes well under a second, and a whole deck has no limit of its own.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
 /// PDFs with more pages are refused: two PNGs a page in the cache, and minutes of rendering, for what is
 /// no longer a deck of slides.
@@ -45,20 +29,17 @@ const MAX_ERRORS: usize = 8 << 10;
 /// Pixels a page may be off the size worked out here (the tools round their own way); fixed by scaling.
 const SLACK: u32 = 2;
 
-/// Whether the media bin's PDFs work: Poppler's `pdfinfo` and `pdftoppm` are on `PATH`. Looked up at
-/// each call (a few file checks), so installing them takes effect without a restart.
+/// Looked up at each call (a few file checks), so installing the tools takes effect without a restart.
 pub fn pdf_slides() -> bool {
     super::PDF_SLIDES && tool("pdfinfo").is_ok() && tool("pdftoppm").is_ok()
 }
 
-/// Why the media bin refuses PDFs here, for its message: None when they work.
 pub fn pdf_missing() -> Option<String> {
     (!pdf_slides()).then(|| {
         t!("PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system.").into()
     })
 }
 
-/// The number of pages of the PDF at `path`. Blocks on `pdfinfo` (a few ms, at most `INFO_TIMEOUT`).
 pub fn pdf_pages(path: &Path) -> Result<u32> {
     let path = std::path::absolute(path)?;
     let text = info(&tool("pdfinfo")?, &path, false, INFO_TIMEOUT)?;
@@ -67,9 +48,6 @@ pub fn pdf_pages(path: &Path) -> Result<u32> {
     Ok(count)
 }
 
-/// Renders every page of the PDF at `path` as large as fits each of `fits` (px), on white paper,
-/// turned as the PDF says, and hands each to `save` with its page number (from 1) and the index
-/// of its fit. Returns the number of pages. Blocks while the tools run: call it off the main thread.
 pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
     let path = std::path::absolute(path)?;
     let text = info(&tool("pdfinfo")?, &path, true, INFO_TIMEOUT)?;
@@ -118,7 +96,6 @@ fn check_count(count: u32) -> Result<()> {
     Ok(())
 }
 
-/// The arguments that render pages `first` to `last` of `pdf` at `dpi`, crop box only, to stdout.
 fn run_args(pdf: &Path, first: u32, last: u32, dpi: f64) -> Vec<OsString> {
     let mut args: Vec<OsString> = ["-cropbox", "-r", &dpi.to_string(), "-f", &first.to_string(), "-l", &last.to_string()]
         .map(OsString::from)
@@ -127,16 +104,12 @@ fn run_args(pdf: &Path, first: u32, last: u32, dpi: f64) -> Vec<OsString> {
     args
 }
 
-// ---- finding and running the tools -----------------------------------------------------------
-
-/// The tool `name` on `PATH`.
 fn tool(name: &str) -> Result<PathBuf> {
     find_tool(name, std::env::var_os("PATH").as_deref())
         .with_context(|| format!("Poppler's {name} isn't installed on this system (it isn't on PATH)"))
 }
 
-/// The first executable file `name` in the folders of `path` (`PATH`'s format). Relative folders are
-/// skipped: they would name a different file depending on the working folder.
+/// Relative folders are skipped: they would name a different file depending on the working folder.
 fn find_tool(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
     std::env::split_paths(path?)
@@ -145,11 +118,9 @@ fn find_tool(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
         .find(|file| file.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
-/// A running tool: killed (if still running) and reaped when dropped, so no path leaves it behind.
 struct Tool {
     child: Child,
     name: String,
-    /// The first `MAX_ERRORS` bytes of its error output, read on a thread of its own.
     errors: Option<JoinHandle<String>>,
 }
 
@@ -159,6 +130,7 @@ impl Tool {
         let name = program.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut command = Command::new(program);
         command.args(args).env_clear().env("LC_ALL", "C");
+        // What fontconfig needs to find fonts and its cache.
         for var in ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"] {
             if let Some(value) = std::env::var_os(var) {
                 command.env(var, value);
@@ -169,7 +141,8 @@ impl Tool {
         // SAFETY: between fork and exec the closure makes only async-signal-safe system calls.
         unsafe {
             command.pre_exec(move || {
-                // Killed when the thread that started it ends, the app included, however it ends.
+                // Killed when the thread that started it ends, the app included, however it ends: a tool
+                // started on a short-lived thread would die with it.
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -199,7 +172,6 @@ impl Tool {
         Ok(Tool { child, name, errors: Some(errors) })
     }
 
-    /// Kills it if it still runs and returns what it wrote to stderr.
     fn stop(&mut self) -> String {
         if self.child.try_wait().ok().flatten().is_none() {
             _ = self.child.kill();
@@ -208,7 +180,6 @@ impl Tool {
         self.errors.take().and_then(|e| e.join().ok()).unwrap_or_default()
     }
 
-    /// Waits for it to end by `deadline` (killed then) and returns its status and error output.
     fn wait(&mut self, deadline: Instant) -> Result<(ExitStatus, String)> {
         loop {
             if let Some(status) = self.child.try_wait()? {
@@ -222,7 +193,6 @@ impl Tool {
         }
     }
 
-    /// The error for a run that ended with `status`, from its error output.
     fn failed(&self, status: ExitStatus, errors: &str) -> anyhow::Error {
         let name = &self.name;
         if errors.contains("Incorrect password") {
@@ -250,7 +220,6 @@ impl Drop for Tool {
     }
 }
 
-/// What `pdfinfo` writes about `pdf`: with `boxes`, each page's boxes and rotation too.
 fn info(pdfinfo: &Path, pdf: &Path, boxes: bool, timeout: Duration) -> Result<String> {
     let deadline = Instant::now() + timeout;
     let mut args: Vec<OsString> = vec![];
@@ -289,9 +258,8 @@ fn info(pdfinfo: &Path, pdf: &Path, boxes: bool, timeout: Duration) -> Result<St
     Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
-/// The page count and each page's size in points, turned as it shows (crop box, then `/Rotate`), from
-/// `pdfinfo`'s output. The last line of each kind wins: the metadata (a title, an author…), which
-/// a file may fill with lines of its own, always comes before the real ones.
+/// Sizes in points, the crop box turned by `/Rotate`. The last line of each kind wins: the metadata (a title, an
+/// author…), which a file may fill with lines of its own, always comes before the real ones.
 fn parse_info(text: &str) -> Result<(u32, Vec<(f64, f64)>)> {
     use std::collections::HashMap;
     let mut count = None;
@@ -336,9 +304,7 @@ fn parse_info(text: &str) -> Result<(u32, Vec<(f64, f64)>)> {
     Ok((count, sizes))
 }
 
-// ---- pdftoppm's pages ------------------------------------------------------------------------
-
-/// A `pdftoppm` writing a run of pages to its stdout, read on a thread of its own a page ahead.
+/// Read on a thread of its own, a page ahead.
 struct Render {
     /// Dropped before the tool, so a reader waiting to hand over a page stops.
     pages: Option<Receiver<Result<image::RgbImage>>>,
@@ -348,7 +314,6 @@ struct Render {
 }
 
 impl Render {
-    /// Starts `pdftoppm` with `args`; pages larger than `size` by more than `SLACK` are refused.
     fn start(pdftoppm: &Path, args: &[OsString], size: (u32, u32), timeout: Duration) -> Result<Render> {
         let mut tool = Tool::spawn(pdftoppm, args)?;
         let stdout = tool.child.stdout.take().context("no output pipe")?;
@@ -368,7 +333,6 @@ impl Render {
         Ok(Render { pages: Some(rx), reader: Some(reader), tool, timeout })
     }
 
-    /// The next page, at exactly `size`.
     fn next(&mut self, size: (u32, u32)) -> Result<image::RgbaImage> {
         let pages = self.pages.as_ref().context("finished")?;
         let page = match pages.recv_timeout(self.timeout) {
@@ -377,7 +341,6 @@ impl Render {
                 self.tool.stop();
                 bail!("{} took over {} s on a page", self.tool.name, self.timeout.as_secs());
             }
-            // It ended without writing the page.
             Err(RecvTimeoutError::Disconnected) => {
                 let (status, errors) = self.tool.wait(Instant::now() + self.timeout)?;
                 return Err(match status.success() {
@@ -397,7 +360,6 @@ impl Render {
         })
     }
 
-    /// Waits for the run to end and checks it went well.
     fn finish(mut self) -> Result<()> {
         let (status, errors) = self.tool.wait(Instant::now() + self.timeout)?;
         if !status.success() {
@@ -417,7 +379,6 @@ impl Drop for Render {
     }
 }
 
-/// The next binary PPM (`P6`, 8 bits a channel) in `input`, no larger than `most`; None at the end.
 fn read_ppm(input: &mut impl BufRead, most: (u32, u32)) -> Result<Option<image::RgbImage>> {
     // "P6", width, height, the largest value: each ended by one whitespace byte; then the pixels.
     let mut fields: Vec<Vec<u8>> = vec![vec![]];
@@ -465,7 +426,6 @@ mod tests {
         read_ppm, render_pdf, run_args,
     };
 
-    /// A fresh folder in the temp dir, removed when the guard drops.
     struct Scratch(PathBuf);
 
     impl Drop for Scratch {
@@ -481,7 +441,6 @@ mod tests {
         Scratch(dir)
     }
 
-    /// An executable shell script `name` in `dir` running `body`.
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
         let path = dir.join(name);
@@ -490,7 +449,6 @@ mod tests {
         path
     }
 
-    /// Whether the process `pid` is gone (reaped: `kill` finds nothing).
     fn gone(pid: u32) -> bool {
         // SAFETY: signal 0 only checks that the process exists.
         unsafe { libc::kill(pid as libc::pid_t, 0) == -1 }
@@ -513,7 +471,6 @@ mod tests {
         pdf
     }
 
-    /// `pages` pages of `media_box`, each with the top half of its box black.
     fn pages_pdf(pages: usize, media_box: [f64; 4]) -> Vec<u8> {
         let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", i + 4)).collect();
         let [x0, y0, x1, y1] = media_box;
@@ -602,8 +559,6 @@ mod tests {
         assert_eq!(args, ["-cropbox", "-r", "259.2", "-f", "2", "-l", "5", "/media/-r 72.pdf"].map(OsString::from));
     }
 
-    /// A tool that hangs is killed at its timeout, one that is killed or fails says so, error output
-    /// larger than a pipe holds doesn't block it, and no process is left behind.
     #[test]
     fn hung_killed_failing_and_old_tools() {
         let dir = scratch("tools");
@@ -645,8 +600,6 @@ mod tests {
         assert!(names.contains(&"LC_ALL") && names.iter().all(|n| ["LC_ALL", "HOME"].contains(n) || n.starts_with("XDG_")), "{seen}");
     }
 
-    /// Real files through the real tools: not a PDF, damaged, a page count past the limit, huge and
-    /// tiny pages, several sizes in one file (runs of pages), and a 40-page deck.
     #[test]
     fn poppler_renders_and_refuses_real_files() {
         if !tools_here() {

@@ -1,5 +1,3 @@
-//! The Library page: songs in and out as files, and the whole library backed up and restored,
-//! by hand or automatically once a day.
 use super::{group, library, report, scaled, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
@@ -22,11 +20,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Automatic backups kept when the `auto_backup_keep` setting is missing, and the most it takes.
 const KEEP_DEFAULT: usize = 10;
 const KEEP_MAX: usize = 100;
 
-/// The automatic backup settings: `auto_backup` ("off"; anything else = on), `auto_backup_dir`, `auto_backup_keep`.
+/// `auto_backup`: "off", anything else = on.
 struct AutoBackup {
     on: bool,
     /// The folder the user chose, which gets the media files too. None: `backup::own_folder`, the database alone, as
@@ -46,7 +43,6 @@ impl AutoBackup {
     }
 }
 
-/// The "Keep the last" field, made once by the Settings window.
 pub(super) fn keep_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     let keep = AutoBackup::load(&library(cx).0).keep;
     cx.new(|cx| {
@@ -59,7 +55,6 @@ pub(super) fn keep_input(window: &mut Window, cx: &mut App) -> Entity<InputState
     })
 }
 
-/// Saves the "Keep the last" field while it holds a number from 1 to `KEEP_MAX`.
 pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
     let Some(keep) = text.trim().parse::<usize>().ok().filter(|n| (1..=KEEP_MAX).contains(n)) else { return };
     let db = library(cx).0;
@@ -68,7 +63,6 @@ pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The page; Settings adds the song usage report below.
 pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
     let section = |title: Cow<'static, str>, group: Div| super::section(title, group, cx);
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
@@ -140,7 +134,6 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         .child(section(t!("Inbox"), inbox_rows(cx)))
 }
 
-/// *Add* and *Remove* for the samples of the operator's welcome; the operator does both.
 fn sample_rows(cx: &App) -> Div {
     let adding = adding_samples(cx);
     let button = |id: &'static str, label: Cow<'static, str>| Button::new(id).label(label).small().outline();
@@ -162,7 +155,6 @@ fn sample_rows(cx: &App) -> Div {
     group([setting_row(t!("Sample service"), about, buttons, cx).into_any_element()], cx)
 }
 
-/// The songs deleted in the last 30 days, each with *Restore*, under a line that says what is here.
 fn deleted_rows(cx: &App) -> Div {
     let deleted = library(cx).0.deleted_songs().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
     let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
@@ -211,8 +203,6 @@ fn deleted_rows(cx: &App) -> Div {
     group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx).child(rows)
 }
 
-/// Puts the song of row `row` of the deleted songs back and says so in `window`: *Restore* above, and Undo after a
-/// deletion.
 pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
     let (db, prefs) = library(cx);
     let Some(song) = report(db.restore_song(row), window, cx) else { return };
@@ -288,7 +278,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
     )
 }
 
-/// Opens the automatic backup folder in the Finder or file manager: the app's own one is hidden on a Mac.
+/// The app's own folder is hidden on a Mac.
 fn show_backup_folder(window: &mut Window, cx: &mut App) {
     let db = library(cx).0;
     let (Some(library), chosen) = (db.file(), AutoBackup::load(&db).dir) else { return };
@@ -313,7 +303,6 @@ fn show_backup_folder(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// Asks for the automatic backup folder, then turns automatic backups on.
 fn choose_backup_folder(window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: false,
@@ -336,8 +325,7 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// The inbox folder (`inbox_dir`, empty = off): new service packages and song files in it are
-/// offered in the operator's Inbox menu ([crate::inbox]).
+/// `inbox_dir`: empty = off.
 fn inbox_rows(cx: &App) -> Div {
     let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
     let folder = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
@@ -392,8 +380,6 @@ fn set_inbox_dir(dir: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Automatic backups this run: one being written, and whether a failure, or a zip in the folder that
-/// can't be read, was already shown.
 #[derive(Default)]
 struct AutoBackupRun {
     writing: bool,
@@ -403,7 +389,6 @@ struct AutoBackupRun {
 
 impl Global for AutoBackupRun {}
 
-/// Redraws the page and backs up now if one is due, showing a failure again.
 fn auto_backup_changed(window: &mut Window, cx: &mut App) {
     let run = cx.default_global::<AutoBackupRun>();
     (run.warned, run.told_unreadable) = (false, false);
@@ -412,10 +397,8 @@ fn auto_backup_changed(window: &mut Window, cx: &mut App) {
     auto_back_up(window.window_handle(), cx).detach();
 }
 
-/// Backs up into the automatic backup folder whenever one is due: shortly after launch (so the
-/// operator window is up first), then checked hourly while the app is open. Failures are logged
-/// and shown once in `window`. Nothing runs at quit: zipping big videos could hold it up, and the
-/// next launch's backup holds this session's changes.
+/// Shortly after launch, so the operator window is up first. Nothing runs at quit: zipping big videos could hold it
+/// up, and the next launch's backup holds this session's changes.
 pub fn start_auto_backups(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut wait = Duration::from_secs(10);
@@ -428,8 +411,6 @@ pub fn start_auto_backups(window: AnyWindowHandle, operator: WeakEntity<Operator
     .detach();
 }
 
-/// One of the checks of `start_auto_backups`, then the notice about the folder if it is time for it. The QA channel
-/// asks for one by itself.
 pub fn check_auto_backup(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut App) {
     let checked = auto_back_up(window, cx);
     cx.spawn(async move |cx| {
@@ -475,7 +456,7 @@ fn offer_backup_folder(window: AnyWindowHandle, operator: &WeakEntity<Operator>,
     _ = window.update(cx, |_, window, cx| window.push_notification(notice, cx));
 }
 
-/// Notes the day of a backup that was written, by hand or automatic (`last_backup`, yyyy-mm-dd).
+/// `last_backup`: yyyy-mm-dd.
 fn record_backup(cx: &App) {
     if let Err(e) = library(cx).0.set_setting("last_backup", &backup::today()) {
         log::error!("{e:#}");
@@ -548,8 +529,6 @@ fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
     _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
 }
 
-/// Asks for song files or folders and adds their songs to the library, skipping songs it already
-/// has. Works from any window; the operator's song list follows the change.
 pub fn import_songs(window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: true,
@@ -565,8 +544,6 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// Adds the songs in `paths` to the library, skipping songs it already has, asks what to do with those it has with other
-/// words, and reports in `window`: the import above, and files dropped on the operator window.
 pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Found>, window: &mut Window, cx: &mut App) {
     let (file, mut handle) = (library(cx).0.file(), window.window_handle());
     // On the app, not the window: Settings may close before the songs are written, and the operator must still hear.
@@ -610,8 +587,7 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
     .detach();
 }
 
-/// Songs were written through another connection, those of `changed` with new words: the operator, which looks whenever
-/// the prefs change, reads its songs again.
+/// The operator reads its songs again whenever the prefs change.
 fn wrote_songs(changed: Vec<i64>, cx: &mut App) {
     let (db, prefs) = library(cx);
     db.wrote_songs();
@@ -619,9 +595,7 @@ fn wrote_songs(changed: Vec<i64>, cx: &mut App) {
     prefs.update(cx, |_, cx| cx.notify());
 }
 
-/// The second half of an import that has `done` the first: asks in `window` about `other`, the songs here with other
-/// words, and does what was answered. `window` becomes the operator's when it has closed since. Also says whether nothing
-/// is left to ask: false when the question was closed without an answer.
+/// `window` becomes the operator's when it has closed since. False when the question was closed without an answer.
 async fn add_other_words(
     done: Imported,
     other: Vec<OtherWords>,
@@ -654,8 +628,7 @@ async fn add_other_words(
     Ok((Imported { added, changed: changes, duplicates, ..done }, true))
 }
 
-/// Asks once what to do with `songs`, those of an import that are here with other words. None for Esc and a window that
-/// closes: the church's own words stay.
+/// None for Esc and a window that closes: the church's own words stay.
 pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) -> impl Future<Output = Option<Words>> + use<> {
     let (answer, answered) = futures::channel::oneshot::channel();
     let answer = Rc::new(Cell::new(Some(answer)));
@@ -723,7 +696,6 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
     async move { answered.await.unwrap_or(None) }
 }
 
-/// Writes every song into a chosen folder, as ChordPro or else OpenLyrics.
 fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: false,

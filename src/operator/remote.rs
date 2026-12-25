@@ -1,6 +1,3 @@
-//! The operator's side of the local-network server ([remote](crate::remote)): starts and stops it as Settings asks,
-//! keeps `remote::Status` for Settings and the connect dialog, sends connected screens and phones what they show,
-//! only when it changes and only while one is connected, and runs what a signed-in phone asks (`remote_command`).
 use super::*;
 use crate::command_url::UrlCommand;
 use crate::remote::command::{Answer, Command, Refusal, Timer, To};
@@ -9,10 +6,8 @@ use futures::StreamExt as _;
 
 actions!(operator, [ConnectDevices]);
 
-/// Removals a phone can still undo, newest last.
 const UNDOS: usize = 8;
 
-/// The server as the operator runs it.
 #[derive(Default)]
 pub(super) struct RemoteServer {
     /// The settings it was started with: `Some(port typed)` while on. A failed start is kept too, so an unrelated
@@ -24,28 +19,21 @@ pub(super) struct RemoteServer {
     /// Removals from phones, by the number their answer gave, for Undo on the phone.
     undos: Vec<(u32, service::Undo)>,
     removals: u32,
-    /// The phones' `slides` and `service` as last made, with what they were made from (`kept_slides`).
     kept: std::cell::RefCell<Kept>,
 }
 
-/// The two phone events that grow with the item and the service, kept with the inputs they were made from: a refresh
-/// that changed neither (a slide shown, a key typed, the clock) makes neither again. The inputs are compared by
-/// content, never by address.
+/// Each event kept with the inputs it was made from, so a refresh that changed none of them doesn't make it again.
+/// Inputs are compared by content, never by address.
 #[derive(Default)]
 pub(super) struct Kept {
     slides: Option<(SlidesFrom, u32, Rc<str>)>,
     service: Option<(ServiceFrom, u32, Rc<str>)>,
-    /// The stage screens' `song`, kept the same way.
     song: Option<(SongFrom, u32, Rc<str>)>,
 }
 
-/// What `slides` is made from: the title, the subtitle and each slide's label and text.
 type SlidesFrom = (SharedString, SharedString, Vec<(SharedString, SharedString)>);
-/// What `song` is made from: the band's transpose, the song's key and each slide's label, text and chords.
 type SongFrom = (i32, String, Vec<(SharedString, SharedString, SharedString)>);
-/// A service row as `service` shows it: id, title, detail, kind and availability (its number follows from the kinds).
 type RowFrom = (i64, SharedString, SharedString, std::mem::Discriminant<Item>, bool);
-/// What `service` is made from: the service, its name, the loaded item and the rows.
 type ServiceFrom = (Option<i64>, String, Option<i64>, Vec<RowFrom>);
 
 fn row_from(e: &service::Entry) -> RowFrom {
@@ -72,8 +60,7 @@ fn json(name: &str, value: &impl serde::Serialize) -> Rc<str> {
 }
 
 impl Operator {
-    /// Starts, restarts or stops the server to match the `remote` and `remote_port` settings, at once, and gives it
-    /// a new PIN, or the words on people's phones on or off, without a restart. The first start makes the PIN.
+    /// The first start makes the PIN.
     pub(super) fn sync_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = self.prefs.read(cx);
         let (choice, pin, words) = (prefs.remote.then_some(prefs.remote_port), prefs.remote_pin.clone(), prefs.remote_words);
@@ -128,7 +115,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// Runs the phones' commands as they come and sends each answer back, until the server stops.
     fn answer_phones(
         &self,
         mut asks: futures::channel::mpsc::UnboundedReceiver<Asked>,
@@ -153,9 +139,6 @@ impl Operator {
         })
     }
 
-    /// What a signed-in phone asked ([command](crate::remote::command)): what would change the screen obeys the
-    /// output lock, as the keys do; a loading command that meets unsaved edits leaves the computer's prompt up and
-    /// answers `waiting`.
     pub(super) fn remote_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> Answer {
         if command.shows() && self.output_locked {
             return Err(Refusal::Locked);
@@ -181,7 +164,6 @@ impl Operator {
             }
             Hello | Next | Previous | First | Last | Black | Clear | Logo | NextItem | PreviousItem
             | Overlay => {
-                // The operator's own commands, as a key or a link runs them.
                 if let Some(url) = command.url() {
                     self.run_command(url, window, cx);
                 }
@@ -233,7 +215,6 @@ impl Operator {
                 }
                 self.service_sel = selected;
             }
-            // ---- Bible and Songs tabs
             // Here only for a library without a file (tests): else the server's thread answers them itself.
             Books { .. } | FindVerses { .. } | FindSongs { .. } => return remote::search::run(&self.db, &command),
             Passage { bible, book, chapter, start, end, more, to } => {
@@ -242,7 +223,6 @@ impl Operator {
                     return Err(Refusal::Stale);
                 }
                 let r = crate::bible::Reference { book, chapter, verse_start: start, verse_end: end, more };
-                // A chapter or first verse this Bible doesn't have loads and adds nothing, as on the computer.
                 let verses = self.db.passage_verses(bible, &r).inspect_err(|e| log::error!("a phone's passage: {e:#}"));
                 if !verses.is_ok_and(|verses| r.missing(&verses).is_none()) {
                     return Err(Refusal::NotFound);
@@ -288,7 +268,6 @@ impl Operator {
                 self.reload_bibles(None, window, cx);
             }
 
-            // ---- Tools tab
             StartTimer { timer } => self.run_timer(timer == Timer::Sermon, true, cx),
             PauseTimer { timer } => self.run_timer(timer == Timer::Sermon, false, cx),
             ResetTimer { timer } => self.reset_timer(timer == Timer::Sermon, cx),
@@ -301,7 +280,8 @@ impl Operator {
                     Some(theme) => self.theme_name(theme, cx)?,
                     None => self.own_theme_label(cx),
                 };
-                // The item's own choice, as the computer's theme menu and item editor make it: never the song's.
+                // The item's own choice, as the computer's theme menu and item editor make it; `choose_theme` would
+                // save the library song itself.
                 if self.song.is_some() {
                     self.choose_song_item_theme(theme, window, cx);
                 } else {
@@ -317,7 +297,6 @@ impl Operator {
         Ok(None)
     }
 
-    /// A phone's theme for songs or Bible passages, saved as Settings → Themes saves it.
     fn phone_uses_theme(&mut self, key: &str, id: i64, window: &mut Window, cx: &mut Context<Self>) -> Answer {
         let name = self.theme_name(id, cx)?;
         let used = crate::library::use_theme(&self.db, &self.prefs, key, id, cx);
@@ -330,21 +309,16 @@ impl Operator {
         Ok(None)
     }
 
-    /// Theme `id`'s name; `not_found` if it was deleted.
     fn theme_name(&self, id: i64, cx: &App) -> Result<String, Refusal> {
         let themes = &self.prefs.read(cx).themes;
         themes.iter().find(|t| t.id == id).map(|t| t.name.clone()).ok_or(Refusal::NotFound)
     }
 
-    /// The loaded service item a phone may choose a theme for, and its choice: a song item (the song itself is
-    /// never changed) or a custom slide or countdown. None for a passage, media, a song loaded from Songs or an item
-    /// taken out of the service.
     fn phone_item_theme(&self) -> Option<(i64, Option<i64>)> {
         let id = self.loaded_item.filter(|_| self.ix_of(self.loaded_item).is_some())?;
         Some((id, own_theme(self.song.is_some(), self.song_item.as_ref(), self.custom.as_ref())?))
     }
 
-    /// What the loaded item's "no theme of its own" is called, as the item editor and the theme menu call it.
     fn own_theme_label(&self, cx: &App) -> String {
         if self.song.is_some() {
             return t!("The song's theme").into_owned();
@@ -353,8 +327,6 @@ impl Operator {
         t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned()
     }
 
-    /// A phone's Add: at the end of the open service (one is made if none is open, as the operator's own Add does),
-    /// the operator's selection kept, and a notification on the computer. Answers the service's name.
     fn phone_adds(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) -> Answer {
         let name = match &item {
             Item::Song { title, .. } => title.clone(),
@@ -370,7 +342,6 @@ impl Operator {
         Ok(Some(serde_json::json!({ "service": self.service_label() })))
     }
 
-    /// The index of item `id` of the list a phone saw at `version`: refused if the list changed since.
     fn phone_entry(&self, id: i64, version: u32) -> Result<usize, Refusal> {
         if self.kept_service().0 != version {
             return Err(Refusal::Stale);
@@ -378,8 +349,7 @@ impl Operator {
         self.service.iter().position(|e| e.id == id).ok_or(Refusal::NotFound)
     }
 
-    /// The phones' own events, each sent when its JSON changed: (name, JSON). `slides` comes before `live`, so a
-    /// phone has the slides a position is about. A tab with state of its own adds its line under its heading.
+    /// `slides` comes before `live`, so a phone has the slides a position is about.
     fn phone_events(&self, cx: &App) -> Vec<(&'static str, Rc<str>)> {
         let (token, slides) = self.kept_slides();
         let live = wire::Live { token, live: self.live_ix, cue: self.cue, locked: self.output_locked };
@@ -387,16 +357,13 @@ impl Operator {
             ("slides", slides),
             ("live", json("live", &live)),
             ("service", self.kept_service().1),
-            // ---- Bible and Songs tabs
             ("bible", json("bible", &self.bible_wire())),
 
-            // ---- Tools tab
             ("tools", json("tools", &self.tools_wire(cx))),
             ("themes", json("themes", &self.themes_wire(cx))),
         ]
     }
 
-    /// `slides`' token and JSON, made again only when what it is made from changed (`Kept`).
     fn kept_slides(&self) -> (u32, Rc<str>) {
         let (title, subtitle) = (&self.item_title, &self.item_subtitle);
         let mut kept = self.remote.kept.borrow_mut();
@@ -422,8 +389,6 @@ impl Operator {
         (token, made)
     }
 
-    /// `song` for the stage screens: the slides of the item on screen, made again only when they changed (`Kept`), with
-    /// its token and the slide on screen.
     fn kept_song(&self, cx: &App) -> Option<((u32, usize), Rc<str>)> {
         let (slides, ix) = self.whole_song(cx)?;
         let song = self.item_on_screen().and_then(|on| on.song);
@@ -444,7 +409,6 @@ impl Operator {
         kept.song.as_ref().map(|(_, token, made)| ((*token, ix), made.clone()))
     }
 
-    /// `service`'s version and JSON, made again only when what it is made from changed (`Kept`).
     fn kept_service(&self) -> (u32, Rc<str>) {
         let loaded = self.loaded_item.filter(|_| self.ix_of(self.loaded_item).is_some());
         let (id, name) = (self.service_id, self.service_label());
@@ -471,8 +435,6 @@ impl Operator {
         (version, made)
     }
 
-    /// The Bible and Songs tabs' `bible` event: the translations and the Bible tab's (`id`, null with none), the
-    /// loaded passage's name (null when no passage is loaded) and whether + verse can grow the one on screen.
     fn bible_wire(&self) -> serde_json::Value {
         let on_verse = self.live_ix.and_then(|ix| self.slides.get(ix)).is_some_and(|s| s.verses.is_some());
         serde_json::json!({
@@ -483,7 +445,6 @@ impl Operator {
         })
     }
 
-    /// What the Tools tab shows besides the stage: the overlay and captions on the output, the presets.
     fn tools_wire(&self, cx: &App) -> wire::Tools {
         let layers = self.layers(cx);
         wire::Tools {
@@ -495,8 +456,6 @@ impl Operator {
         }
     }
 
-    /// The Tools tab's themes: every theme, the ones for songs and Bible passages, and the loaded service item's own
-    /// choice when it can have one (a theme deleted since counts as none).
     fn themes_wire(&self, cx: &App) -> wire::Themes {
         let prefs = self.prefs.read(cx);
         let item = self.phone_item_theme().map(|(id, theme)| wire::ItemTheme {
@@ -514,8 +473,6 @@ impl Operator {
     }
 }
 
-/// The loaded item's slides as a phone lists them: each one's label and its first words, second-language lines left
-/// out.
 fn slides_wire(title: &SharedString, subtitle: &SharedString, slides: &[SlideItem]) -> wire::Slides {
     let short = |text: &str| {
         let text: String = text
@@ -532,7 +489,6 @@ fn slides_wire(title: &SharedString, subtitle: &SharedString, slides: &[SlideIte
     wire::Slides::new(title.to_string(), subtitle.to_string(), slides)
 }
 
-/// The open service as a phone lists it.
 fn service_wire(id: Option<i64>, name: String, loaded: Option<i64>, entries: &[service::Entry]) -> wire::Service {
     let numbers = service::item_numbers(entries);
     let rows = entries.iter().zip(numbers).map(|(e, number)| wire::Row {
@@ -565,23 +521,19 @@ fn own_theme(song: bool, song_item: Option<&Item>, custom: Option<&Item>) -> Opt
 }
 
 impl Operator {
-    /// What the words pages show, people's phones' and the one for a video stream: `Live`, the screen itself, so they
-    /// follow Clear, Black, the logo and the output lock as it does, with the outputs on or off; nothing in practice,
-    /// which is not for the audience. The one place either page gets it from: whatever else must be kept off them
-    /// belongs here.
+    /// The words pages' only source, read by anybody on the network: whatever must be kept off them belongs here.
+    /// Practice is not for the audience.
     fn pages_live(&self, cx: &App) -> Live {
         if self.practice.is_some() { Live::default() } else { self.live.read(cx).clone() }
     }
 
-    /// The captions as a reader who asked for them gets them: None when off, or hidden on the screen.
+    /// None when off, or hidden on the screen.
     fn pages_captions(&self, cx: &App) -> Option<String> {
         let live = self.pages_live(cx);
         let captions = live.layers.captions.as_ref().filter(|_| !wire::hidden(&live))?;
         Some(super::stage::caption_text(&captions.previous, &captions.current))
     }
 
-    /// The `stream` event: the words as the built-in "Lower third on green" look draws them, so editing its theme
-    /// restyles the page.
     fn stream_words(&self, cx: &App) -> wire::Words {
         let prefs = self.prefs.read(cx);
         let looks = prefs.all_looks();
@@ -596,36 +548,26 @@ struct PhoneMoved;
 /// Readers' captions go out at most this often: each is a small write to every phone that asked, at speech rate.
 const CAPTIONS_EVERY: Duration = Duration::from_millis(500);
 
-/// Sends the stage to connected screens and phones, the phones' own events to phones, and the words pages theirs: after every change of the
-/// operator or `Live`, and once a second for what changes by itself (the clock's minute, a media file's position).
-/// Sends only what changed.
+/// Refreshes after every change of the operator or `Live`, and once a second for what changes by itself (the clock's
+/// minute, a media file's position).
 pub(super) struct RemoteFeed {
     operator: WeakEntity<Operator>,
     /// None once stopped.
     server: Option<Server>,
-    /// The PIN the server has.
     pin: String,
-    /// Whether it lets people's phones follow the words.
     words: bool,
-    /// The stage as last sent.
     sent: Option<wire::Stage>,
-    /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
-    /// `clock`, `captions`, `note` and `song` as last sent.
     sent_screens: Vec<(&'static str, Rc<str>)>,
-    /// `words`, `words_captions` and `stream` as last sent.
     sent_pages: Vec<(&'static str, Rc<str>)>,
     /// Readers' captions were sent less than `CAPTIONS_EVERY` ago: the newest go when it ends.
     captions_wait: Option<Task<()>>,
     /// `Status.readers` follows soon: a room joining at once redraws the operator's windows once a second, not 200 times.
     readers_wait: Option<Task<()>>,
-    /// The once-a-second look, while a screen or phone is connected.
     tick: Option<Task<()>>,
-    /// A refresh is due at the end of this effect cycle (`soon`).
     due: bool,
     _subscriptions: [Subscription; 2],
     _counts: Task<()>,
-    /// Runs the phones' commands (`answer_phones`).
     _answers: Task<()>,
 }
 
@@ -683,7 +625,6 @@ impl RemoteFeed {
         });
     }
 
-    /// A new PIN from Settings: every phone signs in again.
     fn pin(&mut self, pin: String) {
         if let Some(server) = self.server.as_ref().filter(|_| pin != self.pin) {
             server.set_pin(pin.clone());
@@ -691,7 +632,6 @@ impl RemoteFeed {
         }
     }
 
-    /// The switch in Settings for people's phones.
     fn words(&mut self, on: bool) {
         if let Some(server) = self.server.as_ref().filter(|_| on != self.words) {
             server.set_words(on);
@@ -749,7 +689,7 @@ impl RemoteFeed {
         self.refresh(cx);
     }
 
-    /// Sends what changed to whoever is connected. Nothing is gathered for nobody.
+    /// Nothing is gathered for nobody.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         crate::qa::render("remote_feed", cx);
         let Some(counts) = self.server.as_ref().map(Server::counts) else { return };
@@ -762,7 +702,6 @@ impl RemoteFeed {
         }
     }
 
-    /// What people's phones and the pages for a video stream show.
     fn refresh_pages(&mut self, counts: Counts, cx: &mut Context<Self>) {
         let (Some(server), Some(operator)) = (&self.server, self.operator.upgrade()) else { return };
         let operator = operator.read(cx);
@@ -776,7 +715,6 @@ impl RemoteFeed {
             return;
         }
         let captions = operator.pages_captions(cx);
-        // Gone at once, whatever is waited for.
         if self.captions_wait.is_some() && captions.is_some() {
             return;
         }
@@ -791,7 +729,6 @@ impl RemoteFeed {
         }
     }
 
-    /// The stage display for screens and phones, and the phones' own events.
     fn refresh_stage(&mut self, counts: Counts, cx: &mut Context<Self>) {
         let (Some(server), Some(operator)) = (&self.server, self.operator.upgrade()) else { return };
         let operator = operator.read(cx);
@@ -834,8 +771,6 @@ impl RemoteFeed {
 }
 
 impl Operator {
-    /// The QA channel's `remote_url`, `remote_screens`, `remote_phones` and `remote_readers` ([qa](crate::qa)): the
-    /// server as this computer reaches it.
     pub(super) fn qa_remote(state: &mut crate::qa::State, cx: &App) {
         let status = cx.try_global::<Status>().cloned().unwrap_or_default();
         state.remote_url = status.port.map(|port| format!("http://127.0.0.1:{port}"));
@@ -850,7 +785,6 @@ mod tests {
     use crate::db::Item;
     use crate::remote::server_tests::{next_event, phone_stream, serve, stream};
 
-    /// Only a song item, a custom slide or a countdown offers a phone a theme of its own.
     #[test]
     fn only_a_service_song_custom_slide_or_countdown_has_its_own_theme() {
         let mut song = Item::song(1, "Joy".into());
@@ -863,15 +797,12 @@ mod tests {
         assert_eq!(super::own_theme(false, None, Some(&custom)), Some(Some(2)));
         let countdown = Item::Countdown { label: "Soon".into(), minutes: 5, until: None, theme_id: None };
         assert_eq!(super::own_theme(false, None, Some(&countdown)), Some(None));
-        // A song from Songs, a passage (nothing loaded as a song or item), media.
         assert_eq!(super::own_theme(true, None, None), None);
         assert_eq!(super::own_theme(false, None, None), None);
         let media = Item::Media { ids: vec![1], name: "Sunrise".into(), fill: false, advance: None, repeat: false };
         assert_eq!(super::own_theme(false, None, Some(&media)), None);
     }
 
-    /// `slides` and `service` as the phones get them, byte for byte (the kept copies are checked against these in
-    /// every debug run).
     #[test]
     fn the_slides_and_service_events_are_as_before() {
         let slide = |label: &'static str, text: &str| super::SlideItem {
@@ -910,7 +841,6 @@ mod tests {
         );
     }
 
-    /// The feed's half that needs no window: what it publishes reaches a screen as one `stage` event.
     #[test]
     fn a_published_stage_reaches_a_screen() {
         let (server, _counts, _asks) = serve();
@@ -920,11 +850,9 @@ mod tests {
         let (name, data) = next_event(&mut screen);
         assert_eq!(name, "stage");
         let back: serde_json::Value = serde_json::from_str(&data).unwrap();
-        // The clock goes as an event of its own.
         assert_eq!((back["layout"].as_str(), back.get("clock")), (Some("lyrics"), None));
     }
 
-    /// The phones' events as `phone_events` names them reach a signed-in phone and never a screen.
     #[test]
     fn the_phones_events_are_private() {
         let (server, _counts, _asks) = serve();

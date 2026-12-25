@@ -1,6 +1,6 @@
-//! ⌘K command palette: songs, Bible passages, service items and operator actions in one search.
-//! It lives inside the operator's element tree, so its actions reach the operator and its field
-//! keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a slide: loading only cues.
+//! It lives inside the operator's element tree, not in a Dialog, so its actions reach the operator, its key hints
+//! come from the operator's bindings and its field keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a
+//! slide: loading only cues.
 use super::*;
 use crate::bible::{self, Reference};
 pub(super) use crate::bible::reference_label;
@@ -10,14 +10,12 @@ use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandSt
 
 actions!(operator, [TogglePalette]);
 
-/// Songs and verse hits listed at most.
 const MAX_HITS: usize = 8;
-/// Shortest text a verse search starts at.
 const MIN_VERSE_QUERY: usize = 3;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
-    /// Around the palette: whether focus is still inside when it closes.
+    /// Tells whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
     /// Each with the lyric line it was found by, if its lyrics did.
@@ -26,9 +24,7 @@ pub(super) struct Palette {
     close: bool,
     /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
-    /// What was on screen before, as the palette opened.
     recent: Vec<(place::Recent, service::Entry)>,
-    /// The service item a song or passage picked here takes the place of (*Replace with…*): nothing else is listed then.
     replacing: Option<i64>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
@@ -36,11 +32,10 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    /// A song by id, read whole when it is cued, and the lyric line it was found by.
     Song(i64, Option<SharedString>),
     Passage(Reference),
     Recent(place::Recent),
-    /// Service item by index.
+    /// Index into `service`.
     Entry(usize),
     Black,
     Logo,
@@ -48,24 +43,20 @@ enum Target {
     Action,
 }
 
-/// Whether `text` contains every word of `query`, ignoring case.
 fn matches(query: &str, text: &str) -> bool {
     let text = text.to_lowercase();
     query.to_lowercase().split_whitespace().all(|w| text.contains(w))
 }
 
-/// Whether `query` finds the palette label `label` (an English key) in the language `locale` or
-/// in English, so steps written for the English app still work.
+/// In English too, so steps written for the English app still work.
 fn label_matches(query: &str, label: &str, locale: &str) -> bool {
     matches(query, label.split('|').next().unwrap_or(label)) || matches(query, &t!(label, locale = locale))
 }
 
-/// A key's description in the shortcuts sheet, so the palette and the sheet name it alike.
 fn shortcut(key: &str) -> &'static str {
     shortcuts::SHORTCUTS.iter().find(|s| s.keys.contains(&key)).map_or("", |s| s.what)
 }
 
-/// First `max` characters of `text`, with an ellipsis when cut.
 pub(super) fn excerpt(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
@@ -73,7 +64,7 @@ pub(super) fn excerpt(text: &str, max: usize) -> String {
     }
 }
 
-/// A song or passage row: `main` then `more` muted, cut with an ellipsis at the palette's edge.
+/// A custom row: the kit's default one doesn't truncate.
 fn palette_row(icon: IconName, main: SharedString, more: SharedString, query: &str) -> CommandItem {
     let query: SharedString = query.to_string().into();
     let label = if more.is_empty() { main.clone() } else { format!("{main} · {more}").into() };
@@ -90,7 +81,6 @@ fn palette_row(icon: IconName, main: SharedString, more: SharedString, query: &s
 }
 
 impl Operator {
-    /// ⌘K: opens the palette over the operator window, or closes it.
     pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return self.close_palette(window, cx);
@@ -98,7 +88,6 @@ impl Operator {
         self.open_palette(None, window, cx);
     }
 
-    /// A row's *Replace with…*: the palette with songs and passages only, for the place of service item `id`.
     pub(super) fn pick_replacement(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         self.open_palette(Some(id), window, cx);
     }
@@ -122,7 +111,6 @@ impl Operator {
         cx.notify();
     }
 
-    /// Closes the palette; focus goes back to the slides unless an action moved it elsewhere.
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.take()
             && palette.focus.contains_focused(window, cx)
@@ -132,7 +120,8 @@ impl Operator {
         cx.notify();
     }
 
-    /// Re-runs the song and Bible searches for what was typed.
+    /// Searches on this thread: the kit's Enter runs the highlighted row's Action from the rows as drawn, before
+    /// `on_confirm`, so rows still waiting for an answer could run two rows' actions.
     fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
         let mut songs = match query {
@@ -203,7 +192,6 @@ impl Operator {
         }
     }
 
-    /// Puts the song or passage picked in the place of service item `id`.
     fn replace_with(&mut self, id: i64, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
         let item = match target {
             Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
@@ -218,12 +206,10 @@ impl Operator {
         }
     }
 
-    /// The palette's groups for the current query, and what each row does.
     fn palette_groups(&self) -> (Vec<CommandGroup>, Vec<Vec<Target>>) {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
-        // Until something is typed: what `r` goes back to first, then what was there before it.
         let recent = p.recent.iter().filter(|_| q.is_empty()).map(|(recent, e)| {
             let icon = match e.item {
                 Item::Song { .. } => IconName::Music,
@@ -240,7 +226,6 @@ impl Operator {
         let songs: Vec<_> = songs.collect();
         let (songs, close_songs) = if p.close { (vec![], songs) } else { (songs, vec![]) };
         groups.push((t!("Songs").into(), songs));
-        // The translation once, in the heading, rather than on every row.
         let bible = match self.bibles.get(self.bible_ix) {
             Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
             None => t!("Bible").into(),
@@ -249,7 +234,6 @@ impl Operator {
             (palette_row(IconName::BookOpen, label.clone(), text.clone(), q), Target::Passage(r.clone()))
         });
         groups.push((bible, passages.collect()));
-        // Headers aren't loadable; items keep the service list's numbers.
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
             let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
@@ -284,18 +268,14 @@ impl Operator {
             (shortcut("secondary-3"), Some(Box::new(ShowService))),
             (shortcut("secondary-/"), Some(Box::new(shortcuts::ShowShortcuts))),
         ];
-        // Print only where this system can (`platform::PRINT`); elsewhere ⌘P answers with a notice.
         let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
-        // Resume only while the launch's offer stands.
         let resumes = self.places.offer.is_some();
         let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
-        // The live slide, else the cued one.
         let editable = self.slides_editable() && self.live_ix.or(self.cue).is_some();
         let actions = actions.filter(move |(label, _)| editable || *label != tk!("Edit this slide"));
         let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
         let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
-        // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
         // Labels are English keys (from `tk!` here, the shortcuts sheet, the layers and the listener).
@@ -328,7 +308,6 @@ impl Operator {
             .unzip()
     }
 
-    /// The open palette, drawn over the whole operator window; a click outside closes it.
     pub(super) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (groups, targets) = self.palette_groups();
         let replaced = self.palette.as_ref()?.replacing.map(|id| self.ix_of(Some(id)).map_or("".into(), |ix| self.service[ix].label.clone()));

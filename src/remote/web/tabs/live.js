@@ -1,6 +1,3 @@
-/* The Live tab: what the audience sees, Black, Clear and Logo, and the loaded item's
-   slides: tap one to show it. Draws the `stage` event (words, badges), `slides` (the list) and `live` (which slide
-   is on screen and which is cued). */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
@@ -55,8 +52,6 @@
     R.on('live', drawLive);
   }
 
-  /* ---- what is on screen --------------------------------------------------------------------- */
-
   function words(slide) {
     return slide.lines.filter(function (line) { return !line[1]; }).map(function (line) { return line[0]; }).join('\n');
   }
@@ -83,14 +78,11 @@
     draw();
   }
 
-  /* A slide's words, or a running countdown's time left. */
   function text(slide) {
     if (slide.count === null) return words(slide);
     var secs = Math.max(0, Math.ceil((slide.count - R.now()) / 1000));
     return Math.floor(secs / 60) + ':' + (secs % 60 < 10 ? '0' : '') + (secs % 60);
   }
-
-  /* ---- the slides ---------------------------------------------------------------------------- */
 
   function drawSlides(next) {
     slides = next;
@@ -152,7 +144,6 @@
     marked.push(row);
   }
 
-  /* Keeps the slide on screen in view, a third of the way down, unless the operator is scrolling the list. */
   function scrollToLive(now) {
     if (!live || !slides || live.token !== slides.token) return;
     var row = rows[live.live === null ? live.cue : live.live];

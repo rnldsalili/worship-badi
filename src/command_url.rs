@@ -1,9 +1,5 @@
-//! `worshipbadi://` command URLs (Stream Deck, Shortcuts, `open` in Terminal). macOS hands them
-//! to the bundled app; `main` passes each one to the operator. Parsing only: no network.
-//! A double-clicked service package comes the same way, as a path or a `file:` URL (`package_path`).
 use std::path::{Path, PathBuf};
 
-/// What a command URL asks the operator to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UrlCommand {
     Next,
@@ -12,35 +8,23 @@ pub enum UrlCommand {
     Last,
     Clear,
     Black,
-    /// Show or hide the output window.
     Output,
-    /// Turn the stage display on or off.
     Stage,
-    /// Show or leave the logo screen, like L.
     Logo,
-    /// Lock or unlock the output, like ⌘L.
     Lock,
     NextItem,
     PreviousItem,
-    /// Service item n, counted from 1.
+    /// Counted from 1, as the service list numbers items.
     Item(usize),
-    /// A song by id or title.
     Song(String),
-    /// A Bible reference, read in the Bible tab's translation.
     Bible(String),
-    /// Hide the audience message.
     HideMessage,
-    /// Show or hide the corner overlay.
     Overlay,
-    /// Clear text, background, message, overlay and captions at once, like ⇧Esc.
     ClearAll,
-    /// Turn live captions of the sermon on or off, like ⌘⇧C.
     Captions,
 }
 
-/// The command URLs and service packages among a launch's arguments: Windows and Linux start the app with a
-/// clicked link or file as one. A package's path is made absolute, since a copy already running has another
-/// working folder. Anything else (another file, a flag, a path that isn't UTF-8) is ignored.
+/// A package's path is made absolute, since a copy already running has another working folder.
 pub fn urls_in_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<String> {
     let ours = |a: String| match package_path(&a) {
         Some(path) => std::path::absolute(path).ok()?.into_os_string().into_string().ok(),
@@ -53,8 +37,8 @@ fn is_command(arg: &str) -> bool {
     arg.split_once(':').is_some_and(|(scheme, _)| scheme.trim().eq_ignore_ascii_case("worshipbadi"))
 }
 
-/// The service package `arg` names, as a path or as a `file:` URL (macOS hands a file over as one, and a Linux
-/// desktop may). Never from a `worshipbadi:` link: any web page can open those, and none may name a file.
+/// macOS hands a file over as a `file:` URL. Never from a `worshipbadi:` link: any web page can open one, so none may
+/// name a file.
 pub fn package_path(arg: &str) -> Option<PathBuf> {
     let path = match arg.strip_prefix("file://") {
         Some(path) => decode(path)?,
@@ -63,8 +47,7 @@ pub fn package_path(arg: &str) -> Option<PathBuf> {
     (!is_command(arg) && crate::package::is_package(Path::new(&path))).then(|| path.into())
 }
 
-/// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
-/// slashes, a query and a fragment; the argument is percent-decoded. None for anything else.
+/// Any web page can open these links, so the QA channel's own commands are never parsed here.
 pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
     let url = url.trim();
     let (scheme, rest) = url.split_once(':')?;
@@ -103,7 +86,6 @@ pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
     }
 }
 
-/// Percent-decoding; None for a broken escape or bytes that aren't UTF-8.
 fn decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -129,7 +111,6 @@ mod tests {
     #[test]
     fn only_command_urls_and_packages_are_taken_from_arguments() {
         let args = ["worshipbadi://next", "--flag", "Sunday.wbservice", "song.txt", "WorshipBadi://song/1", "http://x", "worshipbadi:"];
-        // Absolute, for a running copy with another working folder.
         let package = std::env::current_dir().unwrap().join("Sunday.wbservice");
         let taken = ["worshipbadi://next", package.to_str().unwrap(), "WorshipBadi://song/1", "worshipbadi:"];
         assert_eq!(urls_in_args(args.map(Into::into)), taken);
@@ -209,7 +190,6 @@ mod tests {
     fn songs_and_passages_are_decoded() {
         assert_eq!(parse("worshipbadi://song/Amazing%20Grace"), Some(Song("Amazing Grace".into())));
         assert_eq!(parse("worshipbadi://song/42"), Some(Song("42".into())));
-        // An encoded slash stays in the title; a raw one does too.
         assert_eq!(parse("worshipbadi://song/AC%2FDC"), Some(Song("AC/DC".into())));
         assert_eq!(parse("worshipbadi://song/Here/I am/"), Some(Song("Here/I am".into())));
         assert_eq!(parse("worshipbadi://song/Caf%C3%A9"), Some(Song("Café".into())));

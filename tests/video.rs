@@ -1,8 +1,7 @@
-//! Plays clips through the video background player and checks the frames GPUI would draw.
-//! `harness = false` (Cargo.toml): the players live on the main thread, as in the app (libtest runs
-//! tests on other threads). On macOS AVFoundation reports player status on its run loop; on Windows
-//! the thread is a COM single-threaded apartment pumping messages, like GPUI's main thread; on Linux
-//! GStreamer needs neither, and the thread only polls.
+//! `harness = false` (Cargo.toml): the players live on the main thread, as in the app (libtest runs tests on other
+//! threads). On macOS AVFoundation reports player status on its run loop; on Windows the thread is a COM
+//! single-threaded apartment pumping messages, like GPUI's main thread; on Linux GStreamer needs neither, and the
+//! thread only polls.
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../src/video.rs"]
@@ -34,7 +33,6 @@ use {
     video::{Clip, Player},
 };
 
-/// Makes a 1 s clip in a new temp folder with ffmpeg, from `input` (a lavfi source) and `output_args`;
 /// None, after saying so, without ffmpeg.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn make_clip(dir: &Path, name: &str, input: &str, output_args: &[&str]) -> Option<PathBuf> {
@@ -58,13 +56,12 @@ fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("worship-badi-video-{}", std::process::id()))
 }
 
-/// The colour of the frame `player` shows, top left: the test clips of `parts` are one colour at a time.
+/// The test clips of `parts` are one colour at a time.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn colour(player: &Player) -> Option<&'static str> {
     Some(left_edge(player)?.0)
 }
 
-/// The colours of the frame `player` shows, at its left edge: top and bottom.
 #[cfg(target_os = "macos")]
 fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
     let frame = player.frame.as_ref()?;
@@ -111,8 +108,7 @@ fn as_filmed_upright(stored: &Path) -> PathBuf {
     clip
 }
 
-/// A video filmed upright on a phone is stored on its side, with a note of how to turn it: it plays upright, as its
-/// still shows it. Stored, the clip's left half is red and its right half blue; turned, red is at the top.
+/// Stored, the clip's left half is red and its right half blue; turned, red is at the top.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn phone_video(dir: &Path) {
     let halves = "color=c=red:size=160x180:rate=30[l];color=c=blue:size=160x180:rate=30[r];[l][r]hstack";
@@ -167,7 +163,6 @@ fn parts(dir: &Path) {
     };
     let near = |at: f64, expected: f64| (at - expected).abs() < 0.12;
 
-    // Cued (NEXT): it waits on the part's first frame, at 0 of the second it plays.
     let mut once = open(1000, 2000, false);
     let opened = Instant::now();
     run(&mut once, Duration::from_secs(5), |p| !green(p)).unwrap();
@@ -176,7 +171,6 @@ fn parts(dir: &Path) {
     run(&mut once, Duration::from_millis(300), only_green).unwrap();
     let length = once.duration().unwrap();
     assert!(once.paused() && near(once.position(), 0.) && near(length, 1.), "waits at {} of {length} s", once.position());
-    // Go: to the part's end, where its last frame stays up.
     once.play();
     let started = Instant::now();
     run(&mut once, Duration::from_secs(5), |p| only_green(p) && !p.ended()).unwrap();
@@ -184,7 +178,6 @@ fn parts(dir: &Path) {
     assert!(once.ended() && once.position() == length, "ended {}, at {} s", once.ended(), once.position());
     assert!((0.7..2.).contains(&started.elapsed().as_secs_f64()), "a 1 s part took {:?}", started.elapsed());
     run(&mut once, Duration::from_millis(300), only_green).unwrap();
-    // Again from the part's start, and a seek counts from there too.
     once.play();
     run(&mut once, Duration::from_millis(300), only_green).unwrap();
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at {} s", once.position());
@@ -195,7 +188,6 @@ fn parts(dir: &Path) {
     once.play();
     run(&mut once, Duration::from_secs(5), |p| only_green(p) && !p.ended()).unwrap();
     assert!(once.ended(), "never ended after a seek");
-    // Again at once, with the player still on its way to the last frame.
     once.play();
     run(&mut once, Duration::from_millis(300), only_green).unwrap();
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at once at {} s", once.position());
@@ -209,7 +201,6 @@ fn parts(dir: &Path) {
         assert!(green(&player), "no frame of a phone's part within 5 s");
     }
 
-    // Go before it has loaded, as when nothing cued it; it goes round, only ever green.
     for file in [&clip, &phone] {
         let mut looped = open_file(file, 1000, 2000, true);
         looped.play();
@@ -231,7 +222,6 @@ fn parts(dir: &Path) {
         assert!(loops >= 2 && !looped.ended(), "{loops} loops, ended {}", looped.ended());
     }
 
-    // Only a start: round from there at the file's end. Only an end: round at it from the file's start.
     for (start_ms, end_ms, expected, length) in [(2000, 0, "blue", 1.), (0, 1000, "red", 1.)] {
         let mut player = open(start_ms, end_ms, true);
         player.play();
@@ -249,14 +239,11 @@ fn parts(dir: &Path) {
         assert!(near(player.duration().unwrap(), length), "{start_ms}–{end_ms} ms lasts {:?} s", player.duration());
     }
 
-    // Times the file doesn't have (it was replaced by a shorter one): all of it, not nothing.
     let mut whole = open(60_000, 90_000, false);
     run(&mut whole, Duration::from_secs(5), |p| p.duration().is_none() || colour(p).is_none()).unwrap();
     assert!(near(whole.duration().unwrap(), 3.) && colour(&whole) == Some("red"), "{:?} s, {:?}", whole.duration(), colour(&whole));
 }
 
-/// Polls like a window redrawn when `next_frame_in` says, for `time`, calling `each` after
-/// every poll. Returns the number of polls.
 #[cfg(target_os = "macos")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<u32> {
     let start = Instant::now();
@@ -274,7 +261,6 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
     Ok(polls)
 }
 
-// The players are AVFoundation, Media Foundation and GStreamer: elsewhere there is nothing to test.
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn main() {}
 
@@ -292,7 +278,6 @@ fn main() {
     assert_eq!(CVPixelBufferGetPixelFormatType(&first), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
     println!("video: first 420f frame after {:?}", opened.elapsed());
 
-    // The 1 s clip keeps playing through two loops without a visible stall.
     let (mut frames, mut longest, mut last, mut changed) = (0, Duration::ZERO, first, Instant::now());
     let polls = run(&mut player, Duration::from_millis(2500), |p| {
         let frame = p.frame.as_ref().unwrap();
@@ -309,7 +294,6 @@ fn main() {
     assert!(longest < Duration::from_millis(150), "stalled {longest:?}");
     assert!(polls < frames * 3 / 2, "{polls} polls for {frames} frames: redrawing faster than the video");
 
-    // Media-bin videos: played once, they end on their last frame and report where they are.
     let mut once = Player::open(&clip, false, mtm).unwrap();
     run(&mut once, Duration::from_secs(5), |p| p.duration().is_none() || p.frame.is_none()).unwrap();
     let length = once.duration().expect("no length within 5 s");
@@ -318,9 +302,7 @@ fn main() {
     let paused_at = once.position();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!((once.position() - paused_at).abs() < 0.05, "moved while paused: {paused_at} → {}", once.position());
-    // Paused, no frame is coming: its views are redrawn about once a second, not at the frame rate.
     assert!(once.next_frame_in() >= Duration::from_millis(500), "paused, redrawn every {:?}", once.next_frame_in());
-    // Yet a seek while paused shows the frame it lands on as soon as the player is polled.
     let shown = once.frame.clone().unwrap();
     once.seek(0.5);
     let sought = Instant::now();
@@ -342,12 +324,10 @@ fn main() {
     assert_eq!(once.position(), length);
     assert!(once.frame.is_some(), "the last frame stays up");
     assert!(once.next_frame_in() >= Duration::from_millis(500), "ended, redrawn every {:?}", once.next_frame_in());
-    // Play again after the end: from the start.
     once.play();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
 
-    // A cued media video: opened paused, it still shows its first frame soon, and stays there.
     let mut cued = Player::open(&clip, false, mtm).unwrap();
     cued.pause();
     let opened = Instant::now();
@@ -356,12 +336,10 @@ fn main() {
     assert!(opened.elapsed() < Duration::from_secs(2), "opened paused, first frame after {:?}", opened.elapsed());
     run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
     assert!(cued.paused() && cued.position() < 0.05, "a cued video moved to {} s", cued.position());
-    // Go (`video::start`): it plays on from its first frame.
     cued.play();
     run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
     assert!((0.1..0.6).contains(&cued.position()), "Go played from {} s at 0.3 s", cued.position());
 
-    // Files that can't be played fail instead of staying black forever.
     let garbage = dir.join("garbage.mp4");
     std::fs::write(&garbage, "not a video").unwrap();
     for bad in [garbage.as_path(), Path::new("/nonexistent/clip.mp4")] {
@@ -371,7 +349,6 @@ fn main() {
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
 
-    // The still thumbnails and NEXT show: the first frame, fitting the size asked, its shape kept, with no player.
     let made = Instant::now();
     let still = video::poster(&clip, (160, 160)).unwrap();
     println!("video: still made in {:?}", made.elapsed());
@@ -386,8 +363,6 @@ fn main() {
     println!("video: ok");
 }
 
-/// The still thumbnails and NEXT show: the first frame, fitting the size asked, its shape kept, never enlarged, in
-/// RGBA order, with no player left open. A file that isn't a video has none.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn stills(dir: &Path, clip: &Path, garbage: &Path) {
     let made = Instant::now();
@@ -398,7 +373,6 @@ fn stills(dir: &Path, clip: &Path, garbage: &Path) {
     assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
     assert!(still.pixels().all(|p| p.0[3] == 255), "a see-through still");
     assert_eq!(video::poster(clip, (960, 540)).unwrap().dimensions(), (320, 180), "a still bigger than the video");
-    // Red stays red: the frame's BGRA bytes come out as RGBA.
     let red = make_clip(dir, "red.mp4", "color=c=red:size=320x180:rate=30", &["-pix_fmt", "yuv420p"]).unwrap();
     let [r, g, b, _] = video::poster(&red, (32, 18)).unwrap().get_pixel(16, 9).0;
     assert!(r > 200 && g < 60 && b < 60, "a red frame's still is {r},{g},{b}");
@@ -407,8 +381,7 @@ fn stills(dir: &Path, clip: &Path, garbage: &Path) {
     assert!(bad.is_err(), "a still of a file that isn't a video");
 }
 
-/// Polls every 8 ms (about each frame of a 120 Hz display; the app polls on its windows' frames) for
-/// `time`, calling `each` after every poll, while handling the thread's window messages as GPUI's main loop would.
+/// About each frame of a 120 Hz display, handling the thread's window messages as GPUI's main loop would.
 #[cfg(target_os = "windows")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT};
@@ -430,7 +403,6 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
     Ok(())
 }
 
-/// The frame `player` shows, copied at `size` the way a view would.
 #[cfg(target_os = "windows")]
 fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
     video::Target::new(player, size)?.read(player)
@@ -450,7 +422,6 @@ fn main() {
     let dir = temp_dir();
     let Some(clip) = make_clip(&dir, "clip.mp4", "testsrc=size=320x180:rate=30", &["-pix_fmt", "yuv420p"]) else { return };
 
-    // A first frame arrives and copies, opaque and not black, at the sizes it is drawn.
     let mut player = Player::open_here(&clip, true).unwrap();
     let opened = Instant::now();
     // The first video of a Windows session loads the decoder and Direct3D: over 5 s on a slow CI machine.
@@ -465,7 +436,6 @@ fn main() {
         assert!(pixels.iter().any(|px| px[..3] != [0, 0, 0]), "a black frame at {size:?}");
     }
 
-    // The 1 s clip keeps playing through two loops without a visible stall.
     let (first, mut longest, mut last, mut changed) = (player.frames, Duration::ZERO, player.frames, Instant::now());
     run(&mut player, Duration::from_millis(2500), |p| {
         if p.frames != last {
@@ -481,7 +451,6 @@ fn main() {
     assert!(longest < Duration::from_millis(250), "stalled {longest:?}");
     drop(player);
 
-    // Media-bin videos: played once, they end on their last frame and report where they are.
     let mut once = Player::open_here(&clip, false).unwrap();
     run(&mut once, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
     let length = once.duration().expect("no length within 5 s");
@@ -501,16 +470,14 @@ fn main() {
     assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
     assert_eq!(once.position(), length);
     copy(&once, (320, 180)).expect("the last frame stays up");
-    // Play again after the end: from the start.
     once.play();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
     drop(once);
 
-    // A cued media video (`Entry::open`): opened paused, it still shows its first frame soon, stays on it, and Go
-    // (`video::start`) plays it on from there. Only this clip's first frame is white, so the picture says which
-    // frame it is. The position can't: Media Foundation ignores an MP4's edit list, so a file with B-frames (as
-    // here) starts a few frames after 0, at its first frame's raw time.
+    // Only this clip's first frame is white, so the picture says which frame it is. The position can't: Media
+    // Foundation ignores an MP4's edit list, so a file with B-frames (as here) starts a few frames after 0, at its
+    // first frame's raw time.
     let white_first = "color=c=black:size=320x180:rate=30,format=gray,geq=lum='if(eq(N,0),255,60)'";
     let white_first = make_clip(&dir, "white-first.mp4", white_first, &["-bf", "2", "-pix_fmt", "yuv420p"]).unwrap();
     let on_first = |p: &Player| copy(p, (320, 180)).unwrap().as_chunks::<4>().0.iter().all(|px| px[..3].iter().all(|&c| c > 200));
@@ -537,7 +504,6 @@ fn main() {
     parts(&dir);
     phone_video(&dir);
 
-    // Lengths for the media bin; files that can't be played fail instead of staying black forever.
     let ms = video::length_ms(&clip).unwrap();
     assert!((900..=1100).contains(&ms), "length {ms} ms");
     let garbage = dir.join("garbage.mp4");
@@ -550,9 +516,8 @@ fn main() {
     }
     stills(&dir, &clip, &garbage);
 
-    // Audio files go through the same engine, without a view. Playing needs a sound device, which CI
-    // runners lack: there the engine fails the first file and only its length is checked. Whoever runs
-    // this hears the tones, so they are short and quiet.
+    // Playing needs a sound device, which CI runners lack: there the engine fails the first file and only its length is
+    // checked. Whoever runs this hears the tones, so they are short and quiet.
     let quiet = ["-af", "volume=0.1", "-c:a", "aac"];
     if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
         let ms = video::length_ms(&tone).unwrap();
@@ -571,9 +536,8 @@ fn main() {
     println!("video: ok");
 }
 
-/// Opens `path` unmuted and plays it once to its end; how long it played, from when it had loaded.
-/// Loading includes opening the sound device: 0.5 to 2 s on a real PC, longer while it is busy, so
-/// it gets its own wait, as the video's does. Errors where the engine can't play it (no sound device).
+/// Timed from when it had loaded: loading includes opening the sound device, 0.5 to 2 s on a real PC, longer while it
+/// is busy. Errors where the engine can't play it (no sound device).
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn play_to_end(path: &Path) -> anyhow::Result<(Player, Duration)> {
     let mut audio = Player::open_here(path, false)?;
@@ -586,8 +550,6 @@ fn play_to_end(path: &Path) -> anyhow::Result<(Player, Duration)> {
     Ok((audio, loaded.elapsed()))
 }
 
-/// Where a sound device is: an audio file played once, then again, paused and sought like a video;
-/// a video with sound; a looping audio file (background audio) dropped while it plays.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     let length = audio.duration().unwrap();
@@ -645,7 +607,6 @@ fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     assert!(took < Duration::from_millis(500), "dropping a playing player took {took:?}");
 }
 
-/// Polls every 8 ms (about each frame of a 120 Hz display, as the app polls on its frames) for `time`, calling `each` after every poll.
 #[cfg(target_os = "linux")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
     let start = Instant::now();
@@ -659,7 +620,6 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
     Ok(())
 }
 
-/// The frame `player` shows, copied at `size` the way a view would.
 #[cfg(target_os = "linux")]
 fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
     player.copy(size)
@@ -671,7 +631,6 @@ fn main() {
     if let Some(case) = std::env::args().nth(1).and_then(|a| a.strip_prefix("--fewer-plugins=").map(str::to_string)) {
         return fewer_plugins_child(&case);
     }
-    // A system without GStreamer, or without its base plugins, starts without video.
     if let Err(e) = video::gst() {
         println!("video: skipped, GStreamer can't play video here: {e:#}");
         return;
@@ -679,7 +638,6 @@ fn main() {
     let dir = temp_dir();
     let Some(clip) = make_clip(&dir, "clip.mp4", "testsrc=size=320x180:rate=30", &["-pix_fmt", "yuv420p"]) else { return };
 
-    // A first frame arrives and copies, opaque and not black, at the sizes it is drawn.
     let mut player = Player::open_here(&clip, true).unwrap();
     let opened = Instant::now();
     run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
@@ -693,7 +651,6 @@ fn main() {
         assert!(pixels.iter().any(|px| px[..3] != [0, 0, 0]), "a black frame at {size:?}");
     }
 
-    // The 1 s clip keeps playing through two loops without a visible stall.
     let (first, mut longest, mut last, mut changed) = (player.frames, Duration::ZERO, player.frames, Instant::now());
     run(&mut player, Duration::from_millis(2500), |p| {
         if p.frames != last {
@@ -709,7 +666,6 @@ fn main() {
     assert!(longest < Duration::from_millis(150), "stalled {longest:?}");
     drop(player);
 
-    // Media-bin videos: played once, they end on their last frame and report where they are.
     let mut once = Player::open_here(&clip, false).unwrap();
     run(&mut once, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
     let length = once.duration().expect("no length within 5 s");
@@ -718,7 +674,6 @@ fn main() {
     let paused_at = once.position();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!((once.position() - paused_at).abs() < 0.05, "moved while paused: {paused_at} → {}", once.position());
-    // Yet a seek while paused shows the frame it lands on as soon as the player is polled.
     let shown = once.frames;
     once.seek(0.5);
     run(&mut once, Duration::from_secs(2), |p| p.frames == shown).unwrap();
@@ -734,7 +689,6 @@ fn main() {
     assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
     assert_eq!(once.position(), length);
     copy(&once, (320, 180)).expect("the last frame stays up");
-    // A seek after the end waits there, paused; `play` goes on from it to the end again.
     once.seek(0.3);
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(once.paused() && !once.ended(), "a seek after the end: paused {}, ended {}", once.paused(), once.ended());
@@ -743,13 +697,11 @@ fn main() {
     run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
     assert!(once.ended(), "played on after a seek from the end, it never ended again");
     println!("video: a seek after the end waited paused at 0.3 s, then played to the end again");
-    // Play again after the end: from the start.
     once.play();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
     drop(once);
 
-    // Lengths for the media bin; files that can't be played fail instead of staying black forever.
     let ms = video::length_ms(&clip).unwrap();
     assert!((900..=1100).contains(&ms), "length {ms} ms");
     let garbage = dir.join("garbage.mp4");
@@ -769,9 +721,8 @@ fn main() {
     no_network(&dir);
     fewer_plugins(&dir, &clip);
 
-    // Audio files go through the same pipeline, without a view. Without a sound device GStreamer plays
-    // into a silent sink, timed like a real one, so these run on CI too. Whoever runs this hears the
-    // tones, so they are short and quiet.
+    // Without a sound device GStreamer plays into a silent sink, timed like a real one, so these run on CI too.
+    // Whoever runs this hears the tones, so they are short and quiet.
     let quiet = ["-af", "volume=0.1", "-c:a", "aac"];
     if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
         let ms = video::length_ms(&tone).unwrap();
@@ -791,8 +742,7 @@ fn main() {
     println!("video: ok");
 }
 
-/// A media-bin video with sound, played again at its end: it goes round without stalling (playbin's
-/// gapless switch deadlocked on exactly this) and with its sound on.
+/// Playbin's gapless switch deadlocked on exactly this: a media-bin video with sound, played again at its end.
 #[cfg(target_os = "linux")]
 fn loop_with_sound(dir: &Path, quiet: &[&str]) {
     let both = "testsrc=size=320x180:rate=30[out0];sine=frequency=440[out1]";
@@ -816,7 +766,6 @@ fn loop_with_sound(dir: &Path, quiet: &[&str]) {
     println!("video: a looping video with sound started over {loops} times, {frames} new frames in 3.3 s, longest gap {longest:?}");
     assert!(loops >= 2 && !video.ended(), "looping video with sound: {loops} loops, ended {}", video.ended());
     assert!(frames >= 80 && longest < Duration::from_millis(150), "{frames} frames, stalled {longest:?}");
-    // Played once from here on: it ends at the end of this pass.
     video.repeat = false;
     run(&mut video, Duration::from_secs(3), |p| !p.ended()).unwrap();
     assert!(video.ended(), "a looping video told to stop never ended");
@@ -868,7 +817,6 @@ fn no_network(dir: &Path) {
     }
 }
 
-/// The plugin folder of this system's GStreamer: the one holding its core elements.
 #[cfg(target_os = "linux")]
 fn plugin_dir() -> Option<PathBuf> {
     ["/usr/lib/gstreamer-1.0", "/usr/lib64/gstreamer-1.0", "/usr/lib/x86_64-linux-gnu/gstreamer-1.0", "/usr/lib/aarch64-linux-gnu/gstreamer-1.0"]
@@ -924,7 +872,6 @@ fn fewer_plugins_child(case: &str) {
         let length = video::length_ms(file).expect_err("a file without a decoder has a length");
         println!("video: without libav, the length of {} fails: {length:#}", file.file_name().unwrap().display());
         assert!(format!("{length:#}").contains("no decoder"), "{length:#}");
-        // Played anyway (from a service package), it fails promptly with the same reason.
         let started = Instant::now();
         let mut player = Player::open_here(file, false).unwrap();
         let error = run(&mut player, Duration::from_secs(5), |_| true).expect_err("a file without a decoder played");

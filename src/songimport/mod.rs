@@ -1,6 +1,3 @@
-//! Songs from other presentation apps: OpenLP and EasyWorship databases, ProPresenter 6 and 7,
-//! FreeShow, VideoPsalm songbooks, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
-//! helpers. `songfile::parse` sends files here first; `songfile::read_all` folders and databases.
 mod databases;
 mod freeshow;
 mod office;
@@ -30,7 +27,6 @@ const MAX_NOTES: usize = 200_000;
 const EXTENSIONS: [&str; 14] =
     ["txt", "usr", "xml", "cho", "chordpro", "chopro", "onsong", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
 
-/// Reads a VideoPsalm songbook, a file of many songs; None if it isn't one.
 pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {
     let songs = match extension(name).as_str() {
         "json" => Ok(videopsalm::songs(bytes)?),
@@ -40,8 +36,7 @@ pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {
     Some(songs.and_then(|songs| if songs.is_empty() { bail!(Refused(tk!("no lyrics found"))) } else { Ok(songs) }))
 }
 
-/// Reads another app's song file: PowerPoint or Word (zip), ProPresenter 7 (`.pro`, binary;
-/// a text `.pro` is ChordPro), ProPresenter 6 or FreeShow. None for the formats `songfile` reads.
+/// A text `.pro` is ChordPro, a binary one ProPresenter 7. None for the formats `songfile` reads.
 pub fn parse(name: &str, bytes: &[u8]) -> Option<Result<Song>> {
     let ext = extension(name);
     let head = bytes.trim_ascii_start();
@@ -65,8 +60,6 @@ pub fn parse(name: &str, bytes: &[u8]) -> Option<Result<Song>> {
     Some(song.and_then(|song| finish(name, song)))
 }
 
-/// The files to import for picked or dropped paths: each file, and the song files and song
-/// databases directly inside each folder, in name order.
 pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -94,14 +87,11 @@ fn wanted(path: &Path) -> bool {
     EXTENSIONS.contains(&ext.as_str()) || databases::kind_of_file(path, &meta).map_or(ext.is_empty(), databases::Kind::has_songs)
 }
 
-/// A dropped path for the song import that isn't text: a folder, an SQLite file (a song database,
-/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint, Word or zipped VideoPsalm file.
 pub fn takes(path: &Path) -> bool {
     let ext = extension(&path.to_string_lossy());
     matches!(ext.as_str(), "pro" | "pptx" | "docx" | "vpc") || path.is_dir() || databases::kind(path).is_some()
 }
 
-/// A Word document or a PowerPoint presentation, which may be a song or a sermon's notes.
 pub fn is_office(path: &Path) -> bool {
     matches!(extension(&path.to_string_lossy()).as_str(), "pptx" | "docx") && path.is_file()
 }
@@ -110,7 +100,6 @@ pub fn is_presentation(path: &Path) -> bool {
     extension(&path.to_string_lossy()) == "pptx"
 }
 
-/// The words of a Word or PowerPoint file (`office::text`), as notes to edit.
 pub fn notes(path: &Path) -> Result<String> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
@@ -127,7 +116,7 @@ pub fn notes(path: &Path) -> Result<String> {
     }
 }
 
-/// The most a file of this name may hold, when that is more than other song files.
+/// None: the limit of other song files.
 pub fn max_size(name: &str) -> Option<u64> {
     match extension(name).as_str() {
         "pptx" | "docx" | "vpc" => Some(MAX_LARGE),
@@ -144,7 +133,6 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-/// The file name's stem as the title when the file has none; no lyrics is an error.
 fn finish(name: &str, mut song: Song) -> Result<Song> {
     if song.title.trim().is_empty() {
         song.title = Path::new(name).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
@@ -155,7 +143,7 @@ fn finish(name: &str, mut song: Song) -> Result<Song> {
     Ok(song)
 }
 
-/// One slide's lines: trimmed, blank ones dropped so the slide stays one slide.
+/// Blank lines dropped, so the slide stays one slide.
 fn slide_lines(text: &str) -> impl Iterator<Item = String> + '_ {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from)
 }
@@ -165,13 +153,12 @@ fn token(label: &str) -> String {
     label.chars().filter(|c| !c.is_whitespace() && *c != ',').collect()
 }
 
-/// An attribute's value by its full name (`r:id` in PowerPoint); empty if missing.
+/// By its full name (`r:id` in PowerPoint); empty if missing.
 fn attr(e: &BytesStart, key: &str) -> String {
     let a = e.attributes().flatten().find(|a| a.key.as_ref() == key);
     a.and_then(|a| Some(a.normalized_value(XmlVersion::Implicit1_0).ok()?.trim().to_string())).unwrap_or_default()
 }
 
-/// The text of an `&amp;` or `&#233;` reference.
 fn reference(r: &BytesRef) -> String {
     match r.resolve_char_ref() {
         Ok(Some(c)) => c.to_string(),
@@ -179,7 +166,6 @@ fn reference(r: &BytesRef) -> String {
     }
 }
 
-/// A fresh empty folder in the system temp folder, deleted when dropped.
 #[cfg(test)]
 fn temp_dir(tag: &str) -> Result<crate::package::TempDir> {
     crate::package::TempDir::new(tag)
@@ -202,9 +188,7 @@ mod tests {
         let found: Vec<String> =
             expand(&[dir.to_path_buf()]).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(found, ["OpenSong Song", "Songs.db", "a.pro6", "b.txt"]);
-        // A file is taken as it is.
         assert_eq!(expand(&[dir.join("photo.jpg")]), [dir.join("photo.jpg")]);
-        // Dropped: folders and databases go to the import; text files are told apart by the drop's own check.
         assert!(takes(&dir) && takes(&dir.join("Songs.db")) && takes(&dir.join("SongWords.db")));
         assert!(!takes(&dir.join("photo.jpg")) && !takes(&dir.join("b.txt")));
         Ok(())
@@ -222,10 +206,8 @@ mod tests {
         std::fs::write(&db, vec![b'x'; len as usize])?;
         std::fs::File::options().write(true).open(&db)?.set_modified(modified)?;
         assert!(wanted(&db));
-        // A new date: sniffed again.
         std::fs::File::options().write(true).open(&db)?.set_modified(modified + std::time::Duration::from_secs(1))?;
         assert!(!wanted(&db));
-        // Song files go by their extension.
         std::fs::write(dir.join("song.txt"), "Title\n\nline")?;
         assert!(wanted(&dir.join("song.txt")) && !wanted(&dir.join("missing.txt")));
         Ok(())

@@ -1,5 +1,3 @@
-//! Song databases: OpenLP's `songs.sqlite`, and EasyWorship 6 and 7's `Songs.db` with the
-//! `SongWords.db` beside it. Both are opened read-only.
 use super::{attr, reference, rtf, slide_lines};
 use crate::db::Song;
 use crate::songfile::{Refused, long_label, lyrics, order_token, tidy};
@@ -29,13 +27,10 @@ impl Kind {
     }
 }
 
-/// What an SQLite file holds, by its tables; None if `path` isn't an SQLite file.
 pub fn kind(path: &Path) -> Option<Kind> {
     is_sqlite(path).then(|| open(path).map_or(Kind::Other, |c| kind_of(&c)))
 }
 
-/// `kind` for the file `path` with metadata `meta`, remembered while its size and modification
-/// time stay the same.
 pub fn kind_of_file(path: &Path, meta: &std::fs::Metadata) -> Option<Kind> {
     type Sniffed = HashMap<(PathBuf, u64, SystemTime), Option<Kind>>;
     static SNIFFED: LazyLock<Mutex<Sniffed>> = LazyLock::new(Default::default);
@@ -46,7 +41,6 @@ pub fn kind_of_file(path: &Path, meta: &std::fs::Metadata) -> Option<Kind> {
     }
     let found = kind(path);
     if let Ok(mut seen) = SNIFFED.lock() {
-        // shortcut: forgets everything past 10,000 files; an LRU if someone imports from bigger folders often.
         if seen.len() >= 10_000 {
             seen.clear();
         }
@@ -55,8 +49,7 @@ pub fn kind_of_file(path: &Path, meta: &std::fs::Metadata) -> Option<Kind> {
     found
 }
 
-/// All the songs in an OpenLP or EasyWorship database, songs with no title or lyrics left out;
-/// None if `path` isn't an SQLite file. Errors are worded for the user.
+/// Errors are worded for the user.
 pub fn read_database(path: &Path) -> Option<Result<Vec<Song>>> {
     // A file a folder import just sniffed isn't opened again.
     std::fs::metadata(path).ok().and_then(|meta| kind_of_file(path, &meta))?;
@@ -238,7 +231,6 @@ pub(super) mod tests {
     use super::*;
     use crate::songimport::temp_dir;
 
-    /// Songs.db, and SongWords.db if `words`, with two songs, in `dir`.
     pub(in crate::songimport) fn easyworship(dir: &Path, words: bool) -> Result<()> {
         for name in ["Songs.db", "SongWords.db"] {
             _ = std::fs::remove_file(dir.join(name));
@@ -330,7 +322,6 @@ pub(super) mod tests {
         let order: Vec<String> = crate::song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.label).collect();
         assert_eq!(order, ["Verse 1", "Verse 1", "Chorus 1", "Verse 1", "Verse 1", "Chorus 1", "Bridge 1"]);
         assert_eq!(songs[1].lyrics, "[Verse 1]\nold line");
-        // Any other SQLite file is refused.
         Connection::open(dir.join("other.db"))?.execute_batch("CREATE TABLE t (x);")?;
         assert!(read_database(&dir.join("other.db")).unwrap().is_err());
         Ok(())

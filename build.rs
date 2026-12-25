@@ -6,8 +6,7 @@ fn main() {
     }
 }
 
-/// The Windows .exe's icon and version info (docs/release.md). GPUI links its own manifest (per-monitor
-/// DPI awareness, common controls 6, asInvoker), and an .exe takes only one, so none is added here.
+/// No manifest: GPUI links its own (per-monitor DPI awareness, common controls 6, asInvoker), and an .exe takes one.
 fn windows_resources() {
     use embed_resource::CompilationResult;
     println!("cargo:rerun-if-changed=assets/icon/app.ico");

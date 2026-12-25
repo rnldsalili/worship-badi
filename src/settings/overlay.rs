@@ -1,5 +1,3 @@
-//! Settings → Outputs → Overlay: the corner overlay's image, corner, size, margin and opacity
-//! (`overlay` setting). The operator toggles it on the output; a shown overlay follows changes here.
 use super::themes::Media;
 use super::{group, library, report, setting_row, scaled};
 use crate::layers::{Corner, Overlay};
@@ -69,7 +67,6 @@ impl OverlayGroup {
     }
 }
 
-/// Changes the overlay, saves it and shares it through `Prefs`.
 fn save(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Overlay)) {
     let (db, prefs) = library(cx);
     let mut o = prefs.read(cx).overlay.clone();

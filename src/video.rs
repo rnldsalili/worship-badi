@@ -1,7 +1,3 @@
-//! Videos decoded by AVFoundation and drawn with GPUI's `surface` element (CVPixelBuffer,
-//! kCVPixelFormatType_420YpCbCr8BiPlanarFullRange): muted, looping backgrounds, and media-bin
-//! videos played once per showing ("take"), whose sound only the output turns on. The same
-//! `Player` plays the media bin's audio files, without a view.
 use anyhow::{Context as _, Result, bail};
 use block2::RcBlock;
 use gpui_kit::*;
@@ -35,30 +31,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Players nobody has drawn for this long are stopped and dropped.
 const IDLE: Duration = Duration::from_secs(3);
-/// How soon to look again while a file loads or a frame is late.
 const RETRY: Duration = Duration::from_millis(8);
-/// How often a view is redrawn while its video is paused or ended, or while Black covers it (`keep`): no
-/// new frame is drawn, but drawing it tells the idle sweep it is still shown, so it holds its frame or
+/// Drawing a view tells the idle sweep its video is still shown, so a paused, ended or kept video holds its frame or
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
-/// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
-/// Redraws the calling view when each new frame is due. Every caller showing the same file
-/// shares one player, so the output and the operator's previews show the same frame.
-/// Black until the first frame is decoded, and black if the file can't be played.
-/// Players nobody has drawn for a few seconds are stopped and dropped.
+/// Every caller showing the same file shares one player. Players nobody has drawn for `IDLE` are dropped.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
-/// `video_layer` for an output: the video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI
-/// content, shown through GPUI's `NativeView`, so a video frame costs the app no draw and the window server composites
-/// it (window capture included). What is painted after it covers it; element opacity does not reach it. One per window
-/// and file, kept while both are (hidden under Black); the view is redrawn about once a second, which keeps the player.
-/// A covered window (a capture window under another app's, say OBS's) draws it as `video_layer` does: the window
-/// server then updates the layer only now and then (grabs held one frame 0.2–0.5 s), and the capture would stutter.
+/// The video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI content, shown through
+/// `NativeView`, so the window server composites each frame (window capture included). What is painted after it
+/// covers it; element opacity does not reach it. A covered window draws it as `video_layer` does: the window server
+/// then updates the layer only now and then (grabs held one frame 0.2–0.5 s).
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     if window.visibility() == WindowVisibility::Hidden {
         return video_layer(path, window, cx);
@@ -104,11 +91,8 @@ pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
     view.into_any_element()
 }
 
-/// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
-/// muted background player), so the output and the LIVE preview share its player while a new
-/// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
-/// muted unless `set_sound` names it. The view is redrawn for a new frame no more often than `every` (0: each
-/// frame, at the refresh it is due at).
+/// `take` 0 is the shared, muted background player; a new take starts over. Muted unless `set_sound` names it. Redrawn
+/// for a new frame no more often than `every` (0: each frame, at the refresh it is due at).
 pub fn media_video(
     path: &Path,
     take: u64,
@@ -127,16 +111,14 @@ pub fn media_video(
         .into_any_element()
 }
 
-/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
-/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
-/// again; a silent looping background (take 0) that no view drew for `HOLD` pauses instead, and plays
-/// on from there when one does. The view is redrawn about once a second, not at the frame rate.
+/// For a view that draws nothing of it now (Black covers it): its player plays on, so it is where it should be when
+/// drawn again; a silent looping background (take 0) no view drew for `HOLD` pauses instead, and plays on from there
+/// when one does.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
     current_frame(path, take, repeat, KEEP_ALIVE, false, window, cx);
 }
 
-/// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
-/// NEXT, when it was cued), or opened now.
+/// Plays from its first frame, where it was opened paused (cued for NEXT), or opened now.
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
@@ -150,7 +132,6 @@ pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     }
 }
 
-/// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     let players = cx.default_global::<Players>();
@@ -163,9 +144,8 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
-/// How often a covered window must be drawn for the videos it shows (`platform::keep_drawing`): at every refresh
-/// while one plays in it, about once a second while one was drawn or kept in it lately (so its player stays), else
-/// None.
+/// For `platform::keep_drawing`: every refresh while a video plays in the window, about once a second while one was
+/// drawn or kept there lately (so its player stays), else None.
 pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
     let players = cx.try_global::<Players>()?;
     if players.watching.keys().any(|((w, _), _)| *w == window) {
@@ -174,9 +154,8 @@ pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
     players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
 }
 
-/// How every media-bin showing (a take other than 0) of `path` plays from now on: its volume in those open too, its
-/// start and end in those opened after this. A theme's background of the same file is silent and whole, and stays as it
-/// is. Asks nothing of the disk.
+/// Its volume in those open too, its start and end in those opened after this. A theme's background of the same file
+/// stays silent and whole. Asks nothing of the disk.
 pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     let players = cx.default_global::<Players>();
     // A file a player is open for has its canonical path remembered.
@@ -190,8 +169,7 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// Where the shared player of `path`'s showing `take` is, and how long the part it plays is, in seconds.
-/// None until it has loaded, or when nobody draws it.
+/// In seconds. None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
@@ -199,8 +177,7 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     Some((player.position(), player.duration()?))
 }
 
-/// A video's or audio file's length in ms (0 when AVFoundation can't tell). Blocks while it reads
-/// the file: run it off the main thread.
+/// 0 when AVFoundation can't tell. Blocks while it reads the file: run it off the main thread.
 pub fn length_ms(path: &Path) -> Result<u64> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
     // SAFETY: an AVURLAsset may be read on any thread; `duration` loads synchronously, which
@@ -210,8 +187,7 @@ pub fn length_ms(path: &Path) -> Result<u64> {
     Ok(ms.max(0.) as u64)
 }
 
-/// The video's first frame, as large as fits `fit` (px), its shape kept and turned as the file says: the still
-/// thumbnails and NEXT show. Blocks while it decodes: run it off the main thread.
+/// Turned as the file says. Blocks while it decodes: run it off the main thread.
 pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
     // SAFETY: an AVURLAsset and its image generator may be used on any thread; the copy blocks, which is why this
@@ -248,9 +224,8 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The newest frame of the shared player for `path` and `take`, opening it if needed. The calling view
-/// is redrawn when the next frame is due, but no sooner than `soonest`. `drawn`: the view draws it, rather than
-/// only keeping it (`keep`).
+/// Redrawn when the next frame is due, but no sooner than `soonest`. `drawn`: the view draws it, rather than only
+/// keeping it (`keep`).
 fn current_frame(
     path: &Path,
     take: u64,
@@ -311,8 +286,7 @@ fn current_frame(
     frame
 }
 
-/// On each of the view's window frames, looks for a new frame of the player it showed, and redraws the view when there
-/// is one (or the player paused, ended, failed or went).
+/// Also redraws when the player paused, ended, failed or went.
 fn watch(watched: (ViewId, PlayerKey), window: &Window) {
     window.on_next_frame(move |window, cx| {
         let players = cx.global_mut::<Players>();
@@ -328,7 +302,7 @@ fn watch(watched: (ViewId, PlayerKey), window: &Window) {
     });
 }
 
-/// Redraws `view` at `due`, unless an earlier wake-up has replaced this one.
+/// Unless an earlier wake-up has replaced this one.
 fn wake_at(view: (WindowId, EntityId), due: Instant, cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
@@ -347,7 +321,6 @@ fn log_error(path: &Path, e: &anyhow::Error) {
     log::error!("can't play video {}: {e:#}", path.display());
 }
 
-/// Every few seconds, drops the players nobody drew since the last check. Stops when none are left.
 fn sweep_idle(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
@@ -377,42 +350,34 @@ fn sweep_idle(cx: &mut App) {
 }
 
 type ViewId = (WindowId, EntityId);
-/// Canonical path and take (0 = backgrounds).
+/// 0 = backgrounds.
 type PlayerKey = (PathBuf, u64);
 
 #[derive(Default)]
 struct Players {
-    /// By canonical path and take (0 = backgrounds).
     map: HashMap<(PathBuf, u64), Entry>,
-    /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     sweeping: bool,
-    /// When each view showing a paused, ended or kept video is next redrawn.
     wakes: HashMap<(WindowId, EntityId), Instant>,
-    /// Views showing a playing video, by view and player, each with the player's frame count when it last drew (`watch`).
+    /// With the player's frame count when the view last drew.
     watching: HashMap<(ViewId, PlayerKey), u64>,
-    /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
+    /// By the path it was given: the media bin's, as its slides name it.
     clips: HashMap<PathBuf, Clip>,
-    /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
+    /// Views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
-    /// When each window last drew or kept a video (`frames_wanted`).
     shown: HashMap<WindowId, Instant>,
-    /// The video layers shown under windows' content (`video_plane`), by window and player.
     planes: HashMap<(WindowId, PlayerKey), Plane>,
 }
 
-/// A player's video layer in one window.
 struct Plane {
     view: NativeView,
-    /// The player it shows (the layer holds it too).
     player: Retained<AVQueuePlayer>,
 }
 
 impl Global for Players {}
 
 impl Players {
-    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
-    /// share a player.
+    /// By canonical path, so two spellings of one file share a player.
     fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
         if let Some(canonical) = self.canonical.get(path) {
             return (canonical.clone(), take);
@@ -430,7 +395,6 @@ impl Players {
 impl Entry {
     /// Opens `path`'s showing `take`: a media take (not 0) paused on its first frame until `start`.
     fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
-        // Take 0 is never heard (`set_sound` names a media-bin take).
         let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         let mut player = player.inspect_err(|e| log_error(path, e)).ok();
         if take != 0
@@ -446,20 +410,16 @@ impl Entry {
 struct Entry {
     /// None: the file can't be played (already logged).
     player: Option<Player>,
-    /// Drawn or kept.
     drawn: Instant,
-    /// Paused because only kept, until a view draws it.
     hold: Hold,
 }
 
-/// An AVQueuePlayer playing one file, muted until told otherwise. Looping, it always has a second
-/// copy of the file queued, so playback runs on without a gap (what AVPlayerLooper does, but here
-/// each copy's video output is in plain sight). Played once, it holds its last frame at the end.
-/// `position`, `duration` and `seek` count from the start of the part its `Clip` names.
+/// Looping, it always has a second copy of the file queued, so playback runs on without a gap (as AVPlayerLooper does,
+/// but with each copy's video output in plain sight). `position`, `duration` and `seek` count from the start of its
+/// `Clip`'s part.
 pub(crate) struct Player {
     asset: Retained<AVURLAsset>,
     player: Retained<AVQueuePlayer>,
-    /// The player's queue.
     queue: Vec<Copy>,
     clip: Clip,
     /// Where the part it plays starts in the file, in seconds, once loaded, and where it ends if before the file does.
@@ -469,29 +429,22 @@ pub(crate) struct Player {
     held: bool,
     /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
     sound: bool,
-    /// Turns the frames of a video stored on its side (`turned`).
     turned: Option<Retained<AVVideoComposition>>,
     attributes: Retained<NSDictionary<NSString, AnyObject>>,
     mtm: MainThreadMarker,
-    /// The newest frame, kept so every window draws the same one.
+    /// Kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
-    /// Frames taken so far.
     pub(crate) frames: u64,
-    /// When the frame after it is due.
     next_frame: Instant,
-    /// Seconds per frame, once the video's frame rate is known.
     period: Option<f64>,
-    /// Plays again from the start at the end.
     pub(crate) repeat: bool,
     muted: bool,
     paused: bool,
-    /// How long the part it plays is, in seconds, once loaded.
     length: Option<f64>,
-    /// Played once to its end: nothing is queued again until `play`.
+    /// Nothing is queued again until `play`.
     ended: bool,
 }
 
-/// The file in the player's queue, with its own video output.
 struct Copy {
     item: Retained<AVPlayerItem>,
     output: Retained<AVPlayerItemVideoOutput>,
@@ -562,8 +515,7 @@ impl Player {
         })
     }
 
-    /// Takes the frame due now if a new one is decoded, and keeps the queue filled. Errors if the
-    /// file can't be played.
+    /// Takes the frame due now if a new one is decoded, and keeps the queue filled.
     pub(crate) fn poll(&mut self) -> Result<()> {
         // SAFETY: plain AVFoundation calls with valid arguments, on the main thread.
         unsafe {
@@ -699,7 +651,7 @@ impl Player {
         }
     }
 
-    /// Seconds into the part it plays; its length once it has played to the end.
+    /// Its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.queue.first() {
             Some(copy) => {
@@ -712,12 +664,11 @@ impl Player {
         }
     }
 
-    /// How long the part it plays is, in seconds, once loaded.
     pub(crate) fn duration(&self) -> Option<f64> {
         self.length
     }
 
-    /// Jumps to `to` seconds into the part being played: exactly, not to the nearest key frame.
+    /// Exactly, not to the nearest key frame.
     pub(crate) fn seek(&self, to: f64) {
         let Some(length) = self.length else { return };
         let (time, zero) = (self.time(self.from + to.clamp(0.0, length)), self.time(0.0));
@@ -725,7 +676,7 @@ impl Player {
         unsafe { self.player.seekToTime_toleranceBefore_toleranceAfter(time, zero, zero) };
     }
 
-    /// `secs` into the file as AVFoundation counts it. Only once the file has loaded.
+    /// Only once the file has loaded.
     fn time(&self, secs: f64) -> CMTime {
         // SAFETY: plain AVFoundation call, on the main thread; the duration is loaded, so reading it doesn't block.
         let mut time = unsafe { self.asset.duration() };
@@ -734,8 +685,7 @@ impl Player {
         time
     }
 
-    /// How long until a new frame can be due; a short retry while loading or if a frame is late. Paused
-    /// with a frame, or ended, none is coming: only the slow keep-alive.
+    /// Paused with a frame, or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
         // Opened paused (a cued media video), the first frame is still worth a quick look.
         if (self.paused && self.frame.is_some()) || self.ended {
@@ -768,8 +718,7 @@ impl Player {
         self.period.unwrap_or(1.0 / 30.0)
     }
 
-    /// Whether the file's duration and tracks have loaded. Loading them first means opening never blocks,
-    /// and a file that ends instantly can't make the queue spin.
+    /// Loading them first means opening never blocks, and a file that ends instantly can't make the queue spin.
     fn loaded(&mut self) -> Result<bool> {
         let mut error: Option<Retained<NSError>> = None;
         // SAFETY: statusOfValueForKey:error: (missing from the bindings) returns an AVKeyValueStatus
@@ -807,8 +756,8 @@ impl Drop for Player {
     }
 }
 
-/// Turns each frame as the file says, for a video stored on its side (one a phone filmed upright): the frames an item's
-/// output hands over are as stored. None for one stored as it is shown, which needs no such pass over each frame.
+/// For a video stored on its side (a phone's): the frames an item's output hands over are as stored. None for one
+/// stored as it is shown.
 ///
 /// # Safety
 /// On the main thread, with the asset's tracks loaded.
@@ -827,8 +776,6 @@ unsafe fn turned(asset: &AVURLAsset) -> Option<Retained<AVVideoComposition>> {
     }
 }
 
-/// Turns off an item's sound tracks, so they aren't decoded or played.
-///
 /// # Safety
 /// On the main thread, with the item ready (its tracks loaded).
 unsafe fn silence(item: &AVPlayerItem) {
@@ -847,7 +794,6 @@ unsafe fn silence(item: &AVPlayerItem) {
     }
 }
 
-/// A CMTime's value and timescale in seconds.
 fn seconds(value: i64, timescale: i32) -> f64 {
     value as f64 / f64::from(timescale.max(1))
 }
@@ -878,7 +824,6 @@ mod tests {
         assert_eq!(key, (dir.canonicalize().unwrap(), 7));
         assert_eq!(players.key(&key.0, 7), key);
         assert_eq!(players.key(&dir.join("."), 7), key);
-        // Asked again, it is remembered; a missing file keys by its own spelling.
         assert_eq!(players.key(&dir, 7), key);
         let missing = dir.join("no-such-video.mp4");
         assert_eq!(players.key(&missing, 0), (missing.clone(), 0));

@@ -1,6 +1,3 @@
-//! The language of the app's own text. Every string a user reads goes through rust-i18n's `t!`,
-//! keyed by its English text, with its translations in `locales/*.yml` (rules and glossary:
-//! docs/agents/i18n.md). Which language shows: the `ui_language` setting, else the system's.
 use crate::library::Library;
 use gpui_kit::*;
 
@@ -15,7 +12,6 @@ macro_rules! tk {
 /// The setting holding the chosen language's code; empty or missing = the system's language.
 pub const SETTING: &str = "ui_language";
 
-/// Every language the app speaks, each with its name in itself. English is the source.
 pub const LANGUAGES: [(&str, &str); 6] = [
     ("en", "English"),
     ("fil", "Filipino"),
@@ -31,30 +27,27 @@ pub struct Language;
 
 impl Global for Language {}
 
-/// Shows the app in the language the `ui_language` setting picks: our strings, the kit's, the
-/// menus and every window, at once. Needs the `Library` global.
+/// Needs the `Library` global.
 pub fn apply(cx: &mut App) {
     let chosen = cx.global::<Library>().db.setting(SETTING).ok().flatten().unwrap_or_default();
     let code = resolve(&chosen, &system_languages());
     rust_i18n::set_locale(code);
-    // The kit reads the same global today; set through its API too in case its rust-i18n ever differs.
+    // The kit reads the same global today; set through its API too in case its rust-i18n ever differs. It has no fil
+    // or id strings, so its built-in words show English there: give dialogs their buttons (`.cancel_text(t!("Cancel"))`).
     gpui_kit::component::set_locale(code);
     cx.set_global(Language);
     cx.set_menus(crate::menus());
     cx.refresh_windows();
 }
 
-/// The language the system's preferences pick, which an empty `ui_language` follows.
 pub fn system_language() -> &'static str {
     resolve("", &system_languages())
 }
 
-/// The language `code` in itself ("Español"); the code when it isn't one of `LANGUAGES`.
 pub fn name(code: &str) -> &str {
     LANGUAGES.iter().find(|(c, _)| *c == code).map_or(code, |(_, name)| name)
 }
 
-/// The supported language for a BCP 47 tag ("pt-PT", "en_US", "tl"), by its language subtag.
 fn supported(tag: &str) -> Option<&'static str> {
     let lang = tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
     Some(match lang.as_str() {
@@ -68,12 +61,10 @@ fn supported(tag: &str) -> Option<&'static str> {
     })
 }
 
-/// `chosen` when it is supported, else the first supported of the `preferred` tags, else English.
 fn resolve(chosen: &str, preferred: &[String]) -> &'static str {
     supported(chosen).or_else(|| preferred.iter().find_map(|tag| supported(tag))).unwrap_or("en")
 }
 
-/// The system's preferred languages, most preferred first (`platform::preferred_languages`).
 fn system_languages() -> Vec<String> {
     crate::platform::preferred_languages()
 }
@@ -140,7 +131,6 @@ mod tests {
         // A language with no translations at all gets the `en` value, not the key.
         let context_key = "Slide|transition style";
         assert_eq!(t!(context_key, locale = "de"), "Slide");
-        // A key in no file shows as written, placeholders filled.
         let unknown = "Not in any file: %{n}";
         assert_eq!(t!(unknown, locale = "ko", n = 3), "Not in any file: 3");
     }
@@ -159,7 +149,6 @@ mod tests {
         }
     }
 
-    /// A Rust string literal's value, from just after its opening quote.
     fn literal(rest: &str) -> String {
         let mut out = String::new();
         let mut chars = rest.chars().peekable();
@@ -183,7 +172,6 @@ mod tests {
         panic!("unterminated string literal: {rest:.40}")
     }
 
-    /// Every literal key in a `t!("…")` or `tk!("…")` in `src/`, and the remote page's, with the first file using it.
     fn source_keys() -> BTreeMap<String, String> {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![];
@@ -215,7 +203,6 @@ mod tests {
         found
     }
 
-    /// One key of a locale file: where it is and its text in each of `LANGUAGES`, in order.
     struct Entry {
         file: String,
         values: Vec<String>,
@@ -337,6 +324,6 @@ mod tests {
         if codes != expected {
             errors.push(format!("locales/ defines languages {codes:?}, not {expected:?}"));
         }
-        assert!(errors.is_empty(), "{} problems with translations (docs/agents/i18n.md):\n{}", errors.len(), errors.join("\n"));
+        assert!(errors.is_empty(), "{} problems with translations (docs/translating.md):\n{}", errors.len(), errors.join("\n"));
     }
 }

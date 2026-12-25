@@ -1,7 +1,7 @@
 _version: 2
 
 # Words used all over the app: reuse these before adding your own.
-# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+# Machine-written translations: native speakers should review them (docs/translating.md).
 
 "Save":
   en: "Save"

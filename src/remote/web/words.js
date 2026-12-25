@@ -1,6 +1,4 @@
-/* The words on screen, in a browser: `/words` for people's phones and `/stream` for a video stream (OBS, vMix). The
-   computer sends what is up as one event (JSON) when it changes, and a `ping` every 10 s. Plain ES5, so an old phone or
-   mixer runs it; what it shows is only ever set as text. */
+/* Plain ES5, so an old phone or mixer runs it. What it shows is only ever set as text. */
 (function () {
   'use strict';
 
@@ -20,9 +18,7 @@
     if (el.textContent !== text) el.textContent = text;
   }
 
-  /* ---- state --------------------------------------------------------------------------------- */
-
-  var words = null;       // the last event
+  var words = null;
   var captions = null;    // the captions' text, null while there are none
   // `new` until something came, then `ok`, `lost`, `full` (too many readers) or `off` (the switch on the computer).
   var connection = 'new';
@@ -62,13 +58,10 @@
     return true;
   }
 
-  /* ---- the video stream's page: nothing but the words, as the theme has them ------------------- */
-
   function color(rgb, alpha) {
     return 'rgba(' + (rgb >> 16 & 255) + ',' + (rgb >> 8 & 255) + ',' + (rgb & 255) + ',' + alpha + ')';
   }
 
-  /* The theme's shadow and outline, as the app draws them: copies round the letters. */
   function effects(style, size, height) {
     var all = [];
     if (style.outline) {
@@ -141,8 +134,6 @@
     footer.style.textShadow = effects(s, h * 0.027, h);
   }
 
-  /* ---- people's phones ------------------------------------------------------------------------- */
-
   function saved(key) {
     try { return localStorage.getItem('words.' + key); } catch (e) { return null; }
   }
@@ -200,8 +191,6 @@
     if (stream) drawStream();
     else drawPhone();
   }
-
-  /* ---- the stream of events ---------------------------------------------------------------------- */
 
   var source = null, retrying = null, lastHeard = Date.now(), reloading = false;
   // Names this open page, so its new stream replaces one it lost without the computer hearing of it.
@@ -268,7 +257,6 @@
     asked.send();
   }
 
-  /* No stream: tries again by itself, at a moment of its own. */
   function lost(how) {
     if (source) source.close();
     source = null;

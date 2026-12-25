@@ -1,5 +1,4 @@
-/* The Bible tab: the translation and Books, the search field, the list (pinned and recent, a result, the pickers)
-   and the loaded passage's bar. The field (.find) and the three buttons (.actions) are the Songs tab's too. */
+/* .find and .actions are the Songs tab's too. */
 .find { flex: none; position: relative; margin-bottom: 6px; }
 .find input {
   box-sizing: border-box;

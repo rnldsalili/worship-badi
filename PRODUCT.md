@@ -34,7 +34,7 @@ A booth at the back of a church during a live service: operator computer, projec
 
 ## Capabilities and Constraints
 
-Confirmed in the repository ([README.md](README.md), [docs/features/](docs/features/)):
+Confirmed in the repository ([README.md](README.md)):
 
 - Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
 - Bible: import eBible.org zips (USFX), Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.

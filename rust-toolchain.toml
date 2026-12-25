@@ -1,4 +1,3 @@
 [toolchain]
 channel = "1.100.1"
-# Every change must pass clippy (AGENTS.md); a fresh install (CI) gets it too.
 components = ["clippy"]

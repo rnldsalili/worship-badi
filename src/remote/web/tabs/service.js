@@ -1,7 +1,5 @@
-/* The Service tab: the open service's numbered list with the loaded item marked; tap an item to load it (cued,
-   never shown), Previous item and Next item, and under Change order the up and down arrows and Remove, with Undo.
-   Draws the `service` event. Every change carries the list's `version`: one made on a list that has changed since
-   is refused, and the phone shows the new list. */
+/* The Service tab: draws the `service` event. Every change carries the list's `version`: one made on a list that has
+   changed since is refused, and the phone shows the new list. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;

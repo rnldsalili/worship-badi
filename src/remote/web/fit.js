@@ -1,6 +1,4 @@
-/* Shared by the stage display and the words pages (joined in front of each one's script). The size, at most `max` px,
-   at which `text` fits `w` by `h` px, as the app's own windows pick it: lines stay whole unless that makes them too
-   small (or it is a Bible passage and wrapping sets it bigger). Needs the classes nowrap, wrap and breaking. */
+/* Joined in front of the stage and words scripts. Needs the classes nowrap, wrap and breaking. */
 window.fitText = function (text, w, h, max, prose) {
   'use strict';
   text.className = 'text nowrap';

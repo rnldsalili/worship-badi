@@ -1,5 +1,5 @@
 /* Machine-written translation of the Info.plist texts in scripts/bundle.sh: native speakers should review it
-   (docs/agents/i18n.md). Update it whenever the English there changes. */
+   (docs/translating.md). Update it whenever the English there changes. */
 "NSMicrophoneUsageDescription" = "El Oyente del sermón escucha las referencias bíblicas que menciona el predicador. El audio se reconoce solo en este Mac; no se graba ni se envía nada.";
 "NSSpeechRecognitionUsageDescription" = "El Oyente del sermón convierte el sermón en texto en este Mac para encontrar referencias bíblicas. El reconocimiento se hace en el dispositivo; no se graba ni se envía nada.";
 "Worship Badi service package" = "Paquete de culto de Worship Badi";

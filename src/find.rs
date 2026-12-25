@@ -1,5 +1,3 @@
-//! Finding a song by what was typed: the lyric line a search found it by, and the known words a mistyped one may mean.
-//! Pure text functions; the queries are `Db::find_songs`.
 use crate::db::Song;
 use crate::duplicates::{fold_words, lyric_lines};
 
@@ -24,7 +22,6 @@ fn letters(word: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// A typed word, compared with the library's words.
 pub struct Typed {
     letters: Vec<char>,
     /// Edits (a letter wrong, missing or too many, or two swapped) it may be from a known word: short words would
@@ -44,7 +41,6 @@ impl Typed {
         Typed { letters, edits }
     }
 
-    /// Whether another word can be near it at all.
     pub fn may_be_misspelled(&self) -> bool {
         self.edits > 0
     }
@@ -113,7 +109,6 @@ pub fn matching_line(song: &Song, query: &str, close: bool) -> Option<String> {
     Some(lines[ix].trim().to_string())
 }
 
-/// The first `max` lines of `lyrics` with words in them, without chords.
 pub fn first_lines(lyrics: &str, max: usize) -> Vec<String> {
     lyric_lines(lyrics).map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).take(max).collect()
 }
@@ -133,11 +128,9 @@ mod tests {
         ] {
             assert_eq!(near(typed, known), Some(1), "{typed} / {known}");
         }
-        // Half typed; two edits only from eight letters; the closest first.
         assert_eq!(near("halelu", "hallelujah"), Some(1));
         assert_eq!((near("halelujha", "hallelujah"), near("grxcx", "grace")), (Some(2), None));
         assert!(Typed::new("grase").distance("grace") < Typed::new("grase").distance("graceful"));
-        // Too short, a number, too long, nothing alike.
         for (typed, known) in [("teh", "the"), ("1234", "1235"), ("zebra", "grace"), (&"a".repeat(41), "aaaa")] {
             assert_eq!(near(typed, known), None, "{typed} / {known}");
         }
@@ -156,21 +149,17 @@ mod tests {
         let line = |query: &str| matching_line(&song, query, false);
         let is = |query: &str, expected: &str| assert_eq!(line(query).as_deref(), Some(expected), "{query}");
         is("saved a wre", "That saved a wretch like me");
-        // A phrase that runs into the next line is found where it starts.
         is("the sound that sav", "Amazing grace how sweet the sound");
-        // Chords inside a word and between words; a repeated line is its first one.
         is("GLORY to the king", "Glory to the King");
         is("don't you", "Don't you see");
         is("senor", "Sublime gracia del Señor");
         is("infeliz", "Que a un infeliz salvó");
-        // Scattered words: the line with the most of them, else the first with any. A phrase wins over both.
         is("wretch saved sound", "That saved a wretch like me");
         is("king amazing", "Amazing grace how sweet the sound");
         is("like me glory", "That saved a wretch like me");
         for none in ["zebra", "", "!", "savd"] {
             assert_eq!(line(none), None, "{none}");
         }
-        // After a close search misspelled words count, and one of them may be missing.
         let close = |query: &str| matching_line(&song, query, true);
         assert_eq!(close("savd a wretch").as_deref(), Some("That saved a wretch like me"));
         assert_eq!(close("a wretch like you").as_deref(), Some("That saved a wretch like me"));

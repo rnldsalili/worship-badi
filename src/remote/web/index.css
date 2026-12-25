@@ -1,7 +1,5 @@
-/* The chooser at the server's address: two big choices, readable across a room and usable with a TV remote's
-   arrows and OK. Old CSS only (no grid, no variables): a TV's browser can be years old. Dark, or light when the
-   device asks for it (the block at the end; a browser too old to know the query stays dark), with remote.css's
-   colours. */
+/* Old CSS only (no grid, no variables): a TV's browser can be years old. So the light block at the end repeats
+   remote.css's colours; a browser too old to know the query stays dark. */
 html { color-scheme: dark light; }
 html, body { margin: 0; padding: 0; height: 100%; background: #0a0a0a; }
 body {
