@@ -46,7 +46,7 @@ Confirmed in the repository ([README.md](README.md)):
 - Print and PDF: run sheet, lyric sheets (with chords for the band), song index, a one-page guide for a new volunteer.
 - Command palette (⌘K, Ctrl+K on Windows and Linux), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
-- macOS 12 or later; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.gz` for other distributions with glibc 2.35 or later). Version 0.2.1. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
+- macOS 12 or later, with one file for Apple silicon and one for Intel; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.xz` for other distributions with glibc 2.35 or later). Version 0.2.1. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
 - The app holds the King James Version and a sample service of 17 public-domain hymns, added only when the user asks; the user imports their own songs and other Bibles.
 
 The site says Mac, Windows and Linux since 0.2.0, the first release with Linux packages. Linux has had little use on real desktops, so the site asks people to try it with their projector before a service.
