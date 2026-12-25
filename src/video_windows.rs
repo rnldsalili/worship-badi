@@ -339,22 +339,20 @@ fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(KEEP_ALIVE / 2).await;
-            let ticking = cx.update(|cx| {
+            let (ticking, closed) = cx.update(|cx| {
                 let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
                 players.watched.retain(|w| open.contains(w));
                 let (mut freed, mut redraw) = (vec![], vec![]);
-                players.map.retain(|(path, _), entry| {
-                    // Failed entries stay, so each bad file is logged once.
-                    // One that failed on a lost GPU too, even after `gpu()` has made a new device.
-                    if entry.player.is_some() && entry.drawn.elapsed() >= IDLE {
-                        freed.extend(entry.targets.drain(..).filter_map(|t| t.image));
-                        return false;
-                    }
+                // Failed entries stay, so each bad file is logged once.
+                // One that failed on a lost GPU too, even after `gpu()` has made a new device.
+                let idle = |entry: &Entry| entry.player.is_some() && entry.drawn.elapsed() >= IDLE;
+                let mut closed: Vec<Entry> = players.map.extract_if(|_, entry| idle(entry)).map(|(_, entry)| entry).collect();
+                freed.extend(closed.iter_mut().flat_map(|entry| entry.targets.drain(..)).filter_map(|t| t.image));
+                for ((path, _), entry) in &mut players.map {
                     entry.poll(path, &mut freed, &mut redraw);
                     entry.sweep(&mut freed, &mut redraw);
-                    true
-                });
+                }
                 players.ticking = players.map.values().any(|e| e.player.is_some());
                 let ticking = players.ticking;
                 for image in freed {
@@ -363,8 +361,11 @@ fn tick(cx: &mut App) {
                 for view in redraw {
                     cx.notify(view);
                 }
-                ticking
+                (ticking, closed)
             });
+            // Not inside `update`: an engine that shuts down lets Windows' messages in, and GPUI, busy, would drop them and
+            // the window's next frame.
+            drop(closed);
             if !ticking {
                 break;
             }
