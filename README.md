@@ -1435,11 +1435,11 @@ attach `library.db` or a backup: they hold your whole library.
 
 Worship Badi connects to the internet for one thing: the King James Version. It connects only when you press
 *Download*, only to fetch that one file, and sends nothing about you. As with any page you open, the site
-still sees your computer's internet address. There is no telemetry and no update check. Its only other network use is optional: with *Let phones and
-screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display
-and the words for a video stream, people's phones can read the words if you turn that on too, and a phone with the
-PIN can run the slides; the app only answers them. The Sermon Listener (Mac only) recognizes speech on the Mac itself
-and keeps no audio or text.
+still sees your computer's internet address. There is no telemetry and no update check. Its only other
+network use is optional: with *Let phones and screens connect* on (off until you turn it on), devices on
+your own Wi-Fi can open the stage display and the words for a video stream, people's phones can read the
+words if you turn that on too, and a phone with the PIN can run the slides; the app only answers them. The
+Sermon Listener (Mac only) recognizes speech on the Mac itself and keeps no audio or text.
 
 Your library, `library.db`, lives in:
 
