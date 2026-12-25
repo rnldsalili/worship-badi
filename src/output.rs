@@ -232,7 +232,13 @@ impl OutputView {
     /// then, however short the fade, rather than giving way to black or a soft copy; at most for `PICTURE_WAIT`.
     /// How far the media and the background have come in, 0 to 1.
     fn change_picture(&mut self, now: Instant, fade: Duration, ready: impl FnOnce(&Live) -> bool) -> (f32, f32) {
-        if self.waiting.is_some_and(|since| !ready(&self.shown) && now < since + PICTURE_WAIT) {
+        // First: this may be the last draw until Black lifts, so what it hides changes at once.
+        if self.black_fade.is_some_and(|(_, start)| now >= start + FADE) {
+            self.black_fade = None;
+        }
+        let covered = self.shown.black && self.black_fade.is_none();
+        let fade = if covered { Duration::ZERO } else { fade };
+        if self.waiting.is_some_and(|since| !ready(&self.shown) && !covered && now < since + PICTURE_WAIT) {
             if self.text_waits()
                 && let Some((start, _)) = &mut self.arriving
             {
@@ -613,10 +619,9 @@ impl OutputView {
         let black_level = self.black_level();
         let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
         media::output_drawn(cx.entity_id(), px, cx);
-        let covered = self.shown.black && self.black_fade.is_none();
         let changes = |view: &Self| [view.waiting.is_some(), view.prev_media.is_some(), view.prev_bg.is_some()];
         let before = changes(self);
-        let (media_t, bg_t) = self.change_picture(Instant::now(), fade, |live| ready(live, px, cx) || covered);
+        let (media_t, bg_t) = self.change_picture(Instant::now(), fade, |live| ready(live, px, cx));
         if changes(self) != before {
             self.keep_pictures(cx);
         }
@@ -627,9 +632,6 @@ impl OutputView {
         }
         if message_t >= 1.0 {
             self.prev_message = None;
-        }
-        if self.black_fade.is_some_and(|(_, start)| progress(start, FADE) >= 1.0) {
-            self.black_fade = None;
         }
 
         let layer = |el: Div| el.absolute().inset_0();
@@ -685,7 +687,16 @@ impl OutputView {
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
                 Sheet::Media(m) => media::render(m, size, Motion::Plane, window, cx),
-                Sheet::Backdrop => render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx),
+                Sheet::Backdrop => {
+                    let new = render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx);
+                    match self.prev_bg.as_ref().filter(|(old, _)| !video(old)) {
+                        Some((old, _)) => {
+                            let old = layer(render_backdrop(backdrop(old).as_deref(), Motion::Plane, window, cx));
+                            div().size_full().child(old).child(layer(new).opacity(ease_in_out(bg_t)))
+                        }
+                        None => new,
+                    }
+                }
                 Sheet::Black => div().size_full().bg(black()),
             };
             root = root.child(layer(drawn).opacity(opacity));
@@ -1878,6 +1889,26 @@ mod tests {
         assert_eq!(at(&a, &[(0, &m_b)], 390), ["a", "->m"]);
         assert_eq!(at(&a, &[(0, &m_b)], 400), ["b", "m"]);
         assert_eq!(at(&m_b, &[(0, &m_c)], 0), ["c", "m"]);
+    }
+
+    #[test]
+    fn black_at_rest_hides_a_picture_that_changes_at_once() {
+        use std::time::Instant;
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let (a, b) = (photo(1, "a"), Live { black: true, ..photo(2, "b") });
+        let mut view = at_rest(a);
+        // Black, then Go on a photo that isn't ready by the time Black is all there is, the last draw until it lifts.
+        (view.shown, view.black_fade, view.waiting) = (b, Some((0.0, start)), Some(at(300)));
+        view.change_picture(at(390), Duration::from_secs(2), |_| false);
+        assert!(view.waiting.is_some() && view.black_fade.is_some());
+        view.change_picture(at(400), Duration::from_secs(2), |_| false);
+        assert!(!view.changing());
+        assert_eq!(super::picture_behind(&view.under), Some(std::path::Path::new("b")));
+        // A fade it catches underway ends too.
+        (view.prev_bg, view.prev_media) = (Some((photo(1, "a"), at(400))), Some((media("m"), at(400))));
+        view.change_picture(at(410), Duration::from_secs(2), |_| true);
+        assert!(!view.changing());
     }
 
     #[test]
