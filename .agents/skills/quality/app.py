@@ -945,7 +945,7 @@ class Run:
         self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
         return self.app
 
-    def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
+    def do(self, *lines: str, wait: dict | list | None = None, allow_bad: bool = False, **expect) -> dict:
         """Sends lines, waits (the seq rule, then `wait`), and asserts `expect` on the state."""
         self.step = ' | '.join(lines)
         state = self.app.send(*lines, wait=wait, allow_bad=allow_bad)
@@ -1549,7 +1549,9 @@ def import_service(t: Run, name: str, items: list, files: dict | None = None, an
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
     write_package(path, name, items, files, **content)
-    shown = {'service_items': sum(item['kind'] != 'header' for item in items)}
+    # The count alone may be the open service's too.
+    shown = [('service_id', False, t.app.state()['service_id']),
+             ('service_items', True, sum(item['kind'] != 'header' for item in items))]
     if answer:
         t.do(f'import/{path}', wait={'dialog': True})
         t.do(*answer, wait=shown, dialog=False)

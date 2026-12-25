@@ -271,6 +271,7 @@ impl Operator {
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
         (state.note, state.next_note) = (self.loaded_note().map(Into::into), self.next_note().map(Into::into));
+        state.service_id = self.service_id;
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
