@@ -1116,11 +1116,22 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             assert_eq!(format!("{err:#}"), "This Bible file has Genesis 1:1 twice, so it wasn't imported.");
         }
         assert!(db.bibles().unwrap().is_empty());
-        let parts = "<v id=\"1a\"/>word<ve/>".repeat(200_000);
-        let started = std::time::Instant::now();
-        let b = parse_bible(format!("<usfx><book id=\"GEN\"><c id=\"1\"/>{parts}</book></usfx>").as_bytes(), "").unwrap();
-        assert_eq!((b.verses.len(), b.verses[0].text.len()), (1, 200_000 * 5 - 1));
-        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
+
+    /// However many parts a file gives a verse, joining them takes no longer than reading as many verses.
+    #[test]
+    fn a_verse_in_many_parts_is_joined_in_one_pass() {
+        let read = |ids: [&str; 2]| {
+            let two = ids.map(|id| format!("<v id=\"{id}\"/>{}<ve/>", "word".repeat(12))).concat().repeat(25_000);
+            let started = std::time::Instant::now();
+            let b = parse_bible(format!("<usfx><book id=\"GEN\"><c id=\"1\"/>{two}</book></usfx>").as_bytes(), "").unwrap();
+            ((b.verses.len(), b.verses[0].text.len()), started.elapsed())
+        };
+        let (before, joined, after) = (read(["1", "2"]), read(["1a", "1b"]), read(["1", "2"]));
+        assert_eq!((before.0, joined.0), ((50_000, 48), (1, 50_000 * 49 - 1)));
+        // Not against the clock: other tests share the cores. Copying the verse for each part takes 20 times as long.
+        let verses = (before.1 + after.1) / 2;
+        assert!(joined.1 < verses * 4, "{:?} for one verse, {verses:?} for as many", joined.1);
     }
 
     #[test]
