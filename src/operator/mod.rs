@@ -2,6 +2,7 @@ mod arrangements;
 mod chord_chart;
 mod commands;
 mod controls;
+mod download;
 mod listener;
 mod media;
 mod order;
@@ -23,6 +24,7 @@ mod shortcuts;
 mod songs;
 mod stage;
 
+pub use download::{CancelDownload, DownloadBible, download_status};
 pub use remote::ConnectDevices;
 pub use samples::{AddSamples, RemoveSamples, adding_samples};
 pub(crate) use service::unique_name;
@@ -346,11 +348,15 @@ impl Operator {
             cx.stop_propagation();
             cx.defer(quit.clone())
         });
-        // Settings' buttons for the samples. Deferred: they are pressed while its window is being updated.
+        // Settings' buttons for the samples and the Bible. Deferred: they are pressed while its window is being updated.
         let add = Self::from_outside(window, cx, Self::add_samples);
         let remove = Self::from_outside(window, cx, Self::remove_samples);
         App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
         App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
+        let download = Self::from_outside(window, cx, Self::download_bible);
+        let cancel = Self::from_outside(window, cx, Self::cancel_download);
+        App::on_action(cx, move |_: &DownloadBible, cx| cx.defer(download.clone()));
+        App::on_action(cx, move |_: &CancelDownload, cx| cx.defer(cancel.clone()));
         // The window's close button: it never closes by itself, `ask_quit` quits.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
@@ -542,6 +548,7 @@ impl Operator {
         cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
+        cx.observe_global::<crate::download::Download>(|this, cx| this.redraw([Some(&this.panes.library)], cx)).detach();
         // The text size is the theme's: every row may have another height, and a virtual list keeps the heights it
         // measured, so each one is measured again here.
         cx.observe_global::<UiTheme>(|this, cx| {
@@ -1376,7 +1383,7 @@ impl Operator {
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
-            let body = t!("Try it with a sample service: hymns, the King James Version and a short plan, easy to remove \
+            let body = t!("Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove \
                 later. Or bring in your own songs and Bible: drop their files on this window.");
             empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
                 .flex_1()
@@ -1393,7 +1400,8 @@ impl Operator {
                                 .primary()
                                 .icon(IconName::Presentation)
                                 .label(t!("Try a sample service"))
-                                .tooltip(crate::samples::bible_rights())
+                                .tooltip(t!("The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}.",
+                                    name = crate::download::BIBLE, size = crate::download::size(), site = crate::download::SITE))
                                 .loading(adding_samples(cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
                         )

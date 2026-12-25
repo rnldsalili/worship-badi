@@ -43,16 +43,27 @@ fn dropped(path: &std::path::Path) -> Dropped {
     } else if crate::media::MediaKind::of(path).is_some() {
         Dropped::Media
     } else {
-        classify(&read_head(path))
+        let packed = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gz"));
+        match classify(&read_head(path)) {
+            // Songs aren't read from one.
+            Dropped::Song if packed => Dropped::Other,
+            dropped => dropped,
+        }
     }
 }
 
+/// Of a gzip file, the start of what is in it.
 fn read_head(path: &std::path::Path) -> Vec<u8> {
     let mut head = Vec::new();
     if path.is_file()
         && let Ok(file) = std::fs::File::open(path)
     {
         _ = file.take(4096).read_to_end(&mut head);
+    }
+    if head.starts_with(&[0x1f, 0x8b]) {
+        let packed = std::mem::take(&mut head);
+        // Cut short, it ends in an error after what could be read.
+        _ = flate2::read::GzDecoder::new(&packed[..]).take(4096).read_to_end(&mut head);
     }
     head
 }
@@ -277,6 +288,7 @@ impl Operator {
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
+        state.bible_download = cx.try_global::<crate::download::Download>().map_or("idle", |download| download.name());
         state.bible_hint = self.reference_hint.to_string();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
@@ -342,5 +354,18 @@ mod tests {
         assert_eq!(classify(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), Dropped::Other);
         assert_eq!(classify(b"\0\0\0\x20ftypisom"), Dropped::Other);
         assert_eq!(classify(b""), Dropped::Other);
+    }
+
+    #[test]
+    fn a_dropped_gzip_file_is_a_bible_or_nothing() {
+        use std::io::Write as _;
+        let dir = crate::package::TempDir::new("dropped").unwrap();
+        let bible = dir.join("kjv.xml.gz");
+        std::fs::write(&bible, crate::download::tests::file()).unwrap();
+        assert_eq!(dropped(&bible), Dropped::Bible);
+        let mut song = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+        song.write_all(b"Amazing Grace\n\nVerse 1\nAmazing grace").unwrap();
+        std::fs::write(dir.join("song.txt.gz"), song.finish().unwrap()).unwrap();
+        assert_eq!(dropped(&dir.join("song.txt.gz")), Dropped::Other);
     }
 }

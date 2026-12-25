@@ -176,7 +176,7 @@ pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
     opened
 }
 
-fn disk_full(e: &anyhow::Error) -> bool {
+pub(crate) fn disk_full(e: &anyhow::Error) -> bool {
     use rusqlite::{Error::SqliteFailure, ErrorCode};
     matches!(e.downcast_ref(), Some(SqliteFailure(e, _)) if e.code == ErrorCode::DiskFull)
 }

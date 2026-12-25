@@ -24,7 +24,7 @@ rust-i18n = "4.2.4"
 # Already in the tree via GPUI with these decoders.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
 # Already in the tree via GPUI (async-net, async-io, async-executor, async-channel). The local-network server only accepts
-# connections; nothing connects out.
+# connections.
 smol = "2.0.2"
 # Already in the tree via GPUI (rand_core) on every target.
 getrandom = "0.3.4"
@@ -38,6 +38,8 @@ flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] 
 icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 # Already in the tree via zip and flate2.
 crc32fast = "1.5.6"
+# Already in the tree via gpui-kit's embedded assets.
+sha2 = { version = "0.11.3", default-features = false }
 
 # Already in the tree via GPUI.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -51,7 +53,7 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = ["s
 # Already in the tree via objc2-av-foundation.
 block2 = "0.6.2"
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage", "NSLocale", "NSOperation", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSURLCache", "NSURLCredentialStorage", "NSURLError", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSValue"] }
 # Already in the tree via GPUI.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage", "CGPath"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
@@ -59,7 +61,7 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # Already in the tree via GPUI's Windows backend (same version). mfplat.dll is loaded at run time, never linked:
 # Windows N editions lack it, and a linked one would stop the app from starting.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
 # GPUI's Windows backend already builds the decoder.
 image = { version = "0.25.10", default-features = false, features = ["bmp"] }
 # The `implement` macro names this crate.
@@ -74,7 +76,7 @@ jiff = "1.1.1"
 libc = "0.2.191"
 wayland-client = "0.31.15"
 # Already in the tree via gpui-kit on Linux, with these features and more.
-ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "inhibit"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "inhibit", "proxy_resolver"] }
 
 # cosmic-text is already in the lockfile via GPUI's Linux backend. No default features: no image decoders, no network.
 [target.'cfg(not(target_os = "macos"))'.dependencies]

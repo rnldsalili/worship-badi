@@ -99,8 +99,9 @@ CATALOG = {
 TIME_UNITS = {'ns': 0.001, 'us': 1.0, 'µs': 1.0, 'ms': 1000.0, 's': 1e6}  # factor to µs
 SIZE_UNITS = {'B', 'bytes'}
 
-# HTTP/TLS clients and their transports; any crate named like '*reqwest*' counts too. The app never connects to the
-# internet: its one server (src/remote/, smol, opt-in) only accepts connections on the local network.
+# HTTP/TLS clients and their transports; any crate named like '*reqwest*' counts too. The app's one
+# download uses the system's own client (src/platform/*_fetch.rs), and its one server (src/remote/, smol, opt-in) only
+# accepts connections on the local network.
 NETWORK_CRATES = {
     'attohttpc', 'curl', 'curl-sys', 'h2', 'h3', 'hyper', 'hyper-rustls', 'hyper-tls', 'hyper-util', 'isahc', 'minreq',
     'native-tls', 'openssl', 'openssl-sys', 'quinn', 'reqwest', 'rustls', 'rustls-native-certs', 'surf', 'tokio',

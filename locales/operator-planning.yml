@@ -2166,20 +2166,87 @@ _version: 2
   ko: "아직 성경이 없습니다"
   id: "Belum ada Alkitab"
 
-"Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
-  en: "Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
-  fil: "Mag-import ng Bibliya para makapagsimula: isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
-  es: "Importa una Biblia para empezar: un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
-  pt-BR: "Importe uma Bíblia para começar: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
-  ko: "시작하려면 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
-  id: "Impor Alkitab untuk memulai: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
-"Add the included Bible":
-  en: "Add the included Bible"
-  fil: "Idagdag ang kasamang Bibliya"
-  es: "Agregar la Biblia incluida"
-  pt-BR: "Adicionar a Bíblia incluída"
-  ko: "포함된 성경 추가"
-  id: "Tambah Alkitab yang disertakan"
+"Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "I-download ang %{name} (%{size} mula sa %{site}), o mag-import ng Bibliyang mayroon ka: isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Descarga la %{name} (%{size} desde %{site}), o importa una Biblia que tengas: un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "Baixe a %{name} (%{size} de %{site}) ou importe uma Bíblia que você tenha: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "%{name}(%{site}에서 %{size})을 다운로드하거나 가지고 있는 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
+  id: "Unduh %{name} (%{size} dari %{site}), atau impor Alkitab yang Anda punya: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+
+# The download of the King James Version (download.rs), also in Settings
+
+"Download":
+  en: "Download"
+  fil: "I-download"
+  es: "Descargar"
+  pt-BR: "Baixar"
+  ko: "다운로드"
+  id: "Unduh"
+
+"Download the %{name}":
+  en: "Download the %{name}"
+  fil: "I-download ang %{name}"
+  es: "Descargar la %{name}"
+  pt-BR: "Baixar a %{name}"
+  ko: "%{name} 다운로드"
+  id: "Unduh %{name}"
+
+"Download the %{name}…":
+  en: "Download the %{name}…"
+  fil: "I-download ang %{name}…"
+  es: "Descargar la %{name}…"
+  pt-BR: "Baixar a %{name}…"
+  ko: "%{name} 다운로드…"
+  id: "Unduh %{name}…"
+
+"Download the %{name}?":
+  en: "Download the %{name}?"
+  fil: "I-download ang %{name}?"
+  es: "¿Descargar la %{name}?"
+  pt-BR: "Baixar a %{name}?"
+  ko: "%{name}을 다운로드할까요?"
+  id: "Unduh %{name}?"
+
+"Downloading the %{name}: %{percent}%":
+  en: "Downloading the %{name}: %{percent}%"
+  fil: "Dina-download ang %{name}: %{percent}%"
+  es: "Descargando la %{name}: %{percent}%"
+  pt-BR: "Baixando a %{name}: %{percent}%"
+  ko: "%{name} 다운로드 중: %{percent}%"
+  id: "Mengunduh %{name}: %{percent}%"
+
+"Adding the %{name} to your library…":
+  en: "Adding the %{name} to your library…"
+  fil: "Idinadagdag ang %{name} sa library mo…"
+  es: "Agregando la %{name} a tu biblioteca…"
+  pt-BR: "Adicionando a %{name} à sua biblioteca…"
+  ko: "%{name}을 라이브러리에 추가하는 중…"
+  id: "Menambahkan %{name} ke pustaka Anda…"
+
+"%{name} is already in your library.":
+  en: "%{name} is already in your library."
+  fil: "Nasa library mo na ang %{name}."
+  es: "La %{name} ya está en tu biblioteca."
+  pt-BR: "A %{name} já está na sua biblioteca."
+  ko: "%{name}은 이미 라이브러리에 있습니다."
+  id: "%{name} sudah ada di pustaka Anda."
+
+"Try again":
+  en: "Try again"
+  fil: "Subukan ulit"
+  es: "Intentar de nuevo"
+  pt-BR: "Tentar de novo"
+  ko: "다시 시도"
+  id: "Coba lagi"
+
+"Open the download page":
+  en: "Open the download page"
+  fil: "Buksan ang download page"
+  es: "Abrir la página de descarga"
+  pt-BR: "Abrir a página de download"
+  ko: "다운로드 페이지 열기"
+  id: "Buka halaman unduhan"
 
 "Import Bible…":
   en: "Import Bible…"

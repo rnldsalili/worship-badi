@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
-"""Builds the starter pack in assets/starter/: the Bible (kjv.xml.gz) and the sample service (sample.wbservice).
+"""Builds the Bible the app downloads, in site/public/bibles/, and the sample service, assets/starter/sample.wbservice.
 
   python3 -I scripts/starter.py [eng-kjv2006_usfx.zip]
 
 With the zip from https://ebible.org/find/details.php?id=eng-kjv2006 (USFX) it rebuilds the Bible; without it, the
-Bible stays as it is. The service is always rebuilt, from assets/starter/hymns/*.txt and the Bible. It downloads
-nothing. Commit the Bible only when its text changed: every version of it stays in the git history.
+Bible stays as it is. A changed one becomes another file, named after its content, and src/download.rs and the site's
+page then name that one. The files of earlier versions stay, unchanged: released apps still ask for them, and the site
+must have the new one before an app that asks for it is released.
+The service is always rebuilt, from assets/starter/hymns/*.txt and the Bible. It downloads nothing.
 
 A hymn file is "Field: value" lines, a blank line, then the lyrics as in the app's editor. "Arrangement Short: V1 V2"
 adds a named arrangement. First published, Source and Link become the song's notes, for the operator only.
 """
 import gzip
+import hashlib
 import json
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from xml.sax.saxutils import escape
 
-STARTER = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'starter'
-BIBLE = STARTER / 'kjv.xml.gz'
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STARTER = ROOT / 'assets' / 'starter'
+PUBLIC = ROOT / 'site' / 'public'
+DOWNLOAD, PAGE = ROOT / 'src' / 'download.rs', PUBLIC / 'index.html'
+BIBLE_FILE = re.compile(r'bibles/kjv-[0-9a-f]{8}\.xml\.gz')
 BIBLE_NAME = 'King James Version'
 FIELDS = {'Title': 'title', 'Author': 'author', 'Copyright': 'copyright', 'Key': 'key', 'Order': 'arrangement'}
 NOTES = ('First published', 'Source', 'Link')
@@ -72,7 +79,20 @@ def write_bible(books):
             out.append('</CHAPTER>')
         out.append('</BIBLEBOOK>')
     out.append('</XMLBIBLE>\n')
-    BIBLE.write_bytes(gzip.compress('\n'.join(out).encode(), 9, mtime=0))
+    data = gzip.compress('\n'.join(out).encode(), 9, mtime=0)
+    digest = hashlib.sha256(data).hexdigest()
+    name = f'bibles/kjv-{digest[:8]}.xml.gz'
+    (PUBLIC / name).write_bytes(data)
+    code = BIBLE_FILE.sub(name, DOWNLOAD.read_text(encoding='utf-8'))
+    code = re.sub(r'const SIZE: usize = \d+;', f'const SIZE: usize = {len(data)};', code)
+    code = re.sub(r'const SHA256: &str = "[0-9a-f]{64}";', f'const SHA256: &str = "{digest}";', code)
+    DOWNLOAD.write_text(code, encoding='utf-8')
+    PAGE.write_text(BIBLE_FILE.sub(name, PAGE.read_text(encoding='utf-8')), encoding='utf-8')
+
+
+def current_bible():
+    name = BIBLE_FILE.search(DOWNLOAD.read_text(encoding='utf-8')).group()
+    return gzip.decompress((PUBLIC / name).read_bytes())
 
 
 def read_hymn(path, song_id):
@@ -93,7 +113,7 @@ def read_hymn(path, song_id):
 def write_service():
     songs = [read_hymn(p, i) for i, p in enumerate(sorted((STARTER / 'hymns').glob('*.txt')), 1)]
     ids = {s['title']: s['id'] for s in songs}
-    root = ET.fromstring(gzip.decompress(BIBLE.read_bytes()))
+    root = ET.fromstring(current_bible())
     verses = root.findall(f'BIBLEBOOK[@bnumber="{JOHN}"]/CHAPTER[@cnumber="3"]/VERS')
     items = [
         {'kind': 'countdown', 'label': 'Our service starts soon', 'minutes': 5, 'until': None, 'theme_id': None},

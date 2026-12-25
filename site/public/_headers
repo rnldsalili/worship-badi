@@ -1,8 +1,11 @@
-# Cloudflare's cache rules for public/. Every file in fonts/ and img/ carries its content hash in its name
-# (site/assets.py), so it never changes under that name; the page itself is checked on every visit.
+# Cloudflare's cache rules for public/. Every file in fonts/, img/ (site/assets.py) and bibles/ (scripts/starter.py)
+# carries its content hash in its name, so it never changes under that name; the page itself is checked on every visit.
+# Released apps download the files in bibles/ by name and check them against the hash: never change or remove one.
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 /img/*
+  Cache-Control: public, max-age=31536000, immutable
+/bibles/*
   Cache-Control: public, max-age=31536000, immutable
 /
   Cache-Control: public, max-age=0, must-revalidate

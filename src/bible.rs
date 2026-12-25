@@ -428,12 +428,20 @@ fn read_capped(from: impl std::io::Read, max: u64) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// A Bible file's text, unpacked when it is gzip: the form Worship Badi's own site has one in.
+pub fn unzipped(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    if bytes.starts_with(&[0x1f, 0x8b]) { read_capped(flate2::read::GzDecoder::new(&bytes[..]), MAX_BIBLE) } else { Ok(bytes) }
+}
+
 /// The one entry point for importing a Bible file.
 pub fn read_bible(path: &Path) -> anyhow::Result<ParsedBible> {
-    let stem = |path: &Path| path.file_stem().map(|s| s.to_string_lossy().trim_end_matches("_usfx").to_string()).unwrap_or_default();
+    let stem = |path: &Path| {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        stem.trim_end_matches(".xml").trim_end_matches("_usfx").to_string()
+    };
     let Some(mut zip) = open_zip(path) else {
         let path = &usfx_in(path).unwrap_or_else(|| path.to_path_buf());
-        let mut bible = parse_bible(&read_capped(std::fs::File::open(path)?, MAX_BIBLE)?, &stem(path))?;
+        let mut bible = parse_bible(&unzipped(read_capped(std::fs::File::open(path)?, MAX_BIBLE)?)?, &stem(path))?;
         // eBible.org's details of the Bible come in a file beside it.
         if let Some(id) = path.to_string_lossy().strip_suffix(USFX)
             && let Ok(file) = std::fs::File::open(format!("{id}metadata.xml"))
@@ -1170,6 +1178,18 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert!(!is_usfx(&other) && read_bible(&other).is_err());
         zip_of(&other, &[("test_usfx.xml", USFX_SAMPLE), ("../x", "out")]);
         assert!(read_bible(&other).is_err());
+        let gz = |name: &str, content: &[u8]| {
+            use std::io::Write as _;
+            let mut file = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+            file.write_all(content).unwrap();
+            std::fs::write(dir.join(name), file.finish().unwrap()).unwrap();
+            read_bible(&dir.join(name))
+        };
+        let packed = gz("test_usfx.xml.gz", USFX_SAMPLE.as_bytes()).unwrap();
+        assert_eq!((packed.name.as_str(), &packed.verses), ("test", &b.verses));
+        assert!(gz("notes.gz", b"hello").is_err());
+        let bomb = gz("bomb.xml.gz", &vec![0; MAX_BIBLE as usize + 1]);
+        assert_eq!(bomb.unwrap_err().to_string(), "This file is too big to be a Bible.");
         let bytes = std::fs::read(&zip).unwrap();
         for end in (4..bytes.len()).step_by(7) {
             std::fs::write(&other, &bytes[..end]).unwrap();

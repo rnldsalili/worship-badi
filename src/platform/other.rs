@@ -84,6 +84,10 @@ pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channe
     true
 }
 
+pub fn fetch(_url: &str, _size: usize, _progress: &mut dyn FnMut(usize) -> bool) -> Result<Vec<u8>, super::FetchError> {
+    Err(super::FetchError::NoDownloader)
+}
+
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     cx.restart();
     Ok(())

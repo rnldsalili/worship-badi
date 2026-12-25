@@ -2487,13 +2487,20 @@ _version: 2
   pt-BR: "Boas-vindas ao Worship Badi"
   ko: "Worship Badi에 오신 것을 환영합니다"
   id: "Selamat datang di Worship Badi"
-"Try it with a sample service: hymns, the King James Version and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window.":
-  en: "Try it with a sample service: hymns, the King James Version and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window."
-  fil: "Subukan ito gamit ang sample na serbisyo: mga himno, ang King James Version at isang maikling plano, na madaling alisin sa ibang pagkakataon. O dalhin ang sarili mong mga kanta at Bibliya: i-drop ang kanilang mga file sa window na ito."
-  es: "Pruébala con un culto de ejemplo: himnos, la King James Version y un plan corto, fácil de quitar después. O trae tus propias canciones y tu Biblia: suelta sus archivos en esta ventana."
-  pt-BR: "Experimente com um culto de exemplo: hinos, a King James Version e um plano curto, fácil de remover depois. Ou traga suas próprias músicas e Bíblia: solte os arquivos nesta janela."
-  ko: "샘플 예배로 먼저 사용해 보세요. 찬송가, King James Version, 짧은 순서가 들어 있고 나중에 쉽게 제거할 수 있습니다. 또는 가지고 있는 곡과 성경 파일을 이 창에 끌어다 놓으세요."
-  id: "Cobalah dengan contoh ibadah: himne, King James Version, dan rencana singkat, mudah dihapus nanti. Atau masukkan lagu dan Alkitab Anda sendiri: letakkan berkasnya di jendela ini."
+"Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window.":
+  en: "Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window."
+  fil: "Subukan ito gamit ang sample na serbisyo: mga himno, isang sipi sa Bibliya at isang maikling plano, na madaling alisin sa ibang pagkakataon. O dalhin ang sarili mong mga kanta at Bibliya: i-drop ang kanilang mga file sa window na ito."
+  es: "Pruébala con un culto de ejemplo: himnos, un pasaje de la Biblia y un plan corto, fácil de quitar después. O trae tus propias canciones y tu Biblia: suelta sus archivos en esta ventana."
+  pt-BR: "Experimente com um culto de exemplo: hinos, uma passagem da Bíblia e um plano curto, fácil de remover depois. Ou traga suas próprias músicas e Bíblia: solte os arquivos nesta janela."
+  ko: "샘플 예배로 먼저 사용해 보세요. 찬송가, 성경 본문, 짧은 순서가 들어 있고 나중에 쉽게 제거할 수 있습니다. 또는 가지고 있는 곡과 성경 파일을 이 창에 끌어다 놓으세요."
+  id: "Cobalah dengan contoh ibadah: himne, satu bacaan Alkitab, dan rencana singkat, mudah dihapus nanti. Atau masukkan lagu dan Alkitab Anda sendiri: letakkan berkasnya di jendela ini."
+"The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}.":
+  en: "The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}."
+  fil: "Hindi kasama rito ang %{name}: dina-download ito ng tab na Bibliya, %{size} mula sa %{site}."
+  es: "No incluye la %{name}: se descarga en la pestaña Biblia, %{size} desde %{site}."
+  pt-BR: "Não inclui a %{name}: ela é baixada na aba Bíblia, %{size} de %{site}."
+  ko: "%{name}은 들어 있지 않습니다. 성경 탭에서 다운로드합니다(%{site}에서 %{size})."
+  id: "%{name} tidak termasuk: tab Alkitab mengunduhnya, %{size} dari %{site}."
 "Try a sample service":
   en: "Try a sample service"
   fil: "Subukan ang sample na serbisyo"
