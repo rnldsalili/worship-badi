@@ -1351,6 +1351,8 @@ def s_gif_background(t: Run) -> None:
     time.sleep(1.0)
     grew = footprint(app.pid) - before
     t.check(grew < 100, f'a GIF background took {grew:.0f} MB more')
+
+
 def s_two_video_outputs(t: Run) -> None:
     """Two outputs that both show, with one video background: each has a layer of its own on the one player
     (`video::video_plane`), and both show it moving, on the next slide and after Black too. macOS only (`playing`). In

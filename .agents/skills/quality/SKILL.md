@@ -22,7 +22,7 @@ python3 -I .agents/skills/quality/qa.py check
 |---|---|
 | `check [--only test,clippy,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
 | `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup (empty and 3,000 songs), idle CPU and wake-ups, key-to-output latency, renders per view, frame pacing, CPU with a video background and binary size; each number's meaning: [METRICS.md](METRICS.md) (about 2.5 min after a release build; three of its launches take the keyboard on macOS/Windows, and every launch does on Linux/Hyprland) |
-| `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 20 s; windows open behind yours on macOS and on top without taking focus on Windows; on Linux/Hyprland a new window takes the keyboard) |
+| `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 5 minutes for all; windows open behind yours on macOS and on top without taking focus on Windows; on Linux/Hyprland a new window takes the keyboard) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
 | `history METRIC [-n N]` | The last N recorded values of one metric on this machine, with each change |
 | `selftest` | The tool's own tests (no cargo, under 2 s) |
