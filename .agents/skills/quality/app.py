@@ -1087,6 +1087,35 @@ def s_video_stills(t: Run) -> None:
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
+def s_editor_stills(t: Run) -> None:
+    """The slide cards of the song editor, the item editor and a song's options show a still of a video background: the
+    centre does not redraw for the video while the LIVE preview plays it. In front, as `video_stills`."""
+    had = stills()
+    app = t.start('window,songs,service,video', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('action/operator::EditSlide', editor='song')
+    app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
+
+    def still(what: str) -> None:
+        time.sleep(1.5)  # the still's own redraws
+        before = app.state()
+        time.sleep(2.0)
+        drawn = counted(before, app.state())
+        # The cursor blinks in a field; the video would make about 60.
+        t.check(drawn['center'] <= 10, f'{what} redrew for the video: {drawn}')
+        t.check(drawn['preview'] >= 10, f'the LIVE preview did not play beside {what}: {drawn}')
+
+    still('the song editor')
+    t.do('key/secondary-s', editor=None)
+    t.do('edit/3', editor='item')
+    still('the item editor')
+    t.do('key/secondary-s', editor=None)
+    # *Options for this service…* in the row menu, sixth from its end.
+    t.do('item/1', 'key/secondary-3', 'key/shift-f10', *['key/up'] * 6, 'key/enter', editor='item')
+    still("a song's options")
+
+
 def stills() -> set[Path]:
     """The stills made of the `video` seed's clips (src/media.rs, `cached_poster`), in the user's cache folder as
     Rust's `dirs::cache_dir` finds it. Each run's clip is a new file, so it gets a new one."""

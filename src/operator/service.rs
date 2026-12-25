@@ -1907,7 +1907,7 @@ impl Operator {
             .map(|s| {
                 let theme = slide_theme.clone();
                 let live = Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() };
-                render_slide(&live, card, window, cx)
+                render_slide_as(&live, card, Motion::Still, window, cx)
             })
             .collect();
 
