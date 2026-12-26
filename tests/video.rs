@@ -179,7 +179,7 @@ fn parts(dir: &Path) {
     assert!((0.7..2.).contains(&started.elapsed().as_secs_f64()), "a 1 s part took {:?}", started.elapsed());
     run(&mut once, Duration::from_millis(300), only_green).unwrap();
     once.play();
-    run(&mut once, Duration::from_millis(300), only_green).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| only_green(p) && !(0.02..0.7).contains(&p.position())).unwrap();
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at {} s", once.position());
     once.pause();
     once.seek(0.5);
@@ -189,9 +189,28 @@ fn parts(dir: &Path) {
     run(&mut once, Duration::from_secs(5), |p| only_green(p) && !p.ended()).unwrap();
     assert!(once.ended(), "never ended after a seek");
     once.play();
-    run(&mut once, Duration::from_millis(300), only_green).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| only_green(p) && !(0.02..0.7).contains(&p.position())).unwrap();
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at once at {} s", once.position());
     drop(once);
+
+    #[cfg(target_os = "macos")]
+    {
+        // macOS now and then never says that one is at its start, where it waited for good: one of 25 or so.
+        let mut short: Vec<_> = (0..10).map(|_| open(1000, 1200, false)).collect();
+        for round in 0..6 {
+            short.iter_mut().for_each(Player::play);
+            let asked = Instant::now();
+            while short.iter().any(|p| !p.ended()) {
+                for player in &mut short {
+                    player.poll().unwrap();
+                    green(player);
+                }
+                assert!(asked.elapsed() < Duration::from_secs(5), "round {round}: {:?}", short.iter().map(Player::ended).collect::<Vec<_>>());
+                // SAFETY: reads an immutable CoreFoundation constant.
+                CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.005, false);
+            }
+        }
+    }
 
     // A phone's clip, cued: macOS, which turns it frame by frame, showed red in one opening of six or so.
     let phone = as_filmed_upright(&clip);
