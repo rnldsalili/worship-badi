@@ -62,7 +62,7 @@ use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, implement,
 #[path = "video_frame.rs"]
 mod frame;
 pub use frame::Clip;
-use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
+use frame::{Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Also copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
@@ -261,8 +261,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
-    entry.drawn = Instant::now();
+    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
     player.set_muted(!loud);
@@ -280,8 +279,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
-    entry.drawn = Instant::now();
+    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.play();
     if !std::mem::replace(&mut players.ticking, true) {
@@ -353,6 +351,24 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Opened if there is none. A background (take 0) that failed is tried again here; a media item is when it is shown the
+/// next time, as a new take: opened again in this one, it would wait for a `start` that has already been.
+fn entry<'a>(
+    map: &'a mut HashMap<(PathBuf, u64), Entry>,
+    clips: &HashMap<PathBuf, Clip>,
+    path: &Path,
+    key: (PathBuf, u64),
+    repeat: bool,
+) -> &'a mut Entry {
+    let (take, now) = (key.1, Instant::now());
+    let entry = map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, clips.get(path), Failed::default()));
+    if take == 0 && entry.player.is_none() && entry.failure.over(now) {
+        *entry = Entry::open(path, take, repeat, clips.get(path), entry.failure);
+    }
+    entry.drawn = now;
+    entry
+}
+
 fn current_frame(
     path: &Path,
     take: u64,
@@ -367,8 +383,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
-    entry.drawn = Instant::now();
+    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
     if entry.hold.drawn(entry.drawn)
         && let Some(player) = &mut entry.player
     {
@@ -376,13 +391,12 @@ fn current_frame(
     }
     let (mut freed, mut redraw) = (vec![], vec![]);
     let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
-        log_error(path, &e);
-        let (images, views) = entry.fail();
+        let (images, views) = entry.fail(path, &e);
         freed.extend(images);
         redraw = views;
         None
     });
-    let start = entry.player.is_some() && !std::mem::replace(&mut players.ticking, true);
+    let start = (entry.player.is_some() || entry.broken.is_some()) && !std::mem::replace(&mut players.ticking, true);
     watch(window, cx);
     for image in freed {
         cx.drop_image(image, Some(window));
@@ -415,9 +429,8 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key.clone()).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
+    let entry = entry(&mut players.map, &players.clips, path, key.clone(), repeat);
     let now = Instant::now();
-    entry.drawn = now;
     if draw
         && entry.hold.drawn(now)
         && let Some(player) = &mut entry.player
@@ -430,8 +443,7 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
     let (mut freed, mut redraw, playable) = (vec![], vec![], entry.player.is_some());
     let put = match entry.picture(repeat, loud) {
         Err(e) => {
-            log_error(path, &e);
-            (freed, redraw) = entry.fail();
+            (freed, redraw) = entry.fail(path, &e);
             Put::Never
         }
         Ok(None) => if playable { Put::Coming } else { Put::Never },
@@ -456,7 +468,7 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
         }
         _ => {}
     }
-    let start = entry.player.is_some() && !std::mem::replace(&mut players.ticking, true);
+    let start = (entry.player.is_some() || entry.broken.is_some()) && !std::mem::replace(&mut players.ticking, true);
     watch(window, cx);
     for image in freed {
         cx.drop_image(image, Some(window));
@@ -751,7 +763,7 @@ fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(KEEP_ALIVE / 2).await;
-            let (ticking, closed) = cx.update(|cx| {
+            let (ticking, closed, broken) = cx.update(|cx| {
                 let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
                 let (mut freed, mut redraw, now) = (vec![], vec![], Instant::now());
@@ -766,8 +778,7 @@ fn tick(cx: &mut App) {
                         redraw.extend(under.view);
                     }
                 }
-                // Failed entries stay, so each bad file is logged once.
-                // One that failed on a lost GPU too, even after `gpu()` has made a new device.
+                // Failed entries stay, so each bad file is logged once (`Failed`).
                 let idle = |entry: &Entry| entry.player.is_some() && entry.drawn.elapsed() >= IDLE;
                 let mut closed: Vec<Entry> = players.map.extract_if(|_, entry| idle(entry)).map(|(_, entry)| entry).collect();
                 freed.extend(closed.iter_mut().flat_map(|entry| entry.targets.drain(..)).filter_map(|t| t.image));
@@ -776,6 +787,7 @@ fn tick(cx: &mut App) {
                     entry.sweep(&mut freed, &mut redraw);
                 }
                 players.show_unders(&mut redraw);
+                let broken: Vec<Player> = players.map.values_mut().filter_map(|entry| entry.broken.take()).collect();
                 let used = |under: &Under| under.chain.is_some() || under.failed;
                 players.ticking = players.map.values().any(|e| e.player.is_some()) || players.unders.values().any(used);
                 let ticking = players.ticking;
@@ -785,11 +797,11 @@ fn tick(cx: &mut App) {
                 for view in redraw {
                     cx.notify(view);
                 }
-                (ticking, closed)
+                (ticking, closed, broken)
             });
             // Not inside `update`: an engine that shuts down lets Windows' messages in, and GPUI, busy, would drop them and
             // the window's next frame.
-            drop(closed);
+            drop((closed, broken));
             if !ticking {
                 break;
             }
@@ -894,31 +906,46 @@ impl Players {
 struct Entry {
     /// None: the file can't be played (already logged).
     player: Option<Player>,
+    /// The one that failed, for `tick` to drop.
+    broken: Option<Player>,
     drawn: Instant,
     targets: Vec<Target>,
     viewers: Viewers<ViewId>,
     hold: Hold,
+    failure: Failed,
 }
 
 impl Default for Entry {
     fn default() -> Self {
-        Entry { player: None, drawn: Instant::now(), targets: Vec::new(), viewers: Viewers::default(), hold: Hold::default() }
+        Entry {
+            player: None,
+            broken: None,
+            drawn: Instant::now(),
+            targets: Vec::new(),
+            viewers: Viewers::default(),
+            hold: Hold::default(),
+            failure: Failed::default(),
+        }
     }
 }
 
 impl Entry {
     /// The caller's spelling, not the key's: canonical paths on Windows start with \\?\. Take 0 is never heard.
-    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed) -> Self {
+        let mut entry = Entry { failure, ..Entry::default() };
         let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
-        let mut player = player.inspect_err(|e| log_error(path, e)).ok();
-        // A media take waits on its first frame (for NEXT) until `start`.
-        if take != 0
-            && let Some(player) = &mut player
-        {
-            player.pause();
-            player.set_clip(clip.copied().unwrap_or_default());
+        match player {
+            Ok(player) => {
+                let player = entry.player.insert(player);
+                // A media take waits on its first frame (for NEXT) until `start`.
+                if take != 0 {
+                    player.pause();
+                    player.set_clip(clip.copied().unwrap_or_default());
+                }
+            }
+            Err(e) => _ = entry.fail(path, &e),
         }
-        Entry { player, ..Entry::default() }
+        entry
     }
 
     /// Images it replaces go to `freed`. None while the file loads.
@@ -985,8 +1012,7 @@ impl Entry {
     fn poll(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
         let Some(player) = &mut self.player else { return };
         if let Err(e) = player.poll() {
-            log_error(path, &e);
-            let (images, views) = self.fail();
+            let (images, views) = self.fail(path, &e);
             freed.extend(images);
             redraw.extend(views);
             return;
@@ -1011,8 +1037,11 @@ impl Entry {
         });
     }
 
-    fn fail(&mut self) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
-        self.player = None;
+    fn fail(&mut self, path: &Path, e: &anyhow::Error) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
+        self.broken = self.player.take();
+        if self.failure.failed(Instant::now(), self.broken.as_ref().is_some_and(|player| player.frames > 0)) {
+            log_error(path, e);
+        }
         let images = self.targets.drain(..).filter_map(|t| t.image).collect();
         (images, self.viewers.take().into_iter().map(|(_, view)| view).collect())
     }

@@ -41,6 +41,7 @@ Every command but the last four takes `--session NAME`, so several apps can run 
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
+| `away_video` | `video` with its file missing: it is `away.mp4` in the scratch folder; not in `all` |
 | `yellow` | A still yellow video (needs `ffmpeg`) under dark words; not in `all` |
 | `colours` | Still videos (need `ffmpeg`), blue behind songs and green behind Bible passages; not in `all` |
 | `photos` | Five themes, each with a 12-megapixel picture of one colour as its background (*Red photo*…); not in `all` |
