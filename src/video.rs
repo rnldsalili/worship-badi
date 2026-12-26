@@ -21,12 +21,12 @@ use objc2_core_video::{
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString, NSURL, ns_string};
 use std::collections::HashMap;
 
-// Only `Hold` is used here; the rest is the Windows and Linux backends' arithmetic.
+// Only `Hold` and `Failed` are used here; the rest is the Windows and Linux backends' arithmetic.
 #[allow(dead_code)]
 #[path = "video_frame.rs"]
 mod frame;
 pub use frame::Clip;
-use frame::Hold;
+use frame::{Failed, Hold};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,8 +167,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = players.map.entry(key).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
-    entry.drawn = Instant::now();
+    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
     if let Some(player) = &mut entry.player {
         player.play();
     }
@@ -269,6 +268,25 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Opened if there is none. A background (take 0) that failed is tried again here; a media item is when it is shown the
+/// next time, as a new take: opened again in this one, it would wait for a `start` that has already been.
+fn entry<'a>(
+    map: &'a mut HashMap<(PathBuf, u64), Entry>,
+    clips: &HashMap<PathBuf, Clip>,
+    path: &Path,
+    key: (PathBuf, u64),
+    repeat: bool,
+) -> &'a mut Entry {
+    let (take, now) = (key.1, Instant::now());
+    let open = |key: &PlayerKey| Entry::open(&key.0, take, repeat, clips.get(path), Failed::default());
+    let entry = map.entry(key).or_insert_with_key(open);
+    if take == 0 && entry.player.is_none() && entry.failure.over(now) {
+        *entry = Entry::open(&canonical(path), take, repeat, clips.get(path), entry.failure);
+    }
+    entry.drawn = now;
+    entry
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Use {
     Frame,
@@ -291,8 +309,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key.clone()).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
-    entry.drawn = Instant::now();
+    let entry = entry(&mut players.map, &players.clips, path, key.clone(), repeat);
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
     player.layered = entry.whole;
@@ -306,8 +323,7 @@ fn current_frame(
         player.pause();
     }
     if let Err(e) = player.poll() {
-        log_error(path, &e);
-        entry.player = None;
+        entry.fail(path, &e);
         return None;
     }
     let frame = player.frame.clone();
@@ -382,7 +398,7 @@ fn sweep_idle(cx: &mut App) {
             let done = cx.update(|cx| {
                 let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
-                // Failed entries stay, so each bad file is logged once.
+                // Failed entries stay, so each bad file is logged once (`Failed`).
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
                 players.shown.retain(|_, at| at.elapsed() < IDLE);
                 // A layer stays while its window and player do, hidden under Black or a picture, so it shows the
@@ -461,16 +477,28 @@ fn whole(clip: Option<&Clip>) -> bool {
 
 impl Entry {
     /// Opens `path`'s showing `take`: a media take (not 0) paused on its first frame until `start`.
-    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed) -> Self {
         let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
-        let mut player = player.inspect_err(|e| log_error(path, e)).ok();
-        if take != 0
-            && let Some(player) = &mut player
-        {
-            player.pause();
-            player.set_clip(clip.copied().unwrap_or_default());
+        let whole = take == 0 || whole(clip);
+        let mut entry = Entry { player: None, whole, drawn: Instant::now(), hold: Hold::default(), failure };
+        match player {
+            Ok(player) => {
+                let player = entry.player.insert(player);
+                if take != 0 {
+                    player.pause();
+                    player.set_clip(clip.copied().unwrap_or_default());
+                }
+            }
+            Err(e) => entry.fail(path, &e),
         }
-        Entry { player, whole: take == 0 || whole(clip), drawn: Instant::now(), hold: Hold::default() }
+        entry
+    }
+
+    fn fail(&mut self, path: &Path, e: &anyhow::Error) {
+        let played = self.player.take().is_some_and(|player| player.frames > 0);
+        if self.failure.failed(Instant::now(), played) {
+            log_error(path, e);
+        }
     }
 }
 
@@ -481,6 +509,7 @@ struct Entry {
     whole: bool,
     drawn: Instant,
     hold: Hold,
+    failure: Failed,
 }
 
 /// Looping, it always has a second copy of the file queued, so playback runs on without a gap (as AVPlayerLooper does,

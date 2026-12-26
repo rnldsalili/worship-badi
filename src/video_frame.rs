@@ -142,6 +142,25 @@ impl Hold {
     }
 }
 
+/// How soon a background that failed is tried again, by the next view that draws it: its file may be back by then, or the
+/// graphics device.
+const TRY_AGAIN: Duration = Duration::from_secs(3);
+
+/// When a video last failed.
+#[derive(Clone, Copy, Default)]
+pub struct Failed(Option<Instant>);
+
+impl Failed {
+    /// Whether to log it: not each time a bad file is tried. `played`: it had shown a picture since it was opened.
+    pub fn failed(&mut self, now: Instant, played: bool) -> bool {
+        self.0.replace(now).is_none() || played
+    }
+
+    pub fn over(&self, now: Instant) -> bool {
+        self.0.is_some_and(|at| now.saturating_duration_since(at) >= TRY_AGAIN)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s.
@@ -242,6 +261,18 @@ mod tests {
         assert_eq!(span(12_000, 12_001, 90.), (0., 90.));
         assert_eq!(span(u64::MAX, u64::MAX, 90.), (0., 90.));
         assert_eq!(span(0, 0, 0.04), (0., 0.04));
+    }
+
+    #[test]
+    fn a_bad_file_is_tried_now_and_then_and_logged_once() {
+        let now = Instant::now();
+        let mut failure = Failed::default();
+        assert!(!failure.over(now + TRY_AGAIN));
+        assert!(failure.failed(now, false));
+        assert!(!failure.over(now + TRY_AGAIN / 2) && failure.over(now + TRY_AGAIN));
+        assert!(!failure.failed(now + TRY_AGAIN, false));
+        assert!(!failure.over(now + TRY_AGAIN * 3 / 2) && failure.over(now + TRY_AGAIN * 2));
+        assert!(failure.failed(now + TRY_AGAIN * 9, true), "it played in between, so this is news");
     }
 
     #[test]

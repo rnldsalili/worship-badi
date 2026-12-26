@@ -877,6 +877,12 @@ def seed_video(app: App, seconds: float = 5) -> None:
     edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
 
 
+def seed_away_video(app: App) -> None:
+    """`seed_video`, its file moved to `away.mp4` beside the library."""
+    seed_video(app)
+    (app.dir / 'media' / 'QA Video.mp4').rename(app.dir / 'away.mp4')
+
+
 def seed_yellow(app: App) -> None:
     """A still yellow video under dark words, which are lost when they take on its colour."""
     make_clip(app.dir / 'media' / 'QA Yellow.mp4', 2, 'yellow')
@@ -997,6 +1003,7 @@ SEEDS: dict = {
     'cut_photos': (lambda app: (edit_song_theme(app, transition_style='Cut'), seed_photos(app, 2400, 1800)), None),
     'long_service': (None, seed_long_service),
     'short_video': (lambda app: seed_video(app, 0.5), None),
+    'away_video': (seed_away_video, None),
     # The output is opened last, so it covers QA Second.
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
@@ -1465,6 +1472,29 @@ def s_video_background(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
     playing(t, 'the video background back after Clear background')
+
+
+def s_video_returns(t: Run) -> None:
+    """A video background whose file is missing is black and logged once, however often its slides are shown. Once the
+    file is there, the next slide plays it (`video_frame.rs`, `Failed`). In front."""
+    app = t.start('window,songs,away_video', front=True)
+    t.expected_log = ["can't play video"]
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
+    for step in ('next', 'previous'):
+        time.sleep(3.5)  # it may be tried again
+        t.do(step)
+    time.sleep(1.0)
+    if PIXELS:
+        top = b''.join(grab(app, 'missing')[2:8])
+        t.check(sum(top) / len(top) < 10, 'the output shows something behind the words, with no video there')
+    logged = (app.dir / 'errors.log').read_text(encoding='utf-8').count("can't play video")
+    t.check(logged == 1, f'a missing video was logged {logged} times')
+    (app.dir / 'away.mp4').rename(app.dir / 'media' / 'QA Video.mp4')
+    time.sleep(3.5)
+    t.do('next')
+    time.sleep(1.5)
+    playing(t, 'a video that is back')
 
 
 def s_video_item(t: Run) -> None:
