@@ -518,7 +518,7 @@ fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
 /// each picture put there looks like is read back.
 #[cfg(target_os = "windows")]
 fn under_a_window(dir: &Path) {
-    use video::{Chain, Picture};
+    use video::Chain;
     let halves = |size: &str, more: &str| format!("color=c=red:size={size}:rate=30[l];color=c=blue:size={size}:rate=30[r];[l][r]hstack{more}");
     let yuv = ["-pix_fmt", "yuv420p"];
     let wide = make_clip(dir, "halves.mp4", &halves("160x180", ""), &yuv).unwrap();
@@ -539,7 +539,7 @@ fn under_a_window(dir: &Path) {
     for (n, (path, client, cover, colours)) in cases.into_iter().enumerate() {
         let mut player = Player::open_silent(path, true).unwrap();
         run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
-        let picture = Picture::new((path.to_path_buf(), n as u64), player.shape().unwrap().unwrap(), client, cover);
+        let picture = picture_of(&player, (path.to_path_buf(), n as u64), client, cover);
         // The window takes a second one only once the first is destroyed.
         if n == 3 {
             chain = None;
@@ -548,12 +548,8 @@ fn under_a_window(dir: &Path) {
             Some(chain) => chain,
             None => chain.insert(Chain::new(&player, window.0, picture.clone()).unwrap()),
         };
-        chain.show(&player, picture).unwrap();
-        let shown = Instant::now();
-        while !chain.landed().unwrap() {
-            assert!(shown.elapsed() < Duration::from_secs(5), "the GPU never drew {}", path.display());
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        chain.show(&player, picture, true).unwrap();
+        assert!(chain.landed(Duration::from_secs(5)).unwrap(), "the GPU never drew {}", path.display());
         let (width, height, pixels) = shown_by(&chain.swap);
         let colour = |x: f32, y: f32| {
             let at = ((height as f32 * y) as usize * width + (width as f32 * x) as usize) * 4;
@@ -573,13 +569,14 @@ fn under_a_window(dir: &Path) {
     // Windows that close while the video plays on, their swap chain dropped before them or after.
     let mut player = Player::open_silent(&wide, true).unwrap();
     run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
-    let picture = Picture::new((wide, 0), (320., 180.), (640., 360.), true);
+    let picture = picture_of(&player, (wide, 0), (640., 360.), true);
     for n in 0..8 {
         let window = Hidden::new();
         let mut chain = Chain::new(&player, window.0, picture.clone()).unwrap();
         let from = player.frames;
         run(&mut player, Duration::from_secs(5), |p| {
-            chain.show(p, picture.clone()).unwrap();
+            chain.show(p, picture.clone(), false).unwrap();
+            chain.landed(Duration::ZERO).unwrap();
             p.frames < from + 3
         })
         .unwrap();
@@ -593,6 +590,11 @@ fn under_a_window(dir: &Path) {
     run(&mut player, Duration::from_secs(5), |p| p.frames < from + 3).unwrap();
     assert!(player.frames >= from + 3, "the video stopped with the windows");
     println!("video: played on under 8 windows that closed");
+}
+
+#[cfg(target_os = "windows")]
+fn picture_of(player: &Player, key: (PathBuf, u64), client: (f32, f32), cover: bool) -> video::Picture {
+    video::Picture::new(key, player.shape().unwrap().unwrap(), client, cover)
 }
 
 /// A decoder that opens asks the driver what it can decode, on a thread of its own, while the main thread copies and
@@ -643,7 +645,7 @@ fn drawing_while_decoders_open(dir: &Path) {
     });
     while began.elapsed() < LONG {
         copy(&player, (320, 180)).unwrap();
-        chain.show(&player, picture(u64::from(drawn.load(Relaxed)) + 1)).unwrap();
+        chain.show(&player, picture(u64::from(drawn.load(Relaxed)) + 1), false).unwrap();
         drawn.fetch_add(1, Relaxed);
     }
     let (asked, pictures) = (asking.join().unwrap(), drawn.swap(u32::MAX, Relaxed));

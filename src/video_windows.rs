@@ -34,6 +34,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Query,
     ID3D11Texture2D,
 };
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_MWA_NO_ALT_ENTER, DXGI_MWA_NO_WINDOW_CHANGES, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
@@ -70,6 +71,11 @@ const MAX_TARGETS: usize = 6;
 /// For the views of a paused, ended or kept player, which no new frame redraws: without it the idle check would drop
 /// the player and the next draw start it over.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// How long a draw waits for the GPU to have a video's first picture on the window: a few milliseconds, as a rule. Past
+/// this the draw shows black there.
+const LANDS: Duration = Duration::from_millis(100);
+/// How many draws a video stays covered before another takes its place: what GPUI paints can reach the desktop that late.
+const COVERED: u8 = 3;
 
 /// An output says in every draw whether a video fills its window, the lowest thing it draws there. True: the video goes
 /// on a swap chain of the window itself, which Windows shows under GPUI's content ("the contents drawn directly to the
@@ -79,7 +85,9 @@ const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// GPUI's content is see-through where nothing is painted only in a transparent window, and there GPUI smooths words in
 /// grey: ClearType's are wrong over a hole. So an output is one from its first draw on, video or not: words GPUI keeps
 /// from an earlier draw would else stay as they were smoothed for the other kind.
-pub fn goes_under(video: bool, window: &mut Window, cx: &mut App) -> bool {
+///
+/// `video`: how much of it is to be seen in this draw, from 0 where something covers it to 1.
+pub fn goes_under(video: Option<f32>, window: &mut Window, cx: &mut App) -> bool {
     if cx.default_global::<Players>().closed.is_none() {
         // Before the window is destroyed: nothing is presented to one that is gone.
         let closed = cx.on_window_closed(|cx, id| drop(cx.global_mut::<Players>().unders.remove(&id)));
@@ -104,16 +112,21 @@ pub fn video_plane(
     cx: &mut App,
 ) -> AnyElement {
     let id = window.window_handle().window_id();
-    if !cx.default_global::<Players>().unders.get(&id).is_some_and(|under| under.asked) {
+    if !cx.default_global::<Players>().unders.get(&id).is_some_and(|under| under.asked.is_some()) {
         return media_video(path, take, repeat, fit, every, window, cx);
     }
     let path = path.to_path_buf();
     canvas(
-        move |_, window, cx| put_under(&path, take, repeat, &fit, true, window, cx) == Put::Shown,
-        |bounds, shown, window, _| {
-            if !shown {
+        move |bounds, window, cx| {
+            let put = put_under(&path, take, repeat, &fit, true, window, cx);
+            let copied = || current_frame(&path, take, repeat, bounds, fit, window, cx);
+            (put == Put::Shown, (put == Put::Copied).then(copied).flatten())
+        },
+        |bounds, (open, copy), window, _| {
+            if !open {
                 window.paint_quad(fill(bounds, black()));
             }
+            paint_copy(bounds, copy, window);
         },
     )
     .size_full()
@@ -145,15 +158,17 @@ pub fn media_video(
     // The frame is copied once layout knows the size it is drawn at.
     let picture = canvas(
         move |bounds, window, cx| current_frame(&path, take, repeat, bounds, fit, window, cx),
-        |bounds, frame, window, _| {
-            if let Some((image, at)) = frame
-                && let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false)
-            {
-                log::error!("can't draw a video frame: {e:#}");
-            }
-        },
+        |bounds, frame, window, _| paint_copy(bounds, frame, window),
     );
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
+}
+
+fn paint_copy(bounds: Bounds<Pixels>, copy: Option<(Arc<RenderImage>, Bounds<Pixels>)>, window: &mut Window) {
+    if let Some((image, at)) = copy
+        && let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false)
+    {
+        log::error!("can't draw a video frame: {e:#}");
+    }
 }
 
 /// Turned as the file says (the engine turns a playing video by itself). Read by a source reader of its own, on the
@@ -383,8 +398,10 @@ fn current_frame(
 
 #[derive(Clone, Copy, PartialEq)]
 enum Put {
-    /// On the window's swap chain, or for a view that has none, ready to be copied.
+    /// On the window's swap chain.
     Shown,
+    /// Ready, but this view has no swap chain, or it just failed.
+    Copied,
     Coming,
     /// It can't be played.
     Never,
@@ -408,8 +425,8 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
         player.play();
     }
     // Only the output's own view puts a video there before it shows: not its text, which asks for the one cued next.
-    let free = |under: &Under| !under.asked && !under.failed && under.view == Some(view.1);
-    let under = players.unders.get_mut(&view.0).filter(|under| if draw { under.asked } else { free(under) });
+    let free = |under: &Under| under.asked.is_none() && !under.failed && under.view == Some(view.1);
+    let under = players.unders.get_mut(&view.0).filter(|under| if draw { under.asked.is_some() } else { free(under) });
     let (mut freed, mut redraw, playable) = (vec![], vec![], entry.player.is_some());
     let put = match entry.picture(repeat, loud) {
         Err(e) => {
@@ -420,19 +437,19 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
         Ok(None) => if playable { Put::Coming } else { Put::Never },
         Ok(Some((player, shape))) => match under {
             None if player.held => Put::Coming,
-            None => Put::Shown,
+            None => Put::Copied,
             Some(under) => match under.put(player, Picture::new(key, shape, client, matches!(fit, ObjectFit::Cover)), window) {
                 Ok(true) => Put::Shown,
                 Ok(false) => Put::Coming,
                 Err(e) => {
                     under.fail(&e, &mut players.logged);
-                    if draw { Put::Coming } else { Put::Shown }
+                    Put::Copied
                 }
             },
         },
     };
     match (put, &entry.player) {
-        (Put::Shown, _) => entry.viewers.keep(view, now),
+        (Put::Shown | Put::Copied, _) => entry.viewers.keep(view, now),
         // Redrawn at its next picture, or in the next frame if it has one that may be seen.
         (Put::Coming, Some(player)) => {
             entry.viewers.drew(view, if player.held { player.frames } else { 0 }, now, Duration::ZERO)
@@ -463,11 +480,13 @@ fn hwnd(window: &Window) -> Result<HWND> {
 /// The video under an output's content.
 #[derive(Default)]
 struct Under {
-    /// What `goes_under` said in the last draw.
-    asked: bool,
-    /// The last draw painted nothing over it, and so did the one before.
-    open: bool,
-    was_open: bool,
+    /// How much of the video the last draw wanted seen, where `goes_under` agreed.
+    asked: Option<f32>,
+    /// How much of it that draw left to be seen, and the one before.
+    open: f32,
+    was_open: f32,
+    /// In how many draws its video has been covered for the next one.
+    covered: u8,
     /// When a view last drew it, or asked for it.
     seen: Option<Instant>,
     /// Copies are drawn instead, until no video is shown for `IDLE`.
@@ -499,24 +518,28 @@ impl Picture {
 }
 
 impl Under {
-    fn draw(&mut self, video: bool, now: Instant) -> bool {
+    fn draw(&mut self, video: Option<f32>, now: Instant) -> bool {
         self.was_open = std::mem::take(&mut self.open);
-        if video {
+        if video.is_some() {
             self.seen = Some(now);
         }
-        self.asked = video && !self.failed;
-        self.asked
+        self.asked = video.filter(|_| !self.failed);
+        if self.asked.is_none() {
+            self.covered = 0;
+        }
+        self.asked.is_some()
     }
 
     /// True once the window shows it where nothing is painted over it.
     fn put(&mut self, player: &Player, picture: Picture, window: &Window) -> Result<bool> {
-        // Mid-seek the engine has a frame that may not be seen: another video's gives way only to one that may.
-        if player.held && self.chain.as_ref().is_none_or(|c| c.picture.key != picture.key) {
+        let other = self.chain.as_ref().is_none_or(|c| c.picture.key != picture.key);
+        // Mid-seek the engine has a frame that may not be seen, and what the window has is another video's or an old one.
+        if player.held && (other || self.was_open == 0.) {
             return Ok(false);
         }
         // The one before belongs to a lost device. It goes once the window isn't open on it any more.
         if self.chain.as_ref().is_some_and(|c| c.device != player.device) {
-            if self.was_open {
+            if self.was_open > 0. {
                 return Ok(false);
             }
             self.chain = None;
@@ -525,19 +548,30 @@ impl Under {
             Some(chain) => chain,
             None => self.chain.insert(Chain::new(player, hwnd(window)?, picture.clone())?),
         };
-        chain.show(player, picture)?;
         self.seen = Some(Instant::now());
-        let landed = chain.landed()?;
-        if !self.asked {
-            return Ok(landed);
+        let Some(open) = self.asked else {
+            chain.show(player, picture, other)?;
+            return chain.landed(Duration::ZERO);
+        };
+        // The desktop may show what is presented here a picture later than what GPUI paints in this draw, or before it.
+        // So a video that is covered gives way only some draws later, or the next one would flash up uncovered, and one
+        // that is uncovered must be there first, or the last one would.
+        if other && (open < self.was_open || (1..COVERED).contains(&self.covered)) {
+            self.covered += 1;
+            return Ok(false);
         }
-        // Until the GPU is done with a new video's first picture, the last one stands in where the window was open.
-        self.open = landed || self.was_open;
-        Ok(self.open)
+        self.covered = 0;
+        let first = open > self.was_open && (other || self.was_open == 0.);
+        chain.show(player, picture, first)?;
+        if first && !chain.on_desktop(LANDS)? {
+            return Ok(false);
+        }
+        self.open = open;
+        Ok(true)
     }
 
     fn fail(&mut self, e: &anyhow::Error, logged: &mut HashSet<String>) {
-        (self.asked, self.failed) = (false, true);
+        (self.asked, self.failed) = (None, true);
         let e = format!("{e:#}");
         if !logged.contains(&e) {
             log::error!("can't show videos under a window, so they are copied into it: {e}");
@@ -548,7 +582,7 @@ impl Under {
     /// The swap chain can go. Never while the window is open: what is behind it would show.
     fn done(&self, now: Instant) -> bool {
         let used = self.chain.is_some() || self.failed;
-        used && !self.open && self.idle(now) >= IDLE
+        used && self.open == 0. && self.idle(now) >= IDLE
     }
 
     fn idle(&self, now: Instant) -> Duration {
@@ -565,7 +599,7 @@ pub(crate) struct Chain {
     size: (u32, u32),
     /// The player's, 0 before the first of this picture.
     frame: u64,
-    /// Done once the GPU has drawn that first frame.
+    /// Done once the GPU has drawn the last `first` frame.
     first: ID3D11Query,
     landed: bool,
 }
@@ -622,12 +656,12 @@ impl Chain {
         }
     }
 
-    /// The player's newest frame, if it isn't there yet.
-    pub(crate) fn show(&mut self, player: &Player, picture: Picture) -> Result<()> {
+    /// The player's newest frame, if it isn't there yet. `first`: what comes after it waits until it has `landed`.
+    pub(crate) fn show(&mut self, player: &Player, picture: Picture, first: bool) -> Result<()> {
         if self.picture != picture {
-            (self.picture, self.frame, self.landed) = (picture, 0, false);
+            (self.picture, self.frame) = (picture, 0);
         }
-        if self.frame == player.frames || player.held {
+        if self.frame == player.frames || player.held || self.frame > 0 && !self.landed(Duration::ZERO)? {
             return Ok(());
         }
         let (size, (x, y)) = (self.picture.size, self.picture.cut);
@@ -643,24 +677,39 @@ impl Chain {
             let back: ID3D11Texture2D = self.swap.GetBuffer(0)?;
             player.engine.TransferVideoFrame(&back, Some(&source), &rect, Some(&BLACK)).context("can't draw the frame")?;
             self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
-            if self.frame == 0 {
+            if first {
                 player.context.End(&self.first);
                 player.context.Flush();
             }
         }
-        self.frame = player.frames;
+        (self.frame, self.landed) = (player.frames, !first);
         Ok(())
     }
 
-    /// Whether its first frame is there: what the window shows of it from now on is this video.
-    pub(crate) fn landed(&mut self) -> Result<bool> {
-        if !self.landed && self.frame > 0 {
+    /// Whether the GPU has drawn its first frame, or does within `wait`.
+    pub(crate) fn landed(&mut self, wait: Duration) -> Result<bool> {
+        let until = Instant::now() + wait;
+        while !self.landed && self.frame > 0 {
             let mut done = 0i32;
             // SAFETY: plain Direct3D call; an event query writes one BOOL, only once it is done.
             unsafe { self.context.0.GetData(&self.first, Some((&raw mut done).cast()), size_of_val(&done) as u32, 0)? };
             self.landed = done != 0;
+            if self.landed || Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(Duration::from_micros(250));
         }
         Ok(self.landed)
+    }
+
+    fn on_desktop(&mut self, wait: Duration) -> Result<bool> {
+        let landed = self.landed(wait)?;
+        if landed {
+            // SAFETY: takes nothing. It returns with the desktop's next picture, which has all that was presented and
+            // drawn by now; at once where there is none, as with the display asleep.
+            unsafe { DwmFlush() }.ok();
+        }
+        Ok(landed)
     }
 }
 
@@ -680,7 +729,7 @@ fn tick(cx: &mut App) {
                     if done {
                         (under.chain, under.failed) = (None, false);
                     }
-                    if under.asked && under.idle(now) >= KEEP_ALIVE {
+                    if under.asked.is_some() && under.idle(now) >= KEEP_ALIVE {
                         redraw.extend(under.view);
                     }
                 }
@@ -779,13 +828,15 @@ impl Global for Players {}
 
 impl Players {
     fn show_unders(&mut self, redraw: &mut Vec<EntityId>) {
-        for under in self.unders.values_mut().filter(|under| under.asked) {
+        for under in self.unders.values_mut().filter(|under| under.asked.is_some()) {
             let Some(chain) = &mut under.chain else { continue };
             let Some(entry) = self.map.get_mut(&chain.picture.key) else { continue };
-            let Some(player) = &entry.player else { continue };
+            let Some(player) = &mut entry.player else { continue };
             // Drawn, though no view draws it: another output that only keeps it mustn't pause it.
-            entry.hold.drawn(Instant::now());
-            if let Err(e) = chain.show(player, chain.picture.clone()) {
+            if entry.hold.drawn(Instant::now()) {
+                player.play();
+            }
+            if let Err(e) = chain.show(player, chain.picture.clone(), false) {
                 under.fail(&e, &mut self.logged);
                 redraw.extend(under.view);
             }
@@ -1529,10 +1580,10 @@ mod tests {
     #[test]
     fn a_video_goes_under_its_window_until_that_fails() {
         let (mut under, mut logged, now) = (Under::default(), HashSet::new(), Instant::now());
-        assert!(!under.draw(false, now) && under.draw(true, now));
+        assert!(!under.draw(None, now) && under.draw(Some(1.), now));
         for _ in 0..3 {
             under.fail(&anyhow!("no swap chain"), &mut logged);
-            assert!(!under.asked && !under.draw(true, now), "it is copied from then on");
+            assert!(under.asked.is_none() && !under.draw(Some(1.), now), "it is copied from then on");
         }
         assert_eq!(logged.len(), 1);
         under.fail(&anyhow!("the GPU is gone"), &mut logged);
@@ -1544,13 +1595,13 @@ mod tests {
     #[test]
     fn what_is_under_an_open_window_stays_there() {
         let (mut under, now) = (Under::default(), Instant::now());
-        under.draw(true, now);
-        (under.open, under.failed) = (true, true);
+        under.draw(Some(1.), now);
+        (under.open, under.failed) = (1., true);
         assert!(!under.done(now + IDLE * 100));
-        under.draw(false, now + IDLE * 100);
-        assert!(under.was_open && !under.open && under.done(now + IDLE * 100));
-        under.draw(false, now + IDLE * 100);
-        assert!(!under.was_open);
+        under.draw(None, now + IDLE * 100);
+        assert!(under.was_open > 0. && under.open == 0. && under.done(now + IDLE * 100));
+        under.draw(None, now + IDLE * 100);
+        assert_eq!(under.was_open, 0.);
         assert!(under.idle(now + Duration::from_secs(1)) == Duration::from_secs(1));
     }
 
