@@ -62,8 +62,21 @@ const MAX_TARGETS: usize = 6;
 /// the player and the next draw start it over.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
-pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    video_layer(path, window, cx)
+pub fn video_plane(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    fit: ObjectFit,
+    every: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    media_video(path, take, repeat, fit, every, window, cx)
+}
+
+/// Not known here: what waits for a video would wait for nothing.
+pub fn ready(_path: &Path, _take: u64, _repeat: bool, _fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> bool {
+    true
 }
 
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {

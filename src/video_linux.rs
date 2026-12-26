@@ -42,8 +42,21 @@ const NO_DECODER: &str = "this system has no decoder for it";
 const INSTALL: &str =
     "install GStreamer's good, bad and libav plugins; with those, convert it to an MP4 with H.264 video and AAC audio";
 
-pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    video_layer(path, window, cx)
+pub fn video_plane(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    fit: ObjectFit,
+    every: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    media_video(path, take, repeat, fit, every, window, cx)
+}
+
+/// Not known here: what waits for a video would wait for nothing.
+pub fn ready(_path: &Path, _take: u64, _repeat: bool, _fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> bool {
+    true
 }
 
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {

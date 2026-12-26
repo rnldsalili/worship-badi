@@ -377,9 +377,55 @@ fn main() {
     assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
     parts(&dir);
     phone_video(&dir);
+    on_a_layer(&clip, mtm);
 
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
+}
+
+/// As `video_plane` plays it: no frame reaches the app unless it asks, and one played once stays at its end, where the
+/// layer keeps the last picture, until it is played again.
+#[cfg(target_os = "macos")]
+fn on_a_layer(clip: &Path, mtm: MainThreadMarker) {
+    let open = |repeat| {
+        let mut player = Player::open(clip, repeat, mtm).unwrap();
+        (player.layered, player.frameless) = (true, true);
+        player
+    };
+    let mut looped = open(true);
+    let (mut loops, mut at) = (0, 0.);
+    run(&mut looped, Duration::from_millis(3600), |p| {
+        assert!(p.frame.is_none(), "a frame nobody asked for");
+        loops += u32::from(p.position() < at - 0.5);
+        at = p.position();
+        true
+    })
+    .unwrap();
+    assert!(loops >= 2 && !looped.ended(), "{loops} loops on a layer in 3.6 s");
+    looped.frameless = false;
+    let asked = Instant::now();
+    run(&mut looped, Duration::from_secs(2), |p| p.frame.is_none()).unwrap();
+    println!("video: a frame {:?} after a layer's player was asked for one", asked.elapsed());
+    assert!(looped.frame.is_some(), "no frame within 2 s of asking");
+    for _ in 0..10 {
+        looped.frameless = true;
+        looped.poll().unwrap();
+        assert!(looped.frame.is_none(), "an old frame would show the next time one is asked for");
+        looped.frameless = false;
+        run(&mut looped, Duration::from_secs(2), |p| p.frame.is_none()).unwrap();
+    }
+
+    let mut once = open(false);
+    run(&mut once, Duration::from_secs(5), |p| !p.ended()).unwrap();
+    let length = once.duration().unwrap();
+    assert!(once.ended() && (once.position() - length).abs() < 0.05, "ended {}, at {} s", once.ended(), once.position());
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!(once.ended() && (once.position() - length).abs() < 0.05, "left its end for {} s", once.position());
+    once.play();
+    run(&mut once, Duration::from_secs(5), |p| !(0.02..0.7).contains(&p.position())).unwrap();
+    assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay on a layer at {} s", once.position());
+    run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(once.ended(), "never ended again");
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]

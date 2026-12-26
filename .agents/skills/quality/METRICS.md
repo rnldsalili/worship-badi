@@ -33,7 +33,7 @@ Read when: judging a change by `bench --only app` (`app.py measure`), or adding 
 | `app_renders_search_<view>` | Renders per view for one character typed into the song search | The query's time |
 | `app_renders_timer_<view>_per_s` | Renders per view per second while the sermon timer runs (3 s) | |
 | `app_video_cpu_pct`, `app_video_wakeups_per_s`, `app_video_output_draws_per_s` | 10 s of a looping 1280×720 30 fps clip as the song background on the display output, app in front (needs `ffmpeg`; left out without it) | Decoding on other systems; sound |
-| `app_grid_video_cpu_pct`, `app_grid_video_center_renders_per_s`, `app_grid_video_preview_renders_per_s` | The same clip and song with the slides in the grid view (`grid` seed), 10 s: CPU, and renders per second of the centre (its thumbnails show stills: 0) and the preview (its LIVE at about 15) | The output's own cost (the `app_video_` launch) |
+| `app_grid_video_cpu_pct`, `app_grid_video_center_renders_per_s`, `app_grid_video_preview_renders_per_s` | The same clip and song with the slides in the grid view (`grid` seed), 10 s: CPU, and renders per second of the centre (its thumbnails show stills: 0) and the preview (its LIVE at about 15; about 1 on macOS, which draws the video itself) | The output's own cost (the `app_video_` launch) |
 | `app_binary_bytes` | The release binary's size | |
 
 Views: `operator` (the window's root), `toolbar`, `library`, `center`, `preview` (its panes), `stage`, `output` (all output draws), and `remote_feed` (calls to the local-network feed's refresh, whether or not it sends).

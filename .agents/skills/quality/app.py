@@ -1145,7 +1145,8 @@ def s_pane_redraws(t: Run) -> None:
 
 def s_video_stills(t: Run) -> None:
     """A video background in the grid view: the thumbnails and NEXT show a still, so
-    the centre never redraws for the video, and the LIVE preview plays at about 15 frames a second. Comes to the front
+    the centre never redraws for the video, and the LIVE preview plays: on macOS on a layer, so its pane draws only to
+    keep the player, elsewhere at about 15 frames a second. Comes to the front
     (takes the keyboard): macOS draws no covered operator window, so behind it nothing would redraw either way."""
     had = stills()
     app = t.start('window,songs,video,grid', front=True)
@@ -1159,7 +1160,11 @@ def s_video_stills(t: Run) -> None:
     drawn = counted(before, app.state())
     # One redraw of the whole window now and then is none of the video's: it would make about 30.
     t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
-    t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
+    if sys.platform == 'darwin':
+        t.check(1 <= drawn['preview'] <= 6, f'the LIVE preview is not drawn about once a second (2 in 2 s): {drawn}')
+        live_plays(t, 'a video background in LIVE')
+    else:
+        t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
 def s_editor_stills(t: Run) -> None:
@@ -1225,11 +1230,11 @@ def stills() -> set[Path]:
     return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
-def grab(app: App, name: str, title: str | None = None) -> list[bytes]:
-    """The output window (or the one with that title) shrunk to 64×36, as rows of pixels from the top (macOS:
+def grab(app: App, name: str, title: str | None = None, window: str = 'output') -> list[bytes]:
+    """A window (the one with that title, if given) shrunk to 64×36, as rows of pixels from the top (macOS:
     `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its
     height is negative)."""
-    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png', title=title)
+    png, _ = app.shot(window, out=HOME / 'shots' / f'{name}.png', title=title)
     bmp = png.with_suffix('.bmp')
     run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
     data = bmp.read_bytes()
@@ -1253,6 +1258,18 @@ def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> N
     a, b = b''.join(first), b''.join(second)
     moved = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
     t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
+
+
+def live_plays(t: Run, what: str) -> None:
+    """LIVE's video moves in the operator window: its right third changes between two grabs. macOS only."""
+    if sys.platform != 'darwin' or pick_window(windows(t.app.pid), 'operator')['hidden']:
+        return
+    grabs = []
+    for i in range(2):
+        grabs.append(b''.join(row[len(row) * 2 // 3:] for row in grab(t.app, f'live-{i}', window='operator')))
+        time.sleep(0.3)
+    moved = sum(abs(x - y) for x, y in zip(*grabs)) / len(grabs[0])
+    t.check(moved > 0.1, f'{what}: two grabs of the operator window are the same (mean change {moved:.2f}): LIVE stands still')
 
 
 def smooth(t: Run, what: str, grabs: int = 30) -> None:
@@ -1300,6 +1317,52 @@ def s_video_background(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
     playing(t, 'the video background back after Clear background')
+
+
+def s_video_item(t: Run) -> None:
+    """A video as a service item plays once on the output and in LIVE, keeps its last picture at its end and under
+    Black, and plays from the start again. On macOS it is on a layer (`video::video_plane`), so neither draws per frame;
+    a part of a video (its own start) is drawn per frame and plays too. In front."""
+    app = t.start('songs,window', front=True)
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 9)
+    import_service(t, 'Videos', [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Whole'), (2, 'Part'))],
+                   files={'clip.mp4': clip.read_bytes()},
+                   media=[{'id': 1, 'name': 'Whole', 'kind': 'video', 'file': 'clip.mp4'},
+                          {'id': 2, 'name': 'Part', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'start_ms': 4000}}])
+    t.do('output', wait={'outputs_open': 1})
+
+    def held(what: str) -> None:
+        """The picture there doesn't change, and isn't black."""
+        if sys.platform != 'darwin':
+            return
+        first = b''.join(grab(app, 'held-1')[2:])
+        time.sleep(0.3)
+        second = b''.join(grab(app, 'held-2')[2:])
+        t.check(sum(first) / len(first) > 30, f'{what}: the output is black')
+        t.check(first == second, f'{what}: the picture still changes')
+
+    t.do('item/1', 'quiet/500', cue_ix=0)
+    t.do('next', live_item=1, wait={'media_times': 'Video 0:08 left'})
+    before = app.state()
+    time.sleep(3.0)
+    drawn = counted(before, app.state())
+    if sys.platform == 'darwin' and not any(pick_window(windows(app.pid), w)['hidden'] for w in ('output', 'operator')):
+        t.check(1 <= drawn['output'] <= 8 and 1 <= drawn['preview'] <= 12, f'a video item is drawn per frame: {drawn}')
+    playing(t, 'a video item')
+    live_plays(t, 'a video item in LIVE')
+    app.wait({'media_times': 'Video 0:00 left'}, 15)
+    time.sleep(0.5)
+    held('a video at its end')
+    t.do('black', black=True)
+    time.sleep(6.0)  # past the idle sweep (3 s, twice)
+    t.do('black', black=False)
+    time.sleep(0.6)
+    held('a video at its end after Black')
+    t.do('item/1', 'next', live_item=1, wait={'media_times': 'Video 0:08 left'})
+    playing(t, 'the video played again')
+    t.do('item/2', 'next', live_item=2, wait={'media_times': 'Video 0:04 left'})
+    playing(t, 'a part of a video')
 
 
 def show_photos(app: App) -> None:

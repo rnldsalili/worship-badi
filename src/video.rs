@@ -10,7 +10,7 @@ use objc2_av_foundation::{
 };
 use objc2_core_foundation::{CFRetained, CFString, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColor, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorBlack, kCGColorSpaceSRGB,
 };
 use objc2_core_media::CMTime;
 use objc2_core_video::{
@@ -45,52 +45,93 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
 }
 
 /// The video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI content, shown through
-/// `NativeView`, so the window server composites each frame (window capture included). What is painted after it
-/// covers it; element opacity does not reach it. A covered window draws it as `video_layer` does: the window server
-/// then updates the layer only now and then (grabs held one frame 0.2–0.5 s).
-pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    if window.visibility() == WindowVisibility::Hidden {
-        return video_layer(path, window, cx);
+/// `NativeView`, so the window server composites each frame (window capture included) in the video's own colours, which
+/// `media_video` only comes near: one on screen must not change from one to the other. What is painted after it covers
+/// it; element opacity does not reach it. Drawn frame by frame, as `media_video` does: a part of a file (`Clip`), as a
+/// layer may show the picture next to it, and an output (`every` 0) in a covered window, whose layer the window server
+/// updates only now and then (grabs held one frame 0.2–0.5 s).
+pub fn video_plane(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    fit: ObjectFit,
+    every: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    if !cx.default_global::<Players>().whole(path, take) {
+        return media_video(path, take, repeat, fit, every, window, cx);
     }
-    let none = || div().size_full().bg(black()).into_any_element();
-    // Drawn (which polls the player) at least twice a loop: a short clip's two queued copies would run out between
-    // draws, and the layer show black.
-    let every = progress(path, 0, cx)
-        .and_then(|(_, length)| Duration::try_from_secs_f64(length / 2.).ok())
-        .map_or(KEEP_ALIVE, |half| half.clamp(Duration::from_millis(50), KEEP_ALIVE));
-    current_frame(path, 0, true, every, true, window, cx);
-    let players = cx.global_mut::<Players>();
-    let key = (window.window_handle().window_id(), players.key(path, 0));
-    let Some(player) = players.map.get(&key.1).and_then(|e| e.player.as_ref()).map(|p| p.player.clone()) else {
-        return none();
-    };
-    // A player dropped and opened again (the idle sweep) needs a new layer.
-    if let Some(plane) = players.planes.get(&key).filter(|p| std::ptr::eq(&*p.player, &*player)) {
-        return plane.view.clone().into_any_element();
-    }
-    // SAFETY: AppKit and AVFoundation calls on the main thread (AVPlayerLayer isn't in the enabled bindings); the
-    // NSView is new and in no hierarchy, as `NativeView::new` asks. A layer-hosting view: its layer is set first.
-    let made = unsafe {
-        let view: Retained<AnyObject> = msg_send![objc2::class!(NSView), new];
-        let layer: Retained<AnyObject> = msg_send![objc2::class!(AVPlayerLayer), playerLayerWithPlayer: &*player];
-        // The value of AVLayerVideoGravityResizeAspectFill: cover and crop, as `ObjectFit::Cover`.
-        let _: () = msg_send![&*layer, setVideoGravity: ns_string!("AVLayerVideoGravityResizeAspectFill")];
-        let _: () = msg_send![&*view, setLayer: &*layer];
-        let _: () = msg_send![&*view, setWantsLayer: true];
-        NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx)
-    };
-    let view = match made {
-        Ok(view) => view,
-        Err(e) => {
-            log::error!("can't show video {}: {e:#}", path.display());
-            return none();
+    if every.is_zero() && window.visibility() == WindowVisibility::Hidden {
+        // Until the player hands over a frame, the layer goes on showing.
+        let frame = current_frame(path, take, repeat, every, Use::Frame, window, cx);
+        if frame.is_some() {
+            return framed(frame, fit);
         }
-    };
-    // What shows until the layer has a frame, and where it lags a resize.
-    view.set_background(black(), cx);
-    let plane = Plane { view: view.clone(), player };
-    cx.global_mut::<Players>().planes.insert(key, plane);
-    view.into_any_element()
+    } else {
+        current_frame(path, take, repeat, every, Use::Layer, window, cx);
+    }
+    match plane(path, take, fit, window, cx) {
+        Some(plane) => plane.view.clone().into_any_element(),
+        None => div().size_full().bg(black()).into_any_element(),
+    }
+}
+
+/// Whether the window can show a picture of the video at once, rather than black. Asked until it can, it opens the
+/// video and gets the picture. One that can't be played is ready: it never will be.
+pub fn ready(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> bool {
+    let by_frame = window.visibility() == WindowVisibility::Hidden || !cx.default_global::<Players>().whole(path, take);
+    let shown = if by_frame { Use::Frame } else { Use::Layer };
+    let frame = current_frame(path, take, repeat, KEEP_ALIVE, shown, window, cx);
+    if by_frame {
+        let players = cx.global_mut::<Players>();
+        let key = players.key(path, take);
+        return frame.is_some() || players.map.get(&key).is_none_or(|e| e.player.is_none());
+    }
+    // SAFETY: a BOOL property of AVPlayerLayer, on the main thread.
+    plane(path, take, fit, window, cx).is_none_or(|plane| unsafe { msg_send![&*plane.layer, isReadyForDisplay] })
+}
+
+/// The window's layer for a player, made once. None: the video can't be shown (already logged).
+fn plane<'a>(path: &Path, take: u64, fit: ObjectFit, window: &mut Window, cx: &'a mut App) -> Option<&'a Plane> {
+    let players = cx.global_mut::<Players>();
+    let key = (window.window_handle().window_id(), players.key(path, take));
+    let player = players.map.get(&key.1)?.player.as_ref()?.player.clone();
+    let cover = matches!(fit, ObjectFit::Cover);
+    // A player dropped and opened again (the idle sweep) needs a new layer.
+    if players.planes.get(&key).is_none_or(|plane| !std::ptr::eq(&*plane.player, &*player)) {
+        // SAFETY: AppKit and AVFoundation calls on the main thread (AVPlayerLayer isn't in the enabled bindings); the
+        // NSView is new and in no hierarchy, as `NativeView::new` asks. A layer-hosting view: its layer is set first.
+        let (layer, made) = unsafe {
+            let view: Retained<AnyObject> = msg_send![objc2::class!(NSView), new];
+            let layer: Retained<AnyObject> = msg_send![objc2::class!(AVPlayerLayer), playerLayerWithPlayer: &*player];
+            // Beside a picture of another shape, and until there is one.
+            let black = CGColor::constant_color(Some(kCGColorBlack));
+            let _: () = msg_send![&*layer, setBackgroundColor: black.as_deref()];
+            let _: () = msg_send![&*view, setLayer: &*layer];
+            let _: () = msg_send![&*view, setWantsLayer: true];
+            (layer, NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx))
+        };
+        let view = match made {
+            Ok(view) => view,
+            Err(e) => {
+                log::error!("can't show video {}: {e:#}", path.display());
+                return None;
+            }
+        };
+        // What shows where it lags a resize.
+        view.set_background(black(), cx);
+        cx.global_mut::<Players>().planes.insert(key.clone(), Plane { view, layer, player, cover: None });
+    }
+    let plane = cx.global_mut::<Players>().planes.get_mut(&key)?;
+    if plane.cover != Some(cover) {
+        plane.cover = Some(cover);
+        // The values of AVLayerVideoGravityResizeAspectFill and AVLayerVideoGravityResizeAspect: as `ObjectFit`.
+        let gravity = if cover { ns_string!("AVLayerVideoGravityResizeAspectFill") } else { ns_string!("AVLayerVideoGravityResizeAspect") };
+        // SAFETY: an NSString property of AVPlayerLayer, on the main thread.
+        let _: () = unsafe { msg_send![&*plane.layer, setVideoGravity: gravity] };
+    }
+    Some(plane)
 }
 
 /// `take` 0 is the shared, muted background player; a new take starts over. Muted unless `set_sound` names it. Redrawn
@@ -104,7 +145,10 @@ pub fn media_video(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let frame = current_frame(path, take, repeat, every, true, window, cx);
+    framed(current_frame(path, take, repeat, every, Use::Frame, window, cx), fit)
+}
+
+fn framed(frame: Option<CFRetained<CVPixelBuffer>>, fit: ObjectFit) -> AnyElement {
     div()
         .size_full()
         .overflow_hidden()
@@ -117,7 +161,7 @@ pub fn media_video(
 /// drawn again; a silent looping background (take 0) no view drew for `HOLD` pauses instead, and plays on from there
 /// when one does.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
-    current_frame(path, take, repeat, KEEP_ALIVE, false, window, cx);
+    current_frame(path, take, repeat, KEEP_ALIVE, Use::Kept, window, cx);
 }
 
 /// Plays from its first frame, where it was opened paused (cued for NEXT), or opened now.
@@ -226,14 +270,22 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Redrawn when the next frame is due, but no sooner than `soonest`. `drawn`: the view draws it, rather than only
-/// keeping it (`keep`).
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Frame,
+    /// The window server draws it (`video_plane`).
+    Layer,
+    /// Not drawn (`keep`).
+    Kept,
+}
+
+/// Redrawn when the next frame is due, but no sooner than `soonest`; on a layer, only to keep the player going.
 fn current_frame(
     path: &Path,
     take: u64,
     repeat: bool,
     soonest: Duration,
-    drawn: bool,
+    shown: Use,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<CFRetained<CVPixelBuffer>> {
@@ -242,11 +294,16 @@ fn current_frame(
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key.clone()).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
+    if shown == Use::Frame {
+        entry.framed = Some(entry.drawn);
+    }
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
+    player.layered = entry.whole;
+    player.frameless = entry.whole && entry.framed.is_none_or(|at| at.elapsed() >= IDLE);
     player.set_muted(!loud);
     // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
-    if drawn {
+    if shown != Use::Kept {
         if entry.hold.drawn(entry.drawn) {
             player.play();
         }
@@ -264,8 +321,8 @@ fn current_frame(
     // Drawn and playing: the window's own frames look for the next video frame (`watch`), so it is drawn at the
     // refresh it is due at, and the view wakes once per video frame with no timer in between. One drawn no more
     // often than `soonest` (the LIVE preview) wakes on a timer instead.
-    let watched = drawn && soonest.is_zero() && !player.paused && !player.ended;
-    let wait = player.next_frame_in().max(soonest);
+    let watched = shown == Use::Frame && soonest.is_zero() && !player.paused && !player.ended;
+    let wait = if shown == Use::Layer { player.next_look() } else { player.next_frame_in().max(soonest) };
     let frames = player.frames;
     let watch_key = (view, key);
     if watched {
@@ -373,7 +430,10 @@ struct Players {
 
 struct Plane {
     view: NativeView,
+    layer: Retained<AnyObject>,
     player: Retained<AVQueuePlayer>,
+    /// As its video gravity was last set.
+    cover: Option<bool>,
 }
 
 impl Global for Players {}
@@ -392,6 +452,16 @@ impl Players {
         self.canonical.insert(path.to_path_buf(), resolved.clone());
         (resolved, take)
     }
+
+    /// See `Entry.whole`; for one not open yet, as it will be opened.
+    fn whole(&mut self, path: &Path, take: u64) -> bool {
+        let key = self.key(path, take);
+        self.map.get(&key).map_or_else(|| take == 0 || whole(self.clips.get(path)), |entry| entry.whole)
+    }
+}
+
+fn whole(clip: Option<&Clip>) -> bool {
+    clip.is_none_or(|clip| clip.start_ms == 0 && clip.end_ms == 0)
 }
 
 impl Entry {
@@ -405,14 +475,18 @@ impl Entry {
             player.pause();
             player.set_clip(clip.copied().unwrap_or_default());
         }
-        Entry { player, drawn: Instant::now(), hold: Hold::default() }
+        Entry { player, whole: take == 0 || whole(clip), drawn: Instant::now(), framed: None, hold: Hold::default() }
     }
 }
 
 struct Entry {
     /// None: the file can't be played (already logged).
     player: Option<Player>,
+    /// It plays its whole file, not a part of it (`Clip`).
+    whole: bool,
     drawn: Instant,
+    /// When a view last drew it frame by frame.
+    framed: Option<Instant>,
     hold: Hold,
 }
 
@@ -429,6 +503,11 @@ pub(crate) struct Player {
     to: Option<f64>,
     /// Stopped because the copy on turn isn't at `from` yet.
     held: bool,
+    /// A layer may show it: at the end of a file played once the last copy stays queued, paused, or the layer would go
+    /// black.
+    pub(crate) layered: bool,
+    /// Nobody draws its frames: no copy hands them over (`frame` is None), which saves decoding them for the app too.
+    pub(crate) frameless: bool,
     /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
     sound: bool,
     turned: Option<Retained<AVVideoComposition>>,
@@ -503,6 +582,8 @@ impl Player {
             from: 0.0,
             to: None,
             held: false,
+            layered: false,
+            frameless: false,
             sound: true,
             turned: None,
             attributes,
@@ -532,8 +613,13 @@ impl Player {
             if let Some(copy) = self.queue.iter().find(|copy| copy.item.status() == AVPlayerItemStatus::Failed) {
                 bail!(describe(copy.item.error()));
             }
-            // Played once and gone: done, holding the last frame.
-            if before > 0 && self.queue.is_empty() && !self.repeat {
+            // AVPlayerActionAtItemEndPause and AVPlayerActionAtItemEndAdvance.
+            let stays = self.layered && !self.repeat;
+            let _: () = msg_send![&*self.player, setActionAtItemEnd: if stays { 1isize } else { 0 }];
+            let rate: f32 = msg_send![&*self.player, rate];
+            let over = stays && rate == 0.0 && !self.paused && !self.held && self.length.is_some_and(|l| l - self.position() < 0.05);
+            // Played once and gone, or at its end for good: done, holding the last frame.
+            if (before > 0 && self.queue.is_empty() && !self.repeat) || over {
                 self.ended = true;
             }
             if self.ended {
@@ -548,7 +634,7 @@ impl Player {
                         Some(&self.attributes),
                     );
                     let whole = self.from == 0.0;
-                    let added = whole || !self.queue.is_empty();
+                    let added = !self.frameless && (whole || !self.queue.is_empty());
                     if added {
                         item.addOutput(&output);
                     }
@@ -590,9 +676,9 @@ impl Player {
                 });
                 copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
             }
-            for copy in self.queue.iter_mut().filter(|copy| !copy.added && copy.placed.load(Ordering::Acquire)) {
-                copy.added = true;
-                copy.item.addOutput(&copy.output);
+            for copy in self.queue.iter_mut().filter(|copy| copy.added == self.frameless && copy.placed.load(Ordering::Acquire)) {
+                copy.added = !self.frameless;
+                if copy.added { copy.item.addOutput(&copy.output) } else { copy.item.removeOutput(&copy.output) }
             }
             if !self.queue[0].placed.load(Ordering::Acquire) {
                 if !std::mem::replace(&mut self.held, true) {
@@ -602,6 +688,11 @@ impl Player {
             }
             if std::mem::take(&mut self.held) && !self.paused {
                 self.player.play();
+            }
+            // An output just taken off may still have a frame.
+            if self.frameless {
+                self.frame = None;
+                return Ok(());
             }
             let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
             let time = item.currentTime();
@@ -661,6 +752,9 @@ impl Player {
 
     /// Plays on; at the end of a file played once, from the start again.
     pub(crate) fn play(&mut self) {
+        if self.ended && !self.queue.is_empty() {
+            self.seek(0.0);
+        }
         self.paused = false;
         self.ended = false;
         // Held, `poll` starts it.
@@ -714,6 +808,19 @@ impl Player {
             Duration::ZERO => RETRY,
             wait => wait,
         }
+    }
+
+    /// On a layer it needs no look per frame: soon while it opens, then at least twice a loop, as a short file's two
+    /// queued copies would run out between looks and the layer show black.
+    fn next_look(&self) -> Duration {
+        if !self.ended && self.queue.first().is_none_or(|copy| !copy.ready) {
+            return RETRY;
+        }
+        if self.paused || self.ended {
+            return KEEP_ALIVE;
+        }
+        let half = self.length.and_then(|length| Duration::try_from_secs_f64(length / 2.0).ok());
+        half.map_or(KEEP_ALIVE, |half| half.clamp(Duration::from_millis(50), KEEP_ALIVE))
     }
 
     /// Seconds per frame: the video's frame rate capped at 60 fps, or 30 fps until it's known.
@@ -826,7 +933,21 @@ mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
     // gpui's `test` attribute would shadow the standard one.
     #[allow(unused_imports)]
-    use super::Players;
+    use super::{Clip, Players};
+
+    #[test]
+    fn a_part_of_a_file_never_plays_on_a_layer() {
+        let file = std::path::Path::new("clip.mp4");
+        let mut players = Players::default();
+        assert!(players.whole(file, 7));
+        players.clips.insert(file.into(), Clip { volume: 0.2, ..Clip::default() });
+        assert!(players.whole(file, 7));
+        for clip in [Clip { start_ms: 1, ..Clip::default() }, Clip { end_ms: 9000, ..Clip::default() }] {
+            players.clips.insert(file.into(), clip);
+            // A theme's background of the same file plays all of it.
+            assert!(!players.whole(file, 7) && players.whole(file, 0), "{clip:?}");
+        }
+    }
 
     #[test]
     fn a_layer_drawn_once_a_second_is_never_held() {
