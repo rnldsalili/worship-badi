@@ -133,7 +133,7 @@ pub fn video_plane(
     .into_any_element()
 }
 
-/// Whether its first picture can be shown at once, or never will be. An output that shows no video now has it put under
+/// Whether its first picture can be shown at once, or it failed. An output that shows no video now has it put under
 /// its content here, unseen; the view is redrawn until it is there.
 pub fn ready(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> bool {
     put_under(path, take, repeat, &fit, false, window, cx) != Put::Coming

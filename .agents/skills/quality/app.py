@@ -921,6 +921,13 @@ def seed_photos(app: App, width: int = 4032, height: int = 3024) -> None:
     db.close()
 
 
+def seed_away_photo(app: App) -> None:
+    """The song theme's background is a red picture whose file is missing: it is `away.png` beside the library."""
+    (app.dir / 'media').mkdir(parents=True, exist_ok=True)
+    (app.dir / 'away.png').write_bytes(png(1600, 900, PHOTOS['Red photo']))
+    edit_song_theme(app, background={'Image': 'QA Photo.png'})
+
+
 def seed_gif(app: App) -> None:
     """A theme with a moving GIF behind the words: 60 frames of 1280×720, 211 MB decoded."""
     media = app.dir / 'media'
@@ -997,6 +1004,7 @@ SEEDS: dict = {
     'yellow': (seed_yellow, None),
     'colours': (seed_colours, None),
     'photos': (seed_photos, None),
+    'away_photo': (seed_away_photo, None),
     'gif': (seed_gif, None),
     'zoom': (lambda app: edit_song_theme(app, transition_style='Zoom', transition_ms=250), None),
     # Smaller, so a debug build decodes one well within the second the output waits for it.
@@ -1604,6 +1612,35 @@ def s_photo_waits(t: Run) -> None:
         colours = [tuple(row[len(row) // 2 // 4 * 4:][:3][::-1]) for row in seen]
         t.check(name == list(PHOTOS)[0] or all(max(rgb) > 60 for rgb in colours), f'{name}: the output went black: {colours}')
         t.check(max(abs(a - b) for a, b in zip(colours[-1], PHOTOS[name])) < 40, f'{name}: the output shows {colours}')
+
+
+def s_photo_returns(t: Run) -> None:
+    """A picture background whose file is missing is black and logged once, however often its slides are shown. Once the
+    file is there, the next slide shows it (`media.rs`, `Picture.failed`). On Linux only the log is checked."""
+    app = t.start('window,songs,away_photo')
+    t.expected_log = ["can't show the picture"]
+
+    def behind() -> tuple[int, ...]:
+        row = grab(app, 'photo-returns')[4]  # above the text
+        return tuple(row[len(row) // 2 // 3 * 3:][:3][::-1])
+
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
+    for step in ('next', 'previous'):
+        time.sleep(3.5)  # it may be tried again
+        t.do(step)
+    time.sleep(1.0)
+    if PIXELS:
+        rgb = behind()
+        t.check(max(rgb) < 10, f'the output shows {rgb} behind the words, with no picture there')
+    logged = (app.dir / 'errors.log').read_text(encoding='utf-8').count("can't show the picture")
+    t.check(logged == 1, f'a missing picture was logged {logged} times')
+    (app.dir / 'away.png').rename(app.dir / 'media' / 'QA Photo.png')
+    time.sleep(3.5)
+    t.do('next')
+    if PIXELS:
+        red = PHOTOS['Red photo']
+        t.eventually(lambda: max(abs(a - b) for a, b in zip(behind(), red)) < 40, 'the picture that is back is not behind the words')
 
 
 def s_gif_background(t: Run) -> None:

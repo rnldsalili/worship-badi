@@ -46,6 +46,7 @@ Every command but the last four takes `--session NAME`, so several apps can run 
 | `colours` | Still videos (need `ffmpeg`), blue behind songs and green behind Bible passages; not in `all` |
 | `photos` | Five themes, each with a 12-megapixel picture of one colour as its background (*Red photo*…); not in `all` |
 | `cut_photos` | `photos` with smaller pictures and *Cut* between slides; not in `all` |
+| `away_photo` | A red picture as the song theme's background, its file missing: it is `away.png` in the scratch folder; not in `all` |
 | `gif` | A theme *GIF* with a moving 1280×720 GIF (needs `ffmpeg`) as its background; not in `all` |
 | `zoom` | The song theme's slides come in with Zoom; not in `all` |
 | `long_service` | 15 songs of four verses, *Long 00* to *Long 14*, no two lines alike; not in `all` |
