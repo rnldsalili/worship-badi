@@ -857,12 +857,14 @@ def edit_song_theme(app: App, **fields) -> None:
     db.close()
 
 
-def make_clip(path: Path, seconds: float) -> None:
-    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips)."""
+def make_clip(path: Path, seconds: float, colour: str = '') -> None:
+    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips), or one
+    still `colour`, whose pixels can be compared."""
+    source = f'color=c={colour}:size=1280x720:rate=30' if colour else 'testsrc=size=1280x720:rate=30'
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
-             '-pix_fmt', 'yuv420p', str(path)], timeout=60)
+        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', source, '-t', str(seconds), '-pix_fmt', 'yuv420p', str(path)],
+            timeout=60)
     except QaError as e:
         raise QaError(f'the test clip needs ffmpeg: {e}') from None
 
@@ -872,6 +874,25 @@ def seed_video(app: App, seconds: float = 5) -> None:
     media = app.dir / 'media'
     make_clip(media / 'QA Video.mp4', seconds)
     edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
+
+
+def seed_yellow(app: App) -> None:
+    """A still yellow video under dark words, which are lost when they take on its colour."""
+    make_clip(app.dir / 'media' / 'QA Yellow.mp4', 2, 'yellow')
+    edit_song_theme(app, background={'Video': 'QA Yellow.mp4'}, text_color=0x101010, shadow=None, outline=None)
+
+
+def seed_colours(app: App) -> None:
+    """Still videos: blue behind songs, green behind Bible passages (preset theme 3)."""
+    for name, colour in (('Blue', 'blue'), ('Green', '0x00c000')):
+        make_clip(app.dir / 'media' / f'QA {name}.mp4', 2, colour)
+    edit_song_theme(app, background={'Video': 'QA Blue.mp4'})
+    db = sqlite3.connect(app.library)
+    with db:
+        db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('bible_theme', '3')")
+        (data,) = db.execute('SELECT data FROM themes WHERE id = 3').fetchone()
+        db.execute('UPDATE themes SET data = ? WHERE id = 3', (json.dumps(json.loads(data) | {'background': {'Video': 'QA Green.mp4'}}),))
+    db.close()
 
 
 PHOTOS = {'Red photo': (190, 40, 40), 'Green photo': (40, 150, 60), 'Blue photo': (50, 70, 190), 'Gold photo': (200, 160, 40),
@@ -966,6 +987,8 @@ SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
     'display': ({'outputs': DISPLAY_OUTPUT}, None),
     'video': (seed_video, None),
+    'yellow': (seed_yellow, None),
+    'colours': (seed_colours, None),
     'photos': (seed_photos, None),
     'gif': (seed_gif, None),
     'zoom': (lambda app: edit_song_theme(app, transition_style='Zoom', transition_ms=250), None),
@@ -1264,34 +1287,68 @@ def window_handle(pid: int, title: str) -> int:
     return found
 
 
-def print_window(pid: int, title: str) -> list[bytes]:
-    """Windows: a window's content shrunk to 64×36, 3 bytes a pixel, rows from the top. PrintWindow with full content
-    gives what a window capture records: also a video on a swap chain, and a window under others."""
+def print_window(pid: int, title: str, size: tuple | None = (64, 36)) -> list[bytes]:
+    """Windows: a window's content shrunk to `size` (None: every pixel), 3 bytes a pixel, rows from the top. PrintWindow
+    with full content gives what a window capture records: also a video on a swap chain, and a window under others."""
     import ctypes
 
     user, gdi = win32()
     handle, box = ctypes.c_void_p, (ctypes.c_int32 * 4)()
     window = handle(window_handle(pid, title))
     user.GetClientRect(window, box)
+    width, height = size or (box[2], box[3])
+    pitch = (width * 3 + 3) & ~3
     screen = handle(user.GetDC(None))
     dcs = [handle(gdi.CreateCompatibleDC(screen)) for _ in range(2)]
-    bitmaps = [handle(gdi.CreateCompatibleBitmap(screen, *size)) for size in ((box[2], box[3]), (64, 36))]
+    bitmaps = [handle(gdi.CreateCompatibleBitmap(screen, *size)) for size in ((box[2], box[3]), (width, height))]
     before = [handle(gdi.SelectObject(dc, bitmap)) for dc, bitmap in zip(dcs, bitmaps)]
     drawn = user.PrintWindow(window, dcs[0], 3)  # PW_CLIENTONLY | PW_RENDERFULLCONTENT
     gdi.SetStretchBltMode(dcs[1], 4)  # HALFTONE: the mean of the pixels that become one
-    gdi.StretchBlt(dcs[1], 0, 0, 64, 36, dcs[0], 0, 0, box[2], box[3], 0x00CC0020)  # SRCCOPY
+    gdi.StretchBlt(dcs[1], 0, 0, width, height, dcs[0], 0, 0, box[2], box[3], 0x00CC0020)  # SRCCOPY
     for dc, bitmap in zip(dcs, before):
         gdi.SelectObject(dc, bitmap)
-    pixels = ctypes.create_string_buffer(36 * 64 * 3)
-    header = ctypes.create_string_buffer(struct.pack('<IiiHHIIiiII', 40, 64, -36, 1, 24, 0, 0, 0, 0, 0, 0))
-    read = gdi.GetDIBits(screen, bitmaps[1], 0, 36, pixels, header, 0)
+    pixels = ctypes.create_string_buffer(height * pitch)
+    header = ctypes.create_string_buffer(struct.pack('<IiiHHIIiiII', 40, width, -height, 1, 24, 0, 0, 0, 0, 0, 0))
+    read = gdi.GetDIBits(screen, bitmaps[1], 0, height, pixels, header, 0)
     for dc, bitmap in zip(dcs, bitmaps):
         gdi.DeleteDC(dc)
         gdi.DeleteObject(bitmap)
     user.ReleaseDC(None, screen)
-    if not drawn or read != 36:
+    if not drawn or read != height:
         raise QaError(f'{title!r} could not be read')
-    return [pixels.raw[y * 64 * 3:][:64 * 3] for y in range(36)]
+    raw = pixels.raw
+    return [raw[y * pitch:y * pitch + width * 3] for y in range(height)]
+
+
+def film(t: Run, seconds: float, act) -> list[tuple]:
+    """Windows: the mean colour (red, green, blue) of the top of the output, above the text, in every picture the desktop
+    shows while `act` runs and after it, `seconds` in all (ffmpeg's `ddagrab`, 60 a second)."""
+    import ctypes
+
+    user, window = win32()[0], ctypes.c_void_p(window_handle(t.app.pid, TITLES['output']))
+    box, corner = (ctypes.c_int32 * 4)(), (ctypes.c_int32 * 2)()
+    user.SetWindowPos(window, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x13)  # HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
+    user.GetClientRect(window, box)
+    user.ClientToScreen(window, corner)
+    source = f'offset_x={corner[0]}:offset_y={corner[1]}:video_size={box[2] & ~1}x{box[3] // 10 * 2}'
+    picture = 8 * 2 * 3
+    try:
+        camera = subprocess.Popen(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'ddagrab=framerate=60:draw_mouse=0:{source}',
+                                   '-vf', 'hwdownload,format=bgra,scale=8:2:flags=area,format=rgb24', '-t', str(seconds),
+                                   '-f', 'rawvideo', '-'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as e:
+        raise QaError(f'filming the output needs ffmpeg: {e}') from None
+    try:
+        shown = camera.stdout.read(picture)  # it films now
+        if shown:
+            act()
+        rest, said = camera.communicate(timeout=seconds + 10)
+    finally:
+        camera.kill()
+    shown += rest
+    if len(shown) < picture * 30:
+        raise QaError(f'the output could not be filmed: {said.decode(errors="replace")[:200]}')
+    return [tuple(sum(shown[i + c:i + picture:3]) / 16 for c in range(3)) for i in range(0, len(shown) - picture + 1, picture)]
 
 
 @contextlib.contextmanager
@@ -1618,6 +1675,138 @@ def s_video_under_media(t: Run) -> None:
     time.sleep(2.0)
     playing(t, 'the lobby output under a live picture')
     smooth(t, 'the lobby output under a live picture')
+
+
+def video_items(t: Run, *colours: str) -> None:
+    """A service of still videos, one item for each colour."""
+    for colour in colours:
+        make_clip(t.app.dir / 'seed' / f'{colour}.mp4', 2, colour)
+    import_service(t, 'QA Videos', [{'kind': 'media', 'ids': [n], 'name': f'QA {colour}', 'repeat': True} for n, colour in enumerate(colours, 1)],
+                   files={f'{colour}.mp4': (t.app.dir / 'seed' / f'{colour}.mp4').read_bytes() for colour in colours},
+                   media=[{'id': n, 'name': f'QA {colour}', 'kind': 'video', 'file': f'{colour}.mp4'} for n, colour in enumerate(colours, 1)])
+
+
+def s_video_words(t: Run) -> None:
+    """Words and an audience message over a video background are the same, pixel by pixel, whatever was shown before
+    them: Black, Clear background, or the message alone on black. Windows only: a window there could turn transparent
+    for its video after its words were drawn for a black one."""
+    if sys.platform != 'win32':
+        return
+    app = t.start('window,songs,yellow')
+    t.do('output', wait={'outputs_open': 1})
+
+    def shown() -> bytes:
+        time.sleep(1.5)  # past the fade
+        return b''.join(print_window(app.pid, TITLES['output'], None))
+
+    def same(what: str, before: bytes) -> None:
+        now = shown()
+        t.check(len(now) == len(before), f'{what}: the output has another size')
+        wrong = sum(max(abs(now[i + c] - before[i + c]) for c in range(3)) > 24 for i in range(0, len(now), 3)) if now != before else 0
+        t.check(not wrong, f'{what}: {wrong} of {len(now) // 3} pixels are not what they were')
+
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    t.do('key/secondary-j', 'type/Car AB 123 is blocking the gate', 'key/enter', message='Car AB 123 is blocking the gate')
+    first = shown()
+    t.do('next', text=VERSE[1])
+    second = shown()
+    t.check(first != second, 'the two slides look the same')
+    t.do('black', black=True)
+    time.sleep(4.5)  # the video goes from the window meanwhile
+    t.do('black', black=False)
+    same('after Black', second)
+    t.do('action/operator::ToggleClearBackground', hide_background=True)
+    time.sleep(4.5)
+    t.do('previous', text=VERSE[0])
+    t.do('action/operator::ToggleClearBackground', hide_background=False)
+    same('a new slide, then the background back', first)
+    t.do('clear', 'action/operator::ToggleClearBackground', hide_background=True, message='Car AB 123 is blocking the gate')
+    time.sleep(4.5)
+    t.do('action/operator::ToggleClearBackground', 'song/Amazing Grace', 'next', hide_background=False, text=VERSE[0])
+    same('the message on black, then a slide with a video', first)
+
+
+def s_video_changes(t: Run) -> None:
+    """From one video to another (items and backgrounds, with the fade, through Black and through Clear all), in every
+    picture the desktop shows: the old video never comes back once it began to go, nor does the new one go again.
+    Windows only: elsewhere nothing here gives every picture shown."""
+    if sys.platform != 'win32':
+        return
+    app = t.start('window,songs,bible,colours')
+    video_items(t, 'red', 'blue')
+    t.do('output', wait={'outputs_open': 1})
+    red, green, blue = 0, 1, 2
+    song, verse = ('song/Amazing Grace', 'next'), ('bible/jn 3:16', 'next')
+    t.do(*song, live_ix=0)
+    time.sleep(1.5)
+
+    def change(what: str, old: int, new: int, *lines, through: tuple = (), end: tuple = ()) -> None:
+        def act() -> None:
+            for part in (through, lines, end):
+                if part:
+                    t.do(*part)
+                    time.sleep(0.6 if part is not lines or end else 0)  # past Black's fade
+
+        seen = film(t, 3.0 if through else 1.5, act)
+        least, most = 255.0, 0.0
+        for n, picture in enumerate(seen):
+            t.check(picture[old] < least + 40, f'{what}: the old video is back in picture {n}: {story(seen)}')
+            t.check(picture[new] > most - 40, f'{what}: the new video goes again in picture {n}: {story(seen)}')
+            least, most = min(least, picture[old]), max(most, picture[new])
+        t.check(least < 40 and most > 100, f'{what}: it never changed: {story(seen)}')
+
+    def story(seen: list) -> str:
+        runs = []
+        for picture in seen:
+            colour = '/'.join(f'{c:.0f}' for c in picture)
+            if not runs or runs[-1][0] != colour:
+                runs.append([colour, 0])
+            runs[-1][1] += 1
+        return ' '.join(f'{colour} x{n}' for colour, n in runs)
+
+    for n in range(5):  # an item that ends in a theme's video, the change that showed the old one again, more often
+        change('a background to an item', blue, red, 'item/1', 'next')
+        change('an item to a background', red, green if n % 2 else blue, *(verse if n % 2 else song))
+        if n % 2:
+            change('a background to a background', green, blue, *song)
+    change('a background to a background', blue, green, *verse)
+    change('a background to an item', green, red, 'item/1', 'next')
+    change('an item to an item', red, blue, 'item/2', 'next')
+    change('an item to an item', blue, red, 'item/1', 'next')
+    black = ('black',)
+    change('an item to a background through Black', red, green, *verse, through=black, end=black)
+    change('a background to a background through Black', green, blue, *song, through=black, end=black)
+    change('a background to an item through Black', blue, red, 'item/1', 'next', through=black, end=black)
+    # Clear all hides the background until it is asked for again.
+    change('an item to a background through Clear all', red, blue, *song, through=('clearall',),
+           end=('action/operator::ToggleClearBackground',))
+
+
+def open_and_close(t: Run, rounds: int, outputs: int = 1, changing: bool = False) -> None:
+    """Opens the outputs, shows a video (an item, then a song's background), closes them, over and over, with pauses of
+    0 to 0.8 s; `changing`: the video changes too while they open and close. An app that no longer answers fails it, and
+    so does one that won't quit after it."""
+    item, song = ('item/1', 'next'), ('song/Amazing Grace', 'next')
+    for n in range(rounds):
+        video, other = (item, song) if n % 2 else (song, item)
+        t.do('output', wait={'outputs_open': outputs})
+        t.do(*video)
+        time.sleep((0.05, 0.3, 0.8, 0)[n % 4])
+        if changing:
+            t.do(*other)
+            time.sleep((0, 0.1, 0.45)[n % 3])
+            t.do(*video)
+        t.do('output', wait={'outputs_open': 0})
+        if changing and n % 2:
+            t.do(*(song if n % 4 == 1 else item))
+        time.sleep((0, 0.2, 0.7)[n % 3])
+
+
+def s_video_open_close(t: Run) -> None:
+    """Outputs open and close while videos start on them. `app.py soak` does it for longer."""
+    t.start('window,songs,video')
+    video_items(t, 'red')
+    open_and_close(t, 12)
 
 
 def s_video_covered(t: Run) -> None:
@@ -5271,6 +5460,31 @@ def cmd_e2e(args) -> int:
     return report('e2e', suite_e2e(only, args.release, args.keep), args.json, time.monotonic() - started)
 
 
+def cmd_soak(args) -> int:
+    """One app at a time, started anew every 50 rounds, each block told as it ends."""
+    exe = args.exe.resolve() if args.exe else build(args.release)
+    template(exe)
+    done = 0
+    while done < args.rounds:
+        rounds, run, problem = min(50, args.rounds - done), Run('soak', exe), None
+        try:
+            run.start(('pair' if args.outputs == 2 else 'window') + ',songs,video')
+            video_items(run, 'red')
+            open_and_close(run, rounds, args.outputs, args.changing)
+        except (Failed, QaError) as e:
+            problem = f'step `{run.step}`: {e}'
+        ending = run.finish()
+        problem = problem or '; '.join(ending)
+        if problem:
+            print(f'QA soak: FAIL after {done} rounds and part of the next {rounds}: {problem}; scratch {short(run.dir)}')
+            return 1
+        shutil.rmtree(run.dir, ignore_errors=True)
+        done += rounds
+        print(f'{done} of {args.rounds} rounds', flush=True)
+    print(f'QA soak: PASS {done} rounds')
+    return 0
+
+
 def action_names(sources: list[str]) -> list[str]:
     """Every `namespace::Name` the `actions!(namespace, [Name, …])` lists in the sources declare."""
     return sorted(f'{ns}::{name}' for text in sources
@@ -5328,6 +5542,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--release', action='store_true')
     p.add_argument('--keep', action='store_true', help='keep the scratch folders of passing scenarios too')
     p.add_argument('--json', action='store_true', help='one JSON object instead')
+    p = command('soak', cmd_soak, session=False, help='outputs open and close while videos start, for as long as asked: exit 0 pass, 1 the app froze, failed or would not quit')
+    p.add_argument('--rounds', type=int, default=300, help='about 2 s each (default: 300)')
+    p.add_argument('--outputs', type=int, choices=(1, 2), default=1)
+    p.add_argument('--changing', action='store_true', help='the video changes too while the outputs open and close')
+    p.add_argument('--release', action='store_true')
+    p.add_argument('--exe', type=Path, help='this build of the app instead')
     p = command('measure', cmd_measure, session=False, help='startup, idle CPU and memory, transition pacing, binary size (release build)')
     p.add_argument('--json', action='store_true', help='one JSON object instead')
     p = command('actions', cmd_actions, session=False, help='the names `action/<name>` takes, read from src/')
