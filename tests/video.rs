@@ -17,7 +17,7 @@ mod video;
 
 #[cfg(target_os = "macos")]
 use {
-    objc2::MainThreadMarker,
+    objc2::{MainThreadMarker, msg_send, rc::Retained, runtime::AnyObject},
     objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
     objc2_core_video::{
         CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeightOfPlane,
@@ -378,43 +378,30 @@ fn main() {
     parts(&dir);
     phone_video(&dir);
     on_a_layer(&clip, mtm);
+    undisturbed_on_a_layer(&dir, mtm);
 
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
 }
 
-/// As `video_plane` plays it: no frame reaches the app unless it asks, and one played once stays at its end, where the
-/// layer keeps the last picture, until it is played again.
+/// As `video_plane` plays it: one played once stays at its end, where the layer keeps the last picture, until it is played
+/// again.
 #[cfg(target_os = "macos")]
 fn on_a_layer(clip: &Path, mtm: MainThreadMarker) {
     let open = |repeat| {
         let mut player = Player::open(clip, repeat, mtm).unwrap();
-        (player.layered, player.frameless) = (true, true);
+        player.layered = true;
         player
     };
     let mut looped = open(true);
     let (mut loops, mut at) = (0, 0.);
     run(&mut looped, Duration::from_millis(3600), |p| {
-        assert!(p.frame.is_none(), "a frame nobody asked for");
         loops += u32::from(p.position() < at - 0.5);
         at = p.position();
         true
     })
     .unwrap();
     assert!(loops >= 2 && !looped.ended(), "{loops} loops on a layer in 3.6 s");
-    looped.frameless = false;
-    let asked = Instant::now();
-    run(&mut looped, Duration::from_secs(2), |p| p.frame.is_none()).unwrap();
-    println!("video: a frame {:?} after a layer's player was asked for one", asked.elapsed());
-    assert!(looped.frame.is_some(), "no frame within 2 s of asking");
-    for _ in 0..10 {
-        looped.frameless = true;
-        looped.poll().unwrap();
-        assert!(looped.frame.is_none(), "an old frame would show the next time one is asked for");
-        looped.frameless = false;
-        run(&mut looped, Duration::from_secs(2), |p| p.frame.is_none()).unwrap();
-    }
-
     let mut once = open(false);
     run(&mut once, Duration::from_secs(5), |p| !p.ended()).unwrap();
     let length = once.duration().unwrap();
@@ -426,6 +413,60 @@ fn on_a_layer(clip: &Path, mtm: MainThreadMarker) {
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay on a layer at {} s", once.position());
     run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
     assert!(once.ended(), "never ended again");
+}
+
+/// The windows share a player, so what one of them asks for must not move the picture in the others. Only the file's first
+/// frame is a key frame: a player left to find one goes back to 0.
+#[cfg(target_os = "macos")]
+fn undisturbed_on_a_layer(dir: &Path, mtm: MainThreadMarker) {
+    let clip = make_clip(dir, "one-key-frame.mp4", "testsrc=size=320x180:rate=30", &["-t", "3", "-pix_fmt", "yuv420p", "-g", "300"]).unwrap();
+    let layer = |player: &Player| -> Retained<AnyObject> {
+        // SAFETY: a new layer of the player, on the main thread.
+        unsafe { msg_send![objc2::class!(AVPlayerLayer), playerLayerWithPlayer: &*player.player] }
+    };
+    // The picture's, not `position`, which is the length after the end.
+    let now = |player: &Player| {
+        // SAFETY: a plain getter, on the main thread.
+        let time = unsafe { player.player.currentTime() };
+        time.value as f64 / f64::from(time.timescale)
+    };
+    let open = |repeat| {
+        let mut player = Player::open(&clip, repeat, mtm).unwrap();
+        player.layered = true;
+        let shown = layer(&player);
+        run(&mut player, Duration::from_secs(5), |p| p.position() < 0.8).unwrap();
+        (player, shown)
+    };
+
+    // An output opened, a window drawn frame by frame (covered, the theme editor).
+    let (mut playing, _shown) = open(false);
+    let _second = layer(&playing);
+    let (mut at, mut seen) = (now(&playing), Instant::now());
+    run(&mut playing, Duration::from_millis(1200), |p| {
+        let (moved, passed) = (now(p) - at, seen.elapsed().as_secs_f64());
+        assert!((moved - passed).abs() < 0.1, "{moved:.3} s of the video in {passed:.3} s, from {at:.3} s");
+        (at, seen) = (now(p), Instant::now());
+        true
+    })
+    .unwrap();
+
+    // An output opened after the end.
+    run(&mut playing, Duration::from_secs(5), |p| !p.ended()).unwrap();
+    let _third = layer(&playing);
+    run(&mut playing, Duration::from_millis(500), |_| true).unwrap();
+    assert!(playing.ended() && now(&playing) > 2.9, "a window opened after the end sent it back to {:.3} s", now(&playing));
+
+    // *Play again at the end* turned off: in a window, told to stop before another copy, one goes back to 0 at its end.
+    let (mut looped, _shown) = open(true);
+    looped.repeat = false;
+    run(&mut looped, Duration::from_secs(9), |p| {
+        // SAFETY: plain getters, on the main thread. 1 is AVPlayerActionAtItemEndPause.
+        let (queued, action): (usize, isize) = unsafe { (p.player.items().len(), msg_send![&*p.player, actionAtItemEnd]) };
+        assert!(queued < 2 || action != 1, "stops with {queued} queued");
+        !p.ended()
+    })
+    .unwrap();
+    assert!(looped.ended() && now(&looped) > 2.9, "a loop turned off: ended {}, at {:.3} s", looped.ended(), now(&looped));
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]

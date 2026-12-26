@@ -1321,9 +1321,9 @@ def s_video_background(t: Run) -> None:
 
 
 def s_video_item(t: Run) -> None:
-    """A video as a service item plays once on the output and in LIVE, keeps its last picture at its end and under
-    Black, and plays from the start again. On macOS it is on a layer (`video::video_plane`), so neither draws per frame;
-    a part of a video (its own start) is drawn per frame and plays too. In front."""
+    """A video as a service item plays once on the output and in LIVE, keeps its last picture at its end, under Black and
+    in an output opened then, and plays from the start again. On macOS it is on a layer (`video::video_plane`), so
+    neither draws per frame; a part of a video (its own start) is drawn per frame and plays too. In front."""
     app = t.start('songs,window', front=True)
     clip = app.dir / 'seed' / 'clip.mp4'
     make_clip(clip, 9)
@@ -1360,6 +1360,15 @@ def s_video_item(t: Run) -> None:
     t.do('black', black=False)
     time.sleep(0.6)
     held('a video at its end after Black')
+    last = b''.join(grab(app, 'ended')[2:]) if sys.platform == 'darwin' else b''
+    t.do('output', wait={'outputs_open': 0})
+    t.do('output', wait={'outputs_open': 1})
+    time.sleep(1.5)
+    held('a video at its end in an output opened then')
+    if last:
+        again = b''.join(grab(app, 'ended-again')[2:])
+        apart = sum(abs(x - y) for x, y in zip(last, again)) / len(last)
+        t.check(apart < 2, f'an output opened after the end shows another picture (mean change {apart:.1f})')
     t.do('item/1', 'next', live_item=1, wait={'media_times': 'Video 0:08 left'})
     playing(t, 'the video played again')
     t.do('item/2', 'next', live_item=2, wait={'media_times': 'Video 0:04 left'})

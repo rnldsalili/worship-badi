@@ -10,7 +10,8 @@ use objc2_av_foundation::{
 };
 use objc2_core_foundation::{CFRetained, CFString, CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColor, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorBlack, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColor, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorBlack,
+    kCGColorSpaceSRGB,
 };
 use objc2_core_media::CMTime;
 use objc2_core_video::{
@@ -59,18 +60,11 @@ pub fn video_plane(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    if !cx.default_global::<Players>().whole(path, take) {
+    let covered = every.is_zero() && window.visibility() == WindowVisibility::Hidden;
+    if covered || !cx.default_global::<Players>().whole(path, take) {
         return media_video(path, take, repeat, fit, every, window, cx);
     }
-    if every.is_zero() && window.visibility() == WindowVisibility::Hidden {
-        // Until the player hands over a frame, the layer goes on showing.
-        let frame = current_frame(path, take, repeat, every, Use::Frame, window, cx);
-        if frame.is_some() {
-            return framed(frame, fit);
-        }
-    } else {
-        current_frame(path, take, repeat, every, Use::Layer, window, cx);
-    }
+    current_frame(path, take, repeat, every, Use::Layer, window, cx);
     match plane(path, take, fit, window, cx) {
         Some(plane) => plane.view.clone().into_any_element(),
         None => div().size_full().bg(black()).into_any_element(),
@@ -127,7 +121,10 @@ fn plane<'a>(path: &Path, take: u64, fit: ObjectFit, window: &mut Window, cx: &'
     if plane.cover != Some(cover) {
         plane.cover = Some(cover);
         // The values of AVLayerVideoGravityResizeAspectFill and AVLayerVideoGravityResizeAspect: as `ObjectFit`.
-        let gravity = if cover { ns_string!("AVLayerVideoGravityResizeAspectFill") } else { ns_string!("AVLayerVideoGravityResizeAspect") };
+        let gravity = match cover {
+            true => ns_string!("AVLayerVideoGravityResizeAspectFill"),
+            false => ns_string!("AVLayerVideoGravityResizeAspect"),
+        };
         // SAFETY: an NSString property of AVPlayerLayer, on the main thread.
         let _: () = unsafe { msg_send![&*plane.layer, setVideoGravity: gravity] };
     }
@@ -145,10 +142,7 @@ pub fn media_video(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    framed(current_frame(path, take, repeat, every, Use::Frame, window, cx), fit)
-}
-
-fn framed(frame: Option<CFRetained<CVPixelBuffer>>, fit: ObjectFit) -> AnyElement {
+    let frame = current_frame(path, take, repeat, every, Use::Frame, window, cx);
     div()
         .size_full()
         .overflow_hidden()
@@ -294,13 +288,9 @@ fn current_frame(
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key.clone()).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
-    if shown == Use::Frame {
-        entry.framed = Some(entry.drawn);
-    }
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
     player.layered = entry.whole;
-    player.frameless = entry.whole && entry.framed.is_none_or(|at| at.elapsed() >= IDLE);
     player.set_muted(!loud);
     // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
     if shown != Use::Kept {
@@ -475,7 +465,7 @@ impl Entry {
             player.pause();
             player.set_clip(clip.copied().unwrap_or_default());
         }
-        Entry { player, whole: take == 0 || whole(clip), drawn: Instant::now(), framed: None, hold: Hold::default() }
+        Entry { player, whole: take == 0 || whole(clip), drawn: Instant::now(), hold: Hold::default() }
     }
 }
 
@@ -485,8 +475,6 @@ struct Entry {
     /// It plays its whole file, not a part of it (`Clip`).
     whole: bool,
     drawn: Instant,
-    /// When a view last drew it frame by frame.
-    framed: Option<Instant>,
     hold: Hold,
 }
 
@@ -495,7 +483,7 @@ struct Entry {
 /// `Clip`'s part.
 pub(crate) struct Player {
     asset: Retained<AVURLAsset>,
-    player: Retained<AVQueuePlayer>,
+    pub(crate) player: Retained<AVQueuePlayer>,
     queue: Vec<Copy>,
     clip: Clip,
     /// Where the part it plays starts in the file, in seconds, once loaded, and where it ends if before the file does.
@@ -506,8 +494,6 @@ pub(crate) struct Player {
     /// A layer may show it: at the end of a file played once the last copy stays queued, paused, or the layer would go
     /// black.
     pub(crate) layered: bool,
-    /// Nobody draws its frames: no copy hands them over (`frame` is None), which saves decoding them for the app too.
-    pub(crate) frameless: bool,
     /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
     sound: bool,
     turned: Option<Retained<AVVideoComposition>>,
@@ -583,7 +569,6 @@ impl Player {
             to: None,
             held: false,
             layered: false,
-            frameless: false,
             sound: true,
             turned: None,
             attributes,
@@ -613,16 +598,25 @@ impl Player {
             if let Some(copy) = self.queue.iter().find(|copy| copy.item.status() == AVPlayerItemStatus::Failed) {
                 bail!(describe(copy.item.error()));
             }
+            // Not with another copy queued (a loop turned off): stopped before that one, the player goes back to the last key
+            // frame, and at once when that one is taken out.
+            let stays = self.layered && !self.repeat && self.queue.len() < 2;
             // AVPlayerActionAtItemEndPause and AVPlayerActionAtItemEndAdvance.
-            let stays = self.layered && !self.repeat;
             let _: () = msg_send![&*self.player, setActionAtItemEnd: if stays { 1isize } else { 0 }];
             let rate: f32 = msg_send![&*self.player, rate];
             let over = stays && rate == 0.0 && !self.paused && !self.held && self.length.is_some_and(|l| l - self.position() < 0.05);
             // Played once and gone, or at its end for good: done, holding the last frame.
             if (before > 0 && self.queue.is_empty() && !self.repeat) || over {
+                if over && !self.ended {
+                    // At the very end, the next layer it gets would send it back to the last key frame.
+                    self.seek(self.length.unwrap_or(0.0) - 0.001);
+                }
                 self.ended = true;
             }
             if self.ended {
+                if !self.queue.is_empty() {
+                    self.take_frame();
+                }
                 return Ok(());
             }
             let copies = if self.repeat { 2 } else { 1 };
@@ -634,7 +628,7 @@ impl Player {
                         Some(&self.attributes),
                     );
                     let whole = self.from == 0.0;
-                    let added = !self.frameless && (whole || !self.queue.is_empty());
+                    let added = whole || !self.queue.is_empty();
                     if added {
                         item.addOutput(&output);
                     }
@@ -676,9 +670,9 @@ impl Player {
                 });
                 copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
             }
-            for copy in self.queue.iter_mut().filter(|copy| copy.added == self.frameless && copy.placed.load(Ordering::Acquire)) {
-                copy.added = !self.frameless;
-                if copy.added { copy.item.addOutput(&copy.output) } else { copy.item.removeOutput(&copy.output) }
+            for copy in self.queue.iter_mut().filter(|copy| !copy.added && copy.placed.load(Ordering::Acquire)) {
+                copy.added = true;
+                copy.item.addOutput(&copy.output);
             }
             if !self.queue[0].placed.load(Ordering::Acquire) {
                 if !std::mem::replace(&mut self.held, true) {
@@ -689,12 +683,17 @@ impl Player {
             if std::mem::take(&mut self.held) && !self.paused {
                 self.player.play();
             }
-            // An output just taken off may still have a frame.
-            if self.frameless {
-                self.frame = None;
-                return Ok(());
-            }
-            let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
+        }
+        self.take_frame();
+        Ok(())
+    }
+
+    /// The one due now, if a new one is decoded.
+    fn take_frame(&mut self) {
+        let from = self.time(self.from);
+        let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
+        // SAFETY: plain AVFoundation calls, on the main thread.
+        unsafe {
             let time = item.currentTime();
             let mut shown = time;
             // A loop's next copy may begin a few milliseconds before its start.
@@ -713,7 +712,6 @@ impl Player {
                 self.next_frame = Instant::now() + Duration::from_secs_f64(ahead.clamp(0.0, period));
             }
         }
-        Ok(())
     }
 
     pub(crate) fn set_muted(&mut self, muted: bool) {
@@ -810,17 +808,18 @@ impl Player {
         }
     }
 
-    /// On a layer it needs no look per frame: soon while it opens, then at least twice a loop, as a short file's two
-    /// queued copies would run out between looks and the layer show black.
+    /// On a layer it needs no look per frame: soon while it opens, then as the seconds left (LIVE says them, rounded) go
+    /// down, at its end, and at least twice a loop, as a short file's two queued copies would run out between looks and the
+    /// layer show black.
     fn next_look(&self) -> Duration {
         if !self.ended && self.queue.first().is_none_or(|copy| !copy.ready) {
             return RETRY;
         }
-        if self.paused || self.ended {
-            return KEEP_ALIVE;
-        }
-        let half = self.length.and_then(|length| Duration::try_from_secs_f64(length / 2.0).ok());
-        half.map_or(KEEP_ALIVE, |half| half.clamp(Duration::from_millis(50), KEEP_ALIVE))
+        let Some(length) = self.length.filter(|_| !self.paused && !self.ended) else { return KEEP_ALIVE };
+        let left = (length - self.position()).max(0.0);
+        let half = if self.repeat { length / 2.0 } else { left };
+        let wait = Duration::try_from_secs_f64((left + 0.5).fract().min(half) + 0.01);
+        wait.map_or(KEEP_ALIVE, |wait| wait.clamp(Duration::from_millis(50), KEEP_ALIVE))
     }
 
     /// Seconds per frame: the video's frame rate capped at 60 fps, or 30 fps until it's known.
