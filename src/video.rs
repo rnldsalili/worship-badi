@@ -77,7 +77,7 @@ pub fn video_plane(
 }
 
 /// Whether the window can show a picture of the video at once, rather than black. Asked until it can, it opens the
-/// video and gets the picture. One that can't be played is ready: it never will be.
+/// video and gets the picture. One that failed is ready, until it is tried again.
 pub fn ready(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> bool {
     let by_frame = window.visibility() == WindowVisibility::Hidden || !cx.default_global::<Players>().whole(path, take);
     let shown = if by_frame { Use::Frame } else { Use::Layer };

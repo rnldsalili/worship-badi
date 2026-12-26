@@ -516,7 +516,7 @@ pub fn on_air(live: &Live) -> media::OnAir {
     media::OnAir { media: live.media.clone(), behind: picture_behind(live).map(Into::into) }
 }
 
-/// Decoded sharp for an output of `px`, a video's first picture there, or it never will be; asks for it. Media hides the
+/// Decoded sharp for an output of `px`, a video's first picture there, or it failed; asks for it. Media hides the
 /// background.
 fn ready(live: &Live, px: (f32, f32), window: &mut Window, cx: &mut App) -> bool {
     match (live.media.as_deref(), &live.theme.background) {
