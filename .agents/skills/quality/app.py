@@ -857,13 +857,14 @@ def edit_song_theme(app: App, **fields) -> None:
     db.close()
 
 
-def make_clip(path: Path, seconds: float, colour: str = '') -> None:
-    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips), or one
-    still `colour`, whose pixels can be compared."""
+def make_clip(path: Path, seconds: float, colour: str = '', sound: float = 0) -> None:
+    """A 1280×720 30 fps test clip (ffmpeg's testsrc, made as tests/video.rs makes its clips), or one still `colour`,
+    whose pixels can be compared. Without sound, or with `sound` seconds of silence."""
+    track = ['-f', 'lavfi', '-t', str(sound), '-i', 'anullsrc'] if sound else []
     source = f'color=c={colour}:size=1280x720:rate=30' if colour else 'testsrc=size=1280x720:rate=30'
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', source, '-t', str(seconds), '-pix_fmt', 'yuv420p', str(path)],
+        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-t', str(seconds), '-i', source, *track, '-pix_fmt', 'yuv420p', str(path)],
             timeout=60)
     except QaError as e:
         raise QaError(f'the test clip needs ffmpeg: {e}') from None
@@ -1371,7 +1372,7 @@ def cover(pid: int, title: str):
 
 
 def grab(app: App, name: str, title: str | None = None, window: str = 'output') -> list[bytes]:
-    """A window (the one with that title, if given) shrunk to 64×36, as rows of pixels from the top (Windows:
+    """A window (the one with that title, if given) shrunk to 64×36, 3 bytes a pixel, as rows from the top (Windows:
     `print_window`; macOS: `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows
     bottom-up unless its height is negative)."""
     if sys.platform == 'win32':
@@ -1383,8 +1384,11 @@ def grab(app: App, name: str, title: str | None = None, window: str = 'output') 
     start, bpp = int.from_bytes(data[10:14], 'little'), data[28] // 8
     height = int.from_bytes(data[22:26], 'little', signed=True)
     width = 64 * bpp + (-64 * bpp) % 4
-    rows = [data[start + r * width:][:64 * bpp] for r in range(36)]
-    return rows if height < 0 else rows[::-1]
+    rows = [bytearray(data[start + r * width:][:64 * bpp]) for r in range(36)]
+    if bpp == 4:
+        for row in rows:
+            del row[3::4]  # the opacity: always 255, so black would have a mean of 64
+    return [bytes(row) for row in (rows if height < 0 else rows[::-1])]
 
 
 def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> None:
@@ -1470,7 +1474,7 @@ def s_video_item(t: Run) -> None:
     part of a video (its own start) plays too; macOS draws it per frame. In front."""
     app = t.start('songs,window', front=True)
     clip = app.dir / 'seed' / 'clip.mp4'
-    make_clip(clip, 9)
+    make_clip(clip, 8.5, sound=9)  # many files' sound is the longer: at their end there is no picture
     import_service(t, 'Videos', [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Whole'), (2, 'Part'))],
                    files={'clip.mp4': clip.read_bytes()},
                    media=[{'id': 1, 'name': 'Whole', 'kind': 'video', 'file': 'clip.mp4'},

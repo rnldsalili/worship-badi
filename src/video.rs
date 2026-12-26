@@ -506,6 +506,8 @@ pub(crate) struct Player {
     mtm: MainThreadMarker,
     /// Kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
+    /// Where in the file `frame` starts.
+    frame_time: Option<CMTime>,
     pub(crate) frames: u64,
     next_frame: Instant,
     period: Option<f64>,
@@ -579,6 +581,7 @@ impl Player {
             attributes,
             mtm,
             frame: None,
+            frame_time: None,
             frames: 0,
             next_frame: Instant::now(),
             period: None,
@@ -613,8 +616,13 @@ impl Player {
             // Played once and gone, or at its end for good: done, holding the last frame.
             if (before > 0 && self.queue.is_empty() && !self.repeat) || over {
                 if over && !self.ended {
-                    // At the very end, the next layer it gets would send it back to the last key frame.
-                    self.seek(self.length.unwrap_or(0.0) - 0.001);
+                    self.take_frame();
+                    // At the very end, the next layer it gets would send it back to the last key frame. Not just before the
+                    // end: where the sound is longer there is no picture, and the layers would be black.
+                    if let Some(last) = self.frame_time {
+                        let zero = self.time(0.0);
+                        self.player.seekToTime_toleranceBefore_toleranceAfter(last, zero, zero);
+                    }
                 }
                 self.ended = true;
             }
@@ -708,7 +716,7 @@ impl Player {
                 // The frame that starts right at the end is after it.
                 && self.to.is_none_or(|to| seconds(shown.value, shown.timescale) < to)
             {
-                self.frame = Some(frame.into());
+                (self.frame, self.frame_time) = (Some(frame.into()), Some(shown));
                 self.frames += 1;
                 // The next frame is due one period after this one was; timed from the video's
                 // clock, so late redraws don't add up.
@@ -769,7 +777,7 @@ impl Player {
 
     /// Its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
-        match self.queue.first() {
+        match self.queue.first().filter(|_| !self.ended) {
             Some(copy) => {
                 // SAFETY: plain AVFoundation call, on the main thread.
                 let time = unsafe { copy.item.currentTime() };

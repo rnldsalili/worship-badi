@@ -456,6 +456,28 @@ fn undisturbed_on_a_layer(dir: &Path, mtm: MainThreadMarker) {
     run(&mut playing, Duration::from_millis(500), |_| true).unwrap();
     assert!(playing.ended() && now(&playing) > 2.9, "a window opened after the end sent it back to {:.3} s", now(&playing));
 
+    // Sound longer than the picture, as many files have: there is no picture at the end, so it waits at the last one, green
+    // for a tenth of a second. Looked at as seldom as a window does.
+    let colours = "color=c=red:size=320x180:rate=30:d=1.9[r];color=c=lime:size=320x180:rate=30:d=0.1[g];\
+                   [r][g]concat=n=2:v=1[out0];sine=frequency=440:duration=2.6[out1]";
+    let sound = ["-t", "2.6", "-pix_fmt", "yuv420p", "-g", "300", "-af", "volume=0.1", "-c:a", "aac"];
+    let longer = make_clip(dir, "longer-sound.mp4", colours, &sound).unwrap();
+    let mut player = Player::open(&longer, false, mtm).unwrap();
+    player.layered = true;
+    let _shown = layer(&player);
+    let asked = Instant::now();
+    while !player.ended() && asked.elapsed() < Duration::from_secs(8) {
+        player.poll().unwrap();
+        let wait = if player.position() > 0. { 0.7 } else { 0.01 };
+        // SAFETY: reads an immutable CoreFoundation constant.
+        CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, wait, false);
+    }
+    let _second = layer(&player);
+    run(&mut player, Duration::from_millis(500), |_| true).unwrap();
+    let (at, length) = (now(&player), player.duration().unwrap());
+    assert!(length > 2.4 && player.ended() && player.position() == length, "ended {}, at {} s", player.ended(), player.position());
+    assert!((1.9..2.0).contains(&at) && colour(&player) == Some("green"), "waits at {at:.3} s on {:?}", colour(&player));
+
     // *Play again at the end* turned off: in a window, told to stop before another copy, one goes back to 0 at its end.
     let (mut looped, _shown) = open(true);
     looped.repeat = false;
