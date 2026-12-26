@@ -1414,20 +1414,20 @@ def cover(pid: int, title: str):
         user.DestroyWindow(over)
 
 
-def grab(app: App, name: str, title: str | None = None, window: str = 'output') -> list[bytes]:
-    """A window (the one with that title, if given) shrunk to 64×36, 3 bytes a pixel, as rows from the top (Windows:
+def grab(app: App, name: str, title: str | None = None, window: str = 'output', size: tuple = (64, 36)) -> list[bytes]:
+    """A window (the one with that title, if given) shrunk to `size`, 3 bytes a pixel, as rows from the top (Windows:
     `print_window`; macOS: `screencapture` through `shot`, then `sips`, whose BMP gives each pixel 3 or 4 bytes, rows
     bottom-up unless its height is negative)."""
     if sys.platform == 'win32':
-        return print_window(app.pid, title or TITLES[window])
+        return print_window(app.pid, title or TITLES[window], size)
     png, _ = app.shot(window, out=HOME / 'shots' / f'{name}.png', title=title)
     bmp = png.with_suffix('.bmp')
-    run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
+    run(['sips', '-s', 'format', 'bmp', '-z', str(size[1]), str(size[0]), str(png), '--out', str(bmp)])
     data = bmp.read_bytes()
     start, bpp = int.from_bytes(data[10:14], 'little'), data[28] // 8
     height = int.from_bytes(data[22:26], 'little', signed=True)
-    width = 64 * bpp + (-64 * bpp) % 4
-    rows = [bytearray(data[start + r * width:][:64 * bpp]) for r in range(36)]
+    width = size[0] * bpp + (-size[0] * bpp) % 4
+    rows = [bytearray(data[start + r * width:][:size[0] * bpp]) for r in range(size[1])]
     if bpp == 4:
         for row in rows:
             del row[3::4]  # the opacity: always 255, so black would have a mean of 64
@@ -1514,7 +1514,7 @@ def s_video_returns(t: Run) -> None:
     """A video background whose file is missing is black and logged once, however often its slides are shown. Once the
     file is there, the next slide plays it (`video_frame.rs`, `Failed`). In front."""
     app = t.start('window,songs,away_video', front=True)
-    t.expected_log = ["can't play video"]
+    t.expected_log = ["can't play video", "can't make a thumbnail"]
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
     for step in ('next', 'previous'):
@@ -1669,6 +1669,83 @@ def s_photo_returns(t: Run) -> None:
     if PIXELS:
         red = PHOTOS['Red photo']
         t.eventually(lambda: max(abs(a - b) for a, b in zip(behind(), red)) < 40, 'the picture that is back is not behind the words')
+
+
+def s_media_returns(t: Run) -> None:
+    """The media list's thumbnails, a PDF's page and the corner overlay, their files missing as the app starts, show once
+    the files are there and something draws them again (`media.rs`, `Failure`). Drawn on macOS and Windows only; the log
+    names each once. In front."""
+    app = t.start('window,overlay', front=True)
+    red, green = (200, 40, 40), (30, 170, 60)
+    import_service(t, 'Away', [{'kind': 'media', 'ids': [1], 'name': 'QA Red'}, {'kind': 'media', 'ids': [2], 'name': 'QA Green'}],
+                   files={'QA Red.png': png(1280, 720, red), 'QA Green.pdf': one_page_pdf(green)},
+                   media=[{'id': 1, 'name': 'QA Red', 'kind': 'image', 'file': 'QA Red.png'},
+                          {'id': 2, 'name': 'QA Green', 'kind': 'pdf', 'file': 'QA Green.pdf', 'pages': 1}])
+    app.stop()
+    (app.dir / 'media').rename(app.dir / 'away')
+    app.launch(front=True)
+    t.expected_log = missing = ["can't show the picture", "can't show PDF", "can't make a thumbnail"]
+
+    def shown() -> dict[str, bool]:
+        """What is there: the thumbnails by their colour in the media list, on the left of the operator window under its
+        buttons and tabs."""
+        rows = [row[:75 * 3] for row in grab(app, 'returns-operator', window='operator', size=(320, 200))[25:]]
+        listed = [tuple(row[x:x + 3][::-1]) for row in rows for x in range(0, len(row), 3)]
+        output = grab(app, 'returns-output')
+        middle, corner = output[18][32 * 3:][:3][::-1], max(max(row) for row in output[26:])
+        near = lambda a, b: max(abs(x - y) for x, y in zip(a, b)) < 45
+        return {'thumbnail': any(near(rgb, red) for rgb in listed), 'PDF thumbnail': any(near(rgb, green) for rgb in listed),
+                'PDF page': near(middle, green), 'overlay': corner > 185}
+
+    t.do('overlay', 'item/2', 'next', live_item=2, overlay=True)
+    t.do('click/left/262/60', tab='media')  # no key opens it
+    t.do('output', wait={'outputs_open': 1})
+    for _ in range(2):
+        time.sleep(3.5)  # they may be tried again
+        t.do('black', 'black')
+    time.sleep(1.0)
+    if PIXELS:
+        t.check(not any(shown().values()), f'their files are missing, and the windows show {shown()}')
+    (app.dir / 'media').mkdir(exist_ok=True)
+    seen = {}
+
+    def back(*names: str) -> bool:
+        seen.update(shown())
+        return all(seen[name] for name in names)
+
+    # The overlay alone: only the operator window is drawn, and the output must hear that it is there.
+    (app.dir / 'away' / 'QA Overlay.png').rename(app.dir / 'media' / 'QA Overlay.png')
+    time.sleep(3.5)
+    t.do('window/operator', 'resize/1270/790')
+    if PIXELS:
+        t.eventually(lambda: back('overlay'), 'the overlay that is back is not on the output')
+    for file in (app.dir / 'away').iterdir():
+        file.rename(app.dir / 'media' / file.name)
+    time.sleep(3.5)
+    t.do('black', 'black')
+    if PIXELS:
+        deadline = time.monotonic() + 15
+        while not back(*seen) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        t.check(all(seen.values()), f'the files are back, and still missing: {[what for what, there in seen.items() if not there]}')
+    log = (app.dir / 'errors.log').read_text(encoding='utf-8')
+    for what in missing:
+        t.check(log.count(what) == 1, f'one file was missing, and errors.log says {log.count(what)} times "{what}"')
+
+
+def s_video_still_returns(t: Run) -> None:
+    """A video background whose file was missing, in the grid view: once it is back, its still is made (`media.rs`,
+    `made`). In front, as `video_stills`."""
+    had = stills()
+    app = t.start('window,songs,away_video,grid', front=True)
+    t.expected_log = ["can't play video", "can't make a thumbnail"]
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    time.sleep(3.5)
+    t.do('next', live_ix=1)
+    (app.dir / 'away.mp4').rename(app.dir / 'media' / 'QA Video.mp4')
+    time.sleep(3.5)
+    t.do('next', live_ix=2)
+    app._poll(lambda _: stills() - had, 20, 'no still of the video that is back was made')
 
 
 def s_gif_background(t: Run) -> None:

@@ -186,6 +186,51 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
     div().size_full().relative().overflow_hidden().when(!bare, |d| d.bg(black())).children(content)
 }
 
+/// A picture whole, for an `img`. GPUI's own loading by path keeps a failure for good.
+pub fn whole_picture(path: PathBuf) -> ImageSource {
+    let source = Resource::Path(path.clone().into());
+    ImageSource::Custom(Arc::new(move |window, cx| {
+        let loaded = window.use_asset::<ImageAssetLoader>(&source, cx);
+        let bad_pictures = &mut cx.default_global::<BadPictures>().0;
+        let Some(Err(e)) = &loaded else {
+            if loaded.is_some() && let Some(bad) = bad_pictures.remove(&path) {
+                // GPUI tells only the views that drew while it loaded. Deferred: during a draw it would do nothing.
+                cx.defer(move |cx| bad.views.into_iter().for_each(|view| cx.notify(view)));
+            }
+            return loaded;
+        };
+        let bad = bad_pictures.entry(path.clone()).or_default();
+        wait(&mut bad.views, window);
+        if !std::mem::take(&mut bad.loading) {
+            if bad.failed.rests(Instant::now()) {
+                return loaded;
+            }
+            if bad.failed.0.is_some() {
+                bad.loading = true;
+                cx.remove_asset::<ImageAssetLoader>(&source);
+                return window.use_asset::<ImageAssetLoader>(&source, cx);
+            }
+        }
+        if bad.failed.note(Instant::now()) {
+            log::error!("can't show the picture {}: {e}", path.display());
+        }
+        loaded
+    }))
+}
+
+#[derive(Default)]
+struct BadPictures(HashMap<PathBuf, BadPicture>);
+
+impl Global for BadPictures {}
+
+#[derive(Default)]
+struct BadPicture {
+    failed: Failure,
+    /// Again, after it failed.
+    loading: bool,
+    views: Vec<EntityId>,
+}
+
 /// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
 /// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
 /// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
@@ -193,8 +238,23 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
 const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
 const PICTURE_STEP: u32 = 256;
-/// How soon a picture that couldn't be decoded is tried again, by the next view that draws it: its file may be back.
+/// How soon a file that couldn't be shown is tried again, by the next view that draws it: it may be back.
 const TRY_AGAIN: Duration = Duration::from_secs(3);
+
+/// When a file last couldn't be shown, if it hasn't been since.
+#[derive(Clone, Copy, Default)]
+struct Failure(Option<Instant>);
+
+impl Failure {
+    /// Whether to log it: not each time a bad file is tried.
+    fn note(&mut self, now: Instant) -> bool {
+        self.0.replace(now).is_none()
+    }
+
+    fn rests(&self, now: Instant) -> bool {
+        self.0.is_some_and(|at| now.saturating_duration_since(at) < TRY_AGAIN)
+    }
+}
 
 #[derive(Default)]
 struct Pictures {
@@ -225,8 +285,7 @@ struct Picture {
     /// The longest side asked of the decode in progress (`ask`).
     loading: Option<u32>,
     views: Vec<EntityId>,
-    /// When it last couldn't be decoded, if it hasn't been since.
-    failed: Option<Instant>,
+    failed: Failure,
 }
 
 fn longest(image: &RenderImage) -> u32 {
@@ -290,7 +349,7 @@ fn picture_at(
     if let Some(window) = window {
         wait(&mut picture.views, window);
     }
-    if picture.rests(Instant::now()) {
+    if picture.failed.rests(Instant::now()) {
         return drawn.map(|(image, _)| image);
     }
     // Its own size not known yet, the box's longest side stands in.
@@ -316,16 +375,7 @@ impl Picture {
 
     fn ready(&self, px: (f32, f32), cover: bool) -> bool {
         let sharp = |size| self.copies.iter().any(|(image, _)| longest(image) >= needed(size, px, cover));
-        self.failed.is_some() || self.size.is_some_and(sharp)
-    }
-
-    /// Whether to log it: not each time a bad file is tried.
-    fn note_failure(&mut self, now: Instant) -> bool {
-        self.failed.replace(now).is_none()
-    }
-
-    fn rests(&self, now: Instant) -> bool {
-        self.failed.is_some_and(|at| now.saturating_duration_since(at) < TRY_AGAIN)
+        self.failed.0.is_some() || self.size.is_some_and(sharp)
     }
 
     /// Not while that size or a bigger one is decoding. True marks it as decoding.
@@ -362,14 +412,14 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
             match decoded {
                 Ok((pixels, size)) => {
                     picture.size = Some(size);
-                    picture.failed = None;
+                    picture.failed = Failure::default();
                     pictures.bytes += pixels.len();
                     pictures.clock += 1;
                     let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
                     picture.copies.push((image, pictures.clock));
                 }
                 Err(e) => {
-                    if picture.note_failure(Instant::now()) {
+                    if picture.failed.note(Instant::now()) {
                         log::error!("can't show the picture {}: {e:#}", path.display());
                     }
                 }
@@ -516,54 +566,60 @@ impl Global for Pages {}
 struct Pdf {
     dir: Option<PathBuf>,
     done: u32,
-    /// Every page is on disk, or the PDF can't be read.
+    /// Every page is on disk, or the PDF couldn't be read, also while it is tried again.
     finished: bool,
+    rendering: bool,
+    /// With no page to show. One that failed after some would render those again at each try.
+    failed: Failure,
     views: Vec<EntityId>,
 }
 
-/// `page` from 1. None until rendered, then the views that asked redraw (none for no `window`); None for good when the
-/// PDF can't be read.
+/// `page` from 1. None until rendered, then the views that asked redraw (none for no `window`).
 pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: Option<&Window>, cx: &mut App) -> Option<PathBuf> {
-    let pages = cx.default_global::<Pages>();
-    if let Some(p) = pages.0.get_mut(pdf) {
-        if let Some(dir) = p.dir.as_ref().filter(|_| (1..=p.done).contains(&page)) {
-            return Some(page_file(dir, page, thumb));
-        }
-        if let Some(window) = window.filter(|_| !p.finished) {
-            wait(&mut p.views, window);
-        }
+    let p = cx.default_global::<Pages>().0.entry(pdf.to_path_buf()).or_default();
+    if let Some(dir) = p.dir.as_ref().filter(|_| (1..=p.done).contains(&page)) {
+        return Some(page_file(dir, page, thumb));
+    }
+    let failed = p.failed.0.is_some();
+    if let Some(window) = window.filter(|_| !p.finished || failed) {
+        wait(&mut p.views, window);
+    }
+    if p.rendering || (p.finished && !failed) || p.failed.rests(Instant::now()) {
         return None;
     }
-    pages.0.insert(pdf.to_path_buf(), Pdf { views: window.iter().map(|window| window.current_view()).collect(), ..Pdf::default() });
+    p.rendering = true;
     let (landed, mut lands) = futures::channel::mpsc::unbounded();
     let src = pdf.to_path_buf();
-    cx.background_spawn(async move {
-        let rendered = cached_pages(&src, &mut |dir, done| _ = landed.unbounded_send((dir.to_path_buf(), done)));
-        if let Err(e) = rendered {
-            log::error!("can't show PDF {}: {e:#}", src.display());
-        }
-    })
-    .detach();
+    let rendered = cx.background_spawn(async move {
+        cached_pages(&src, &mut |dir, done| _ = landed.unbounded_send((dir.to_path_buf(), done)))
+    });
     let path = pdf.to_path_buf();
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
-        // Pages as they land, then the end (all done, or failed) when the render drops its sender.
-        loop {
-            let page = lands.next().await;
-            let finished = page.is_none();
+        // Pages as they land, until the render drops its sender.
+        while let Some((dir, done)) = lands.next().await {
             cx.update(|cx| {
                 let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path) else { return };
-                if let Some((dir, done)) = page {
-                    (p.dir, p.done) = (Some(dir), done);
-                }
-                p.finished = finished;
-                let views = if finished { std::mem::take(&mut p.views) } else { p.views.clone() };
-                views.into_iter().for_each(|view| cx.notify(view));
+                (p.dir, p.done) = (Some(dir), done);
+                p.views.clone().into_iter().for_each(|view| cx.notify(view));
             });
-            if finished {
-                break;
-            }
         }
+        let rendered = rendered.await;
+        cx.update(|cx| {
+            let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path) else { return };
+            (p.finished, p.rendering) = (true, false);
+            // Tried again, and still nothing to draw: they wait on.
+            let in_vain = p.failed.0.is_some() && p.dir.is_none();
+            p.failed = Failure((rendered.is_err() && p.dir.is_none()).then(Instant::now));
+            if in_vain {
+                return;
+            }
+            if let Err(e) = rendered {
+                log::error!("can't show PDF {}: {e:#}", path.display());
+            }
+            let views = std::mem::take(&mut p.views);
+            views.into_iter().for_each(|view| cx.notify(view));
+        });
     })
     .detach();
     None
@@ -619,12 +675,30 @@ fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u
 /// The media list's thumbnails fit this (px): twice its 64×36 frame, so sharp on a Retina screen.
 const IMAGE_THUMB: (u32, u32) = (128, 72);
 
-/// `made`: Some once made (the file itself when it can't be), None while waiting.
 #[derive(Default)]
 struct Thumbs {
-    made: HashMap<PathBuf, Option<PathBuf>>,
+    made: HashMap<PathBuf, Thumb>,
     waiting: VecDeque<(PathBuf, Make)>,
     views: Vec<EntityId>,
+}
+
+#[derive(Default)]
+struct Thumb {
+    /// Once made: its picture, or the file itself if that can't be saved.
+    made: Option<PathBuf>,
+    waiting: bool,
+    failed: Failure,
+    /// The file that failed.
+    bad: Option<Stamp>,
+}
+
+/// A file's size and time.
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+/// None if it can't be opened, as when another program has it locked.
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::File::open(path).and_then(|file| file.metadata()).ok()?;
+    Some((meta.len(), meta.modified().ok()))
 }
 
 /// Blocks: run it off the main thread.
@@ -641,8 +715,8 @@ pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf
 pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
     match made(path, cached_poster, window, cx) {
         Some(still) if still != path => picture_file(still, fit),
-        Some(_) => crate::video::media_video(path, 0, true, fit, Duration::ZERO, window, cx),
-        None => div().into_any_element(),
+        None if cx.global::<Thumbs>().made.get(path).is_none_or(|still| still.failed.0.is_none()) => div().into_any_element(),
+        _ => crate::video::media_video(path, 0, true, fit, Duration::ZERO, window, cx),
     }
 }
 
@@ -653,15 +727,15 @@ pub fn forget(path: &Path, cx: &mut App) {
 
 fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let thumbs = cx.default_global::<Thumbs>();
-    match thumbs.made.get(path) {
-        Some(Some(made)) => return Some(made.clone()),
-        Some(None) => {
-            wait(&mut thumbs.views, window);
-            return None;
-        }
-        None => wait(&mut thumbs.views, window),
+    let thumb = thumbs.made.entry(path.to_path_buf()).or_default();
+    if thumb.made.is_some() {
+        return thumb.made.clone();
     }
-    thumbs.made.insert(path.to_path_buf(), None);
+    wait(&mut thumbs.views, window);
+    if thumb.waiting || thumb.failed.rests(Instant::now()) {
+        return None;
+    }
+    thumb.waiting = true;
     thumbs.waiting.push_back((path.to_path_buf(), make));
     // One at a time, by the one task the first request starts: a bin of phone photos would
     // otherwise decode them all at once, each tens of MB.
@@ -670,16 +744,32 @@ fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBu
     }
     cx.spawn(async move |cx| {
         while let Some((path, make)) = cx.update(|cx| cx.global::<Thumbs>().waiting.front().cloned()) {
+            let bad = cx.update(|cx| cx.global::<Thumbs>().made.get(&path).and_then(|thumb| thumb.bad));
             let src = path.clone();
-            let made = cx.background_spawn(async move { make(&src) }).await;
+            let (file, made) = cx.background_spawn(async move {
+                let file = stamp(&src);
+                // The same file fails again, and a video that has no still redraws, so asks, as long as it plays.
+                let same = file.is_some() && file == bad;
+                (file, if same { Err(anyhow::anyhow!("it is the same file")) } else { make(&src) })
+            })
+            .await;
             cx.update(|cx| {
-                let made = made.unwrap_or_else(|e| {
-                    log::warn!("can't make a thumbnail of {}, showing the file itself: {e:#}", path.display());
-                    path.clone()
-                });
                 let thumbs = cx.global_mut::<Thumbs>();
                 thumbs.waiting.pop_front();
-                thumbs.made.insert(path, Some(made));
+                // `forget` came first.
+                let Some(thumb) = thumbs.made.get_mut(&path) else { return };
+                thumb.waiting = false;
+                match made {
+                    Ok(made) => thumb.made = Some(made),
+                    Err(e) => {
+                        thumb.bad = file;
+                        // Tried again, and still nothing to draw: they wait on.
+                        if !thumb.failed.note(Instant::now()) {
+                            return;
+                        }
+                        log::error!("can't make a thumbnail of {}: {e:#}", path.display());
+                    }
+                }
                 // Each lands on its own: the list fills as they come. Redraws within a frame coalesce.
                 let views = if thumbs.waiting.is_empty() { std::mem::take(&mut thumbs.views) } else { thumbs.views.clone() };
                 views.into_iter().for_each(|view| cx.notify(view));
@@ -694,14 +784,27 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
     let mut png = cache_path(path, "image-thumbs")?.into_os_string();
     png.push("-thumb.png");
     let png = PathBuf::from(png);
-    if !png.is_file() {
-        make_thumb(path, &png)?;
-    }
-    Ok(png)
+    Ok(if png.is_file() { png } else { saved(&small(path)?, png, path) })
 }
 
+fn small(path: &Path) -> Result<image::RgbaImage> {
+    Ok(open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8())
+}
+
+#[cfg(test)]
 pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
-    save_png(&open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8(), png)
+    save_png(&small(path)?, png)
+}
+
+/// The file itself where the picture can't be saved (a full disk), for good: each try would decode it again.
+fn saved(picture: &image::RgbaImage, png: PathBuf, path: &Path) -> PathBuf {
+    match save_png(picture, &png) {
+        Ok(()) => png,
+        Err(e) => {
+            log::warn!("can't save the thumbnail of {}, showing the file itself: {e:#}", path.display());
+            path.to_path_buf()
+        }
+    }
 }
 
 /// A video's still fits this (px): NEXT is 320 points wide, 640 pixels on a Retina screen.
@@ -711,10 +814,7 @@ fn cached_poster(path: &Path) -> Result<PathBuf> {
     let mut png = cache_path(path, "video-stills")?.into_os_string();
     png.push(".png");
     let png = PathBuf::from(png);
-    if !png.is_file() {
-        save_png(&crate::video::poster(path, POSTER)?, &png)?;
-    }
-    Ok(png)
+    Ok(if png.is_file() { png } else { saved(&crate::video::poster(path, POSTER)?, png, path) })
 }
 
 fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
@@ -729,8 +829,8 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, Picture, Pictures, RenderImage, TRY_AGAIN, clock, longest, parse_clock, make_thumb, needed, page_file};
-    use super::{render_pages, scaled_picture, stepped};
+    use super::{Failure, MediaKind, Picture, Pictures, RenderImage, TRY_AGAIN, clock, longest, parse_clock, make_thumb, needed, page_file};
+    use super::{render_pages, scaled_picture, stamp, stepped};
     use std::collections::HashSet;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -810,17 +910,30 @@ mod tests {
         assert!(!photo(vec![768]).ready(output, false), "the grid's copy is soft on the output");
         assert!(photo(vec![768, 1536]).ready(output, false));
         assert!(!photo(vec![1536]).ready(output, true), "filling the output needs 1920");
-        assert!(Picture { failed: Some(Instant::now()), ..Picture::default() }.ready(output, false), "a bad file: don't wait");
+        assert!(Picture { failed: Failure(Some(Instant::now())), ..Picture::default() }.ready(output, false), "a bad file: don't wait");
     }
 
     #[test]
-    fn a_bad_picture_is_tried_now_and_then_and_logged_once() {
-        let (mut picture, now) = (Picture::default(), Instant::now());
-        assert!(!picture.rests(now));
-        assert!(picture.note_failure(now));
-        assert!(picture.rests(now) && picture.rests(now + TRY_AGAIN / 2) && !picture.rests(now + TRY_AGAIN));
-        assert!(!picture.note_failure(now + TRY_AGAIN));
-        assert!(picture.rests(now + TRY_AGAIN * 3 / 2) && !picture.rests(now + TRY_AGAIN * 2));
+    fn a_bad_file_is_tried_now_and_then_and_logged_once() {
+        let (mut failed, now) = (Failure::default(), Instant::now());
+        assert!(!failed.rests(now));
+        assert!(failed.note(now));
+        assert!(failed.rests(now) && failed.rests(now + TRY_AGAIN / 2) && !failed.rests(now + TRY_AGAIN));
+        assert!(!failed.note(now + TRY_AGAIN));
+        assert!(failed.rests(now + TRY_AGAIN * 3 / 2) && !failed.rests(now + TRY_AGAIN * 2));
+    }
+
+    #[test]
+    fn a_replaced_file_is_not_the_one_that_failed() -> anyhow::Result<()> {
+        let file = std::env::temp_dir().join(format!("worship-badi-stamp-test-{}", std::process::id()));
+        std::fs::write(&file, "half")?;
+        let bad = stamp(&file);
+        assert!(bad.is_some() && stamp(&file) == bad);
+        std::fs::write(&file, "the whole")?;
+        assert_ne!(stamp(&file), bad);
+        std::fs::remove_file(&file)?;
+        assert_eq!(stamp(&file), None);
+        Ok(())
     }
 
     /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.
