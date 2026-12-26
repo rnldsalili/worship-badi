@@ -75,6 +75,10 @@ const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// on a swap chain of the window itself, which Windows shows under GPUI's content ("the contents drawn directly to the
 /// window handle", `CreateTargetForHwnd`), so nothing may be painted under it. `video_plane` leaves the window open where
 /// the picture is there and paints black where it isn't, so what is behind the window never shows.
+///
+/// GPUI's content is see-through where nothing is painted only in a transparent window, and there GPUI smooths words in
+/// grey: ClearType's are wrong over a hole. So an output is one from its first draw on, video or not: words GPUI keeps
+/// from an earlier draw would else stay as they were smoothed for the other kind.
 pub fn goes_under(video: bool, window: &mut Window, cx: &mut App) -> bool {
     if cx.default_global::<Players>().closed.is_none() {
         // Before the window is destroyed: nothing is presented to one that is gone.
@@ -83,10 +87,8 @@ pub fn goes_under(video: bool, window: &mut Window, cx: &mut App) -> bool {
     }
     let players = cx.global_mut::<Players>();
     let under = players.unders.entry(window.window_handle().window_id()).or_default();
-    under.view = Some(window.current_view());
-    if under.clear && under.chain.is_none() && !video {
-        under.clear = false;
-        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+    if under.view.replace(window.current_view()).is_none() {
+        window.set_background_appearance(WindowBackgroundAppearance::Transparent);
     }
     under.draw(video, Instant::now())
 }
@@ -470,8 +472,6 @@ struct Under {
     seen: Option<Instant>,
     /// Copies are drawn instead, until no video is shown for `IDLE`.
     failed: bool,
-    /// GPUI's content is see-through where nothing is painted.
-    clear: bool,
     /// Kept while the window may be open, so there is always a picture behind it.
     chain: Option<Chain>,
     view: Option<EntityId>,
@@ -533,9 +533,6 @@ impl Under {
         }
         // Until the GPU is done with a new video's first picture, the last one stands in where the window was open.
         self.open = landed || self.was_open;
-        if self.open && !std::mem::replace(&mut self.clear, true) {
-            window.set_background_appearance(WindowBackgroundAppearance::Transparent);
-        }
         Ok(self.open)
     }
 
@@ -681,10 +678,9 @@ fn tick(cx: &mut App) {
                 for under in players.unders.values_mut() {
                     let done = under.done(now);
                     if done {
-                        // Its next draw makes the window opaque again.
                         (under.chain, under.failed) = (None, false);
                     }
-                    if done || under.asked && under.idle(now) >= KEEP_ALIVE {
+                    if under.asked && under.idle(now) >= KEEP_ALIVE {
                         redraw.extend(under.view);
                     }
                 }
