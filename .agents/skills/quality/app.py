@@ -1184,7 +1184,8 @@ def s_editor_stills(t: Run) -> None:
         drawn = counted(before, app.state())
         # The cursor blinks in a field; the video would make about 60.
         t.check(drawn['center'] <= 10, f'{what} redrew for the video: {drawn}')
-        t.check(drawn['preview'] >= 10, f'the LIVE preview did not play beside {what}: {drawn}')
+        t.check(sys.platform == 'darwin' or drawn['preview'] >= 10, f'the LIVE preview did not play beside {what}: {drawn}')
+        live_plays(t, f'LIVE beside {what}')
 
     still('the song editor')
     t.do('key/secondary-s', editor=None)
