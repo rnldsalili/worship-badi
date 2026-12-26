@@ -413,16 +413,13 @@ fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
 #[cfg(target_os = "windows")]
 fn under_a_window(dir: &Path) {
     use video::{Chain, Picture};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
-    use windows::core::w;
     let halves = |size: &str, more: &str| format!("color=c=red:size={size}:rate=30[l];color=c=blue:size={size}:rate=30[r];[l][r]hstack{more}");
     let yuv = ["-pix_fmt", "yuv420p"];
     let wide = make_clip(dir, "halves.mp4", &halves("160x180", ""), &yuv).unwrap();
     // 160×180 pixels, each twice as wide as high: shown, it is 320×180.
     let narrow = make_clip(dir, "narrow.mp4", &halves("80x180", ",setsar=2"), &yuv).unwrap();
     let phone = as_filmed_upright(&wide);
-    // SAFETY: a window of a system class, on this thread, destroyed below.
-    let window = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 640, 360, None, None, None, None) }.unwrap();
+    let window = Hidden::new();
     // The colours at the left, the middle's left and right, and the right, a quarter of the way down; then lower down.
     let cases = [
         (&wide, (640., 360.), true, ["red", "red", "blue", "blue", "red", "red", "blue", "blue"]),
@@ -443,7 +440,7 @@ fn under_a_window(dir: &Path) {
         }
         let chain = match &mut chain {
             Some(chain) => chain,
-            None => chain.insert(Chain::new(&player, window, picture.clone()).unwrap()),
+            None => chain.insert(Chain::new(&player, window.0, picture.clone()).unwrap()),
         };
         chain.show(&player, picture).unwrap();
         let shown = Instant::now();
@@ -466,8 +463,107 @@ fn under_a_window(dir: &Path) {
         assert_eq!(seen, colours, "{} in {client:?}, cover {cover}", path.display());
     }
     drop(chain);
-    // SAFETY: made above, on this thread.
-    unsafe { DestroyWindow(window) }.unwrap();
+
+    // Windows that close while the video plays on, their swap chain dropped before them or after.
+    let mut player = Player::open_silent(&wide, true).unwrap();
+    run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+    let picture = Picture::new((wide, 0), (320., 180.), (640., 360.), true);
+    for n in 0..8 {
+        let window = Hidden::new();
+        let mut chain = Chain::new(&player, window.0, picture.clone()).unwrap();
+        let from = player.frames;
+        run(&mut player, Duration::from_secs(5), |p| {
+            chain.show(p, picture.clone()).unwrap();
+            p.frames < from + 3
+        })
+        .unwrap();
+        if n % 2 == 0 {
+            drop((chain, window));
+        } else {
+            drop((window, chain));
+        }
+    }
+    let from = player.frames;
+    run(&mut player, Duration::from_secs(5), |p| p.frames < from + 3).unwrap();
+    assert!(player.frames >= from + 3, "the video stopped with the windows");
+    println!("video: played on under 8 windows that closed");
+}
+
+/// A decoder that opens asks the driver what it can decode, on a thread of its own, while the main thread copies and
+/// presents. All of it is on one device, where Intel's driver stopped both for good if it had put off work for a thread
+/// of its own.
+#[cfg(target_os = "windows")]
+fn drawing_while_decoders_open(dir: &Path) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    use video::{Chain, Picture};
+    use windows::Win32::Graphics::Direct3D11::{D3D11_DECODER_PROFILE_H264_VLD_NOFGT, ID3D11Device, ID3D11VideoDevice1};
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_RATIONAL;
+    use windows::core::Interface as _;
+    const LONG: Duration = Duration::from_secs(2);
+    let clip = make_clip(dir, "decoders.mp4", "testsrc=size=320x180:rate=30", &["-pix_fmt", "yuv420p"]).unwrap();
+    let window = Hidden::new();
+    let mut player = Player::open_silent(&clip, true).unwrap();
+    run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+    // Each is another video to the swap chain, so it is drawn though the player has no new frame.
+    let picture = |n| Picture::new((clip.clone(), n), (320., 180.), (640., 360.), true);
+    let mut chain = Chain::new(&player, window.0, picture(0)).unwrap();
+    // SAFETY: plain Direct3D call.
+    let device: ID3D11Device = unsafe { chain.swap.GetDevice() }.unwrap();
+    let Ok(decoders) = device.cast::<ID3D11VideoDevice1>() else {
+        return println!("video: this GPU has no decoder to open");
+    };
+    let began = Instant::now();
+    let asking = std::thread::spawn(move || {
+        let (mut asked, rate) = (0, DXGI_RATIONAL { Numerator: 30, Denominator: 1 });
+        while began.elapsed() < LONG {
+            // SAFETY: valid arguments; a device may be used on any thread. The answer doesn't matter here.
+            _ = unsafe { decoders.GetVideoDecoderCaps(&D3D11_DECODER_PROFILE_H264_VLD_NOFGT, 1280, 720, &rate, 0, None) };
+            asked += 1;
+        }
+        asked
+    });
+    let drawn = Arc::new(AtomicU32::new(0));
+    std::thread::spawn({
+        let drawn = drawn.clone();
+        move || {
+            // Stuck in the driver, neither of the other two can end the test.
+            std::thread::sleep(LONG * 5);
+            if drawn.load(Relaxed) != u32::MAX {
+                eprintln!("video: froze after {} pictures, while a decoder opened", drawn.load(Relaxed));
+                std::process::exit(1);
+            }
+        }
+    });
+    while began.elapsed() < LONG {
+        copy(&player, (320, 180)).unwrap();
+        chain.show(&player, picture(u64::from(drawn.load(Relaxed)) + 1)).unwrap();
+        drawn.fetch_add(1, Relaxed);
+    }
+    let (asked, pictures) = (asking.join().unwrap(), drawn.swap(u32::MAX, Relaxed));
+    println!("video: {pictures} pictures copied and presented while decoders were asked for {asked} times");
+}
+
+/// A window on this thread that is never shown.
+#[cfg(target_os = "windows")]
+struct Hidden(windows::Win32::Foundation::HWND);
+
+#[cfg(target_os = "windows")]
+impl Hidden {
+    fn new() -> Self {
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_POPUP};
+        let class = windows::core::w!("STATIC");
+        // SAFETY: a window of a system class, on this thread, destroyed below.
+        Hidden(unsafe { CreateWindowExW(Default::default(), class, None, WS_POPUP, 0, 0, 640, 360, None, None, None, None) }.unwrap())
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        // SAFETY: made above, on this thread.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0) }.unwrap();
+    }
 }
 
 /// The picture last presented: its width, height and pixels, BGRA.
@@ -597,6 +693,7 @@ fn main() {
     parts(&dir);
     phone_video(&dir);
     under_a_window(&dir);
+    drawing_while_decoders_open(&dir);
 
     let ms = video::length_ms(&clip).unwrap();
     assert!((900..=1100).contains(&ms), "length {ms} ms");
