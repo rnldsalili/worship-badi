@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use crate::output::Motion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +193,8 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
 const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
 const PICTURE_STEP: u32 = 256;
+/// How soon a picture that couldn't be decoded is tried again, by the next view that draws it: its file may be back.
+const TRY_AGAIN: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 struct Pictures {
@@ -222,7 +225,8 @@ struct Picture {
     /// The longest side asked of the decode in progress (`ask`).
     loading: Option<u32>,
     views: Vec<EntityId>,
-    failed: bool,
+    /// When it last couldn't be decoded, if it hasn't been since.
+    failed: Option<Instant>,
 }
 
 fn longest(image: &RenderImage) -> u32 {
@@ -278,9 +282,6 @@ fn picture_at(
     pictures.clock += 1;
     let now = pictures.clock;
     let picture = pictures.files.entry(path.to_path_buf()).or_default();
-    if picture.failed {
-        return None;
-    }
     let need = picture.size.map(|size| needed(size, px, cover));
     let drawn = picture.copy_for(need, now);
     if let Some((image, true)) = drawn {
@@ -288,6 +289,9 @@ fn picture_at(
     }
     if let Some(window) = window {
         wait(&mut picture.views, window);
+    }
+    if picture.rests(Instant::now()) {
+        return drawn.map(|(image, _)| image);
     }
     // Its own size not known yet, the box's longest side stands in.
     let target = match picture.size.zip(need) {
@@ -312,7 +316,16 @@ impl Picture {
 
     fn ready(&self, px: (f32, f32), cover: bool) -> bool {
         let sharp = |size| self.copies.iter().any(|(image, _)| longest(image) >= needed(size, px, cover));
-        self.failed || self.size.is_some_and(sharp)
+        self.failed.is_some() || self.size.is_some_and(sharp)
+    }
+
+    /// Whether to log it: not each time a bad file is tried.
+    fn note_failure(&mut self, now: Instant) -> bool {
+        self.failed.replace(now).is_none()
+    }
+
+    fn rests(&self, now: Instant) -> bool {
+        self.failed.is_some_and(|at| now.saturating_duration_since(at) < TRY_AGAIN)
     }
 
     /// Not while that size or a bigger one is decoding. True marks it as decoding.
@@ -349,14 +362,16 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
             match decoded {
                 Ok((pixels, size)) => {
                     picture.size = Some(size);
+                    picture.failed = None;
                     pictures.bytes += pixels.len();
                     pictures.clock += 1;
                     let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
                     picture.copies.push((image, pictures.clock));
                 }
                 Err(e) => {
-                    log::warn!("can't show the picture {}: {e:#}", path.display());
-                    picture.failed = true;
+                    if picture.note_failure(Instant::now()) {
+                        log::error!("can't show the picture {}: {e:#}", path.display());
+                    }
                 }
             }
             let views = std::mem::take(&mut picture.views);
@@ -397,8 +412,8 @@ pub fn warm(next: &[OnAir], cx: &mut App) {
     }
 }
 
-/// Whether it draws sharp now, or a video has its first picture; if not, asks for it. One that can't be decoded is ready:
-/// it never will be.
+/// Whether it draws sharp now, or a video has its first picture; if not, asks for it. One that couldn't be decoded is
+/// ready, also while it is tried again: a bad file never holds up a slide.
 pub fn ready(shown: &Shown, px: (f32, f32), window: &mut Window, cx: &mut App) -> bool {
     let path = match &shown.source {
         Source::Image(path) => path.clone(),
@@ -626,7 +641,7 @@ pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf
 pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
     match made(path, cached_poster, window, cx) {
         Some(still) if still != path => picture_file(still, fit),
-        Some(_) => crate::video::media_video(path, 0, true, fit, std::time::Duration::ZERO, window, cx),
+        Some(_) => crate::video::media_video(path, 0, true, fit, Duration::ZERO, window, cx),
         None => div().into_any_element(),
     }
 }
@@ -714,10 +729,12 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, Picture, Pictures, RenderImage, clock, longest, parse_clock, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use super::{MediaKind, Picture, Pictures, RenderImage, TRY_AGAIN, clock, longest, parse_clock, make_thumb, needed, page_file};
+    use super::{render_pages, scaled_picture, stepped};
     use std::collections::HashSet;
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::time::Instant;
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
 
@@ -793,7 +810,17 @@ mod tests {
         assert!(!photo(vec![768]).ready(output, false), "the grid's copy is soft on the output");
         assert!(photo(vec![768, 1536]).ready(output, false));
         assert!(!photo(vec![1536]).ready(output, true), "filling the output needs 1920");
-        assert!(Picture { failed: true, ..Picture::default() }.ready(output, false), "never decodes: don't wait");
+        assert!(Picture { failed: Some(Instant::now()), ..Picture::default() }.ready(output, false), "a bad file: don't wait");
+    }
+
+    #[test]
+    fn a_bad_picture_is_tried_now_and_then_and_logged_once() {
+        let (mut picture, now) = (Picture::default(), Instant::now());
+        assert!(!picture.rests(now));
+        assert!(picture.note_failure(now));
+        assert!(picture.rests(now) && picture.rests(now + TRY_AGAIN / 2) && !picture.rests(now + TRY_AGAIN));
+        assert!(!picture.note_failure(now + TRY_AGAIN));
+        assert!(picture.rests(now + TRY_AGAIN * 3 / 2) && !picture.rests(now + TRY_AGAIN * 2));
     }
 
     /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.
