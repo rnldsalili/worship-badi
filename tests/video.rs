@@ -491,6 +491,51 @@ fn picture_of(player: &Player, key: (PathBuf, u64), client: (f32, f32), cover: b
     video::Picture::new(key, player.shape().unwrap().unwrap(), client, cover)
 }
 
+/// The engine adds bars wherever the shapes differ, even by part of a pixel.
+#[cfg(target_os = "windows")]
+fn filled_to_the_edges(dir: &Path) {
+    use video::Chain;
+    let red = |name, more: &str| make_clip(dir, name, &format!("color=c=red:rate=30:size={more}"), &["-pix_fmt", "yuv420p"]).unwrap();
+    let old = red("old.mp4", "854x480");
+    // The second and third have pixels wider than high, as DVDs do.
+    let dvd = [red("dvd.mp4", "720x576,setsar=64/45"), red("dv.mp4", "720x480,setsar=8/9")];
+    let clips = [red("full.mp4", "1920x1080"), red("hd.mp4", "1280x720"), red("tall.mp4", "480x854"), as_filmed_upright(&old), old];
+    let screens = [(1280, 720), (1366, 768), (1600, 900), (1920, 1080), (1024, 768), (1280, 1024), (1720, 1440), (853, 481), (500, 901)];
+    let odd = (320..1920).step_by(41).enumerate().map(|(n, width)| (width, 200 + n * 137 % 900));
+    let windows: Vec<(usize, usize)> = screens.into_iter().chain(odd).collect();
+    let clips: Vec<PathBuf> = dvd.into_iter().chain(clips).collect();
+    let (window, mut lines) = (Hidden::new(), vec![]);
+    for clip in &clips {
+        let mut player = Player::open_silent(clip, true).unwrap();
+        run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+        let mut chain: Option<Chain> = None;
+        for &client in &windows {
+            let picture = picture_of(&player, (clip.clone(), 0), (client.0 as f32, client.1 as f32), true);
+            let chain = match &mut chain {
+                Some(chain) => chain,
+                None => chain.insert(Chain::new(&player, window.0, picture.clone()).unwrap()),
+            };
+            chain.show(&player, picture, true).unwrap();
+            assert!(chain.landed(Duration::from_secs(5)).unwrap(), "the GPU never drew {}", clip.display());
+            let (width, height, pixels) = shown_by(&chain.swap);
+            let dark = |x: usize, y: usize| pixels[(y * width + x) * 4 + 2] < 180;
+            let count = |far: usize, dark: &dyn Fn(usize) -> bool| (0..far).take_while(|&n| dark(n)).count();
+            let (x, y) = (width / 2, height / 2);
+            let edges = [
+                count(width, &|n| dark(n, y)),
+                count(width, &|n| dark(width - 1 - n, y)),
+                count(height, &|n| dark(x, n)),
+                count(height, &|n| dark(x, height - 1 - n)),
+            ];
+            if edges != [0; 4] {
+                lines.push(format!("{} in {client:?}: {edges:?} of {width}×{height}", clip.file_name().unwrap().display()));
+            }
+        }
+    }
+    println!("video: {} of {} filled windows have a dark edge (left, right, top, bottom)", lines.len(), clips.len() * windows.len());
+    assert!(lines.is_empty(), "{lines:#?}");
+}
+
 /// A decoder that opens asks the driver what it can decode, on a thread of its own, while the main thread copies and
 /// presents. All of it is on one device, where Intel's driver stopped both for good if it had put off work for a thread
 /// of its own.
@@ -695,6 +740,7 @@ fn main() {
     parts(&dir);
     phone_video(&dir);
     under_a_window(&dir);
+    filled_to_the_edges(&dir);
     drawing_while_decoders_open(&dir);
 
     let ms = video::length_ms(&clip).unwrap();
