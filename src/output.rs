@@ -107,6 +107,13 @@ impl Cue {
     fn fits(&self, feed: EntityId, shown: &Live) -> bool {
         self.feed == feed && self.over == standing(shown) && self.next.text != shown.text
     }
+
+    /// The video Go starts, so its first picture is in the window by then. A theme's isn't open yet: only a video of its
+    /// own is held on its first frame.
+    fn video(&self, feed: EntityId, shown: &Live) -> Option<Arc<Shown>> {
+        let own = self.next.media.as_ref().filter(|m| m.sound().is_some() && shown.media.as_ref() != Some(*m));
+        own.filter(|_| self.feed == feed && self.over == standing(shown)).cloned()
+    }
 }
 
 /// Not a countdown's: each tick would make the cue an old one.
@@ -509,12 +516,15 @@ pub fn on_air(live: &Live) -> media::OnAir {
     media::OnAir { media: live.media.clone(), behind: picture_behind(live).map(Into::into) }
 }
 
-/// Decoded sharp for an output of `px`, or it never will be; asks for the decode. Media hides the background.
-fn ready(live: &Live, px: (f32, f32), cx: &mut App) -> bool {
-    match (live.media.as_deref(), picture_behind(live)) {
-        (Some(media), _) => media::ready(media, px, cx),
-        (None, Some(path)) => media::ready_file(path, px, true, cx),
-        (None, None) => true,
+/// Decoded sharp for an output of `px`, a video's first picture there, or it never will be; asks for it. Media hides the
+/// background.
+fn ready(live: &Live, px: (f32, f32), window: &mut Window, cx: &mut App) -> bool {
+    match (live.media.as_deref(), &live.theme.background) {
+        (Some(media), _) => media::ready(media, px, window, cx),
+        _ if live.layers.hide_background => true,
+        (None, Background::Image(path)) => media::ready_file(path, px, true, cx),
+        (None, Background::Video(path)) => crate::video::ready(path, 0, true, ObjectFit::Cover, window, cx),
+        (None, Background::Color(_)) => true,
     }
 }
 
@@ -621,7 +631,7 @@ impl OutputView {
         media::output_drawn(cx.entity_id(), px, cx);
         let changes = |view: &Self| [view.waiting.is_some(), view.prev_media.is_some(), view.prev_bg.is_some()];
         let before = changes(self);
-        let (media_t, bg_t) = self.change_picture(Instant::now(), fade, |live| ready(live, px, cx));
+        let (media_t, bg_t) = self.change_picture(Instant::now(), fade, |live| ready(live, px, window, cx));
         if changes(self) != before {
             self.keep_pictures(cx);
         }
@@ -735,12 +745,17 @@ impl Render for Part {
                 let at_rest = this.arriving.is_none() && this.leaving.is_empty();
                 let cued = cx.try_global::<Cued>().filter(|_| at_rest);
                 let cue = cued.and_then(|c| c.0.iter().find(|c| c.fits(this.feed, &this.shown)));
-                root.children(cue.map(|c| layer(render_text_at(&c.next, size, window, Moment::REST)).opacity(0.)))
+                let video = cued.and_then(|c| c.0.iter().find_map(|c| c.video(this.feed, &this.shown)));
+                let root = root.children(cue.map(|c| layer(render_text_at(&c.next, size, window, Moment::REST)).opacity(0.)))
                     .children(this.leaving.iter().map(|l| {
                         let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
                         layer(render_text_at(&l.live, size, window, moment))
                     }))
-                    .child(layer(render_text_at(&this.shown, size, window, new)))
+                    .child(layer(render_text_at(&this.shown, size, window, new)));
+                if let Some(video) = video {
+                    media::ready(&video, (0.0, 0.0), window, cx);
+                }
+                root
             }
             PartKind::Message => {
                 let t = this.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
@@ -899,7 +914,8 @@ const LINE_HEIGHT: f32 = 1.2;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
     Full,
-    /// A background on the OS's own layer where there is one (`video::video_plane`).
+    /// An output's. This one, the preview and NEXT have videos on the OS's own layer where there is one
+    /// (`video::video_plane`).
     Plane,
     Preview,
     /// Stills, but a media video's own take, cued paused on its first frame so Go starts it at once, is drawn as it is.
@@ -977,8 +993,7 @@ pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx:
         Background::Image(path) => media::picture_file(path.clone(), ObjectFit::Cover),
         Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, window, cx),
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
-        Background::Video(path) if motion == Motion::Plane => crate::video::video_plane(path, window, cx),
-        Background::Video(path) => crate::video::media_video(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
+        Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
     };
     base.bg(black())
         .child(div().absolute().inset_0().child(media))
@@ -1632,6 +1647,27 @@ mod tests {
         let tick = |text: &str| Live { countdown: Some(std::time::Instant::now()), ..slide(text) };
         let cue = Cue { feed, over: standing(&tick("0:10")), next: slide("two") };
         assert!(cue.fits(feed, &tick("0:09")));
+    }
+
+    #[test]
+    fn a_cued_video_is_made_ready_only_over_the_slide_it_was_made_for() {
+        use crate::media::{Shown, Source};
+        let feed = gpui_kit::EntityId::from(1);
+        let slide = |text: &str| Live { text: text.into(), ..Live::default() };
+        let shows = |source, take| {
+            let shown = Shown { name: "v".into(), source, fill: false, repeat: false, take };
+            Live { media: Some(Arc::new(shown)), ..Live::default() }
+        };
+        let video = |take| shows(Source::Video("/m/a.mp4".into()), take);
+        let cue = |over: &Live, next| Cue { feed, over: standing(over), next };
+        let cued = cue(&slide("one"), video(2));
+        assert_eq!(cued.video(feed, &slide("one")).map(|v| v.take), Some(2));
+        assert!(cued.video(feed, &slide("two")).is_none() && cued.video(gpui_kit::EntityId::from(2), &slide("one")).is_none());
+        // One video after another: neither has words.
+        assert_eq!(cue(&video(1), video(2)).video(feed, &video(1)).map(|v| v.take), Some(2));
+        assert!(cue(&video(2), video(2)).video(feed, &video(2)).is_none(), "the one already on");
+        assert!(cue(&slide("one"), video(0)).video(feed, &slide("one")).is_none(), "the lists' shared player");
+        assert!(cue(&slide("one"), shows(Source::Image("/m/a.png".into()), 1)).video(feed, &slide("one")).is_none());
     }
 
     #[test]

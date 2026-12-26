@@ -318,6 +318,7 @@ pub struct Operator {
     coming_in: Option<Task<()>>,
     /// The slides the preview laid out last, by text and theme: their lines and glyphs need no laying out ahead.
     preview_drew: VecDeque<(SharedString, Arc<Theme>)>,
+    preview_scroll: ScrollHandle,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
     /// A query-only second connection to the library file for searches off the main thread
@@ -526,6 +527,7 @@ impl Operator {
             preview_live: None,
             coming_in: None,
             preview_drew: VecDeque::new(),
+            preview_scroll: ScrollHandle::new(),
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
@@ -1849,6 +1851,7 @@ impl Operator {
             self.preview_drew.pop_front();
         }
         let (media_times, audio) = (self.render_media_times(&live, cx), self.render_audio(cx));
+        let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(preview.width + px(4.))
@@ -1911,7 +1914,8 @@ impl Operator {
                     .child(frame(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
                     .when_some(overlay, |d, (text, bg, fg)| {
                         d.child(div().absolute().inset_0().flex().items_center().justify_center().child(tag(text, bg, fg)))
-                    }),
+                    })
+                    .child(live_shield),
             )
             .children(media_times)
             // In practice the strip under the title bar says it.
@@ -1947,10 +1951,27 @@ impl Operator {
                     .when(nothing_next, |d| {
                         let note = tag(t!("NOTHING NEXT"), cx.theme().secondary, cx.theme().secondary_foreground);
                         d.child(div().absolute().inset_0().flex().items_center().justify_center().child(note))
-                    }),
+                    })
+                    .child(next_shield),
             )
             .child(self.render_transport(cx))
             .children(audio)
+    }
+
+    /// Over a preview, whose video's layer would take the mouse from the window, and with a click the keyboard: clicks,
+    /// scrolling and dropped files there go where the rest of the pane's go.
+    fn shield(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                let by = event.delta.pixel_delta(window.line_height()).y;
+                this.preview_scroll.set_offset(this.preview_scroll.offset() + point(px(0.), by));
+                this.panes.preview.update(cx, |_, cx| cx.notify());
+            }))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
     }
 
     /// Through `step`, like the keys, so the output lock and the service run-through apply.
@@ -2196,7 +2217,8 @@ impl Render for Pane {
             PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
             // The audio panel is past the end of a small window.
             PaneKind::Preview => {
-                div().id("preview-pane").size_full().overflow_y_scroll().child(this.render_preview(window, cx)).into_any_element()
+                let pane = div().id("preview-pane").size_full().overflow_y_scroll().track_scroll(&this.preview_scroll);
+                pane.child(this.render_preview(window, cx)).into_any_element()
             }
         })
     }

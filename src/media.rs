@@ -173,9 +173,10 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
             page_image(pdf, *page, thumb, Some(window), cx).map(|path| picture_file(path, fit()))
         }
         Source::Video(_) => {
-            shown.video().map(|(path, take, repeat)| match motion.still(take) {
-                true => poster(path, fit(), window, cx),
-                false => crate::video::media_video(path, take, repeat, fit(), motion.every(), window, cx),
+            shown.video().map(|(path, take, repeat)| match motion {
+                _ if motion.still(take) => poster(path, fit(), window, cx),
+                Motion::Full => crate::video::media_video(path, take, repeat, fit(), motion.every(), window, cx),
+                _ => crate::video::video_plane(path, take, repeat, fit(), motion.every(), window, cx),
             })
         }
         Source::Audio(_) => None,
@@ -395,15 +396,20 @@ pub fn warm(next: &[OnAir], cx: &mut App) {
     }
 }
 
-/// Whether it draws sharp now; if not, asks for its decode. One that can't be decoded is ready: it never will be.
-pub fn ready(shown: &Shown, px: (f32, f32), cx: &mut App) -> bool {
+/// Whether it draws sharp now, or a video has its first picture; if not, asks for it. One that can't be decoded is ready:
+/// it never will be.
+pub fn ready(shown: &Shown, px: (f32, f32), window: &mut Window, cx: &mut App) -> bool {
     let path = match &shown.source {
         Source::Image(path) => path.clone(),
         Source::Page(pdf, page) => match page_image(pdf, *page, false, None, cx) {
             Some(path) => path,
             None => return cx.global::<Pages>().0.get(pdf).is_some_and(|pdf| pdf.finished),
         },
-        _ => return true,
+        Source::Video(_) => {
+            let fit = if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
+            return shown.video().is_none_or(|(path, take, repeat)| crate::video::ready(path, take, repeat, fit, window, cx));
+        }
+        Source::Audio(_) => return true,
     };
     ready_file(&path, px, shown.fill, cx)
 }
