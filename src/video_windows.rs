@@ -28,7 +28,7 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HMO
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_BIND_RENDER_TARGET, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
     D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAP_READ,
     D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Query,
@@ -51,7 +51,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_PIXEL_ASPECT_RATIO,
     MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_RESOLUTION_MEDIASOURCE, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_VERSION, MFARGB,
-    MFMediaType_Video, MFSTARTUP_LITE, MFVideoArea, MFVideoFormat_RGB32, MFVideoNormalizedRect,
+    MFMediaType_Video, MFSTARTUP_LITE, MFVideoArea, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -502,18 +502,32 @@ pub(crate) struct Picture {
     key: (PathBuf, u64),
     /// Of the swap chain: the window's shape, but no bigger than the video needs.
     size: (u32, u32),
-    /// How much of the video is left out at its left and right, and at its top and bottom, each a share of it.
-    cut: (f32, f32),
+    /// Of the whole video, with its bars, of which the middle is shown if this is bigger.
+    whole: (u32, u32),
 }
 
 impl Picture {
     /// Fills a window of `client` pixels, or with `cover` false fits it: the engine adds the bars.
     pub(crate) fn new(key: (PathBuf, u64), video: (f32, f32), client: (f32, f32), cover: bool) -> Self {
         let (x, y) = (client.0 / video.0, client.1 / video.1);
-        let scale = if cover { x.max(y) } else { x.min(y) };
-        let side = |client: f32| (client / scale.max(1.)).round().max(1.) as u32;
-        let cut = |client: f32, video: f32| if cover { ((1. - client / (video * scale)) / 2.).max(0.) } else { 0. };
-        Picture { key, size: (side(client.0), side(client.1)), cut: (cut(client.0, video.0), cut(client.1, video.1)) }
+        let side = |client: f32, scale: f32| (client / scale.max(1.)).round().max(1.) as u32;
+        let (fits, fills) = (x.min(y), x.max(y));
+        // Bars thinner than a pixel would be a line along the edge.
+        if !cover && (client.0 - video.0 * fits).max(client.1 - video.1 * fits) >= 1. {
+            let size = (side(client.0, fits), side(client.1, fits));
+            return Picture { key, size, whole: size };
+        }
+        // The engine adds bars unless the size has the video's own shape, to the nearest pixel. The longer side follows
+        // from the shorter: the other way round it could be a pixel off.
+        let short = (video.0.min(video.1) * fills.min(1.)).round().max(1.);
+        let long = |side: f32, other: f32| (short * (side / other).max(1.)).round() as u32;
+        let whole = (long(video.0, video.1), long(video.1, video.0));
+        // The system stretches it to the window: by less than a pixel, where one is all there would be to cut.
+        let part = |client: f32, whole: u32| match side(client, fills) {
+            part if part + 1 < whole => part,
+            _ => whole,
+        };
+        Picture { key, size: (part(client.0, whole.0), part(client.1, whole.1)), whole }
     }
 }
 
@@ -597,6 +611,8 @@ pub(crate) struct Chain {
     picture: Picture,
     /// Of its buffers; the system stretches them to the window.
     size: (u32, u32),
+    /// The whole video and its size, where only a part of it is shown.
+    uncut: Option<((u32, u32), ID3D11Texture2D)>,
     /// The player's, 0 before the first of this picture.
     frame: u64,
     /// Done once the GPU has drawn the last `first` frame.
@@ -649,6 +665,7 @@ impl Chain {
                 device: player.device.clone(),
                 picture,
                 size,
+                uncut: None,
                 frame: 0,
                 first: first.context("no query")?,
                 landed: false,
@@ -664,9 +681,8 @@ impl Chain {
         if self.frame == player.frames || player.held || self.frame > 0 && !self.landed(Duration::ZERO)? {
             return Ok(());
         }
-        let (size, (x, y)) = (self.picture.size, self.picture.cut);
-        let source = MFVideoNormalizedRect { left: x, top: y, right: 1. - x, bottom: 1. - y };
-        let rect = RECT { left: 0, top: 0, right: size.0 as i32, bottom: size.1 as i32 };
+        let Picture { size, whole, .. } = self.picture;
+        let rect = RECT { left: 0, top: 0, right: whole.0 as i32, bottom: whole.1 as i32 };
         // SAFETY: plain Direct3D and Media Foundation calls on the main thread; no reference to a buffer outlives this
         // block, as ResizeBuffers asks.
         unsafe {
@@ -675,7 +691,24 @@ impl Chain {
                 self.size = size;
             }
             let back: ID3D11Texture2D = self.swap.GetBuffer(0)?;
-            player.engine.TransferVideoFrame(&back, Some(&source), &rect, Some(&BLACK)).context("can't draw the frame")?;
+            let draw = |to: &ID3D11Texture2D| {
+                player.engine.TransferVideoFrame(to, None, &rect, Some(&BLACK)).context("can't draw the frame")
+            };
+            if whole == size {
+                self.uncut = None;
+                draw(&back)?;
+            } else {
+                // Not cut by the engine: it does that in whole pixels of the file, which aren't always square, and adds
+                // a bar for the difference.
+                if self.uncut.as_ref().is_none_or(|(size, _)| *size != whole) {
+                    self.uncut = Some((whole, texture(player, whole)?));
+                }
+                let (_, uncut) = self.uncut.as_ref().context("no texture")?;
+                draw(uncut)?;
+                let (left, top) = ((whole.0 - size.0) / 2, (whole.1 - size.1) / 2);
+                let part = D3D11_BOX { left, top, front: 0, right: left + size.0, bottom: top + size.1, back: 1 };
+                player.context.CopySubresourceRegion(&back, 0, 0, 0, 0, uncut, 0, Some(&part));
+            }
             self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
             if first {
                 player.context.End(&self.first);
@@ -988,6 +1021,27 @@ impl Entry {
 /// Around a video the engine letterboxes, such as one whose pixels aren't square.
 const BLACK: MFARGB = MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 };
 
+/// For `TransferVideoFrame` to draw into.
+fn texture(player: &Player, size: (u32, u32)) -> Result<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: size.0,
+        Height: size.1,
+        MipLevels: 1,
+        ArraySize: 1,
+        // GPUI's image atlas is BGRA too: the bytes go in as they come out.
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut made = None;
+    // SAFETY: a valid description, on the device the engine uses.
+    unsafe { player.device.CreateTexture2D(&desc, None, Some(&mut made)).context("no texture for a video frame")? };
+    made.context("no texture for a video frame")
+}
+
 pub(crate) struct Target {
     size: (u32, u32),
     gpu: ID3D11Texture2D,
@@ -1001,29 +1055,16 @@ pub(crate) struct Target {
 
 impl Target {
     pub(crate) fn new(player: &Player, size: (u32, u32)) -> Result<Self> {
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: size.0,
-            Height: size.1,
-            MipLevels: 1,
-            ArraySize: 1,
-            // GPUI's image atlas is BGRA too: the bytes go in as they come out.
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            Usage: D3D11_USAGE_DEFAULT,
-            // TransferVideoFrame draws into a render target.
-            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-        };
-        let cpu_read = D3D11_CPU_ACCESS_READ.0 as u32;
-        let readable = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: cpu_read, ..desc };
-        let (mut gpu, mut cpu) = (None, None);
-        // SAFETY: valid descriptions, on the device the engine uses.
+        let gpu = texture(player, size)?;
+        let (mut desc, mut cpu) = (D3D11_TEXTURE2D_DESC::default(), None);
+        // SAFETY: plain Direct3D calls; a valid description, on the device the engine uses.
         unsafe {
-            player.device.CreateTexture2D(&desc, None, Some(&mut gpu)).context("no texture for a video frame")?;
-            player.device.CreateTexture2D(&readable, None, Some(&mut cpu)).context("no texture for a video frame")?;
+            gpu.GetDesc(&mut desc);
+            (desc.Usage, desc.BindFlags) = (D3D11_USAGE_STAGING, 0);
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            player.device.CreateTexture2D(&desc, None, Some(&mut cpu)).context("no texture for a video frame")?;
         }
-        let (gpu, cpu) = (gpu.context("no texture for a video frame")?, cpu.context("no texture for a video frame")?);
+        let cpu = cpu.context("no texture for a video frame")?;
         Ok(Target { size, gpu, cpu, image: None, frame: 0, made: Instant::now(), drawn: Instant::now() })
     }
 
@@ -1609,22 +1650,51 @@ mod tests {
     fn a_picture_fills_the_window_or_fits_it() {
         let placed = |video, client, cover| {
             let picture = Picture::new((PathBuf::new(), 0), video, client, cover);
-            (picture.size, picture.cut)
+            (picture.size, picture.whole)
         };
+        let same = |size| (size, size);
         let (wide, old, phone) = ((1920., 1080.), (1440., 1080.), (1080., 1920.));
-        assert_eq!(placed(wide, wide, true), ((1920, 1080), (0., 0.)));
-        assert_eq!(placed(wide, wide, false), ((1920, 1080), (0., 0.)));
+        assert_eq!(placed(wide, wide, true), same((1920, 1080)));
+        assert_eq!(placed(wide, wide, false), same((1920, 1080)));
         // No more pixels than the video has: the system stretches them to the window.
-        assert_eq!(placed(wide, (3840., 2160.), true), ((1920, 1080), (0., 0.)));
-        assert_eq!(placed(wide, (960., 540.), true), ((960, 540), (0., 0.)));
+        assert_eq!(placed(wide, (3840., 2160.), true), same((1920, 1080)));
+        assert_eq!(placed(wide, (960., 540.), true), same((960, 540)));
         // 4:3 in a wide window, whole between bars or cut at its top and bottom.
-        assert_eq!(placed(old, wide, false), ((1920, 1080), (0., 0.)));
-        assert_eq!(placed(old, wide, true), ((1440, 810), (0., 0.125)));
-        assert_eq!(placed(wide, old, true), ((1440, 1080), (0.125, 0.)));
+        assert_eq!(placed(old, wide, false), same((1920, 1080)));
+        assert_eq!(placed(old, wide, true), ((1440, 810), (1440, 1080)));
+        assert_eq!(placed(wide, old, true), ((1440, 1080), (1920, 1080)));
         // Turned upright, as the engine gives a phone's video.
-        assert_eq!(placed(phone, wide, false), ((1920, 1080), (0., 0.)));
-        let (size, (x, y)) = placed(phone, wide, true);
-        assert!(size == (1080, 608) && x == 0. && (y - 0.341_796_9).abs() < 1e-4, "{size:?} {x} {y}");
-        assert_eq!(placed(wide, (0., 0.), true).0, (1, 1));
+        assert_eq!(placed(phone, wide, false), same((1920, 1080)));
+        assert_eq!(placed(phone, wide, true), ((1080, 608), (1080, 1920)));
+        // Bars of a third of a pixel would be a line at the edge.
+        assert_eq!(placed(wide, (1366., 768.), false), placed(wide, (1366., 768.), true));
+        assert_eq!(placed(wide, (0., 0.), true), same((2, 1)));
+    }
+
+    #[test]
+    fn a_filled_window_has_no_line_at_its_edge() {
+        let videos = [
+            (1920., 1080.), (1280., 720.), (854., 480.), (1080., 1920.), (480., 854.), (1024., 576.), (654.54, 480.), (3840., 1634.),
+            (426., 240.),
+        ];
+        let mut seen = 0;
+        for video in videos {
+            for (n, width) in (320..3900).step_by(7).enumerate() {
+                let client = (width as f32, (200 + n * 37 % 2000) as f32);
+                let Picture { size, whole, .. } = Picture::new((PathBuf::new(), 0), video, client, true);
+                let what = format!("{video:?} in {client:?}: {size:?} of {whole:?}");
+                // What the engine does: it fits the video into the size, each side to the nearest pixel.
+                let (width, height) = (whole.0 as f32, whole.1 as f32);
+                let fits = (width / video.0).min(height / video.1);
+                let fitted = ((video.0 * fits).round() as u32, (video.1 * fits).round() as u32);
+                assert_eq!(fitted, whole, "bars: {what}");
+                assert!(size.0 <= whole.0 && size.1 <= whole.1 && (size.0 == whole.0 || size.1 == whole.1), "{what}");
+                // The system stretches both sides alike, but for a pixel or two.
+                let fills = (client.0 / video.0).max(client.1 / video.1).max(1.);
+                assert!((size.0 as f32 - client.0 / fills).abs() < 2. && (size.1 as f32 - client.1 / fills).abs() < 2., "{what}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 4_000);
     }
 }
