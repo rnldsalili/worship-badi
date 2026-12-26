@@ -22,11 +22,12 @@ qa stop                                  # exit code, new errors.log/crash.log l
 | `state [FIELD…]`, `wait FIELD=VALUE… [--timeout S]` | Read, or wait without sending (10 s unless `--timeout`) |
 | `shot [operator\|output\|stage\|settings] [--out PNG] [--title TEXT] [--full]` | One window's picture, at one pixel per point unless `--full` |
 | `stop [--keep]` | `quit`; kills only if it will not go, and only the process `start` made (a session whose app is already gone, after a crash or a restart, is reported as ended and cleared). Exit 1 and the scratch folder kept when the exit code isn't 0 or the logs gained lines |
+| `soak [--rounds N] [--outputs 2] [--changing] [--release] [--exe PATH]` | Outputs open and close while videos start, about 2 s a round, one app at a time: a freeze or a quit that never comes ends it with exit 1. Not in `e2e`, whose `video_open_close` does 12 rounds: run it when the video backend or an output's opening and closing changed |
 | `e2e [--only NAME…] [--release] [--keep] [--json]` | The scripted suite (names separated by spaces or commas). Ends `QA e2e: PASS 20/20 in 14s`; exit 0, 1 (a scenario failed), 2 (could not run) |
 | `measure [--json]` | Release build: the `app_` metrics ([METRICS.md](METRICS.md)) |
 | `selftest` | The driver's own logic, no app, under 2 s |
 
-Every command but the last three takes `--session NAME`, so several apps can run at once. The suites print paths from the checkout root. Everything lives in `target/qa/app/`: `session-NAME.json`, the scratch folder `session-NAME.d/` (`library.db`, `media/`, `app.log`, `commands.txt`, `state.json`, `errors.log`), `shots/` (kept after `stop`), `e2e.log`, `measure.log`, a kept `e2e-<scenario>.d/` per failed scenario.
+Every command but the last four takes `--session NAME`, so several apps can run at once. The suites print paths from the checkout root. Everything lives in `target/qa/app/`: `session-NAME.json`, the scratch folder `session-NAME.d/` (`library.db`, `media/`, `app.log`, `commands.txt`, `state.json`, `errors.log`), `shots/` (kept after `stop`), `e2e.log`, `measure.log`, a kept `e2e-<scenario>.d/` per failed scenario.
 
 **Seeds** (comma-separated, `all` = every one) build a known library through the app's own import paths, in English:
 
@@ -40,6 +41,8 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
+| `yellow` | A still yellow video (needs `ffmpeg`) under dark words; not in `all` |
+| `colours` | Still videos (need `ffmpeg`), blue behind songs and green behind Bible passages; not in `all` |
 | `photos` | Five themes, each with a 12-megapixel picture of one colour as its background (*Red photo*…); not in `all` |
 | `cut_photos` | `photos` with smaller pictures and *Cut* between slides; not in `all` |
 | `gif` | A theme *GIF* with a moving 1280×720 GIF (needs `ffmpeg`) as its background; not in `all` |
@@ -113,7 +116,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 
 - **Drags,** and clicks on what moves: `click/` needs a place in the window (1280×800 at launch; `resize/` sets it), so use it only for what has no key, near the top left. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item, a song's backing track only with a package.
 - **No state for:** which dialog is open (`dialog` says that one is) or the palette, a notification's text, how many services exist, the song editor's fields, the cued slide's text, what the stage display shows but the slide lit in *Whole song* (`stage_song`), what is heard (the volume and the background audio are there).
-- **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
+- **Pixels.** Only the `video_*` scenarios assert on drawing: that a video moves (`playing`, `smooth`), and on Windows every pixel of the output (`print_window`) and every picture the desktop shows (`film`). Elsewhere `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Preview, the microphone and captions (bundled app only; `hear/` stands in for what the Sermon Listener heard), a real second display, unplugging one.
 
 ## OS traps
