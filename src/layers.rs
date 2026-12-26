@@ -351,7 +351,7 @@ fn redraw_after(wait: Duration, window: &Window, cx: &App) {
 
 pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
     let ([top, right, bottom, left], height) = o.place(f32::from(size.height));
-    let image = img(o.image.clone()).h(px(height)).opacity(o.opacity);
+    let image = img(crate::media::whole_picture(o.image.clone())).h(px(height)).opacity(o.opacity);
     let placed = div()
         .absolute()
         .when_some(top, |d, v| d.top(px(v)))
