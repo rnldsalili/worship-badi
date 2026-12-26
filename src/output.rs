@@ -666,8 +666,18 @@ impl OutputView {
         let media_video = matches!(sheets.first(), Some((Sheet::Media(m), _)) if m.is_video());
         let background = self.prev_media.is_some() || self.under.media.is_none();
         let video_behind = background && (video(&self.under) || self.prev_bg.as_ref().is_some_and(|(old, _)| video(old)));
+        // How much of the video is to be seen under what fades over it.
+        let bg_seen = match &self.prev_bg {
+            Some(_) if video(&self.under) => ease_in_out(bg_t),
+            Some(_) => 1.0 - ease_in_out(bg_t),
+            None => 1.0,
+        };
+        let over = if media_video { &sheets[1..] } else { &sheets[..] };
+        let seen = over.iter().map(|(_, opacity)| 1.0 - opacity).product::<f32>() * (1.0 - black_level);
+        let seen = if media_video { seen } else { seen * bg_seen };
         // A clear window's video is a part of it like any other: under it would be what is behind the window.
-        let under = !self.clear && crate::video::goes_under(!all_black && (media_video || video_behind), window, cx);
+        let under = !self.clear
+            && crate::video::goes_under((!all_black && (media_video || video_behind)).then_some(seen), window, cx);
         let motion = if under { Motion::Under } else { Motion::Plane };
         let root = div().size_full().relative().overflow_hidden().when(!self.clear && !under, |d| d.bg(black()));
         // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
