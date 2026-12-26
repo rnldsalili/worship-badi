@@ -41,7 +41,7 @@ const SEEK_WAIT: Duration = Duration::from_millis(250);
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
-pub fn goes_under(_video: bool, _window: &mut Window, _cx: &mut App) -> bool {
+pub fn goes_under(_video: Option<f32>, _window: &mut Window, _cx: &mut App) -> bool {
     false
 }
 
