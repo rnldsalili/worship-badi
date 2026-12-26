@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_millis(8);
+/// For a copy to reach its start before it is sent again, doubled each time: it took up to 160 ms.
+const SEEK_WAIT: Duration = Duration::from_millis(250);
 /// Drawing a view tells the idle sweep its video is still shown, so a paused, ended or kept video holds its frame or
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
@@ -448,14 +450,16 @@ pub(crate) struct Player {
 struct Copy {
     item: Retained<AVPlayerItem>,
     output: Retained<AVPlayerItemVideoOutput>,
-    /// The output is on the item. The first in the queue that turns its frames (`Player.turned`) waits until it is
-    /// `placed`, or now and then it hands over the file's first frame. Not the copies after it: having waited, a loop
-    /// starts over on the frame before its start.
+    /// The output is on the item. The first in the queue and one sent again wait until they are `placed`: with an output
+    /// on it, an item now and then stops on its way there, or hands over a frame from before it. Not the other copies:
+    /// having waited, a loop starts over on the frame before its start.
     added: bool,
     /// What waits for its tracks is done: its sound turned off (`Player.sound`), sent to the start (`Player.from`).
     ready: bool,
     /// At the start: none of it may be seen or heard before.
     placed: Arc<AtomicBool>,
+    /// When it was last sent to the start, and how long until it is sent again.
+    sent: Option<(Instant, Duration)>,
 }
 
 impl Player {
@@ -544,7 +548,7 @@ impl Player {
                         Some(&self.attributes),
                     );
                     let whole = self.from == 0.0;
-                    let added = whole || self.turned.is_none() || !self.queue.is_empty();
+                    let added = whole || !self.queue.is_empty();
                     if added {
                         item.addOutput(&output);
                     }
@@ -553,7 +557,7 @@ impl Player {
                         item.setForwardPlaybackEndTime(self.time(to));
                     }
                     self.player.insertItem_afterItem(&item, None);
-                    self.queue.push(Copy { item, output, added, ready: self.sound && whole, placed: Arc::new(whole.into()) });
+                    self.queue.push(Copy { item, output, added, ready: self.sound && whole, placed: Arc::new(whole.into()), sent: None });
                 }
                 if !self.paused {
                     self.player.play();
@@ -566,12 +570,25 @@ impl Player {
                 if !self.sound {
                     silence(&copy.item);
                 }
-                // Only a ready item can be sent somewhere.
-                if self.from > 0.0 {
-                    let placed = copy.placed.clone();
-                    let there = RcBlock::new(move |_: Bool| placed.store(true, Ordering::Release));
-                    copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
+            }
+            // Only a ready item can be sent somewhere. Now and then macOS never says that it is there: sent again, it does.
+            for copy in self.queue.iter_mut().filter(|copy| copy.ready && !copy.placed.load(Ordering::Acquire)) {
+                let wait = match copy.sent {
+                    Some((at, wait)) if at.elapsed() < wait => continue,
+                    Some((_, wait)) => wait * 2,
+                    None => SEEK_WAIT,
+                };
+                if copy.sent.replace((Instant::now(), wait)).is_some() && std::mem::take(&mut copy.added) {
+                    copy.item.removeOutput(&copy.output);
                 }
+                let placed = copy.placed.clone();
+                // Not finished: sent again before it got there.
+                let there = RcBlock::new(move |finished: Bool| {
+                    if finished.as_bool() {
+                        placed.store(true, Ordering::Release);
+                    }
+                });
+                copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
             }
             for copy in self.queue.iter_mut().filter(|copy| !copy.added && copy.placed.load(Ordering::Acquire)) {
                 copy.added = true;
@@ -589,7 +606,9 @@ impl Player {
             let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
             let time = item.currentTime();
             let mut shown = time;
-            if output.hasNewPixelBufferForItemTime(time)
+            // A loop's next copy may begin a few milliseconds before its start.
+            if seconds(time.value, time.timescale) > seconds(from.value, from.timescale) - 0.001
+                && output.hasNewPixelBufferForItemTime(time)
                 && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, &mut shown)
                 // The frame that starts right at the end is after it.
                 && self.to.is_none_or(|to| seconds(shown.value, shown.timescale) < to)
