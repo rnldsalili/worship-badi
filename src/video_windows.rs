@@ -28,8 +28,9 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HMO
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAP_READ,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Query,
     ID3D11Texture2D,
 };
@@ -75,7 +76,12 @@ const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// window handle", `CreateTargetForHwnd`), so nothing may be painted under it. `video_plane` leaves the window open where
 /// the picture is there and paints black where it isn't, so what is behind the window never shows.
 pub fn goes_under(video: bool, window: &mut Window, cx: &mut App) -> bool {
-    let players = cx.default_global::<Players>();
+    if cx.default_global::<Players>().closed.is_none() {
+        // Before the window is destroyed: nothing is presented to one that is gone.
+        let closed = cx.on_window_closed(|cx, id| drop(cx.global_mut::<Players>().unders.remove(&id)));
+        cx.global_mut::<Players>().closed = Some(closed);
+    }
+    let players = cx.global_mut::<Players>();
     let under = players.unders.entry(window.window_handle().window_id()).or_default();
     under.view = Some(window.current_view());
     if under.clear && under.chain.is_none() && !video {
@@ -670,7 +676,6 @@ fn tick(cx: &mut App) {
                 let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
                 let (mut freed, mut redraw, now) = (vec![], vec![], Instant::now());
-                players.unders.retain(|w, _| open.contains(w));
                 // GPUI drops a frame's callbacks if a message from Windows comes while it works; the next draw asks again.
                 players.watched.retain(|w, since| open.contains(w) && now.duration_since(*since) < KEEP_ALIVE / 2);
                 for under in players.unders.values_mut() {
@@ -764,6 +769,8 @@ struct Players {
     watched: HashMap<WindowId, Instant>,
     /// Outputs, but those with a clear window.
     unders: HashMap<WindowId, Under>,
+    /// Takes a closed window out of `unders`.
+    closed: Option<Subscription>,
     /// Why videos couldn't go under a window, each once.
     logged: HashSet<String>,
     /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
@@ -1469,7 +1476,10 @@ fn device_of(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceConte
     // WARP refuses the video flag (DXGI_ERROR_UNSUPPORTED); without it Media Foundation decodes on the CPU.
     let mut flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     if driver != D3D_DRIVER_TYPE_WARP {
-        flags |= D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        // With a thread of its own to put work off to, Intel's driver (30.0.101.3111) can stop for good: a decoder that
+        // opens waits, holding the driver's lock, for a job that a copy or Present on the main thread has queued but
+        // needs that lock to start.
+        flags |= D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
     }
     let (mut device, mut context) = (None, None);
     let (out, version) = ((Some(&mut device as *mut _), Some(&mut context as *mut _)), D3D11_SDK_VERSION);
