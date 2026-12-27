@@ -257,7 +257,13 @@ impl Operator {
         let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown)).collect();
         let last = tags.len().checked_sub(1)?;
         Some(div().flex_none().relative().flex().children(tags.into_iter().enumerate().map(|(n, tag)| {
-            if n == last { tag } else { tag.absolute().top_0().right_0() }
+            // In a box of its own width: one as wide as the other tag breaks the word.
+            let over = div().absolute().top_0().w(scaled(160.)).flex();
+            match n == last {
+                true => tag,
+                false if self.thumbnails => over.right_0().justify_end().child(tag.flex_none()),
+                false => over.left_0().child(tag.flex_none()),
+            }
         })))
     }
 

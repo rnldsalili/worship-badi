@@ -2174,7 +2174,7 @@ fn preview_gaps(frame: Frame) -> [f32; 4] {
 
 /// Between the middle part and the right panel.
 fn center_right(frame: Frame) -> f32 {
-    if frame.small() { PANES_GAP } else { 2. * PANES_GAP }
+    if frame.small() { 2. } else { 2. * PANES_GAP }
 }
 
 const HEADER_GAP: f32 = 8.;
