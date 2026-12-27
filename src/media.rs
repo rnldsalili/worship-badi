@@ -177,7 +177,7 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, radius: Pixels,
             shown.video().map(|(path, take, repeat)| match motion {
                 _ if motion.still(take) => poster(path, fit(), radius, window, cx),
                 Motion::Full => crate::video::media_video(path, take, repeat, fit(), motion.every(), window, cx),
-                _ => crate::video::video_plane(path, take, repeat, fit(), motion.every(), radius, window, cx),
+                _ => crate::video::video_plane(path, take, repeat, fit(), motion.every(), window, cx),
             })
         }
         Source::Audio(_) => None,

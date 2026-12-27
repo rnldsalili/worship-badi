@@ -1,8 +1,8 @@
 use super::palette::{Channels, contrast, luminance, over};
 use super::picture::{Baked, bake, decode, kept, tile};
-use super::{Backdrop, FONT, FONTS, Look, Palette, Preset, Tone};
+use super::{Backdrop, FONT, FONTS, Look, Palette, Preset, Tone, pixel};
 use crate::db::Db;
-use gpui_kit::{Rgba, rgb};
+use gpui_kit::{Bounds, Rgba, point, px, rgb, size};
 use image::RgbImage;
 
 fn modes() -> impl Iterator<Item = (bool, Tone)> {
@@ -256,5 +256,20 @@ fn a_live_outline_is_the_only_red() {
         for calm in [p.primary, p.text, p.ring, p.warning, p.popup, p.wash] {
             assert!(!red(calm), "{tone:?}, dark {dark}: {calm:?}");
         }
+    }
+}
+
+#[test]
+fn the_backdrops_colour_is_found_where_it_is_drawn() {
+    // Twice as wide as the window's shape asks: a quarter is cut off at each side.
+    let picture = RgbImage::from_fn(400, 100, |x, y| image::Rgb([(x / 2) as u8, y as u8, 0]));
+    let pixels = image::RgbaImage::from_fn(400, 100, |x, y| {
+        let [r, g, b] = picture.get_pixel(x, y).0;
+        image::Rgba([b, g, r, 255])
+    });
+    let (image, view) = (Baked { pixels, wash: 0. }.image(), Bounds::new(point(px(0.), px(0.)), size(px(400.), px(200.))));
+    for (x, y, wide, down) in [(0., 0., 50., 0.), (200., 100., 100., 50.), (399.9, 199.9, 149., 99.), (900., 900., 199., 99.)] {
+        let [r, g, _] = pixel(&image, view, point(px(x), px(y))).unwrap().map(|v| (v * 255.).round());
+        assert_eq!((r, g), (wide, down), "at {x}, {y}");
     }
 }

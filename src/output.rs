@@ -1029,15 +1029,14 @@ pub fn render_rounded(live: &Live, size: Size<Pixels>, motion: Motion, radius: P
         })
 }
 
-/// Whether `render_rounded` can draw all of it round: not every video.
-pub fn rounds(live: &Live, motion: Motion, cx: &mut App) -> bool {
-    let background = backdrop(live).filter(|_| live.media.is_none()).and_then(|theme| match &theme.background {
-        Background::Video(path) => Some((path.clone(), 0)),
-        _ => None,
-    });
-    let media = live.media.as_ref().and_then(|shown| shown.video().map(|(path, take, _)| (path.to_path_buf(), take)));
-    let video = media.or(background).filter(|&(_, take)| !live.black && !motion.still(take));
-    video.is_none_or(|(path, take)| crate::video::rounds(&path, take, cx))
+/// Whether a video plays in it, which `render_rounded` draws square.
+pub fn plays_video(live: &Live, motion: Motion) -> bool {
+    let background = matches!(backdrop(live), Some(theme) if matches!(theme.background, Background::Video(_)));
+    let take = match &live.media {
+        Some(shown) => shown.video().map(|(_, take, _)| take),
+        None => background.then_some(0),
+    };
+    !live.black && take.is_some_and(|take| !motion.still(take))
 }
 
 /// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (not eased).
@@ -1062,7 +1061,7 @@ pub fn render_background(theme: &Theme, motion: Motion, radius: Pixels, window: 
         Background::Image(path) => media::picture_file(path.clone(), ObjectFit::Cover, radius),
         Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, radius, window, cx),
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
-        Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), radius, window, cx),
+        Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
     };
     let bare = motion == Motion::Under && matches!(theme.background, Background::Video(_));
     base.when(!bare, |d| d.bg(black()))

@@ -1687,14 +1687,12 @@ impl Operator {
             self.cue_outputs((!nothing_next).then_some(&next), cx);
         }
         let open = self.output_open(cx);
-        let radius = |slide: &Live, motion: Motion, cx: &mut App| match output::rounds(slide, motion, cx) {
-            true => PREVIEW_RADIUS,
-            false => px(0.),
+        let round = |slide: &Live, motion: Motion, window: &mut Window, cx: &mut App| {
+            let corners = output::plays_video(slide, motion).then(|| crate::look::panel_corners(PREVIEW_RADIUS, cx));
+            render_rounded(slide, preview, motion, PREVIEW_RADIUS, window, cx).children(corners)
         };
-        let live_radius = radius(&live, Motion::Preview, cx);
-        let next_radius = radius(&next, Motion::Next, cx);
-        let live_slide = render_rounded(&live, preview, Motion::Preview, live_radius, window, cx);
-        let next_slide = render_rounded(&next, preview, Motion::Next, next_radius, window, cx);
+        let live_slide = round(&live, Motion::Preview, window, cx);
+        let next_slide = round(&next, Motion::Next, window, cx);
         // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
         // then finds its lines shaped and its glyphs drawn.
         let after = self.slide_after_next().filter(|a| settled && !self.preview_has_drawn(a));
@@ -1708,13 +1706,12 @@ impl Operator {
         }
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
-        // Square around a video that can't be drawn round.
         let outer_w = preview.width + px(2. * PREVIEW_LINE);
-        let outlined = |el: Div, radius: Pixels, highlight: Option<Hsla>| {
+        let outlined = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(outer_w)
                 .h(preview.height + px(2. * PREVIEW_LINE))
-                .rounded(if radius > px(0.) { radius + px(PREVIEW_LINE) } else { px(0.) })
+                .rounded(PREVIEW_RADIUS + px(PREVIEW_LINE))
                 .border(px(PREVIEW_LINE))
                 .border_color(highlight.unwrap_or(transparent_black()))
                 .child(el)
@@ -1750,7 +1747,7 @@ impl Operator {
                 div()
                     .relative()
                     .w(outer_w)
-                    .child(outlined(live_slide, live_radius, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
+                    .child(outlined(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
                     .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
@@ -1788,15 +1785,14 @@ impl Operator {
                     .w(outer_w)
                     .child(
                         outlined(
-                            next_slide.child(div().absolute().inset_0().rounded(next_radius).bg(black().opacity(0.15))),
-                            next_radius,
+                            next_slide.child(div().absolute().inset_0().rounded(PREVIEW_RADIUS).bg(black().opacity(0.15))),
                             self.cue.map(|_| palette.ring.into()),
                         )
                             .id("next-preview")
                             .role(Role::Image)
                             .aria_label(next_name),
                     )
-                    .children(after.map(|a| outlined(render_text(&a, preview, window), px(0.), None).absolute().top_0().opacity(0.)))
+                    .children(after.map(|a| outlined(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
                         d.child(over_preview(t!("NOTHING NEXT"), cx))

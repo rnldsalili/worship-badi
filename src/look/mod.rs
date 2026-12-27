@@ -359,5 +359,53 @@ pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     .inset_0()
 }
 
+/// Over what is on a panel and square: the panel as it is there, outside corners of this radius.
+pub fn panel_corners(radius: Pixels, cx: &App) -> impl IntoElement + use<> {
+    let (palette, picture) = (palette(cx), cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let view = Bounds { origin: Point::default(), size: window.viewport_size() };
+            for (corner, x, y) in [
+                (bounds.origin, 1., 1.),
+                (bounds.top_right(), -1., 1.),
+                (bounds.bottom_right(), -1., -1.),
+                (bounds.bottom_left(), 1., -1.),
+            ] {
+                let mut path = PathBuilder::fill();
+                path.move_to(corner);
+                path.line_to(corner + point(radius * x, px(0.)));
+                path.arc_to(point(radius, radius), px(0.), false, x * y < 0., corner + point(px(0.), radius * y));
+                path.close();
+                let under = picture.as_ref().and_then(|picture| pixel(picture, view, corner)).unwrap_or([
+                    palette.wash.r,
+                    palette.wash.g,
+                    palette.wash.b,
+                ]);
+                let [r, g, b] = palette::over(under, palette.panel);
+                match path.build() {
+                    Ok(path) => window.paint_path(path, Rgba { r, g, b, a: 1. }),
+                    Err(e) => log::error!("can't round a preview's corner: {e}"),
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// The backdrop's colour at `at`, where `backdrop` draws it over `view`.
+fn pixel(picture: &RenderImage, view: Bounds<Pixels>, at: Point<Pixels>) -> Option<palette::Channels> {
+    let (size, drawn) = (picture.size(0), ObjectFit::Cover.get_bounds(view, picture.size(0)));
+    let place = |at: Pixels, from: Pixels, length: Pixels, pixels: DevicePixels| {
+        ((at - from) / length * i32::from(pixels) as f32).clamp(0., i32::from(pixels) as f32 - 1.) as usize
+    };
+    let x = place(at.x, drawn.origin.x, drawn.size.width, size.width);
+    let y = place(at.y, drawn.origin.y, drawn.size.height, size.height);
+    let start = (y * i32::from(size.width) as usize + x) * 4;
+    let bgra = picture.as_bytes(0)?.get(start..start + 3)?;
+    Some([bgra[2], bgra[1], bgra[0]].map(|v| f32::from(v) / 255.))
+}
+
 #[cfg(test)]
 mod tests;

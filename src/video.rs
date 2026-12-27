@@ -50,25 +50,18 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
-/// Whether `video_plane` can draw this one with round corners: only a layer can.
-pub fn rounds(path: &Path, take: u64, cx: &mut App) -> bool {
-    cx.default_global::<Players>().whole(path, take)
-}
-
 /// The video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI content, shown through
 /// `NativeView`, so the window server composites each frame (window capture included) in the video's own colours, which
 /// `media_video` only comes near: one on screen must not change from one to the other. What is painted after it covers
 /// it; element opacity does not reach it. Drawn frame by frame, as `media_video` does: a part of a file (`Clip`), as a
 /// layer may show the picture next to it, and an output (`every` 0) in a covered window, whose layer the window server
 /// updates only now and then (grabs held one frame 0.2–0.5 s).
-#[expect(clippy::too_many_arguments)]
 pub fn video_plane(
     path: &Path,
     take: u64,
     repeat: bool,
     fit: ObjectFit,
     every: Duration,
-    radius: Pixels,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -78,17 +71,7 @@ pub fn video_plane(
     }
     current_frame(path, take, repeat, every, Use::Layer, window, cx);
     match plane(path, take, fit, window, cx) {
-        Some(plane) => {
-            if plane.radius != radius {
-                plane.radius = radius;
-                // SAFETY: a CGFloat and a BOOL property of CALayer, on the main thread.
-                unsafe {
-                    let _: () = msg_send![&*plane.layer, setCornerRadius: f64::from(f32::from(radius))];
-                    let _: () = msg_send![&*plane.layer, setMasksToBounds: radius > px(0.)];
-                }
-            }
-            plane.view.clone().into_any_element()
-        }
+        Some(plane) => plane.view.clone().into_any_element(),
         None => div().size_full().bg(black()).into_any_element(),
     }
 }
@@ -137,7 +120,7 @@ fn plane<'a>(path: &Path, take: u64, fit: ObjectFit, window: &mut Window, cx: &'
         };
         // What shows where it lags a resize.
         view.set_background(black(), cx);
-        cx.global_mut::<Players>().planes.insert(key.clone(), Plane { view, layer, player, cover: None, radius: px(0.) });
+        cx.global_mut::<Players>().planes.insert(key.clone(), Plane { view, layer, player, cover: None });
     }
     let plane = cx.global_mut::<Players>().planes.get_mut(&key)?;
     if plane.cover != Some(cover) {
@@ -462,7 +445,6 @@ struct Plane {
     player: Retained<AVQueuePlayer>,
     /// As its video gravity was last set.
     cover: Option<bool>,
-    radius: Pixels,
 }
 
 impl Global for Players {}
