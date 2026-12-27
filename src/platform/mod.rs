@@ -82,6 +82,10 @@ pub fn translated() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn finish_quit() {}
 
+/// Windows' own skips what its libraries do as a process ends.
+#[cfg(not(target_os = "windows"))]
+pub fn end_process() {}
+
 /// Unix seconds.
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

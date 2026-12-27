@@ -196,6 +196,7 @@ fn main() -> anyhow::Result<()> {
             cx.activate(true);
         }
     });
+    platform::end_process();
     Ok(())
 }
 
