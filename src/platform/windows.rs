@@ -373,6 +373,12 @@ fn hwnd(window: &Window) -> Option<HWND> {
     Some(HWND(handle.hwnd.get() as *mut _))
 }
 
+pub fn enter_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RETURN};
+    // The high bit: down now.
+    unsafe { GetAsyncKeyState(i32::from(VK_RETURN.0)) < 0 }
+}
+
 pub fn places_windows(_cx: &App) -> bool {
     true
 }

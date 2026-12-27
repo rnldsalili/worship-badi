@@ -44,7 +44,9 @@ use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
+use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
+use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
@@ -144,29 +146,116 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// In a dialog, Enter presses the button reached with Tab, as Space does. Until Tab is pressed Enter confirms: the kit
-/// focuses the first button, often *Cancel*, as a dialog opens, and would press that.
+/// focuses the first button as a dialog opens, and would press that. The Enter that opened a question is no answer to
+/// it, however long it is held down, and Space, the next slide's key elsewhere, answers none before Tab.
 fn enter_presses_button(cx: &mut App) {
-    let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
+    cx.set_global(EnterDown(false));
+    Root::register_plugin(cx, |window, cx| {
+        // Pressed or let go in another app or in a file dialog, it isn't heard here.
+        cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(crate::platform::enter_down()))).detach();
+        EnterLetGo
+    });
+    cx.set_global(QuestionButtons(vec![]));
+    let reached: Rc<RefCell<Vec<WeakFocusHandle>>> = Rc::default();
     cx.intercept_keystrokes(move |event, window, cx| {
         let stroke = &event.keystroke;
         if stroke.key == "tab" {
             let reached = reached.clone();
             // Once this key has moved the focus.
-            return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
+            return window.defer(cx, move |window, cx| remember(&mut reached.borrow_mut(), window.focused(cx)));
         }
+        let focus = window.focused(cx).map(|focus| focus.downgrade());
+        let among = |buttons: &[WeakFocusHandle]| focus.as_ref().is_some_and(|focus| buttons.contains(focus));
+        let tabbed = among(&reached.borrow());
+        if stroke.key == "space" && !tabbed && among(&cx.global::<QuestionButtons>().0) {
+            return cx.stop_propagation();
+        }
+        if stroke.key != "enter" {
+            return;
+        }
+        let held = std::mem::replace(&mut cx.global_mut::<EnterDown>().0, true);
         // A field's own context is deeper than the dialog's content.
         let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("DialogContent"));
-        if stroke.key != "enter" || stroke.modifiers.modified() || !in_dialog {
+        if stroke.modifiers.modified() || !in_dialog {
             return;
         }
         cx.stop_propagation();
-        if window.focused(cx).is_some_and(|focus| reached.borrow().as_ref() == Some(&focus.downgrade())) {
+        if held {
+            return;
+        }
+        if tabbed {
             press_focused(window, cx);
         } else {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
         }
     })
     .detach();
+}
+
+/// The button each question opened on: one can open over another, or in another window.
+struct QuestionButtons(Vec<WeakFocusHandle>);
+
+impl Global for QuestionButtons {}
+
+fn remember(buttons: &mut Vec<WeakFocusHandle>, button: Option<FocusHandle>) {
+    buttons.retain(|button| button.upgrade().is_some());
+    let button = button.map(|button| button.downgrade()).filter(|button| !buttons.contains(button));
+    buttons.extend(button);
+}
+
+/// Opens a question on its last button, the one Enter presses: the kit would show the focus on *Cancel*.
+pub(crate) fn ask(window: &mut Window, cx: &mut App, build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static) {
+    let opened = Cell::new(false);
+    window.open_alert_dialog(cx, move |alert, window, cx| {
+        if !opened.replace(true) {
+            // Before the kit's own, which leaves a focus set by then.
+            window.defer(cx, focus_last_button);
+        }
+        build(alert, window, cx)
+    });
+}
+
+fn focus_last_button(window: &mut Window, cx: &mut App) {
+    let Some(dialog) = window.focused(cx) else { return };
+    let mut stops: Vec<FocusHandle> = vec![];
+    loop {
+        window.focus_next(cx);
+        match window.focused(cx) {
+            Some(stop) if stop != dialog && dialog.contains(&stop, window) && !stops.contains(&stop) => stops.push(stop),
+            _ => break,
+        }
+    }
+    let last = stops.pop();
+    remember(&mut cx.global_mut::<QuestionButtons>().0, last.clone());
+    window.focus(&last.unwrap_or(dialog), cx);
+}
+
+/// Whether Enter is down in the app. X11 marks no press as a held key's repeat, and GPUI's interceptors see no mark.
+struct EnterDown(bool);
+
+impl Global for EnterDown {}
+
+/// Hears Enter let go anywhere in a window: a dialog is no child of the window's own view.
+struct EnterLetGo;
+
+impl RootPlugin for EnterLetGo {
+    fn style(&self, root: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
+        root.interactivity().capture_key_up(|event, _, cx| {
+            if event.keystroke.key == "enter" {
+                cx.set_global(EnterDown(false));
+            }
+        });
+    }
+
+    fn has_open_layers(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Render for EnterLetGo {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
 }
 
 fn press_focused(window: &mut Window, cx: &mut App) {
@@ -618,7 +707,7 @@ impl Operator {
         });
         let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
         let asked = self.quit_asked.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let asked = asked.clone();
             alert
                 .confirm()

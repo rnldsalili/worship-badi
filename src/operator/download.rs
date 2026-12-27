@@ -148,7 +148,7 @@ impl Render for BibleList {
 pub fn press_download(place: usize, window: &mut Window, cx: &mut App) {
     let bible = &BIBLES[place];
     let Some(terms) = bible.terms() else { return window.dispatch_action(Box::new(DownloadBible(place)), cx) };
-    window.open_alert_dialog(cx, move |alert, _, cx| {
+    ask(window, cx, move |alert, _, cx| {
         let muted = cx.theme().muted_foreground;
         alert
             .confirm()

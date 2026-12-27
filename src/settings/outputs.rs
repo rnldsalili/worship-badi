@@ -1,5 +1,5 @@
 use super::{group, library, report, scaled, scaled_px};
-use crate::operator::lines_label;
+use crate::operator::{ask, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
@@ -463,7 +463,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 .child(icon_button(id("look-delete"), IconName::Trash, t!("Delete")).custom(quiet_danger(cx)).on_click(
                     move |_, window, cx| {
                         let name = delete_name.clone();
-                        window.open_alert_dialog(cx, move |alert, _, _| {
+                        ask(window, cx, move |alert, _, _| {
                             let name = name.clone();
                             alert
                                 .confirm()

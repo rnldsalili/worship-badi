@@ -278,7 +278,7 @@ impl Operator {
     fn confirm_remove_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let this = this.clone();
             alert
                 .confirm()

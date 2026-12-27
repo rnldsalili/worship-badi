@@ -763,7 +763,7 @@ impl Operator {
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some((name, path)) = self.media_file(id).map(|m| (m.name.clone(), m.path.clone())) else { return };
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let (this, name, path) = (this.clone(), name.clone(), path.clone());
             alert
                 .confirm()

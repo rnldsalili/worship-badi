@@ -2477,7 +2477,9 @@ def s_remove_bible(t: Run) -> None:
     seed_bible(app, 'Second', [(43, 'John', 3, {16: 'Second sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2}, bible='Second')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen')
-    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', dialog=True, bibles=2)
+    # The Enter that brought the question up, held down, doesn't answer it; the next one does.
+    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'hold/enter', 'hold/enter', 'hold/enter', dialog=True, bibles=2)
+    t.do('key/enter', dialog=True, bibles=2)
     t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, text='Second sixteen')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (QAV)', text=VERSES[2][3][16])
     left = query(app.library, 'SELECT COUNT(*) FROM verses JOIN bibles ON bibles.id = bible_id WHERE text LIKE \'Second%\'')
@@ -2849,9 +2851,14 @@ def s_deleted_song(t: Run) -> None:
     t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
     t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
     t.do('key/escape', songs=4, item_title='Bilingual Hymn')
-    # Enter presses the button reached with Tab. Back to the last one, then round to the first, *Cancel*: from there, or
-    # from the dialog itself, whose first button gets the focus with a frame that a covered window never draws.
-    t.do('delete_song/Bilingual Hymn', 'key/shift-tab', 'key/tab', 'key/enter', 'quiet/300', songs=4, item_title='Bilingual Hymn')
+    # The question opens on *Delete*, which Enter presses and Space, before Tab, does not. Tab goes round to *Cancel*.
+    t.do('delete_song/Bilingual Hymn', 'key/space', dialog=True, songs=4, item_title='Bilingual Hymn')
+    t.do('key/tab', 'key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
+    t.do('delete_song/Bilingual Hymn', 'key/tab', 'key/space', dialog=False, songs=4, item_title='Bilingual Hymn')
+    # Another question over it, closed again, changes neither: Space does nothing, and *Cancel* reached with Tab cancels.
+    t.do('delete_song/Bilingual Hymn', 'delete_song/Amazing Grace', 'key/escape', 'key/space', dialog=True, songs=4)
+    t.do('key/tab', 'delete_song/Amazing Grace', 'key/tab', 'key/enter', dialog=True, songs=4)
+    t.do('key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
     song = app.dir / 'seed' / 'Newcomer.txt'
     song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
@@ -4319,7 +4326,12 @@ def s_bible_choice_keys(t: Run) -> None:
         t.do(wait={'bibles': 2, 'bible_download': 'idle'}, dialog=True)
         t.do('key/escape', wait={'dialog': False})
     with BibleSite((200, bible_file('tgl').read_bytes(), 'half')) as site:
-        t.do(f'download_from/{site.address}', show, f'download/{TAGALOG}', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
+        # Enter held down on the button shows the licence, and agrees to nothing.
+        t.do(f'download_from/{site.address}', show, 'key/tab', 'key/tab', 'key/tab', 'hold/enter', 'hold/enter', 'hold/enter', dialog=True)
+        time.sleep(0.3)
+        t.do('hold/enter', dialog=True, bible_download='idle')
+        t.check(not site.requests, 'a held Enter agreed to the licence')
+        t.do('key/enter', 'key/enter', wait={'bible_download': 'running'}, bible_download_name=TAGALOG, dialog=True)
         t.do('key/escape', wait={'dialog': False}, bible_download='running')
         t.do(cancel, bible_download='idle')
 
