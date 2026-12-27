@@ -1168,7 +1168,7 @@ impl Operator {
             && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
         let edit_item = self.loaded_item.filter(|&id| self.custom.is_some() && !self.media_loaded() && self.of_service(id));
         // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
-        // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
+        // 120 pt of title. An icon button is 24 wide, a label adds 10 and its text, a caret 18;
         // the media options keep their label. Each child adds a gap of 8.
         let k = f32::from(scaled_px(1., cx));
         let label = |text: &str| 10. * k + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
@@ -1773,8 +1773,9 @@ impl Operator {
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // In practice the strip under the title bar says it.
         let hint = !self.output_open(cx) && self.practice.is_none();
-        let preview = self.preview_size(hint, window, cx);
         let live = self.live.read(cx).clone();
+        let media_times = self.render_media_times(&live, cx);
+        let preview = self.preview_size(hint as usize * 2 + media_times.is_some() as usize, window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
         let (next, _) = next.unwrap_or_else(|| self.nothing_next());
@@ -1800,7 +1801,7 @@ impl Operator {
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
         }
-        let (media_times, audio) = (self.render_media_times(&live, cx), self.render_audio(cx));
+        let audio = self.render_audio(cx);
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
         let border = cx.theme().border;
@@ -1936,15 +1937,14 @@ impl Operator {
     }
 
     /// A preview's slide, inside its frame's border: as wide as the panel, but never so high that Next would leave the
-    /// window.
-    fn preview_size(&self, hint: bool, window: &Window, cx: &App) -> Size<Pixels> {
+    /// window. `lines` of small text come between the two.
+    fn preview_size(&self, lines: usize, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
         let line = |size: f32| (size * k * std::f32::consts::GOLDEN_RATIO).ceil();
         let practice = if self.practice.is_some() { practice::STRIP_H + frame.margin } else { 0. };
         let timers = if self.timer_readouts().is_some() { frame::timers_h(k) } else { 0. };
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
-        let hint = if hint { 2. * line(12.) + PREVIEW_GAP } else { 0. };
-        let rest = 2. * frame.margin + 2. * line(15.) + 4. * PREVIEW_GAP + frame.transport() + hint;
+        let rest = 2. * frame.margin + 2. * line(15.) + 4. * PREVIEW_GAP + frame.transport() + lines as f32 * (line(12.) + PREVIEW_GAP);
         let (w, h) = (frame.right_w - 2. * frame.margin - 2. - 4., (panel - rest) / 2. - 4.);
         let aspect = self.output_aspect(cx);
         let w = w.min(h * aspect).max(120.).floor();
@@ -2130,7 +2130,7 @@ struct Pane {
     _watch: [Subscription; 3],
 }
 
-/// What the toolbar (status badge, Black, Clear menu, message pill, Listen) and the library (a service row's LIVE
+/// What the toolbar (Black, Clear menu, message pill, Listen) and the library (a service row's LIVE
 /// tag) show of `Live`: a slide change within an item or a caption word changes none of it.
 #[derive(PartialEq)]
 struct LiveShown {

@@ -1129,7 +1129,6 @@ impl ThemesPage {
             .rounded_md()
             .border_1()
             .border_color(theme.border)
-            .bg(theme.background)
             .w(px(26. * 3. + 4. * 2. + 8. + 2.))
             .flex()
             .flex_wrap()

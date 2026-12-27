@@ -527,8 +527,6 @@ impl Operator {
             }))
     }
 
-    /// The text of the toolbar's readout of running stage timers, None while there is none. `short`: the times
-    /// without their names (service first), for narrow windows.
     /// The service's time and the sermon's: None with neither.
     pub(super) fn timer_readouts(&self) -> Option<(Option<SharedString>, Option<SharedString>)> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
@@ -705,9 +703,8 @@ impl Operator {
         cx.notify();
     }
 
-    /// The toolbar's stage display menu: off, or any display but the audience output's. Its label stays
-    /// "Stage" (highlighted while on) so it keeps its width; the state is in its tooltip and spoken name.
-    /// `short`: only its icon.
+    /// The toolbar's stage display menu: off, or any display but the audience output's. Its tooltip
+    /// and spoken name say which.
     pub(super) fn render_stage_menu(&mut self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let displays = cx.displays();
         let (screens, output_on) = self.screens(&displays, cx);
