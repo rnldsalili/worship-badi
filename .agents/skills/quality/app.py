@@ -577,7 +577,8 @@ class App:
         self.marks = {}
 
     def settings(self, **values: str) -> None:
-        """Writes rows of the `settings` table. Only while the app is not running: it reads them at launch."""
+        """Writes rows of the `settings` table. Only while the app is not running: it reads them at launch, but for the
+        inbox's, which it reads whenever it looks."""
         db = sqlite3.connect(self.library)
         with db:
             db.executemany('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', list(values.items()))
@@ -1012,6 +1013,36 @@ def seed_inbox(app: App) -> None:
     app.settings(inbox_dir=str(folder))
 
 
+def drop_in(app: App, name: str, text: str) -> None:
+    """A file written into the inbox folder as Worship Badi Tools does: whole at once, under its name."""
+    part = app.dir / 'inbox' / '.part'
+    part.write_text(text, encoding='utf-8')
+    os.replace(part, app.dir / 'inbox' / name)
+
+
+def openlyrics(title: str, lyrics: str) -> str:
+    """The song (`[Verse 1]` headings, a blank line between them) as Worship Badi Tools writes one."""
+    verses = ''
+    for part in lyrics.split('\n\n'):
+        heading, *lines = part.splitlines()
+        code = {'Verse': 'v', 'Chorus': 'c'}[heading.strip('[]').split()[0]] + ''.join(filter(str.isdigit, heading))
+        verses += f'<verse name="{code}"><lines>{"<br/>".join(lines)}</lines></verse>'
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9" '
+            f'createdIn="Worship Badi Tools"><properties><titles><title>{title}</title></titles></properties><lyrics>{verses}</lyrics></song>\n')
+
+
+def zefania(name: str, text: str) -> str:
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<!-- a note -->\n<XMLBIBLE biblename="{name}"><BIBLEBOOK bnumber="43" bname="John">'
+            f'<CHAPTER cnumber="3"><VERS vnumber="16">{text}</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>\n')
+
+
+def seed_auto_inbox(app: App) -> None:
+    """An inbox folder whose files come by themselves (just switched on), with *Waiting* there since before."""
+    (app.dir / 'inbox').mkdir()
+    (app.dir / 'inbox' / 'Waiting.txt').write_text('Waiting\n\nA song from before\n', encoding='utf-8')
+    app.settings(inbox_dir=str(app.dir / 'inbox'), inbox_auto='new')
+
+
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -1039,6 +1070,7 @@ SEEDS: dict = {
                 'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
     'inbox': (seed_inbox, seed_songs),
+    'auto_inbox': (seed_auto_inbox, None),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
@@ -2946,6 +2978,282 @@ def s_inbox_song(t: Run) -> None:
     t.do('key/enter', wait={'service_items': 1}, dialog=False, songs=4)
     offered('Empty.txt')
     t.do('song/Amazing Grace', slides=4)
+
+
+def offers(t: Run, *names: str) -> None:
+    t.eventually(lambda: sorted(t.app.state()['inbox']) == sorted(names), f'the inbox offers {t.app.state()["inbox"]}, not {names}')
+
+
+# `quiet/<ms>` sleeps after its state is written: the `quiet/0` after it shows what those ms brought.
+def s_inbox_link(t: Run) -> None:
+    """The inbox link shows a file that has just come, without the 2 minutes' wait; with the switch off it imports none."""
+    t.start('inbox')
+    there = ['Amazing Grace.txt', 'Empty.txt', 'Newcomer.txt', 'Sunday.wbservice']
+    offers(t, *there)
+    drop_in(t.app, 'QAV.xml', zefania('QAV', 'For God so loved the world'))
+    drop_in(t.app, 'Late.xml', openlyrics('Late', '[Verse 1]\nA late song'))
+    t.do('inbox', 'inbox', 'inbox', dialog=False, tab='songs')
+    offers(t, *there, 'QAV.xml', 'Late.xml')
+    t.do('quiet/2500', 'quiet/0', songs=3, bibles=0)
+    t.do('inbox/QAV.xml', wait={'bibles': 1})
+    offers(t, *there, 'Late.xml')
+
+
+def s_inbox_auto(t: Run) -> None:
+    """With the switch on, a song that arrives is in the library by itself while a slide is live: the output shows the
+    same slide with no fade, and the tab, the search and the keyboard stay. What was there before, a service and a broken
+    file wait."""
+    t.start('service,window,auto_inbox')
+    offers(t, 'Waiting.txt')
+    on_air = dict(live_ix=1, live_item=1, text=VERSE[1], outputs_open=1, dialog=False, editor=None, service_items=4, tab='songs')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', 'next', 'key/secondary-1', 'key/secondary-f', 'type/Newc', wait={'songs': 0}, **on_air)
+    # The output may be drawn once more, as it was: any notice in the operator window redraws every window.
+    before = t.app.send('quiet/1500', 'quiet/0')
+    on_air |= {key: before[key] for key in ('output_texts', 'output_themes', 'theme_name', 'media', 'text_size')}
+    drop_in(t.app, 'Newcomer.xml', openlyrics('Newcomer', '[Verse 1]\nA new song'))
+    t.do('inbox', wait={'songs': 1}, **on_air)
+    offers(t, 'Waiting.txt')
+    state = t.do('quiet/600', 'quiet/0', songs=1, **on_air)
+    # A fade begins the list anew; one draw may end the run of a fade that a covered output never finished.
+    gaps, now = before['transition_gaps_ms'], state['transition_gaps_ms']
+    t.check(now[:len(gaps)] == gaps and len(now) <= len(gaps) + 1, f'the output faded for an import: {gaps}, then {now}')
+    t.do('type/zzzz', wait={'songs': 0}, **on_air)
+    t.do('key/secondary-a', 'key/backspace', wait={'songs': 3}, **on_air)
+    t.expected_log = ['Broken.xml']
+    drop_in(t.app, 'Broken.xml', '<song><properties>')
+    write_package(t.app.dir / 'inbox' / 'Sunday.wbservice', 'Sunday', [custom('Notice', 'Please sit')])
+    # As many as a program sends in a row, each with its link.
+    for n in range(12):
+        drop_in(t.app, f'Song {n}.xml', openlyrics(f'Song {n}', f'[Verse 1]\nSong number {n}'))
+        t.do('inbox', **on_air)
+    t.app.wait({'songs': 15})
+    t.expect(**on_air)
+    offers(t, 'Waiting.txt', 'Broken.xml', 'Sunday.wbservice')
+    # Deleted here, it doesn't come back with its old file, also not after a restart.
+    t.do('delete_song/Newcomer', 'key/enter', wait={'songs': 14})
+    t.do('inbox', 'quiet/2500', 'quiet/0', songs=14, dialog=False)
+    t.app.stop()
+    drop_in(t.app, 'Three.xml', openlyrics('Three', '[Verse 1]\nWhile it was closed'))
+    t.app.launch()
+    t.app.wait({'songs': 15})
+    offers(t, 'Waiting.txt', 'Broken.xml', 'Sunday.wbservice')
+
+
+def s_inbox_auto_own(t: Run) -> None:
+    """The operator's own songs are never changed by a file, also not after one with the same words came or was imported
+    with a click; nor does a second file with a song's title replace the first one's. A text file that pauses while it is
+    written comes in whole, once."""
+    t.start('songs,auto_inbox')
+    offers(t, 'Waiting.txt')
+
+    def words(title: str) -> str:
+        return query(t.app.library, f"SELECT group_concat(lyrics, '|') FROM songs WHERE title = '{title}'")
+
+    def send(title: str, lyrics: str, name: str = '') -> None:
+        drop_in(t.app, f'{name or title}.xml', openlyrics(title, lyrics))
+        t.do('inbox', 'quiet/2000', 'quiet/0', dialog=False)
+
+    typed = {title: words(title) for title in ('Amazing Grace', 'Doxology')}
+    send('Amazing Grace', SONGS['Amazing Grace'])
+    offers(t, 'Waiting.txt')
+    send('Amazing Grace', SONGS['Amazing Grace'].replace('taught', 'showed'))
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.app.settings(inbox_auto='off')
+    send('Doxology', SONGS['Doxology'])
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml')
+    t.do('inbox/Doxology.xml', wait={'inbox': ['Amazing Grace.xml', 'Waiting.txt']}, songs=3)
+    t.app.settings(inbox_auto='on')
+    send('Doxology', SONGS['Doxology'].replace('blessings', 'mercies'))
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml')
+    t.check({title: words(title) for title in typed} == typed, "the operator's own words are gone")
+
+    slow = t.app.dir / 'inbox' / 'Slow.txt'
+    slow.write_text('Slow\n\nThe first line\n', encoding='utf-8')
+    ana, ben = (f'[Verse 1]\nLantern in the window burning low\nLight the road for every {who} soul' for who in ('weary', 'tired'))
+    send('Lantern', ana, 'Lantern (Ana)')
+    t.eventually(lambda: words('Lantern'), 'the first song never came')
+    slow.write_text('Slow\n\nThe first line\nThe second line\n', encoding='utf-8')
+    send('Lantern', ben, 'Lantern (Ben)')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml', 'Lantern (Ben).xml')
+    t.check('weary' in words('Lantern') and 'tired' not in words('Lantern'), f'another file changed the song: {words("Lantern")}')
+    t.eventually(lambda: words('Slow'), 'the text file never came', timeout=20)
+    t.check('second line' in words('Slow') and '|' not in words('Slow'), f'the text file came as {words("Slow")!r}')
+
+
+def s_inbox_auto_away(t: Run) -> None:
+    """The inbox folder is missing at the start, as on a drive that isn't plugged in, then empty, then half synced: the file
+    that brought a song hasn't left it, so another file with its title waits. A file seen leaving gives its song
+    up, to one with its title or a new one."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    inbox, away = t.app.dir / 'inbox', t.app.dir / 'away'
+    words = lambda: query(t.app.library, "SELECT group_concat(lyrics, '|') FROM songs")  # noqa: E731
+    ana, ben, cid = (f'[Verse 1]\nLantern in the window burning low\nLight the road for every {who} soul' for who in ('weary', 'tired', 'lonely'))
+    drop_in(t.app, 'Lantern (Ana).xml', openlyrics('Lantern', ana))
+    t.do('inbox', wait={'songs': 1})
+    t.app.stop()
+    inbox.rename(away)
+    t.expected_log = ["can't open the inbox folder"]
+    t.app.launch()
+    t.do('inbox', 'quiet/2000', 'quiet/0', inbox=[], songs=1)
+    inbox.mkdir()
+    t.do('inbox', 'quiet/500', 'quiet/0', inbox=[])
+    drop_in(t.app, 'Lantern (Ben).xml', openlyrics('Lantern', ben))
+    t.do('inbox')
+    offers(t, 'Lantern (Ben).xml')
+    for file in away.iterdir():
+        os.replace(file, inbox / file.name)
+    drop_in(t.app, 'Lantern (Cid).xml', openlyrics('Lantern', cid))
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Lantern (Ben).xml', 'Lantern (Cid).xml')
+    t.check(words() == ana, f'another file changed the song: {words()}')
+    (inbox / 'Lantern (Ana).xml').unlink()
+    t.do('inbox', 'quiet/500', 'quiet/0')
+    drop_in(t.app, 'Lantern (Dan).xml', openlyrics('Lantern', cid))
+    t.do('inbox')
+    t.eventually(lambda: words() == cid, 'the song never followed the file that took over')
+    # As Worship Badi Tools corrects a title: a file of the new name, then the old one goes.
+    drop_in(t.app, 'Lamp.xml', openlyrics('Lamp', cid))
+    (inbox / 'Lantern (Dan).xml').unlink()
+    t.do('inbox')
+    title = lambda: query(t.app.library, "SELECT group_concat(title, '|') FROM songs")  # noqa: E731
+    t.eventually(lambda: title() == 'Lamp', 'the song never got its new title')
+
+
+def s_inbox_auto_stops(t: Run) -> None:
+    """Turned off, or given another folder, while many files come in: the rest wait."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    (t.app.dir / 'other').mkdir()
+    count = lambda: query(t.app.library, 'SELECT count(*) FROM songs')  # noqa: E731
+    for key, value in (('inbox_auto', 'off'), ('inbox_dir', str(t.app.dir / 'other'))):
+        before = count()
+        for n in range(400):
+            drop_in(t.app, f'{key} {n}.xml', openlyrics(f'{key} {n}', f'[Verse 1]\nSong {n} of {key}'))
+        t.do('inbox')
+        t.eventually(lambda: count() > before + 3, 'the songs never came')
+        t.app.settings(**{key: value})
+        then = count()
+        t.do('quiet/1500', 'quiet/0')
+        t.check(count() <= then + 1 < before + 400, f'{count() - then} songs came after {key} changed, {then - before} before')
+        t.app.settings(inbox_auto='new')
+        t.do('inbox', 'quiet/500', 'quiet/0')
+
+
+def s_inbox_auto_words(t: Run) -> None:
+    """A song sent again with corrected words changes by itself, live and in its service, once its words are the
+    Inbox's. The words on screen stay until the next slide. Not while it is open in the editor, and not once the operator
+    has changed it."""
+    t.start('service,auto_inbox')
+    offers(t, 'Waiting.txt')
+    on_air = dict(item=1, songs=2, live_ix=1, live_item=1, dialog=False)
+
+    def send(old: str, new: str) -> None:
+        drop_in(t.app, 'Amazing Grace.xml', openlyrics('Amazing Grace', SONGS['Amazing Grace'].replace(old, new)))
+
+    def words() -> str:
+        return query(t.app.library, "SELECT lyrics FROM songs WHERE title = 'Amazing Grace'")
+
+    # The operator takes the file's words once: from then on they are the Inbox's.
+    send('dangers', 'perils')
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.do('inbox/Amazing Grace.xml', wait={'dialog': True})
+    t.do('key/enter', dialog=False)
+    t.eventually(lambda: 'perils' in words(), 'the answer changed nothing')
+    offers(t, 'Waiting.txt')
+    t.do('item/1', 'next', 'next', **on_air, text=VERSE[1])
+    send('taught', 'TAUGHT')
+    t.do('inbox')
+    t.eventually(lambda: 'TAUGHT' in words(), 'the corrected words never came')
+    t.do('quiet/600', 'quiet/0', **on_air, text=VERSE[1])
+    t.do('previous', 'next', **on_air, text=VERSE[1].replace('taught', 'TAUGHT'))
+    t.do('edit/1', editor='song')
+    send('taught', 'showed')
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.do('quiet/600', 'quiet/0', editor='song', **on_air)
+    t.check('TAUGHT' in words(), 'the song changed under the open editor')
+    t.do('key/secondary-s', editor=None)
+    t.do('inbox')
+    t.eventually(lambda: 'showed' in words(), 'the words never came after the editor closed')
+    offers(t, 'Waiting.txt')
+    t.do('edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', editor=None, songs=2)
+    t.check('Oh ' in words(), 'the edit was not saved')
+    send('taught', 'learned')
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.do('quiet/600', 'quiet/0', dialog=False, songs=2)
+    t.check('Oh ' in words(), "the operator's words are gone")
+    t.do('inbox/Amazing Grace.xml', wait={'dialog': True})
+    t.do('key/enter', dialog=False)
+    offers(t, 'Waiting.txt')
+    t.check('learned' in words(), 'the answer changed nothing')
+
+
+def s_inbox_auto_bible(t: Run) -> None:
+    """A Bible that arrives is in the library by itself and the translation in use stays, unless there was none. One that
+    would replace a Bible waits; one that is here already as it is doesn't."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    drop_in(t.app, 'QAV.xml', zefania('QAV', 'For God so loved the world'))
+    t.do('inbox', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, tab='songs')
+    t.do('bible/jn 3:16', 'next', text='For God so loved the world', live_ix=0)
+    drop_in(t.app, 'Another.xml', zefania('Another', 'God loved the world'))
+    t.do('inbox', wait={'bibles': 2}, bible='QAV', live_ix=0, text='For God so loved the world')
+    drop_in(t.app, 'QAV again.xml', zefania('QAV', 'For God so loved the world'))
+    drop_in(t.app, 'QAV new.xml', zefania('QAV', 'For God loved the world so much'))
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'QAV new.xml')
+    t.do('quiet/600', 'quiet/0', 'bible/jn 3:16', 'next', bibles=2, bible='QAV', dialog=False, text='For God so loved the world')
+    t.do('inbox/QAV new.xml')
+    offers(t, 'Waiting.txt')
+    t.do('bible/jn 3:16', 'next', bibles=2, text='For God loved the world so much')
+
+
+def s_inbox_auto_bible_download(t: Run) -> None:
+    """A Bible from the Inbox and a downloaded one of the same name never replace each other, whichever comes first, also
+    during the download. One from the Inbox keeps its rights line and its joined verses, as one imported by hand does."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    named = {'kjv': KJV, 'bsb': 'Berean Standard Bible', 'web': 'World English Bible'}
+
+    def there(name: str) -> tuple:
+        verse = f"FROM verses JOIN bibles ON bibles.id = bible_id WHERE name = '{named[name]}' AND (book, chapter, verse) = (43, 3, 16)"
+        return tuple(query(t.app.library, f'SELECT {column} {verse}') for column in ('text', 'last', 'copyright'))
+
+    def send(name: str, file: str = '') -> None:
+        text = zefania(named[name], f'The {name} of the Inbox').replace('vnumber="16"', 'vnumber="16" e="17"')
+        text = text.replace('<BIBLEBOOK', '<INFORMATION><rights>© 2020 Somebody</rights></INFORMATION><BIBLEBOOK', 1)
+        drop_in(t.app, file or f'{name}.xml', text)
+
+    def brought(name: str) -> tuple:
+        return f'The {name} of the Inbox', 17, '© 2020 Somebody'
+
+    # The Inbox first.
+    send('kjv')
+    t.do('inbox', wait={'bibles': 1}, bible=KJV)
+    t.check(there('kjv') == brought('kjv'), f'the Bible came as {there("kjv")}')
+    with BibleSite((200, bible_file('bsb').read_bytes())) as site:
+        t.do(f'download_from/{site.address}', f'download/{KJV}', 'quiet/500', 'quiet/0', bibles=1, bible_download='idle')
+        t.check(not site.requests, 'it fetched a Bible that is here')
+        # The download first: another text waits, and its own file brings nothing new.
+        t.do(f'download/{named["bsb"]}', wait={'bibles': 2, 'bible_download': 'idle'})
+    downloaded = there('bsb')
+    send('bsb')
+    shutil.copy2(bible_file('bsb'), t.app.dir / 'inbox' / 'copy.xml.gz')
+    t.do('inbox', 'quiet/3000', 'quiet/0', bibles=2)
+    offers(t, 'Waiting.txt', 'bsb.xml')
+    # During the download.
+    with BibleSite((200, bible_file('web').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', f'download/{named["web"]}', bible_download='running')
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        send('web')
+        t.do('inbox', wait={'bibles': 3}, bible_download='running')
+        site.go.set()
+        t.do(wait={'bible_download': 'idle'}, bibles=3, dialog=False)
+    t.check((there('kjv'), there('bsb'), there('web')) == (brought('kjv'), downloaded, brought('web')), 'one replaced the other')
 
 
 def s_corrected_package(t: Run) -> None:

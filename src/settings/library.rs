@@ -334,33 +334,47 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
 /// `inbox_dir`: empty = off.
 fn inbox_rows(cx: &App) -> Div {
     let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
-    let folder = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
-    group(
-        [setting_row(
-            t!("Inbox folder"),
-            t!("Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or \
-                Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."),
-            h_flex()
-                .gap_2()
-                .max_w(relative(0.65))
-                .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
-                .child(
-                    Button::new("inbox-folder")
-                        .label(t!("Choose…"))
-                        .small()
-                        .outline()
-                        .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
-                )
-                .when(dir.is_some(), |row| {
-                    row.child(Button::new("inbox-off").label(t!("Turn off")).small().outline().on_click(|_, window, cx| {
-                        set_inbox_dir("", window, cx);
-                    }))
-                }),
-            cx,
-        )
-        .into_any_element()],
+    let chosen = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
+    let auto = Switch::new("inbox-auto")
+        .checked(dir.is_some() && crate::inbox::is_auto(&library(cx).0))
+        .disabled(dir.is_none())
+        .accessibility_label(t!("Import new files by themselves"))
+        .on_click(|on: &bool, window, cx| {
+            if report(crate::inbox::set_auto(&library(cx).0, *on), window, cx).is_some() {
+                window.refresh();
+                crate::inbox::check(cx);
+            }
+        });
+    let auto = setting_row(
+        t!("Import new files by themselves"),
+        t!("Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen \
+            changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you."),
+        auto,
         cx,
-    )
+    );
+    let folder = setting_row(
+        t!("Inbox folder"),
+        t!("Service packages, songs and Bibles that arrive in this folder (shared with iCloud Drive, Dropbox or \
+            Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."),
+        h_flex()
+            .gap_2()
+            .max_w(relative(0.65))
+            .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(chosen))
+            .child(
+                Button::new("inbox-folder")
+                    .label(t!("Choose…"))
+                    .small()
+                    .outline()
+                    .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
+            )
+            .when(dir.is_some(), |row| {
+                row.child(Button::new("inbox-off").label(t!("Turn off")).small().outline().on_click(|_, window, cx| {
+                    set_inbox_dir("", window, cx);
+                }))
+            }),
+        cx,
+    );
+    group([folder.into_any_element(), auto.into_any_element()], cx)
 }
 
 fn choose_inbox_folder(window: &mut Window, cx: &mut App) {
@@ -380,7 +394,7 @@ fn choose_inbox_folder(window: &mut Window, cx: &mut App) {
 }
 
 fn set_inbox_dir(dir: &str, window: &mut Window, cx: &mut App) {
-    if report(library(cx).0.set_setting("inbox_dir", dir), window, cx).is_some() {
+    if report(crate::inbox::set_folder(&library(cx).0, dir), window, cx).is_some() {
         window.refresh();
         crate::inbox::changed(cx);
     }
@@ -556,17 +570,24 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
     cx.spawn(async move |cx| {
         // Read and written off this thread, through a connection of its own: the outputs draw on this one.
         let library_file = file.clone();
-        let (added, found, failed) = cx
+        let noted = from_inbox.is_some();
+        let (added, count, failed) = cx
             .background_spawn(async move {
                 let (found, failed) = songfile::read_all(&paths);
-                let file = file.context("the library isn't a file");
-                (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed)
+                let add = || {
+                    let db = Db::open(&file.context("the library isn't a file")?)?;
+                    let not_here = if noted { crate::inbox::songs::not_here(&db, &found)? } else { vec![] };
+                    Ok((db.add_songs(&found)?, not_here))
+                };
+                (add(), found.len(), failed)
             })
             .await;
+        let mut brought = vec![];
         let imported = match added {
-            Ok((added, other)) => {
+            Ok(((added, other), not_here)) => {
+                brought = not_here;
                 cx.update(|cx| wrote_songs(vec![], cx));
-                let done = Imported { added, duplicates: found - added - other.len(), ..Imported::default() };
+                let done = Imported { added, duplicates: count - added - other.len(), ..Imported::default() };
                 add_other_words(done, other, library_file, &mut handle, cx).await
             }
             Err(e) => Err(e),
@@ -574,7 +595,10 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
         // One that couldn't be read, or whose question was closed without an answer, stays in the inbox.
         let settled = failed.is_empty() && matches!(&imported, Ok((_, true)));
         if let Some(file) = from_inbox.filter(|_| settled) {
-            let remembered = cx.update(|cx| crate::inbox::remember(&file, cx));
+            let remembered = cx.update(|cx| {
+                crate::inbox::note_songs(&file, brought, cx);
+                crate::inbox::remember(&file, cx)
+            });
             _ = handle.update(cx, |_, window, cx| report(remembered, window, cx));
         }
         let notification = match imported {
@@ -594,7 +618,7 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
 }
 
 /// The operator reads its songs again whenever the prefs change.
-fn wrote_songs(changed: Vec<i64>, cx: &mut App) {
+pub fn wrote_songs(changed: Vec<i64>, cx: &mut App) {
     let (db, prefs) = library(cx);
     db.wrote_songs();
     cx.default_global::<ChangedSongs>().0.extend(changed);

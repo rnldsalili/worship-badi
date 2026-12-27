@@ -501,6 +501,23 @@ _version: 2
   ko: "%{error}. 설정 → 라이브러리에서 수신함 폴더를 확인하세요."
   id: "%{error}. Periksa folder kotak masuk di Pengaturan → Pustaka."
 
+# inbox.rs: the notice after files were imported by themselves.
+"From the Inbox: %{names}":
+  en: "From the Inbox: %{names}"
+  fil: "Mula sa Inbox: %{names}"
+  es: "De la Bandeja de entrada: %{names}"
+  pt-BR: "Da Caixa de entrada: %{names}"
+  ko: "수신함에서 가져옴: %{names}"
+  id: "Dari Kotak masuk: %{names}"
+
+"New words from the Inbox: %{songs}":
+  en: "New words from the Inbox: %{songs}"
+  fil: "Bagong liriko mula sa Inbox: %{songs}"
+  es: "Letra nueva de la Bandeja de entrada: %{songs}"
+  pt-BR: "Letra nova da Caixa de entrada: %{songs}"
+  ko: "수신함에서 온 새 가사: %{songs}"
+  id: "Lirik baru dari Kotak masuk: %{songs}"
+
 # song.rs: arrangement problems shown in the song editor and readiness check.
 "Unknown section \"%{section}\"":
   en: "Unknown section \"%{section}\""

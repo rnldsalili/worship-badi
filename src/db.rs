@@ -106,6 +106,29 @@ pub struct OtherWords {
     pub check_translation: bool,
 }
 
+impl OtherWords {
+    /// `song` as other words for `mine`, a song here.
+    pub fn new(mine: &Song, song: &Song) -> OtherWords {
+        let shape = |lyrics: &str| {
+            let mut lines = std::collections::BTreeMap::new();
+            for slide in crate::song::parse_slides(lyrics, "", 0) {
+                *lines.entry(slide.label.to_lowercase()).or_insert(0) += slide.text.lines().count();
+            }
+            lines
+        };
+        let (was, now) = (shape(&mine.lyrics), shape(&song.lyrics));
+        let keeps_order = !mine.arrangement.trim().is_empty() && song.arrangement.trim().is_empty();
+        OtherWords {
+            id: mine.id,
+            title: mine.title.clone(),
+            song: song.clone(),
+            loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
+            check_order: (keeps_order || !mine.arrangements.is_empty()) && !was.keys().eq(now.keys()),
+            check_translation: !mine.translation.trim().is_empty() && song.translation.trim().is_empty() && was != now,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Words {
     New,
@@ -1399,7 +1422,7 @@ impl Db {
 
     /// `save_song` for a new song without its savepoint, for a batch whose transaction rolls back as a whole: FTS5
     /// writes its pending index out at every savepoint, a segment per song.
-    fn add_song(&self, song: &Song) -> Result<i64> {
+    pub fn add_song(&self, song: &Song) -> Result<i64> {
         self.wrote_songs();
         let id = self.write_song(0, song)?;
         self.write_arrangements(id, &song.arrangements)?;
@@ -1445,27 +1468,7 @@ impl Db {
             }
         }
         let mine = self.songs(&other.iter().map(|o| o.0).collect::<Vec<_>>())?;
-        let shape = |lyrics: &str| {
-            let mut lines = std::collections::BTreeMap::new();
-            for slide in crate::song::parse_slides(lyrics, "", 0) {
-                *lines.entry(slide.label.to_lowercase()).or_insert(0) += slide.text.lines().count();
-            }
-            lines
-        };
-        let other = other.into_iter().map(|(id, song)| {
-            let mine = &mine[&id];
-            let (was, now) = (shape(&mine.lyrics), shape(&song.lyrics));
-            let keeps_order = !mine.arrangement.trim().is_empty() && song.arrangement.trim().is_empty();
-            OtherWords {
-                id,
-                title: mine.title.clone(),
-                song: song.clone(),
-                loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
-                check_order: (keeps_order || !mine.arrangements.is_empty()) && !was.keys().eq(now.keys()),
-                check_translation: !mine.translation.trim().is_empty() && song.translation.trim().is_empty() && was != now,
-            }
-        });
-        Ok((new, other.collect()))
+        Ok((new, other.into_iter().map(|(id, song)| OtherWords::new(&mine[&id], song)).collect()))
     }
 
     /// All of them or none. With `Words::New` one whose song was deleted since is added too.
@@ -1538,6 +1541,34 @@ impl Db {
     /// A Bible with the same name stays as it is.
     pub fn add_bible(&self, bible: &ParsedBible) -> Result<(i64, bool)> {
         self.put_bible(bible, false)
+    }
+
+    /// Whether the Bible here with the name of `bible` has the same text. None: there is none.
+    pub fn same_bible(&self, bible: &ParsedBible) -> Result<Option<bool>> {
+        let sql = "SELECT id, copyright FROM bibles WHERE name = ?1";
+        let here = self.conn.query_row(sql, [&bible.name], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)));
+        let Some((id, copyright)) = here.optional()? else { return Ok(None) };
+        let mut books: Vec<&Book> = bible.books.iter().collect();
+        books.sort_by_key(|b| b.number);
+        if copyright != bible.copyright || !self.books(id)?.iter().eq(books) {
+            return Ok(Some(false));
+        }
+        let mut verses: Vec<&Verse> = bible.verses.iter().collect();
+        verses.sort_by_key(|v| (v.book, v.chapter, v.verse));
+        let mut stmt = self.conn.prepare(
+            "SELECT book, chapter, verse, max(verse, last), text FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
+        )?;
+        let (mut rows, mut verses) = (stmt.query([id])?, verses.into_iter());
+        while let Some(r) = rows.next()? {
+            let same = |v: &Verse| -> rusqlite::Result<bool> {
+                let at = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+                Ok(at == (v.book, v.chapter, v.verse, v.verse.max(v.last)) && r.get_ref(4)?.as_str()? == v.text)
+            };
+            if !verses.next().map(same).transpose()?.unwrap_or(false) {
+                return Ok(Some(false));
+            }
+        }
+        Ok(Some(verses.next().is_none()))
     }
 
     fn put_bible(&self, bible: &ParsedBible, replace: bool) -> Result<(i64, bool)> {

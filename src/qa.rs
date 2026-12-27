@@ -121,7 +121,7 @@
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `audio_slider` | The middle of the audio's position slider as drawn last, for `click`: `[x, y]`; null with no audio |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
-//! | `inbox` | The files the Inbox menu offers, by name, newest first |
+//! | `inbox` | The files the Inbox menu offers, by name, newest first: without those about to be imported by themselves |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
@@ -361,7 +361,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(absolute(arg)?),
         "edit" => Command::Edit(arg.trim().parse().ok()?),
-        "inbox" => Command::Inbox(given(arg.trim())?),
+        "inbox" if !arg.trim().is_empty() => Command::Inbox(arg.trim().into()),
         "replace" => Command::Replace(arg.trim().parse().ok()?),
         "lines" => {
             let (n, lines) = arg.trim().split_once('/')?;
@@ -941,6 +941,7 @@ mod tests {
         assert_eq!(parse("resize/980/600"), Some(Command::Resize(gpui_kit::size(px(980.), px(600.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
         assert_eq!(parse("inbox/A B.txt"), Some(Command::Inbox("A B.txt".into())));
+        assert_eq!(parse("inbox"), Some(Command::Url(UrlCommand::Inbox)));
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("stage_menu/language/second"), Some(Command::StageMenu("language".into(), "second".into())));
@@ -979,7 +980,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -1049,7 +1050,7 @@ mod tests {
         Next => "next", Previous => "previous", First => "first", Last => "last", Clear => "clear", Black => "black",
         Output => "output", Stage => "stage", Logo => "logo", Lock => "lock", NextItem => "item/next",
         PreviousItem => "item/previous", Item(_) => "item/<n>", Song(_) => "song/<title>", Bible(_) => "bible/<reference>",
-        HideMessage => "message/hide", Overlay => "overlay", ClearAll => "clearall", Captions => "captions",
+        HideMessage => "message/hide", Overlay => "overlay", ClearAll => "clearall", Captions => "captions", Inbox => "inbox",
     }
 
     /// A Python string literal at the start of `s` (`'…'` or `"…"`, escapes left as written): its text, then the rest.
