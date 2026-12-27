@@ -162,10 +162,6 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .child(text.into())
 }
 
-pub fn small_segments(bar: TabBar, cx: &App) -> TabBar {
-    bar.pill().p(px(2.)).rounded(px(10.)).bg(palette(cx).raised)
-}
-
 pub fn segmented<L: Into<SharedString> + Clone>(
     id: &'static str,
     labels: &[L],
