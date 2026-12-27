@@ -152,6 +152,7 @@
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
 //! | `key_glide_ms` | From the latest line to the draw that ended the slide list's motion after it. Null until then, and without one |
 //! | `glides`, `glide_frames`, `glide_ms`, `glide_max_gap_ms` | How often the list or grid started to move since launch (with *Reduce motion* it only fades: never); the last motion's or fade's draws, its length, and its longest wait between two draws |
+//! | `live_drawn` | Each draw of the list or grid since the latest line, the first 300: the live slide's index, how many slides the frame was from it, and whether its row was in view, all but 4 points |
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
@@ -225,7 +226,10 @@ impl Qa {
                 // Until the operator is gone: the app is quitting.
                 loop {
                     if let Some(line) = channel.commands.next_line() {
-                        PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.press = Press::at(Instant::now())));
+                        PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| {
+                            p.press = Press::at(Instant::now());
+                            p.live_drawn.clear();
+                        }));
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
@@ -680,7 +684,7 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, glide, glides, text_size, stage_song, title_bar_over, slide_header_words, settings, typing_lines, library_over }) = probe else { return };
+            let Some(Probe { pacing, renders, press, glide, glides, live_drawn, text_size, stage_song, title_bar_over, slide_header_words, settings, typing_lines, library_over }) = probe else { return };
             (state.settings_track, state.settings_label_over, state.settings_card_over) = (settings.track, settings.label_over, settings.card_over);
             state.settings_question_below = settings.question_below;
             state.stage_song = stage_song.clone();
@@ -698,6 +702,7 @@ impl Channel {
             (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
                 (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
             (state.key_glide_ms, state.glides, state.glide_frames) = (press.glide.map(ms), *glides, glide.frames);
+            state.live_drawn = live_drawn.clone();
             (state.glide_ms, state.glide_max_gap_ms) = (ms(glide.last.duration_since(glide.first)), ms(glide.gap));
         });
         if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
@@ -842,6 +847,7 @@ pub struct State {
     pub glide_frames: u32,
     pub glide_ms: f64,
     pub glide_max_gap_ms: f64,
+    pub live_drawn: Vec<LiveDrawn>,
 }
 
 /// Milliseconds to a tenth.
@@ -915,6 +921,7 @@ struct Probe {
     /// The slide list's own motion.
     glide: Pacing,
     glides: u64,
+    live_drawn: Vec<LiveDrawn>,
     /// A share of the output's height here.
     text_size: Option<f32>,
     stage_song: Option<String>,
@@ -924,6 +931,9 @@ struct Probe {
     typing_lines: usize,
     library_over: f32,
 }
+
+/// The live slide, how many slides the frame was from it, and whether its row was in view, all but 4 points.
+pub type LiveDrawn = (usize, f32, bool);
 
 #[derive(Clone, Copy, Default)]
 pub struct SettingsFit {
@@ -983,6 +993,15 @@ pub fn frame(animating: bool, cx: &mut App) {
 /// From each draw of the slide list or grid. `travels`: more than a fade.
 pub fn glide(moving: bool, travels: bool) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.glide(moving, travels, Instant::now())));
+}
+
+/// From each draw of the slide list or grid with a live slide.
+pub fn live_drawn(draw: impl FnOnce() -> LiveDrawn) {
+    PROBE.with_borrow_mut(|probe| {
+        if let Some(probe) = probe.as_mut().filter(|probe| probe.live_drawn.len() < MAX_GAPS) {
+            probe.live_drawn.push(draw());
+        }
+    });
 }
 
 /// From an output's draw of the live slide: its text's size, as a share of the output's height.
@@ -1206,7 +1225,7 @@ mod tests {
             "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
-            "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "slide_frame", "slides_moving",
+            "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",
         ];
         expected.sort_unstable();
         assert_eq!(keys, expected);

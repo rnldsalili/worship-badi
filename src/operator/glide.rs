@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 pub const LENGTH: Duration = Duration::from_millis(260);
-/// The outputs draw a slide change in this time, two refreshes at 120 Hz: a frame of the motion within it makes theirs
-/// late.
-const HOLD: Duration = Duration::from_millis(17);
+/// A change sooner after another gets the same share of its motion's time: at any pace each is all but over when the
+/// next one comes.
+const APART: Duration = Duration::from_millis(200);
 /// With *Reduce motion*: everything is in its place at once, the frame and the tags fade in.
 const FADE: Duration = Duration::from_millis(160);
 const FADE_FROM: f32 = 0.35;
@@ -146,6 +146,13 @@ pub fn reveal(tops: &[f32], row: usize, next: usize, y: f32, view: f32) -> f32 {
     clamp_scroll(tops, if top < y { top - BEFORE } else { y }, view)
 }
 
+/// `reveal` as far as `ahead`, on the way the changes go, so the next ones find their slides in view: `row` itself is,
+/// whatever room is left.
+pub fn reveal_ahead(tops: &[f32], row: usize, next: usize, ahead: usize, y: f32, view: f32) -> f32 {
+    let y = reveal(tops, row.min(ahead), next.max(ahead), y, view);
+    reveal(tops, row, row, y, view)
+}
+
 pub fn clamp_scroll(tops: &[f32], y: f32, view: f32) -> f32 {
     y.min(tops.last().map_or(0., |end| end - view)).max(0.)
 }
@@ -155,8 +162,9 @@ struct Run {
     to: Pose,
     /// Until the operator scrolls.
     scroll: Option<(f32, f32)>,
-    /// `HOLD` after the first frame, which is as things were; None until that is drawn.
+    /// None until the outputs have drawn the change: until then things are as they were.
     start: Option<Instant>,
+    length: Duration,
     fade: bool,
 }
 
@@ -168,6 +176,8 @@ pub struct Glide {
     /// Of the frame and the tags.
     pub opacity: f32,
     run: Option<Run>,
+    /// When the last change came.
+    changed: Option<Instant>,
 }
 
 impl Glide {
@@ -180,10 +190,9 @@ impl Glide {
         self.run.as_ref().is_some_and(|run| !run.fade)
     }
 
-    /// How long nothing moves yet.
-    pub fn held(&self, now: Instant) -> Option<Duration> {
-        let start = self.run.as_ref()?.start?;
-        start.checked_duration_since(now).filter(|left| !left.is_zero())
+    /// How long after the last change one at `now` comes, if soon.
+    pub fn soon(&self, now: Instant) -> Option<Duration> {
+        self.changed.map(|at| now.saturating_duration_since(at)).filter(|&apart| apart < APART)
     }
 
     pub fn goal(&self) -> &Pose {
@@ -195,7 +204,7 @@ impl Glide {
     }
 
     pub fn rest(&mut self, pose: Pose, y: f32) {
-        *self = Glide { pose, y, opacity: 1., run: None };
+        *self = Glide { pose, y, opacity: 1., run: None, changed: self.changed };
     }
 
     /// Where the motion under way ends, at once.
@@ -217,11 +226,19 @@ impl Glide {
 
     /// From what is on screen now to `to`, scrolled to `y`. A scroll of more than `view` starts that far from its end,
     /// and the frame no further off than `rows`, those in view where it starts.
-    pub fn go(&mut self, to: Pose, y: f32, view: f32, rows: impl Fn(f32) -> std::ops::Range<usize>, fade: bool) {
+    pub fn go(&mut self, to: Pose, y: f32, view: f32, rows: impl Fn(f32) -> std::ops::Range<usize>, fade: bool, now: Instant) {
+        let soon = self.soon(now);
+        self.changed = Some(now);
         let (mut from, mut to) = (self.pose.clone(), to);
-        let start = self.y.clamp(y - view, y + view);
-        if start != self.y {
-            let rows = rows(start);
+        // Of the slides that several quick changes passed only the last has a tag to lose.
+        let was = self.goal();
+        for (&ix, lit) in &mut from.lit {
+            lit.live *= was.lit(ix).live.max(to.lit(ix).live);
+            lit.next *= was.lit(ix).next.max(to.lit(ix).next);
+        }
+        let start_y = self.y.clamp(y - view, y + view);
+        if start_y != self.y {
+            let rows = rows(start_y);
             from.row = from.row.clamp(rows.start as f32, rows.end.max(rows.start) as f32);
         }
         if from.shown == 0. {
@@ -230,13 +247,24 @@ impl Glide {
         if to.shown == 0. {
             to = Pose { column: from.column, row: from.row, red: from.red, ..to };
         }
-        self.run = Some(Run { from, to, scroll: Some((start, y)), start: None, fade });
+        // A soon one's time runs while the outputs draw. It doesn't start a fade over, which would leave the frame dim.
+        let (start, length) = match (soon, &self.run) {
+            (None, _) => (None, if fade { FADE } else { LENGTH }),
+            (Some(_), Some(run)) if fade => (run.start, run.length),
+            (Some(_), None) if fade => (Some(now), Duration::ZERO),
+            (Some(apart), _) => (Some(now), LENGTH.mul_f32(apart.as_secs_f32() / APART.as_secs_f32())),
+        };
+        self.run = Some(Run { from, to, scroll: Some((start_y, y)), start, length, fade });
     }
 
-    pub fn step(&mut self, now: Instant) {
+    /// `held`: an output has yet to draw the change.
+    pub fn step(&mut self, now: Instant, held: bool) {
         let Some(run) = &mut self.run else { return };
-        let since = now.saturating_duration_since(*run.start.get_or_insert(now + HOLD));
-        let done = (since.as_secs_f32() / if run.fade { FADE } else { LENGTH }.as_secs_f32()).min(1.);
+        if !held {
+            run.start.get_or_insert(now);
+        }
+        let since = now.saturating_duration_since(run.start.unwrap_or(now));
+        let done = if since >= run.length { 1. } else { since.as_secs_f32() / run.length.as_secs_f32() };
         let t = if run.fade { 1. } else { ease(done) };
         if let Some((from, to)) = run.scroll {
             self.y = mix(from, to, t);
@@ -273,11 +301,15 @@ mod tests {
         Rows(vec![(50., 100.); count])
     }
 
-    fn go(glide: &mut Glide, rows: &Rows, to: usize) {
-        let pose = at(to);
-        let y = reveal(&rows.tops(&pose), to, to + 1, glide.y, VIEW);
-        let now = rows.tops(&glide.pose);
-        glide.go(pose, y, VIEW, |y| in_view(&now, y, y + VIEW), false);
+    fn go(glide: &mut Glide, rows: &Rows, to: usize, now: Instant) {
+        let (pose, last) = (at(to), rows.0.len() - 1);
+        let (tops, back) = (rows.tops(&pose), glide.goal().row > to as f32);
+        let y = match glide.soon(now) {
+            Some(_) => reveal_ahead(&tops, to, (to + 1).min(last), if back { to.saturating_sub(2) } else { (to + 2).min(last) }, glide.y, VIEW),
+            None => reveal(&tops, to, (to + 1).min(last), glide.y, VIEW),
+        };
+        let tops = rows.tops(&glide.pose);
+        glide.go(pose, y, VIEW, |y| in_view(&tops, y, y + VIEW), false, now);
     }
 
     fn shows(glide: &Glide, rows: &Rows, ix: usize) -> bool {
@@ -311,50 +343,89 @@ mod tests {
     fn a_change_starts_where_things_are_and_ends_in_its_place() {
         let (rows, t0) = (rows(10), Instant::now());
         let mut glide = resting(0);
-        go(&mut glide, &rows, 1);
-        glide.step(t0 + ms(50) - HOLD);
-        assert_eq!((glide.pose.row, glide.pose.lit(0).large), (0., 1.), "the first frame is the old one");
-        assert_eq!(glide.held(t0 + ms(50) - HOLD), Some(HOLD), "and the outputs draw after it");
-        assert_eq!(glide.held(t0 + ms(50)), None);
+        go(&mut glide, &rows, 1, t0);
+        for held in [true, true, false] {
+            glide.step(t0 + ms(50), held);
+            assert_eq!((glide.pose.row, glide.pose.lit(0).large), (0., 1.), "as it was while the outputs draw");
+        }
         let mut before = 0.;
         for frame in 1..26 {
-            glide.step(t0 + ms(50 + frame * 10));
+            glide.step(t0 + ms(50 + frame * 10), false);
             assert!(glide.pose.row >= before && glide.moving());
             before = glide.pose.row;
             let (old, new) = (glide.pose.lit(0).large, glide.pose.lit(1).large);
             assert!((old + new - 1.).abs() < 1e-3, "one shrinks as the other grows");
         }
-        glide.step(t0 + ms(310));
+        glide.step(t0 + ms(310), false);
         assert!(!glide.moving() && glide.pose == at(1));
     }
 
-    #[test]
-    fn a_press_during_a_change_goes_on_from_what_is_on_screen() {
-        let (rows, t0) = (rows(30), Instant::now());
-        let mut glide = resting(0);
-        go(&mut glide, &rows, 1);
-        glide.step(t0 - HOLD);
-        for press in 2..20 {
-            glide.step(t0 + ms(press as u64 * 80));
+    /// Presses `every` ms, each drawn at the outputs' next refresh and then at every one: how far the frame was behind
+    /// the live slide at most, from the third press on, and whether that slide was in view all the time.
+    fn held_key(slides: impl Iterator<Item = usize> + Clone, every: u64, y: f32) -> (f32, bool, Glide) {
+        let (rows, t0) = (rows(60), Instant::now());
+        let mut glide = Glide::default();
+        let mut slides = slides.enumerate();
+        glide.rest(at(slides.next().expect("a slide").1), y);
+        let (mut behind, mut shown) = (0f32, true);
+        for (n, ix) in slides {
+            let pressed = t0 + ms(n as u64 * every);
             let (pose, y) = (glide.pose.clone(), glide.y);
-            go(&mut glide, &rows, press);
-            glide.step(t0 + ms(press as u64 * 80 + 8));
+            go(&mut glide, &rows, ix, pressed);
+            glide.step(pressed, true);
             assert!(glide.pose.row == pose.row && glide.y == y, "nothing jumps");
+            let tagged: Vec<usize> = (0..60).filter(|&ix| glide.pose.lit(ix).live > 0.).collect();
+            assert!(tagged.iter().all(|&other| other.abs_diff(ix) <= 1), "LIVE at {tagged:?}, not {ix}");
+            for at in (0..every).step_by(8) {
+                glide.step(pressed + ms(at), at < 8);
+                if n > 2 {
+                    behind = behind.max((glide.pose.row - ix as f32).abs());
+                    shown &= shows(&glide, &rows, ix);
+                }
+            }
         }
-        glide.step(t0 + ms(5000));
-        assert_eq!(glide.pose, at(19));
-        let tops = rows.tops(&glide.pose);
-        assert_eq!(glide.y, reveal(&tops, 19, 20, glide.y, VIEW), "the live row and the next are in view");
-        assert!(tops[19] >= glide.y && tops[21] <= glide.y + VIEW);
+        glide.step(t0 + ms(60_000), false);
+        (behind, shown, glide)
+    }
+
+    #[test]
+    fn a_held_key_leaves_the_frame_no_more_than_a_slide_behind() {
+        for every in [25, 33, 50, 90, 150] {
+            let (behind, shown, glide) = held_key(0..50, every, 0.);
+            assert!(behind < 1.15 && shown, "{every} ms: {behind} behind, in view: {shown}");
+            assert!(glide.pose == at(49) && !glide.moving());
+            let (behind, shown, glide) = held_key((5..50).rev(), every, 2300.);
+            assert!(behind < 1.15 && shown, "{every} ms up: {behind} behind, in view: {shown}");
+            assert!(glide.pose == at(5) && !glide.moving());
+        }
+    }
+
+    #[test]
+    fn presses_a_fifth_of_a_second_apart_each_move_as_one_does() {
+        let (rows, t0) = (rows(10), Instant::now());
+        let mut glide = resting(0);
+        go(&mut glide, &rows, 1, t0);
+        glide.step(t0, false);
+        glide.step(t0 + APART, false);
+        let left = glide.pose.row;
+        go(&mut glide, &rows, 2, t0 + APART);
+        glide.step(t0 + APART, false);
+        assert_eq!(glide.pose.row, left);
+        glide.step(t0 + APART + LENGTH / 2, false);
+        assert_eq!(glide.pose.row, mix(left, 2., ease(0.5)));
+        glide.step(t0 + APART + LENGTH - ms(5), false);
+        assert!(glide.moving());
+        glide.step(t0 + APART + LENGTH, false);
+        assert!(!glide.moving());
     }
 
     #[test]
     fn a_change_of_the_rows_finds_the_motion_at_its_end() {
         let (rows, t0) = (rows(40), Instant::now());
         let mut glide = resting(0);
-        go(&mut glide, &rows, 39);
-        glide.step(t0 - HOLD);
-        glide.step(t0 + ms(20));
+        go(&mut glide, &rows, 39, t0);
+        glide.step(t0, false);
+        glide.step(t0 + ms(20), false);
         assert!(!shows(&glide, &rows, 39) && glide.ends_in_view(&rows, VIEW));
         glide.finish();
         assert!(glide.pose == at(39) && shows(&glide, &rows, 39) && !glide.moving());
@@ -370,14 +441,14 @@ mod tests {
             let mut glide = resting(from);
             let there = rows.tops(&at(from));
             glide.y = reveal(&there, from, from + 1, 0., VIEW);
-            go(&mut glide, &rows, to);
-            glide.step(t0 - HOLD);
+            go(&mut glide, &rows, to, t0);
+            glide.step(t0, false);
             let first = rows.tops(&glide.pose);
             let seen = in_view(&first, glide.y, glide.y + VIEW);
             assert!(to.abs_diff(seen.start) < 16, "{from} to {to}: starts at {seen:?}");
             assert!((seen.start as f32..=seen.end as f32).contains(&glide.pose.row), "{from} to {to}: {}", glide.pose.row);
-            glide.step(t0 + LENGTH);
-            assert!(glide.pose == at(to) && glide.y == reveal(&rows.tops(&at(to)), to, to + 1, glide.y, VIEW));
+            glide.step(t0 + LENGTH, false);
+            assert!(glide.pose == at(to) && glide.y == reveal(&rows.tops(&at(to)), to, (to + 1).min(499), glide.y, VIEW));
         }
     }
 
@@ -386,27 +457,33 @@ mod tests {
         let (rows, t0) = (rows(30), Instant::now());
         let mut glide = resting(0);
         let y = reveal(&rows.tops(&at(20)), 20, 21, 0., VIEW);
-        glide.go(at(20), y, VIEW, |_| 0..0, true);
+        glide.go(at(20), y, VIEW, |_| 0..0, true, t0);
         assert!(!glide.travels());
-        glide.step(t0 - HOLD);
         for frame in 0..17 {
-            glide.step(t0 + ms(frame * 10));
+            glide.step(t0 + ms(frame * 10), false);
             assert!(glide.pose == at(20) && glide.y == y);
             assert!((glide.opacity - (FADE_FROM + (1. - FADE_FROM) * frame as f32 / 16.)).abs() < 1e-3);
         }
         assert!(!glide.moving());
+        // A held key: one fade, not one a press.
+        for press in 0..10 {
+            let now = t0 + ms(1000 + press * 33);
+            glide.go(at(21 + press as usize), y, VIEW, |_| 0..0, true, now);
+            glide.step(now, false);
+            assert!(glide.opacity >= (FADE_FROM + press as f32 * 0.13).min(1.), "{press}: {}", glide.opacity);
+        }
     }
 
     #[test]
     fn the_operators_own_scroll_is_left_alone() {
         let (rows, t0) = (rows(30), Instant::now());
         let mut glide = resting(0);
-        go(&mut glide, &rows, 20);
-        glide.step(t0 - HOLD);
+        go(&mut glide, &rows, 20, t0);
+        glide.step(t0, false);
         glide.scrolled(77.);
-        glide.step(t0 + ms(100));
+        glide.step(t0 + ms(100), false);
         assert_eq!(glide.y, 77.);
-        glide.step(t0 + LENGTH);
+        glide.step(t0 + LENGTH, false);
         assert!(glide.y == 77. && glide.pose == at(20) && !glide.moving());
     }
 
@@ -416,14 +493,14 @@ mod tests {
         let none = Pose::of(None, None, false, 1);
         let mut glide = Glide::default();
         glide.rest(none.clone(), 0.);
-        glide.go(at(5), 0., VIEW, |_| 0..9, false);
-        glide.step(t0 - HOLD);
-        glide.step(t0 + ms(30));
+        glide.go(at(5), 0., VIEW, |_| 0..9, false, t0);
+        glide.step(t0, false);
+        glide.step(t0 + ms(30), false);
         assert!(glide.pose.row == 5. && glide.pose.shown > 0. && glide.pose.shown < 1.);
-        glide.step(t0 + LENGTH);
-        glide.go(none, 0., VIEW, |_| 0..9, false);
-        glide.step(t0 - HOLD);
-        glide.step(t0 + ms(30));
+        glide.step(t0 + LENGTH, false);
+        glide.go(none, 0., VIEW, |_| 0..9, false, t0 + LENGTH);
+        glide.step(t0 + LENGTH, false);
+        glide.step(t0 + LENGTH + ms(30), false);
         assert!(glide.pose.row == 5. && glide.pose.shown < 1.);
     }
 

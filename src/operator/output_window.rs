@@ -603,16 +603,19 @@ impl Operator {
 
     pub(super) fn feed_outputs(&mut self, cx: &mut Context<Self>) {
         let shown = self.looked(self.live.read(cx), cx);
+        let mut changed = vec![];
         for (w, shown) in self.outputs.iter().zip(shown) {
-            if let Some(live) = &w.live {
-                live.update(cx, |live, cx| {
-                    if *live != shown {
-                        *live = shown;
-                        cx.notify();
-                    }
-                });
+            let Some(live) = w.live.as_ref().filter(|live| *live.read(cx) != shown) else { continue };
+            live.update(cx, |live, cx| {
+                *live = shown;
+                cx.notify();
+            });
+            let seen = |_, window: &mut Window, _: &mut App| window.visibility() != WindowVisibility::Hidden;
+            if w.handle.is_some_and(|window| window.update(cx, seen).unwrap_or(false)) {
+                changed.push(live.entity_id());
             }
         }
+        self.let_outputs_draw(changed, cx);
     }
 
     pub(super) fn qa_outputs<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Live> {

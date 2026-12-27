@@ -3922,6 +3922,26 @@ def s_slide_double_click(t: Run) -> None:
         t.check(not wrong, '; '.join(wrong))
 
 
+def s_slide_key_repeat(t: Run) -> None:
+    """With an arrow key held (a press each 33 ms, and each 90) the frame stays with the live slide: from the third
+    press on no draw of the list or grid has it two slides behind, or a part of the live row out of view."""
+    for view in ('list', 'grid'):
+        app = long_songs(t, view)
+        t.do('resize/1280/800', 'song/Long Song', 'first', wait={'slides_moving': False}, live_ix=0)
+        for every in (33, 90):
+            for key, start, end in (('right', 0, 30), ('left', 30, 0)):
+                t.do(f'repeat/{key}/30/{every}')
+                state = app._poll(lambda s: s['live_ix'] == end and not s['slides_moving'], 10, 'the presses did not end')
+                draws = [draw for draw in state['live_drawn'] if abs(draw[0] - start) > 2]
+                what = f'{view}, {key} each {every} ms'
+                t.check(len(draws) > 40, f'{what}: only {len(draws)} draws')
+                behind, hidden_draws = max(draw[1] for draw in draws), [draw for draw in draws if not draw[2]]
+                t.check(behind < 2, f'{what}: the frame was {behind:.2f} slides behind')
+                t.check(not hidden_draws, f'{what}: the live row was not in view in {len(hidden_draws)} of {len(draws)} draws')
+        wrong, t.app = t.finish(), None
+        t.check(not wrong, '; '.join(wrong))
+
+
 def s_slide_edit_in_motion(t: Run) -> None:
     """*Last*, then *Edit this slide* before the list has got there, and a save: the live slide is in view."""
     long_songs(t, 'list')

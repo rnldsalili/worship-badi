@@ -1,6 +1,6 @@
 //! The loaded item's slides, as a list of words or a grid of pictures. Only those in view are built. A slide change
 //! glides (`glide`): the frame moves to the slide now live while its words grow and the last one's shrink.
-use super::glide::{Glide, Pose, Rows, framed, in_view, mix, word_scale};
+use super::glide::{Glide, Pose, Rows, framed, in_view, mix, reveal_ahead, word_scale};
 use super::*;
 use crate::look::palette::Palette;
 
@@ -45,6 +45,9 @@ const CAPTION: f32 = 27.;
 const MIN_THUMB: f32 = 190.;
 const SMALL_MIN_THUMB: f32 = 160.;
 
+/// No output takes longer to draw a change, unless something covers it.
+const HOLD: Duration = Duration::from_millis(50);
+
 /// A second press this soon and this near is the end of a double click, also when the OS doesn't count it as one.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 const NEAR: f32 = 10.;
@@ -68,8 +71,8 @@ struct Laid {
 #[derive(Default)]
 pub(super) struct Slides {
     glide: Glide,
-    /// Draws the first frame that moves.
-    hold: Option<Task<()>>,
+    /// While an output has yet to draw the last change, no frame of a motion makes its frame late.
+    held: Option<Task<()>>,
     scroll: ScrollHandle,
     rows: Rows,
     laid: Option<Laid>,
@@ -141,6 +144,24 @@ impl Slides {
 }
 
 impl Operator {
+    /// The outputs with these feeds have a change to draw, which no frame of a motion may make late.
+    pub(super) fn let_outputs_draw(&mut self, feeds: Vec<EntityId>, cx: &mut Context<Self>) {
+        if feeds.is_empty() {
+            return;
+        }
+        let go_on = |this: &mut Self, cx: &mut Context<Self>| {
+            if this.slide_pane.held.take().is_some() && this.slide_pane.glide.moving() {
+                this.redraw([Some(&this.panes.center)], cx);
+            }
+        };
+        let this = cx.weak_entity();
+        output::once_drawn(feeds, move |cx| _ = this.update(cx, go_on), cx);
+        self.slide_pane.held = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD).await;
+            _ = this.update(cx, go_on);
+        }));
+    }
+
     pub(super) fn render_slides(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
         div().flex_1().min_h_0().child(container_query(move |size, window, cx| {
@@ -181,9 +202,18 @@ impl Operator {
             pane.glide.scrolled(y);
         }
         let end = pane.rows.tops(&to);
+        let now = Instant::now();
+        let place = |pose: &Pose| pose.row * per_row as f32 + pose.column;
+        let ahead = pane.glide.soon(now).map(|_| place(&to) >= place(pane.glide.goal()));
+        let last = self.slides.len().saturating_sub(1);
         let shows = |ix: usize, y: f32| {
             let next = next.filter(|&next| next > ix && next / per_row <= ix / per_row + 1).unwrap_or(ix);
-            glide::reveal(&end, ix / per_row, next / per_row, y, view)
+            let ahead = match ahead {
+                Some(true) => (next + per_row).min(last),
+                Some(false) => ix.saturating_sub(1 + per_row),
+                None => return glide::reveal(&end, ix / per_row, next / per_row, y, view),
+            };
+            reveal_ahead(&end, ix / per_row, next / per_row, ahead / per_row, y, view)
         };
         if new {
             let y = glide::clamp_scroll(&end, end[pane.top.0.min(end.len() - 1)] + pane.top.1, view);
@@ -194,26 +224,23 @@ impl Operator {
                 None => glide::clamp_scroll(&end, pane.glide.goal_y(), view),
             };
             if pane.glide.goal() != &to || pane.glide.goal_y() != y {
-                let now = pane.rows.tops(&pane.glide.pose);
-                pane.glide.go(to, y, view, |y| in_view(&now, y, y + view), cx.reduce_motion());
+                let tops = pane.rows.tops(&pane.glide.pose);
+                pane.glide.go(to, y, view, |y| in_view(&tops, y, y + view), cx.reduce_motion(), now);
             }
         }
         if !pane.glide.travels() {
             pane.too_small.clear();
         }
-        let now = Instant::now();
-        pane.glide.step(now);
-        pane.hold = pane.glide.held(now).map(|left| {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(left).await;
-                _ = this.update(cx, |this, cx| this.redraw([Some(&this.panes.center)], cx));
-            })
-        });
-        if pane.hold.is_none() {
+        pane.glide.step(now, pane.held.is_some());
+        if pane.held.is_none() {
             crate::qa::glide(pane.glide.moving(), pane.glide.travels());
             if pane.glide.moving() {
                 window.request_animation_frame();
             }
+        }
+
+        if let Some(live) = self.live_ix {
+            crate::qa::live_drawn(|| (live, (pane.frame() - live as f32).abs(), pane.shows(live, 4.)));
         }
 
         let tops = pane.rows.tops(&pane.glide.pose);

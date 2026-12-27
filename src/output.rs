@@ -648,8 +648,37 @@ impl Render for OutputView {
     }
 }
 
+type Then = Box<dyn FnOnce(&mut App)>;
+
+/// The outputs that have yet to draw a change, by their feeds, and what waits for the last of them.
+#[derive(Default)]
+struct Undrawn {
+    feeds: Vec<EntityId>,
+    then: Option<Then>,
+}
+
+impl Global for Undrawn {}
+
+/// Runs `then` when the outputs with these `feeds` have each presented a frame. One wait at a time: the last asked for.
+pub fn once_drawn(feeds: Vec<EntityId>, then: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    cx.set_global(Undrawn { feeds, then: Some(Box::new(then)) });
+}
+
+fn drawn(feed: EntityId, cx: &mut App) {
+    if !cx.try_global::<Undrawn>().is_some_and(|undrawn| undrawn.feeds.contains(&feed)) {
+        return;
+    }
+    let undrawn = cx.global_mut::<Undrawn>();
+    undrawn.feeds.retain(|&other| other != feed);
+    if let Some(then) = undrawn.then.take_if(|_| undrawn.feeds.is_empty()) {
+        // Runs after this frame is presented.
+        cx.defer(then);
+    }
+}
+
 impl OutputView {
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        drawn(self.feed, cx);
         let size = window.viewport_size();
         let fade = transition(&self.shown.theme);
         let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
