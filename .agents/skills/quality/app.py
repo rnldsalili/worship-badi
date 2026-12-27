@@ -3993,18 +3993,25 @@ def s_bible_choice(t: Run) -> None:
 
 
 def s_bible_choice_keys(t: Run) -> None:
-    """With the keyboard alone: *Download a Bible…* opens the list, Tab reaches a row's button, and Esc still closes the
-    list once a download has taken that button away."""
+    """With the keyboard alone: *Download a Bible…* opens the list, Tab reaches a row's button, and the list still hears
+    Tab and Esc once a download has taken that button away, after a licence's question, and when the download ends."""
     t.start('songs,bible')
+    show, cancel = 'action/operator::ShowBibleList', 'action/operator::CancelDownload'
     with BibleSite((200, bible_file('kjv').read_bytes(), 'half')) as site:
-        t.do(f'download_from/{site.address}', 'key/secondary-2', 'action/operator::ShowBibleList', dialog=True, bible_download='idle')
+        t.do(f'download_from/{site.address}', 'key/secondary-2', show, dialog=True, bible_download='idle')
         t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, bible_download_name=KJV, dialog=True)
         # To Cancel, the only button of the row that is left.
         t.do('key/tab', 'key/enter', wait={'bible_download': 'idle'}, dialog=True, bibles=1)
         t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
         t.do('key/escape', wait={'dialog': False}, bible_download='running')
+        t.do(show, 'key/tab', dialog=True, bible_download='running')
         site.go.set()
-        t.do(wait={'bibles': 2, 'bible_download': 'idle'})
+        t.do(wait={'bibles': 2, 'bible_download': 'idle'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False})
+    with BibleSite((200, bible_file('tgl').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', show, f'download/{TAGALOG}', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False}, bible_download='running')
+        t.do(cancel, bible_download='idle')
 
 
 def s_samples(t: Run) -> None:
