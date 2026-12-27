@@ -30,6 +30,7 @@ use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation, SystemTimeToFileTime,
     SystemTimeToTzSpecificLocalTimeEx,
 };
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
 
@@ -213,6 +214,16 @@ pub fn microphone_denied() -> bool {
 
 pub fn microphones() -> Vec<String> {
     vec![]
+}
+
+/// Ends the process at once, as a success. A normal exit may never finish once Windows.Data.Pdf has drawn a page: it
+/// creates a Direct3D device while the process unloads it, and Intel's driver hangs there. Nothing runs after this, so
+/// everything must be saved.
+pub fn end_process() {
+    // SAFETY: the pseudo-handle of this process, which needs no closing.
+    if let Err(e) = unsafe { TerminateProcess(GetCurrentProcess(), 0) } {
+        log::error!("can't end the process at once: {e}");
+    }
 }
 
 /// False: the running copy has `urls` (or can't be reached), so exit without touching the library, which two processes

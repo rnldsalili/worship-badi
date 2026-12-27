@@ -437,6 +437,20 @@ def pick_window(found: list[dict], which: str, title: str | None = None) -> dict
     return max(exact, key=lambda w: w['w'] * w['h'])
 
 
+def one_page_pdf(rgb: tuple[int, int, int]) -> bytes:
+    """A 400×225 pt page of one colour."""
+    page = f'{" ".join(f"{c / 255:.3f}" for c in rgb)} rg 0 0 400 225 re f'
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+               '<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 225]/Contents 4 0 R>>',
+               f'<</Length {len(page)}>>stream\n{page}\nendstream']
+    out, places = '%PDF-1.4\n', []
+    for n, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += f'{n} 0 obj\n{body}\nendobj\n'
+    table = ''.join(f'{at:010} 00000 n \n' for at in places)
+    return (f'{out}xref\n0 5\n0000000000 65535 f \n{table}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF\n').encode()
+
+
 def png_size(path: Path) -> tuple[int, int]:
     with open(path, 'rb') as f:
         return struct.unpack('>II', f.read(24)[16:24])
@@ -3866,6 +3880,27 @@ def s_restart(t: Run) -> None:
     t.expect(service_items=4, songs=2, outputs=1, live_ix=None, text='', seq=0)
     t.do('item/2', item_title='Bilingual Hymn', item=2)
     t.do('output', wait={'outputs_open': 1})
+
+
+def s_pdf_quits(t: Run) -> None:
+    """Quit after a PDF's page was drawn for the first time ends the app, and the service comes back: on some PCs Windows'
+    PDF library never let the process end (`platform::end_process`)."""
+    app = t.start('window')
+    green = (30, 170, 60)
+    # A new file each run, so its page is never in the cache of an earlier one.
+    import_service(t, 'Handout', [{'kind': 'media', 'ids': [1], 'name': 'QA Handout'}], files={'QA Handout.pdf': one_page_pdf(green)},
+                   media=[{'id': 1, 'name': 'QA Handout', 'kind': 'pdf', 'file': 'QA Handout.pdf', 'pages': 1}])
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', live_item=1)
+    if PIXELS:
+        middle = lambda: grab(app, 'pdf-quits')[18][32 * 3:][:3][::-1]
+        t.eventually(lambda: max(abs(a - b) for a, b in zip(middle(), green)) < 45, 'the PDF page is not on the output', 15)
+    t.step = 'quit'
+    result = app.stop()
+    t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'quit ended with {result}')
+    t.step = 'relaunch'
+    app.launch()
+    t.expect(service_items=1, outputs=1, live_ix=None)
 
 
 def s_resume(t: Run) -> None:
