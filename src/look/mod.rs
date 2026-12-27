@@ -359,8 +359,8 @@ pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     .inset_0()
 }
 
-/// Over what is on a panel and square: the panel as it is there, outside corners of this radius.
-pub fn panel_corners(radius: Pixels, cx: &App) -> impl IntoElement + use<> {
+/// Over something square: what is behind it, the backdrop under `sheet`, outside corners of this radius.
+pub fn round_corners(radius: Pixels, sheet: Rgba, cx: &App) -> impl IntoElement + use<> {
     let (palette, picture) = (palette(cx), cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
     canvas(
         |_, _, _| {},
@@ -382,7 +382,7 @@ pub fn panel_corners(radius: Pixels, cx: &App) -> impl IntoElement + use<> {
                     palette.wash.g,
                     palette.wash.b,
                 ]);
-                let [r, g, b] = palette::over(under, palette.panel);
+                let [r, g, b] = palette::over(under, sheet);
                 match path.build() {
                     Ok(path) => window.paint_path(path, Rgba { r, g, b, a: 1. }),
                     Err(e) => log::error!("can't round a preview's corner: {e}"),

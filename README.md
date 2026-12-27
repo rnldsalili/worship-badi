@@ -743,8 +743,9 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
-*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
+*Edit themes…* opens the theme editor. *Settings → Themes* shows every theme: click one to change
+it, and *‹ Themes* to go back. *New theme* there starts one from the default look, or from *Easy to
+read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.

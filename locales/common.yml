@@ -51,14 +51,6 @@ _version: 2
   ko: "편집"
   id: "Edit"
 
-"New":
-  en: "New"
-  fil: "Bago"
-  es: "Nuevo"
-  pt-BR: "Novo"
-  ko: "새로 만들기"
-  id: "Baru"
-
 "Delete":
   en: "Delete"
   fil: "I-delete"

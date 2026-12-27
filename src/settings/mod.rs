@@ -197,7 +197,7 @@ fn view(cx: &App) -> Option<Entity<SettingsView>> {
 /// The page open, the theme editor's tab, and by how many points the longest name in the list of pages is cut off.
 pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, Option<usize>, f32)> {
     let view = view(cx)?.read(cx);
-    let tab = view.themes.as_ref().filter(|_| matches!(view.page, Section::Themes(_))).map(|themes| themes.read(cx).tab);
+    let tab = view.themes.as_ref().filter(|_| matches!(view.page, Section::Themes(_))).map(|themes| themes.read(cx)).filter(|themes| themes.editing()).map(|themes| themes.tab);
     let page = match view.page {
         Section::General => "general",
         Section::Outputs => "outputs",
@@ -245,7 +245,7 @@ pub fn open(section: Section, cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(680.)), cx))),
         titlebar: Some(TitlebarOptions {
             title: Some(t!("Settings").into()),
-            traffic_light_position: Some(point(px(20.), px(18.))),
+            traffic_light_position: Some(point(px(20.), px(21.))),
             ..TitleBar::title_bar_options()
         }),
         window_min_size: Some(size(px(820.), px(560.))),
@@ -547,9 +547,10 @@ impl SettingsView {
         match section {
             Section::Themes(id) => {
                 let themes = self.themes.get_or_insert_with(|| cx.new(|cx| ThemesPage::new(window, cx)));
-                if id.is_some() {
-                    themes.update(cx, |page, cx| page.select(id, window, cx));
-                }
+                themes.update(cx, |page, cx| match id {
+                    Some(id) => page.open(id, window, cx),
+                    None => page.close(window, cx),
+                });
             }
             Section::Outputs if self.overlay.is_none() => self.overlay = Some(cx.new(|cx| overlay::OverlayGroup::new(window, cx))),
             Section::Listener if self.captions.is_none() => {
@@ -904,6 +905,15 @@ impl Render for SettingsView {
             Section::Remote => remote::render(&self.remote_port, cx),
             Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
+        let themes = self.themes.clone().filter(|_| matches!(self.page, Section::Themes(_)));
+        let whole = themes.as_ref().is_some_and(|themes| themes.read(cx).editing());
+        let in_bar = themes.map(|themes| themes.update(cx, |themes, cx| themes.render_bar(cx)));
+        let left = match crate::platform::MAC_CONVENTIONS && !window.is_fullscreen() {
+            _ if !whole => sidebar_w(cx) + px(6.),
+            true => px(92.),
+            false => px(MARGIN + 6.),
+        };
+        let right = if crate::platform::DRAWS_WINDOW_BUTTONS { look::parts::WINDOW_BUTTONS_W } else { 0. } + MARGIN;
         v_flex()
             .key_context("Settings")
             .track_focus(&self.focus)
@@ -915,8 +925,10 @@ impl Render for SettingsView {
             .child(
                 look::parts::title_bar()
                     .h(px(TITLE_H))
-                    .pl(sidebar_w(cx) + px(6.))
-                    .child(div().text_size(scaled(24.)).font_extrabold().child(self.page.title()))
+                    .pl(left)
+                    .pr(px(right))
+                    .when(!whole, |bar| bar.child(page_title(self.page.title())))
+                    .children(in_bar)
                     .children(look::parts::window_buttons(window, cx)),
             )
             .child(
@@ -924,19 +936,25 @@ impl Render for SettingsView {
                     .flex_1()
                     .min_h_0()
                     .items_start()
-                    .child(
-                        panel(cx)
-                            .flex_none()
-                            .w(nav_w(cx))
-                            .h_full()
-                            .mx(px(MARGIN))
-                            .p(px(10.))
-                            .child(self.render_sidebar(cx)),
-                    )
+                    .when(!whole, |d| {
+                        d.child(
+                            panel(cx)
+                                .flex_none()
+                                .w(nav_w(cx))
+                                .h_full()
+                                .mx(px(MARGIN))
+                                .p(px(10.))
+                                .child(self.render_sidebar(cx)),
+                        )
+                    })
                     .child(div().flex_1().min_w_0().h_full().child(page)),
             )
             .pb(px(MARGIN))
     }
+}
+
+fn page_title(name: impl Into<SharedString>) -> Div {
+    div().flex_1().min_w_0().truncate().text_size(scaled(24.)).font_extrabold().child(name.into())
 }
 
 fn page(id: &'static str) -> Stateful<Div> {

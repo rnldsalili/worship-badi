@@ -13,28 +13,27 @@ pub fn panel(cx: &App) -> Div {
     div().rounded(px(24.)).bg(p.panel).border_1().border_color(p.line).overflow_hidden()
 }
 
-/// A run of controls in the title bar, `height` high. Their clicks stop here, so a quick second press never reaches
+/// Controls in the title bar. Their clicks stop here, so a quick second press never reaches
 /// the title bar's double-click (zoom); the gaps between groups still move and zoom the window. A press a control took
 /// (a Button prevents the default) stops here too: on Windows the title bar is the system's caption, and a
 /// press that reaches it starts the system's window move, which swallows the release and with it the click. So a
 /// clickable element here that isn't a kit Button must prevent the default on its press.
-pub fn pill_group(id: &'static str, height: Pixels, cx: &App) -> Stateful<Div> {
-    let p = palette(cx);
+pub fn bar_group(id: &'static str) -> Stateful<Div> {
     h_flex()
         .id(id)
         .flex_none()
-        .h(height)
-        .px(px(PILL_PAD - 1.))
-        .rounded(height / 2.)
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.line)
         .on_click(|_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             if window.default_prevented() {
                 cx.stop_propagation();
             }
         })
+}
+
+/// `bar_group` in a pill of its own, `height` high.
+pub fn pill_group(id: &'static str, height: Pixels, cx: &App) -> Stateful<Div> {
+    let p = palette(cx);
+    bar_group(id).h(height).px(px(PILL_PAD - 1.)).rounded(height / 2.).bg(p.panel).border_1().border_color(p.line)
 }
 
 /// The app's own windows' title bar: see-through, its height the caller's. `window_buttons` go in it.

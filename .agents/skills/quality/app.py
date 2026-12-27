@@ -4128,6 +4128,11 @@ def s_settings_window(t: Run) -> None:
     t.do('window/settings', 'action/settings::CloseSettings', wait={'settings_open': False})
 
 
+# In Settings at 960x680: the first theme's picture, the way back to every theme, and the editor's tabs.
+FIRST_THEME, ALL_THEMES = 'click/left/360/140', 'click/left/140/28'
+THEME_TABS = [f'click/left/{x}/82' for x in (585, 644, 714, 786, 876)]
+
+
 def s_settings_pages(t: Run) -> None:
     """A click in Settings' list opens each page, *Add output* adds one, and in the smallest window no page's name is cut
     off in any language, with large text too."""
@@ -4141,12 +4146,14 @@ def s_settings_pages(t: Run) -> None:
     t.do(row['outputs'], 'resize/960/680', settings_page='outputs', outputs=1)
     t.do('click/left/875/83', outputs=2)
     # The theme editor's tabs are one Tab stop; the arrows, Home and End go from one to another, Enter opens it.
-    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
-    t.do('click/left/564/423', settings_tab=1)
+    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=None)
+    t.do(FIRST_THEME, settings_tab=0)
+    t.do(THEME_TABS[1], settings_tab=1)
     for keys, tab in (('right right enter', 3), ('end enter', 4), ('right enter', 0), ('left enter', 4), ('home enter', 0),
                       ('right right tab enter', 0)):
         t.do(f'key/{keys}', settings_tab=tab)
         t.do('key/escape')
+    t.do(ALL_THEMES, settings_page='themes', settings_tab=None)
     for text_size in ('normal', 'large'):
         for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
             t.step = f'{language}, {text_size} text'
@@ -4154,6 +4161,35 @@ def s_settings_pages(t: Run) -> None:
             t.do(row['themes'], settings_page='themes')
             t.do(row['outputs'], settings_page='outputs')
     t.do('key/secondary-w', wait={'settings_open': False}, settings_page=None)
+
+
+def s_theme_editor(t: Run) -> None:
+    """Settings' Themes page opens a theme by click and by key, and goes back; a new theme opens at once, a deleted one
+    leaves every theme; the window's own keys work after each step."""
+    themes = 'click/left/100/279' if sys.platform == 'darwin' else 'click/left/100/240'
+    app = t.start()
+
+    def names() -> list[str]:
+        with contextlib.closing(sqlite3.connect(app.library)) as db:
+            return [name for name, in db.execute('SELECT name FROM themes ORDER BY id')]
+
+    before = names()
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', themes, settings_page='themes', settings_tab=None)
+    t.do(FIRST_THEME, settings_tab=0)
+    t.do(ALL_THEMES, settings_page='themes', settings_tab=None)
+    t.do('click/left/300/201', settings_tab=0)  # the theme's name, under its picture
+    t.do(ALL_THEMES, settings_tab=None)
+    # Tab from the page goes to the first theme, Enter opens it.
+    t.do('key/tab', 'key/enter', settings_tab=0)
+    t.do(ALL_THEMES, settings_tab=None)
+    new = 'click/left/870/28'
+    t.do(new if sys.platform == 'darwin' else 'click/left/740/28', 'key/down', 'key/enter', settings_tab=0)
+    t.check(names() == [*before, 'New theme'], f'the themes are {names()}')
+    t.do('click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_tab=0)
+    t.do('key/enter', settings_page='themes', settings_tab=None)
+    t.check(names() == before, f'after the delete the themes are {names()}')
+    t.do('key/secondary-w', wait={'settings_open': False})
 
 
 def s_settings_fit(t: Run) -> None:
@@ -4185,9 +4221,9 @@ def s_settings_fit(t: Run) -> None:
     for page in pages[1:-1]:
         t.do(row[page], settings_page=page)
         fits(page)
-    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
-    for tab, x in enumerate((499, 564, 640, 719, 814)):
-        t.do(f'click/left/{x}/423', settings_tab=tab)
+    t.do(row['themes'], 'resize/960/680', FIRST_THEME, settings_page='themes', settings_tab=0)
+    for tab, click in enumerate(THEME_TABS):
+        t.do(click, settings_tab=tab)
         fits(f'theme tab {tab}')
         t.do('resize/960/680')
     t.check(not wrong, '; '.join(wrong))

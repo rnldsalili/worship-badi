@@ -1,8 +1,8 @@
-use super::{CONTROL, MARGIN, about, group, icon_button, large_text, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w, slider_least};
+use super::{CONTROL, MARGIN, TITLE_H, about, icon_button, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
-use crate::look::parts::{Tag, chip, panel, pill, tag, title};
+use crate::look::parts::{Tag, bar_group, chip, panel, pill, tag};
 use crate::operator::ask;
-use crate::output::{Live, progress, render_slide, render_transition, transition};
+use crate::output::{Live, Motion, plays_video, progress, render_rounded, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Tab, Tabs};
@@ -26,8 +26,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-const LIST_W: f32 = 212.;
-const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
+const RADIUS: Pixels = px(14.);
+/// Around a theme's picture on the page, which its card fills when the pointer is on it, and between cards.
+const CARD_PAD: f32 = 8.;
+const CARD_GAP: f32 = 4.;
+/// A card is no narrower, unless only two fit.
+const CARD_LEAST: f32 = 224.;
 const LABEL_W: f32 = 132.;
 const FONT_W: f32 = 150.;
 /// Room for the longest names, whatever the field has.
@@ -36,10 +40,23 @@ const FONT_LIST_W: f32 = 280.;
 const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
 
+/// The editor's options, beside its preview.
+fn options_w(cx: &App) -> Pixels {
+    px(126.) + scaled_px(270., cx)
+}
+
 fn preview_size(viewport: Size<Pixels>, cx: &App) -> Size<Pixels> {
-    let wide = f32::from(viewport.width - sidebar_w(cx)) - LIST_W - 2. * MARGIN - 2.;
-    let w = wide.min(f32::from(viewport.height - scaled_px(390., cx)) * 16. / 9.).max(200.).floor();
+    let wide = f32::from(viewport.width - options_w(cx)) - 3. * MARGIN - 6.;
+    let w = wide.min(f32::from(viewport.height - scaled_px(170., cx) - px(TITLE_H)) * 16. / 9.).max(200.).floor();
     size(px(w), px((w * 9. / 16.).floor()))
+}
+
+/// How many themes the page has side by side, and how large each one's picture is.
+fn gallery(viewport: Size<Pixels>, cx: &App) -> (u16, Size<Pixels>) {
+    let wide = f32::from(viewport.width - sidebar_w(cx)) - MARGIN - 2.;
+    let columns = ((wide + CARD_GAP) / (CARD_LEAST + CARD_GAP)).floor().max(2.);
+    let w = ((wide + CARD_GAP) / columns - CARD_GAP - 2. * CARD_PAD).floor();
+    (columns as u16, size(px(w), px((w * 9. / 16.).floor())))
 }
 
 const SAMPLES: [&str; 3] = [tk!("Song"), tk!("Bible"), tk!("Two languages")];
@@ -375,7 +392,7 @@ impl SlidePreview {
 
 impl Render for SlidePreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = if self.big { preview_size(window.viewport_size(), cx) } else { THUMB };
+        let size = if self.big { preview_size(window.viewport_size(), cx) } else { gallery(window.viewport_size(), cx).1 };
         let live = sample(self.theme.clone(), self.sample, self.big);
         if let Some(start) = self.playing {
             let t = progress(start, transition(&self.theme));
@@ -386,15 +403,20 @@ impl Render for SlidePreview {
                 let group: Arc<[SharedString]> = [live.text.clone()].into();
                 let text = "Through many dangers, toils and snares\nI have already come".into();
                 let old = Live { text, group: group.clone(), ..live.clone() };
-                return render_transition(&old, &Live { group, ..live }, t, size, window, cx);
+                let moving = render_transition(&old, &Live { group, ..live }, t, size, window, cx);
+                return moving.child(crate::look::round_corners(RADIUS, rgba(0), cx));
             }
             self.playing = None;
         }
-        render_slide(&live, size, window, cx)
+        let corners = plays_video(&live, Motion::Full).then(|| crate::look::round_corners(RADIUS, rgba(0), cx));
+        render_rounded(&live, size, Motion::Full, RADIUS, window, cx).children(corners)
     }
 }
 
+/// Every theme, or the editor of one, which takes the whole window.
 pub struct ThemesPage {
+    focus: FocusHandle,
+    editing: bool,
     selected: Option<i64>,
     original: Option<Theme>,
     sample: usize,
@@ -453,6 +475,8 @@ impl ThemesPage {
         let prefs = library(cx).1;
         subscriptions.push(cx.observe_in(&prefs, window, |this, _, window, cx| this.prefs_changed(window, cx)));
         let mut this = Self {
+            focus: cx.focus_handle(),
+            editing: false,
             selected: None,
             original: None,
             sample: 0,
@@ -473,7 +497,27 @@ impl ThemesPage {
         library(cx).1.read(cx).themes.iter().find(|t| Some(t.id) == self.selected).cloned()
     }
 
-    pub fn select(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn editing(&self) -> bool {
+        self.editing
+    }
+
+    /// The editor of this theme.
+    pub fn open(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.select(Some(id), window, cx);
+        self.editing = self.selected == Some(id);
+        // What had the keys is gone with the page it was on.
+        window.focus(&self.focus, cx);
+    }
+
+    /// Back to every theme.
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.editing) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    fn select(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = library(cx).1;
         let themes = &prefs.read(cx).themes;
         let theme = id.and_then(|id| themes.iter().find(|t| t.id == id)).or(themes.first()).cloned();
@@ -495,6 +539,7 @@ impl ThemesPage {
             }
         }
         if !self.selected.is_some_and(|id| ids.contains(&id)) {
+            self.close(window, cx);
             self.select(None, window, cx);
         }
         cx.notify();
@@ -550,7 +595,7 @@ impl ThemesPage {
 
     fn add(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = save(theme, window, cx) {
-            self.select(Some(id), window, cx);
+            self.open(id, window, cx);
         }
     }
 
@@ -720,95 +765,146 @@ impl ThemesPage {
         &self.colors.iter().find(|(p, _)| *p == paint).expect("a picker per paint").1
     }
 
-    fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_gallery(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let prefs = library(cx).1.read(cx).clone();
-        let theme = cx.theme();
-        let chosen = crate::look::palette(cx).selection;
+        let (hover, line) = (cx.theme().list_hover, cx.theme().border);
+        let (columns, picture) = gallery(window.viewport_size(), cx);
         let cards = prefs.themes.iter().filter_map(|t| {
             let thumb = self.thumbs.iter().find(|(id, _)| *id == t.id)?.1.clone();
             let id = t.id;
-            let selected = self.selected == Some(id);
+            let open = cx.listener(move |this, _: &ClickEvent, window, cx| this.open(id, window, cx));
+            let drawn = div().absolute().inset_0().child(thumb.cached(StyleRefinement::default().size_full()));
+            let edge = div().absolute().inset_0().rounded(RADIUS).border_1().border_color(line);
             Some(
                 v_flex()
                     .id(("theme-card", id as u64))
-                    .role(Role::Button)
-                    .aria_label(t.name.clone())
-                    .aria_selected(selected)
-                    .p(px(8.))
+                    .min_w_0()
+                    .p(px(CARD_PAD))
                     .gap_1p5()
-                    .rounded(px(14.))
-                    .when(selected, |d| d.bg(chosen))
-                    .when(!selected, |d| d.hover(|d| d.bg(theme.list_hover)))
+                    .rounded(RADIUS + px(CARD_PAD))
+                    .hover(|d| d.bg(hover))
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| this.select(Some(id), window, cx)))
+                    .on_click(open)
+                    // The keys' way to it: Enter clicks a button.
                     .child(
-                        div()
-                            .w(THUMB.width)
-                            .h(THUMB.height)
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(thumb.cached(StyleRefinement::default().size_full())),
+                        Button::new(("theme", id as u64))
+                            .ghost()
+                            .accessibility_label(t.name.clone())
+                            .relative()
+                            .w(picture.width)
+                            .h(picture.height)
+                            .p_0()
+                            .rounded(RADIUS)
+                            .child(drawn)
+                            .child(edge)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open(id, window, cx);
+                            })),
                     )
                     .child(
                         h_flex()
                             .gap_1()
                             .px_0p5()
-                            // Larger badges go under the name when they would leave it no room.
-                            .when(large_text(cx), |d| d.flex_wrap())
-                            .child(div().flex_1().min_w(if large_text(cx) { px(72.) } else { px(0.) }).text_sm().font_semibold().truncate().child(t.name.clone()))
+                            .child(div().flex_1().min_w_0().text_sm().font_semibold().truncate().child(t.name.clone()))
                             .when(prefs.song_theme == Some(id), |d| d.child(tag(t!("Songs"), Tag::Quiet, cx)))
                             .when(prefs.bible_theme == Some(id), |d| d.child(tag(t!("Bible"), Tag::Quiet, cx))),
                     ),
             )
         });
-        let this = cx.entity().downgrade();
-        panel(cx)
-            .flex()
-            .flex_col()
-            .w(px(LIST_W))
-            .h_full()
-            .flex_shrink_0()
-            .child(
-                div()
-                    .p(px(10.))
-                    .child(
-                        pill(Button::new("new-theme"), true)
-                            .w_full()
-                            .icon(IconName::Plus)
-                            .label(t!("New"))
-                            .dropdown_caret(true)
-                            .dropdown_menu(move |menu, _, _| {
-                                let starts: [(_, _, fn() -> Theme); 2] = [
-                                    (t!("Default look"), t!("New theme"), Theme::default),
-                                    (t!("Easy to read"), t!("Easy to read"), Theme::easy_to_read),
-                                ];
-                                starts.into_iter().fold(menu, |menu, (label, name, start)| {
-                                    let (this, name) = (this.clone(), name.into_owned());
-                                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                                        let theme = Theme { name: name.clone(), ..start() };
-                                        _ = this.update(cx, |this, cx| this.add(theme, window, cx));
-                                    }))
-                                })
-                            }),
-                    ),
-            )
-            .child(v_flex().id("theme-cards").flex_1().min_h_0().overflow_y_scroll().px(px(9.)).pb(px(10.)).gap_1().children(cards))
+        let cards = cards.collect::<Vec<_>>();
+        div()
+            .id("theme-cards")
+            .size_full()
+            .overflow_y_scroll()
+            .pr(px(MARGIN + 2.))
+            .child(div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y(px(10.)).children(cards))
             .into_any_element()
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(t) = self.theme(cx) else { return div().into_any_element() };
+    /// In the title bar, after the page's name or instead of it.
+    pub fn render_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        match self.theme(cx).filter(|_| self.editing) {
+            Some(t) => self.render_editor_bar(&t, cx),
+            None => self.render_new(cx),
+        }
+    }
+
+    fn render_new(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        let new = pill(Button::new("new-theme"), true)
+            .icon(IconName::Plus)
+            .label(t!("New theme"))
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let starts: [(_, _, fn() -> Theme); 2] = [
+                    (t!("Default look"), t!("New theme"), Theme::default),
+                    (t!("Easy to read"), t!("Easy to read"), Theme::easy_to_read),
+                ];
+                starts.into_iter().fold(menu, |menu, (label, name, start)| {
+                    let (this, name) = (this.clone(), name.into_owned());
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let theme = Theme { name: name.clone(), ..start() };
+                        _ = this.update(cx, |this, cx| this.add(theme, window, cx));
+                    }))
+                })
+            });
+        bar_group("theme-new").child(new).into_any_element()
+    }
+
+    fn render_editor_bar(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let last = library(cx).1.read(cx).themes.len() <= 1;
+        let changed = self.original.as_ref().is_some_and(|o| o != t);
+        let back = pill(Button::new("themes"), true)
+            .icon(IconName::ChevronLeft)
+            .label(t!("Themes"))
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        let actions = bar_group("theme-actions")
+            .gap_1()
+            .child(
+                icon_button("revert", IconName::Undo, t!("Revert"))
+                    .disabled(!changed)
+                    .tooltip(t!("Restore the theme as it was when you selected it"))
+                    .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
+            )
+            .child(
+                icon_button("rename", IconName::Pencil, t!("Rename"))
+                    .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
+            )
+            .child(
+                icon_button("duplicate", IconName::Copy, t!("Duplicate")).on_click(cx.listener(|this, _, window, cx| {
+                    let Some(t) = this.theme(cx) else { return };
+                    let copy = Theme { id: 0, name: t!("%{name} copy", name = t.name).into(), ..(*t).clone() };
+                    this.add(copy, window, cx);
+                })),
+            )
+            .child(
+                icon_button("delete", IconName::Trash, t!("Delete"))
+                    .custom(quiet_danger(cx))
+                    .disabled(last)
+                    .tooltip(if last { t!("The last theme can't be deleted") } else { t!("Delete") })
+                    .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
+            );
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(MARGIN))
+            .child(bar_group("theme-back").child(back))
+            .child(super::page_title(t.name.clone()))
+            .child(actions)
+            .into_any_element()
+    }
+
+    /// Under the preview: what it shows, and what the theme is used for.
+    fn render_under(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let prefs = library(cx).1.read(cx).clone();
         let id = t.id;
         let (songs, bible) = (prefs.song_theme == Some(id), prefs.bible_theme == Some(id));
-        let last = prefs.themes.len() <= 1;
-        let changed = self.original.as_ref().is_some_and(|o| *o != *t);
         let in_use = |key: &'static str, label: Cow<'static, str>, tip: Cow<'static, str>, cx: &App| {
             let tip = SharedString::from(tip);
             h_flex()
                 .id(key)
-                .h(scaled(28.))
+                .h(scaled(34.))
                 .gap_1()
                 .text_sm()
                 .font_semibold()
@@ -834,60 +930,16 @@ impl ThemesPage {
         } else {
             use_for("bible_theme", t!("Use for Bible"), cx)
         };
-        let this = cx.entity().downgrade();
-        let shown = self.sample;
-        let sample = picker("sample")
-            .label(t!(SAMPLES[shown]))
-            .tooltip(t!("What the preview shows"))
-            .accessibility_label(t!("What the preview shows"))
-            .dropdown_menu(move |menu, _, _| {
-                SAMPLES.iter().enumerate().fold(menu, |menu, (ix, &name)| {
-                    let this = this.clone();
-                    menu.item(PopupMenuItem::new(t!(name)).checked(ix == shown).on_click(move |_, _, cx| {
-                        _ = this.update(cx, |this, cx| this.show_sample(ix, cx));
-                    }))
-                })
-            });
+        let samples = SAMPLES.into_iter().enumerate().map(|(ix, name)| {
+            wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample == ix, px(10.), cx)
+                .on_click(cx.listener(move |this, _, _, cx| this.show_sample(ix, cx)))
+        });
+        let samples = tab_group("sample", cx).children(samples.collect::<Vec<_>>());
         v_flex()
-            .gap_1()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(title(t.name.clone(), None, true, cx))
-                    .child(
-                        icon_button("revert", IconName::Undo, t!("Revert"))
-                            .disabled(!changed)
-                            .tooltip(t!("Restore the theme as it was when you selected it"))
-                            .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
-                    )
-                    .child(
-                        icon_button("rename", IconName::Pencil, t!("Rename"))
-                            .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
-                    )
-                    .child(
-                        icon_button("duplicate", IconName::Copy, t!("Duplicate"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let Some(t) = this.theme(cx) else { return };
-                                let copy = Theme { id: 0, name: t!("%{name} copy", name = t.name).into(), ..(*t).clone() };
-                                this.add(copy, window, cx);
-                            })),
-                    )
-                    .child(
-                        icon_button("delete", IconName::Trash, t!("Delete"))
-                            .custom(quiet_danger(cx))
-                            .disabled(last)
-                            .tooltip(if last { t!("The last theme can't be deleted") } else { t!("Delete") })
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_x_2()
-                    .child(songs)
-                    .child(bible)
-                    .child(h_flex().flex_grow(1.).justify_end().child(sample)),
-            )
+            .items_center()
+            .gap(px(12.))
+            .child(div().id("samples").aria_label(t!("What the preview shows")).max_w_full().child(samples))
+            .child(h_flex().flex_wrap().justify_center().gap_x_4().gap_y_1().child(songs).child(bible))
             .into_any_element()
     }
 
@@ -898,7 +950,7 @@ impl ThemesPage {
         cx.notify();
     }
 
-    fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
+    fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let least = slider_least(cx);
         let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t, least);
         let color = |paint: Paint, label: Cow<'static, str>| {
@@ -906,7 +958,7 @@ impl ThemesPage {
             row(label, picker).into_any_element()
         };
         match self.tab {
-            0 => vec![vec![
+            0 => vec![
                 filled_row(
                     t!("Font"),
                     scaled_px(FONT_W, cx),
@@ -940,8 +992,6 @@ impl ThemesPage {
                     cx,
                 ),
                 slider(Knob::LineSpacing, t!("Line spacing")),
-            ],
-            vec![
                 about(
                     t!("A song's translation or a passage's second translation, under each line: see the Two languages sample."),
                     cx,
@@ -953,36 +1003,36 @@ impl ThemesPage {
                     style_toggle("secondary-italic", t!("Italic"), t.secondary_italic, |t, on| t.secondary_italic = on, cx),
                 )
                 .into_any_element(),
-            ]],
-            1 => vec![vec![
+            ],
+            1 => vec![
                 row(t!("Position"), self.render_position_picker(t, cx)).into_any_element(),
                 slider(Knob::MarginX, t!("Side margins")),
                 slider(Knob::MarginY, t!("Top & bottom")),
-            ]],
+            ],
             2 => {
-                let mut shadow = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
+                let mut rows = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
                     t.shadow = on.then(Shadow::default)
                 }, cx)];
                 if t.shadow.is_some() {
-                    shadow.extend([
+                    rows.extend([
                         color(Paint::Shadow, t!("Shadow colour")),
                         slider(Knob::ShadowOpacity, t!("Opacity")),
                         slider(Knob::ShadowOffset, t!("Offset")),
                         slider(Knob::ShadowBlur, t!("Blur")),
                     ]);
                 }
-                let mut outline = vec![switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
+                rows.push(switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
                     t.outline = on.then(Outline::default)
-                }, cx)];
+                }, cx));
                 if t.outline.is_some() {
-                    outline.extend([color(Paint::Outline, t!("Outline colour")), slider(Knob::OutlineWidth, t!("Width"))]);
+                    rows.extend([color(Paint::Outline, t!("Outline colour")), slider(Knob::OutlineWidth, t!("Width"))]);
                 }
                 let style = t.transition_style;
                 let preview = pill(Button::new("preview-transition"), true)
                     .label(t!("Preview"))
                     .tooltip(t!("Play the transition on the preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.preview.update(cx, |p, cx| p.play(cx))));
-                let mut change = vec![noted(
+                rows.push(noted(
                     row(
                         t!("Transition"),
                         h_flex()
@@ -1005,14 +1055,14 @@ impl ThemesPage {
                     t!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing \
                         moves: every style crossfades."),
                     cx,
-                )];
+                ));
                 // Cut has no length.
                 if style != TransitionStyle::Cut {
-                    change.push(slider(Knob::Transition, t!("Length")));
+                    rows.push(slider(Knob::Transition, t!("Length")));
                 }
-                vec![shadow, outline, change]
+                rows
             }
-            3 => vec![vec![
+            3 => vec![
                 about(t!("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen."), cx),
                 row(
                     t!("Position"),
@@ -1040,7 +1090,7 @@ impl ThemesPage {
                 .into_any_element(),
                 color(Paint::Caption, t!("Colour")),
                 slider(Knob::CaptionSize, t!("Size")),
-            ]],
+            ],
             _ => {
                 let media = Media::of(&t.background);
                 let kind = match media {
@@ -1060,13 +1110,7 @@ impl ThemesPage {
                     tab.on_click(cx.listener(move |this, _, window, cx| this.set_background_kind(ix, window, cx)))
                 });
                 let kinds = kinds.collect::<Vec<_>>();
-                let tabs = Tabs::new("background-kind")
-                    .flex()
-                    .flex_wrap()
-                    .p(px(3.))
-                    .rounded(px(13.))
-                    .bg(crate::look::palette(cx).raised)
-                    .children(kinds);
+                let tabs = tab_group("background-kind", cx).children(kinds);
                 let mut rows = vec![row(t!("Background"), tabs).into_any_element()];
                 let file_row = |name: String, button: Button| {
                     row(
@@ -1096,7 +1140,7 @@ impl ThemesPage {
                         rows.push(slider(Knob::Dim, t!("Dim")));
                     }
                 }
-                vec![rows]
+                rows
             }
         }
     }
@@ -1139,12 +1183,18 @@ impl ThemesPage {
 
 impl Render for ThemesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = self.render_list(cx);
-        let Some(t) = self.theme(cx) else {
-            return h_flex().size_full().child(list).into_any_element();
+        let page = match self.theme(cx).filter(|_| self.editing) {
+            Some(t) => self.render_editor(&t, window, cx),
+            None => self.render_gallery(window, cx),
         };
+        div().size_full().track_focus(&self.focus).child(page)
+    }
+}
+
+impl ThemesPage {
+    fn render_editor(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let preview = preview_size(window.viewport_size(), cx);
-        let border = cx.theme().border;
+        let line = cx.theme().border;
         let tabs = TABS.into_iter().enumerate().map(|(ix, label)| {
             wrapping_tab(("theme-tab", ix), t!(label).into(), (ix, TABS.len()), self.tab == ix, px(20.), cx).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -1153,36 +1203,36 @@ impl Render for ThemesPage {
                 },
             ))
         });
-        let tabs = Tabs::new("theme-tabs").flex().flex_wrap().gap(px(2.)).children(tabs.collect::<Vec<_>>());
-        let editor = v_flex()
+        let tabs = Tabs::new("theme-tabs").flex().flex_wrap().gap(px(2.)).p(px(10.)).children(tabs.collect::<Vec<_>>());
+        let shown = div()
+            .relative()
+            .w(preview.width)
+            .h(preview.height)
+            .flex_shrink_0()
+            .child(self.preview.clone().cached(StyleRefinement::default().size_full()))
+            .child(div().absolute().inset_0().rounded(RADIUS).border_1().border_color(line));
+        let rows = self.render_controls(t, cx).into_iter().map(|row| div().border_t_1().border_color(line).child(row));
+        let rows = rows.collect::<Vec<_>>();
+        let options = panel(cx).flex().flex_col().flex_none().w(options_w(cx)).h_full().child(tabs).child(
+            v_flex().id(("theme-controls", self.tab)).flex_1().min_h_0().overflow_y_scroll().pb(px(10.)).children(rows),
+        );
+        let left = v_flex()
+            .id("theme-preview")
             .flex_1()
             .min_w_0()
             .h_full()
-            .gap(px(10.))
-            .child(self.render_header(cx))
-            .child(
-                div()
-                    .relative()
-                    .w(preview.width)
-                    .h(preview.height)
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(border)
-                    .child(self.preview.clone().cached(StyleRefinement::default().size_full())),
-            )
-            .child(tabs)
-            .child(
-                v_flex()
-                    .id("theme-controls")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap(px(MARGIN))
-                    .children(self.render_controls(&t, cx).into_iter().map(|rows| group(rows, cx))),
-            );
-        h_flex().size_full().pr(px(MARGIN + 2.)).gap(px(MARGIN)).child(list).child(editor).into_any_element()
+            .overflow_y_scroll()
+            .items_center()
+            .gap(px(MARGIN))
+            .child(shown)
+            .child(self.render_under(t, cx).into_any_element());
+        h_flex().size_full().pl(px(MARGIN + 6.)).pr(px(MARGIN)).gap(px(MARGIN)).child(left).child(options).into_any_element()
     }
+}
+
+/// Choices in one box, as `wrapping_tab`s.
+fn tab_group(id: &'static str, cx: &App) -> Tabs {
+    Tabs::new(id).flex().flex_wrap().p(px(3.)).rounded(px(13.)).bg(crate::look::palette(cx).raised)
 }
 
 /// For a `Tabs` that wraps. The kit's `TabBar` is one line: in the smallest window its last tabs are out of sight.
@@ -1201,7 +1251,7 @@ fn wrapping_tab(
         .set_position(ix + 1, of)
         .accessibility_label(label.clone())
         .h(scaled(29.))
-        .px(px(11.))
+        .px(px(10.))
         .rounded(radius)
         .text_sm()
         .font_semibold()

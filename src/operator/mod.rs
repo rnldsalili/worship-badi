@@ -1689,7 +1689,7 @@ impl Operator {
         }
         let open = self.output_open(cx);
         let round = |slide: &Live, motion: Motion, window: &mut Window, cx: &mut App| {
-            let corners = output::plays_video(slide, motion).then(|| crate::look::panel_corners(PREVIEW_RADIUS, cx));
+            let corners = output::plays_video(slide, motion).then(|| crate::look::round_corners(PREVIEW_RADIUS, crate::look::palette(cx).panel, cx));
             render_rounded(slide, preview, motion, PREVIEW_RADIUS, window, cx).children(corners)
         };
         let live_slide = round(&live, Motion::Preview, window, cx);

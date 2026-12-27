@@ -1023,10 +1023,6 @@ impl Motion {
 }
 
 /// Everything is a proportion of `size`, so the operator's small previews look exactly like the output.
-pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
-    render_slide_as(live, size, Motion::Full, window, cx)
-}
-
 pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     render_rounded(live, size, motion, Pixels::ZERO, window, cx)
 }
