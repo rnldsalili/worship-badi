@@ -2126,6 +2126,22 @@ _version: 2
   ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
   id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
 
+"Did you mean":
+  en: "Did you mean"
+  fil: "Ito ba ang ibig mong sabihin"
+  es: "Quizá quisiste decir"
+  pt-BR: "Você quis dizer"
+  ko: "이것을 찾으셨나요"
+  id: "Mungkin maksud Anda"
+
+"Did you mean %{reference}?":
+  en: "Did you mean %{reference}?"
+  fil: "%{reference} ba ang ibig mong sabihin?"
+  es: "¿Quisiste decir %{reference}?"
+  pt-BR: "Você quis dizer %{reference}?"
+  ko: "%{reference}을(를) 찾으셨나요?"
+  id: "Maksud Anda %{reference}?"
+
 "That chapter isn't in this Bible":
   en: "That chapter isn't in this Bible"
   fil: "Wala ang kabanatang iyon sa Bibliyang ito"

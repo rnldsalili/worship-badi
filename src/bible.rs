@@ -806,6 +806,43 @@ fn korean_letter_of_john(rest: &str) -> Option<(u32, &str)> {
 pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     let input = without_verse_letters(input);
     let (book, rest) = resolve_book(&input, books)?;
+    parse_places(book, rest)
+}
+
+/// The passage a misspelled book name must mean ("Jhon 3:16"), only to be offered: a guess is never opened by itself.
+/// None unless `parse_reference` knows no such book, a chapter is given, and one book alone that `has` the passage
+/// comes within one mistake: this Bible's name for it, or the English one when none of its own does.
+pub fn suggest_reference(input: &str, books: &[Book], has: impl Fn(&Reference) -> bool) -> Option<Reference> {
+    let input = without_verse_letters(input.trim());
+    let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
+    let (name, rest) = input.split_at(split);
+    if !rest.contains(|c: char| c.is_ascii_digit()) || resolve_book(&input, books).is_some() {
+        return None;
+    }
+    let numbered = |name: &str| {
+        let name = key(name);
+        let letters = name.trim_start_matches(|c: char| c.is_ascii_digit());
+        (name[..name.len() - letters.len()].to_string(), letters.to_string())
+    };
+    let (number, typed) = numbered(name);
+    let typed = crate::find::Typed::new(&typed);
+    if !typed.may_be_misspelled() {
+        return None;
+    }
+    let near = |name: &str| {
+        let (n, letters) = numbered(name);
+        n == number && typed.is_slip_of(&letters)
+    };
+    let mut found: Vec<u32> = books.iter().filter(|b| near(&b.name)).map(|b| b.number).collect();
+    if found.is_empty() {
+        let english = STANDARD_BOOKS.iter().zip(1..).filter(|(name, n)| near(name) && books.iter().any(|b| b.number == *n));
+        found = english.map(|(_, n)| n).collect();
+    }
+    let mut found = found.into_iter().filter_map(|book| parse_places(book, rest)).filter(has);
+    found.next().filter(|_| found.next().is_none())
+}
+
+fn parse_places(book: u32, rest: &str) -> Option<Reference> {
     if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–,;".contains(c)) {
         return None;
     }
@@ -992,6 +1029,59 @@ mod tests {
         assert_eq!(["Am 5:24", "Ams 3:5", "Amsal 3:5"].map(|s| book(s, &indonesian)), [Some(30), Some(20), Some(20)]);
         let filipino = [(50, "Mga Taga-Filipos"), (57, "Filemon")];
         assert_eq!(["Fil 4:13", "Filemon 1", "File 1"].map(|s| book(s, &filipino)), [Some(50), Some(57), Some(57)]);
+    }
+
+    /// What a whole Bible has of these books.
+    fn has(r: &Reference) -> bool {
+        const CHAPTERS: [(u32, u32); 12] =
+            [(7, 21), (9, 31), (10, 24), (18, 42), (29, 3), (32, 4), (43, 21), (50, 4), (57, 1), (62, 5), (63, 1), (65, 1)];
+        let chapters = CHAPTERS.iter().find(|c| c.0 == r.book).map_or(1, |c| c.1);
+        // Jonah 1, its longest chapter, ends at verse 17, Jonah 3 at verse 10.
+        r.chapter <= chapters && (r.book != 32 || r.verse_start.is_none_or(|verse| verse <= if r.chapter == 1 { 17 } else { 10 }))
+    }
+
+    #[test]
+    fn a_misspelled_book_is_suggested_and_never_opened() {
+        let books = standard_books();
+        let suggested = |typed: &str| {
+            assert!(parse_reference(typed, &books).is_none() || suggest_reference(typed, &books, has).is_none(), "{typed}");
+            suggest_reference(typed, &books, has).map(|r| reference_label(STANDARD_BOOKS[r.book as usize - 1], &r))
+        };
+        for (typed, meant) in [
+            ("Jhon 3:16", "John 3:16"), ("jhon 3 16-18", "John 3:16–18"), ("Jonh 3:16,18a", "John 3:16, 18"),
+            ("Jonh 5", "John 5"), ("Jobb 40", "Job 40"), ("Jole 2", "Joel 2"), ("Jnoah 1:17", "Jonah 1:17"),
+            ("Juds 1", "Jude 1"), ("Judgs 4", "Judges 4"), ("Philemn 1", "Philemon 1"), ("Philipians 4:13", "Philippians 4:13"),
+            ("1 Jhon 4:8", "1 John 4:8"), ("2Jhon 1:5", "2 John 1:5"), ("3 Jhon 1", "3 John 1"), ("1 Samual 17", "1 Samuel 17"),
+            ("2 samule 7", "2 Samuel 7"),
+        ] {
+            assert_eq!(suggested(typed).as_deref(), Some(meant), "{typed}");
+        }
+        for typed in [
+            // John or Jonah; Job or John.
+            "Jonh 3", "Jonh 3:9", "Johb 3",
+            // A verse no near book has, a letter of John there is not, no chapter, no reference.
+            "Jhon 40", "Jnoah 9", "4 Jhon 1", "Jhon", "1 Jhon", "Jhon 0", "Jhon 3:16:1:2", "3:16", "", "Jhon x3",
+            // Two mistakes, or too short a name for one.
+            "Jhonn 3", "Jhno 3", "Phillipians 4", "Jbo 3", "Rht 1",
+            // Books as they stand.
+            "John 3:16", "jn 3", "jo 3", "phil 4", "john 3:16ff",
+            "dark 3", "park 3", "truth 1", "names 1", "facts 2", "page 3", "slide 3", "hymn 45", "verse 2", "part 1", "bark 1",
+        ] {
+            assert_eq!(suggested(typed), None, "{typed}");
+        }
+        assert_eq!(suggest_reference("Jhon 3", &books[..42], |_| true), None);
+    }
+
+    #[test]
+    fn a_misspelled_name_is_looked_for_in_the_bibles_language_first() {
+        let korean: Vec<Book> = KOREAN_NAMES.iter().zip(1..).map(|(n, number)| Book { number, name: n.to_string() }).collect();
+        let near = |typed: &str| suggest_reference(typed, &korean, has).map(|r| r.book);
+        assert_eq!(["요한복은 3:16", "사무앨상 17", "사무엘허 7", "Jhon 3:16"].map(near), [43, 9, 10, 43].map(Some));
+        // One letter from both books of Samuel.
+        assert_eq!(near("사무엘사 7"), None);
+        let spanish = [(7, "Jueces"), (43, "Juan"), (62, "1 Juan"), (65, "Judas")].map(|(number, name)| Book { number, name: name.into() });
+        let near = |typed: &str| suggest_reference(typed, &spanish, |_| true).map(|r| r.book);
+        assert_eq!(["Jaun 3:16", "1 Jaun 4:8", "Jueses 4", "Jhon 3:16"].map(near), [43, 62, 7, 43].map(Some));
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>

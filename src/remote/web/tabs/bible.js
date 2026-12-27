@@ -259,7 +259,16 @@
     return box;
   }
 
+  /* Tapped, it is typed as it should have been: nothing loads or shows by itself. */
+  function drawSuggestion(list, r) {
+    list.appendChild(el('h3', 'list-title', t('Did you mean')));
+    var row = button('hit', '', function () { look(typed(r)); });
+    row.appendChild(el('span', 'hit-label', r.label));
+    list.appendChild(row);
+  }
+
   function drawHits(list) {
+    if (result.suggestion) return drawSuggestion(list, result.suggestion);
     if (!result.verses.length) {
       return list.appendChild(el('p', 'empty', t('No reference or verse matches "%{input}"', { input: result.text })));
     }

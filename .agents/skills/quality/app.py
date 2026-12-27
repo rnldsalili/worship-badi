@@ -2139,6 +2139,38 @@ GOSPEL = [
 ]
 
 
+def s_bible_suggestion(t: Run) -> None:
+    """A misspelled book name is answered with the passage it must mean, which a second Enter cues once there was time
+    to read it, or a click; editing the text takes it away. The palette and the phone offer it too; a link never does."""
+    t.start('songs,bible,remote')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    here = {'item_title': 'Amazing Grace', 'live_ix': 0, 'text': VERSE[0]}
+    t.do('key/secondary-2', 'type/Jhon 3:17', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:17"', **here)
+    # Two Enters in a row, as by habit: the second is no answer.
+    t.do('key/enter', 'key/enter', bible_suggestion='John 3:17', bible_hint='↵  Did you mean John 3:17?', **here)
+    t.do('type/8', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:178"', **here)
+    t.do('key/enter', bible_suggestion=None, verse_hits=0, **here)
+    t.do('key/backspace', 'key/enter', bible_suggestion='John 3:17', **here)
+    time.sleep(0.8)
+    t.do('key/enter', bible_suggestion=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    t.do('song/Amazing Grace', 'next', 'key/secondary-2', 'type/Jhon 3:16', 'key/enter', bible_suggestion='John 3:16', **here)
+    t.do('click/left/100/210', bible_suggestion=None, item_title='John 3', cue_ix=0, live_ix=None, text=VERSE[0])
+    # What this Bible doesn't have, an everyday word with a number, and no number.
+    for typed in ('Jhon 4', 'Jhon 3:99', 'dark 3', 'Jhon'):
+        t.do('key/secondary-2', f'type/{typed}', 'key/enter', bible_suggestion=None, item_title='John 3', cue_ix=0)
+    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', item_title='Doxology')
+    t.do('key/enter', item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    t.expected_log = ['"Jhon 3:16" isn\'t a reference']
+    t.do('song/Doxology', 'bible/Jhon 3:16', item_title='Doxology')
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': 'Jhon 3:16'})
+    found = answer.get('data', {})
+    t.check(found.get('verses') == [] and (found.get('suggestion') or {}).get('label') == 'John 3:16', f'{status} {answer}')
+    t.expect(item_title='Doxology', text=VERSE[0])
+
+
 def s_bible_parts(t: Run) -> None:
     """A list of verses and a range over chapters: Next goes from one part to the next, each
     with its own caption, + and - grow the list at its ends, and in a service the item ends with it, as NEXT said. A part this

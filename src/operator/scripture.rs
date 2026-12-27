@@ -19,6 +19,20 @@ pub(super) struct AddedBible {
     verses: usize,
 }
 
+/// Enter opens a suggestion only this long after it came up, and after the last Enter: two quick presses, or a key held
+/// down, are no answer to it.
+const TIME_TO_READ: Duration = Duration::from_millis(600);
+
+/// The passage a misspelled book name must mean, shown in the Bible tab for its text and opened only when asked for.
+pub(super) struct Suggestion {
+    typed: SharedString,
+    reference: Reference,
+    pub label: String,
+    words: String,
+    /// When it came up, or Enter was pressed too soon.
+    since: Instant,
+}
+
 pub(super) struct Chapter {
     pub bible: i64,
     /// The verses shown together, as `merged` has them now; without it, the whole chapter.
@@ -68,9 +82,12 @@ impl Operator {
         match event {
             InputEvent::PressEnter { .. } => self.lookup(window, cx),
             InputEvent::Change => {
-                if input.read(cx).value().trim().is_empty() {
+                let text = input.read(cx).value();
+                if text.trim().is_empty() {
                     self.verse_hits.clear();
                 }
+                // Enter sends a Change too.
+                self.suggestion.take_if(|suggestion| suggestion.typed != text);
                 self.refresh_hint(cx);
                 cx.notify();
             }
@@ -119,6 +136,7 @@ impl Operator {
     fn close_found(&mut self) {
         self.browse_book = None;
         self.verse_hits.clear();
+        self.suggestion = None;
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
@@ -266,12 +284,26 @@ impl Operator {
         if input.is_empty() {
             return;
         }
+        if let Some(suggestion) = &mut self.suggestion {
+            if std::mem::replace(&mut suggestion.since, Instant::now()).elapsed() >= TIME_TO_READ {
+                self.open_suggestion(window, cx);
+            }
+            return;
+        }
         if let Some(r) = bible::parse_reference(&input, &self.books) {
             self.verse_hits.clear();
             return self.cue_passage(r, true, window, cx);
         }
         let hits = self.report(self.db.search_verses(bible, &input, 200), window, cx).unwrap_or_default();
-        if hits.is_empty() {
+        self.suggestion = self.suggested(&input).filter(|_| hits.is_empty()).map(|r| Suggestion {
+            typed: self.reference.read(cx).value(),
+            label: bible::reference_label(self.book_name(r.book), &r),
+            words: self.opening_words(bible, &r).unwrap_or_default(),
+            reference: r,
+            since: Instant::now(),
+        });
+        self.refresh_hint(cx);
+        if hits.is_empty() && self.suggestion.is_none() {
             window.push_notification(
                 Notification::warning(t!("No reference or verse matches \"%{input}\"", input = input)),
                 cx,
@@ -281,6 +313,19 @@ impl Operator {
         self.hit_rows.reset(self.verse_hits.len());
         self.browse_book = None;
         cx.notify();
+    }
+
+    fn open_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(suggestion) = self.suggestion.take() else { return };
+        self.refresh_hint(cx);
+        self.cue_passage(suggestion.reference, true, window, cx);
+    }
+
+    /// The passage `input` must mean though its book name is misspelled, if this Bible has it.
+    pub(super) fn suggested(&self, input: &str) -> Option<Reference> {
+        let &(bible, _) = self.bibles.get(self.bible_ix)?;
+        let has = |r: &Reference| self.db.passage_verses(bible, r).is_ok_and(|verses| r.missing(&verses).is_none());
+        bible::suggest_reference(input, &self.books, has)
     }
 
     fn second_for(&self, bible: i64) -> Option<i64> {
@@ -484,6 +529,9 @@ impl Operator {
         if input.is_empty() {
             return t!("Type a reference, or words to search for").into();
         }
+        if let Some(suggestion) = &self.suggestion {
+            return format!("↵  {}", t!("Did you mean %{reference}?", reference = suggestion.label));
+        }
         if let Some(r) = bible::parse_reference(input, &self.books) {
             let place = super::palette::reference_label(self.book_name(r.book), &r);
             return match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, &r)) {
@@ -605,7 +653,9 @@ impl Operator {
                 })
             });
 
-        let body = if !self.verse_hits.is_empty() {
+        let body = if self.suggestion.is_some() {
+            self.render_suggestion(cx).into_any_element()
+        } else if !self.verse_hits.is_empty() {
             self.render_verse_hits(cx).into_any_element()
         } else if let Some((book, count)) = self.browse_book {
             self.render_chapter_grid(book, count, cx).into_any_element()
@@ -723,38 +773,53 @@ impl Operator {
             })))
     }
 
+    /// The line over what a search found, with the button that puts it away.
+    fn found_header(&self, title: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .justify_between()
+            .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
+            .child(
+                Button::new("clear-hits")
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::X)
+                    .accessibility_label(t!("Clear results"))
+                    .tooltip(t!("Clear results"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.verse_hits.clear();
+                        this.suggestion = None;
+                        this.refresh_hint(cx);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_suggestion(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = self.suggestion.as_ref().map(|s| {
+            super::songs::list_row(v_flex().id("suggestion"), false, cx)
+                .role(Role::Button)
+                .aria_label(s.label.clone())
+                .child(div().text_sm().font_semibold().child(s.label.clone()))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).line_clamp(2).text_ellipsis().child(s.words.clone()))
+                .on_click(cx.listener(|this, _, window, cx| this.open_suggestion(window, cx)))
+        });
+        v_flex().p_2().gap_1().child(self.found_header(t!("Did you mean").into(), cx)).children(row)
+    }
+
     fn render_verse_hits(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let count = self.verse_hits.len();
         if self.hit_rows.item_count() != count {
             self.hit_rows.reset(count);
         }
+        let title = match count {
+            200.. => t!("FIRST 200 MATCHES"),
+            1 => t!("1 MATCH"),
+            n => t!("%{count} MATCHES", count = n),
+        };
         v_flex()
             .size_full()
             .p_2()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child(
-                        div().text_xs().font_semibold().text_color(theme.muted_foreground).child(match count {
-                            200.. => t!("FIRST 200 MATCHES"),
-                            1 => t!("1 MATCH"),
-                            n => t!("%{count} MATCHES", count = n),
-                        }),
-                    )
-                    .child(
-                        Button::new("clear-hits")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::X)
-                            .accessibility_label(t!("Clear results"))
-                            .tooltip(t!("Clear results"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.verse_hits.clear();
-                                cx.notify();
-                            })),
-                    ),
-            )
+            .child(self.found_header(title.into(), cx))
             .child(list(self.hit_rows.clone(), cx.processor(|this, ix, _, cx| this.render_verse_hit(ix, cx))).flex_1())
     }
 

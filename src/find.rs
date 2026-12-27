@@ -45,6 +45,24 @@ impl Typed {
         self.edits > 0
     }
 
+    /// Whether it is the whole of `known` but for one edit, the first letter being right: few mistakes are in it, and
+    /// "dark" and "facts" are no Mark and Acts.
+    pub fn is_slip_of(&self, known: &str) -> bool {
+        let known: Vec<char> = letters(known).collect();
+        let same = self.letters.iter().zip(&known).take_while(|(a, b)| a == b).count();
+        if !self.may_be_misspelled() || same == 0 {
+            return false;
+        }
+        match (&self.letters[same..], &known[same..]) {
+            ([], []) => false,
+            ([a, b, typed @ ..], [c, d, known @ ..]) if (a, b) == (d, c) && typed == known => true,
+            ([_, typed @ ..], [_, known @ ..]) if typed == known => true,
+            ([_, typed @ ..], known) if typed == known => true,
+            (typed, [_, known @ ..]) => typed == known,
+            _ => false,
+        }
+    }
+
     /// How close `known` is, smallest first: the edits to the nearest start of it (the word may be half typed), then
     /// how many letters longer or shorter it is. None when it is too far.
     pub fn distance(&self, known: &str) -> Option<(u8, usize)> {
@@ -135,6 +153,23 @@ mod tests {
             assert_eq!(near(typed, known), None, "{typed} / {known}");
         }
         assert_eq!(near(&"a".repeat(40), &"a".repeat(300)), Some(0));
+    }
+
+    #[test]
+    fn a_slip_is_one_mistake_in_the_whole_word() {
+        let slip = |typed: &str, known: &str| Typed::new(typed).is_slip_of(known);
+        for (typed, known) in [
+            ("jhon", "john"), ("jonh", "john"), ("johm", "john"), ("johnn", "john"), ("jjohn", "john"), ("jonh", "jonah"),
+            ("romns", "romans"), ("genesys", "genesis"), ("요한복은", "요한복음"), ("johb", "job"),
+        ] {
+            assert!(slip(typed, known), "{typed} / {known}");
+        }
+        for (typed, known) in [
+            ("john", "john"), ("rom", "romans"), ("jhn", "john"), ("phillipians", "philippians"), ("dark", "mark"),
+            ("facts", "acts"), ("jh0n", "john"), ("", "john"), ("john", ""), ("jhno", "john"),
+        ] {
+            assert!(!slip(typed, known), "{typed} / {known}");
+        }
     }
 
     #[test]

@@ -239,6 +239,7 @@ pub struct Operator {
     browse_book: Option<(u32, u32)>,
     reference_hint: SharedString,
     verse_hits: Vec<Verse>,
+    suggestion: Option<scripture::Suggestion>,
     hit_rows: ListState,
 
     services: Vec<service::Service>,
@@ -471,6 +472,7 @@ impl Operator {
             browse_book: None,
             reference_hint: "".into(),
             verse_hits: vec![],
+            suggestion: None,
             hit_rows: ListState::new(0, ListAlignment::Top, px(200.)),
             services: vec![],
             service_id: None,
