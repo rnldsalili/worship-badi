@@ -72,6 +72,11 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .child(text.into())
 }
 
+/// A `TabBar` of a few words in a row of controls, its own size kept.
+pub fn small_segments(bar: TabBar, cx: &App) -> TabBar {
+    bar.pill().p(px(2.)).rounded(px(10.)).bg(palette(cx).raised)
+}
+
 /// One choice of a few words, all in view.
 pub fn segmented<L: Into<SharedString> + Clone>(
     id: &'static str,

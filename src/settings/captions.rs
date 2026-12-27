@@ -1,5 +1,6 @@
 use super::{group, library, report, setting_row, scaled};
 use crate::layers::CaptionStyle;
+use crate::look::parts::small_segments;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -65,14 +66,12 @@ fn share(s: CaptionStyle, cx: &mut App) {
 impl Render for CaptionsGroup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = library(cx).1.read(cx).captions;
-        let lines = TabBar::new("captions-lines")
-            .segmented()
+        let lines = small_segments(TabBar::new("captions-lines"), cx)
             .small()
             .selected_index(usize::from(s.lines - CaptionStyle::LINES.0))
             .children((CaptionStyle::LINES.0..=CaptionStyle::LINES.1).map(|n| Tab::new().label(n.to_string())))
             .on_click(|ix: &usize, window, cx| save(window, cx, |s| s.lines = CaptionStyle::LINES.0 + *ix as u8));
-        let position = TabBar::new("captions-position")
-            .segmented()
+        let position = small_segments(TabBar::new("captions-position"), cx)
             .small()
             .selected_index(usize::from(!s.top))
             .children([t!("Top"), t!("Bottom")].map(|l| Tab::new().label(l)))

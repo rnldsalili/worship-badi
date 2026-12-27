@@ -419,7 +419,7 @@ impl Operator {
                 .occlude()
                 .flex()
                 .justify_center()
-                .bg(black().opacity(0.3))
+                .bg(crate::look::palette(cx).shade)
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
                 .child(
                     div()

@@ -1,6 +1,7 @@
 use super::{large_text, library, report, scaled, scaled_px, sidebar_w};
 use crate::operator::ask;
 use crate::library::Prefs;
+use crate::look::parts::small_segments;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
@@ -1060,8 +1061,7 @@ impl ThemesPage {
                     let tip = SharedString::from(tip);
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 });
-                let tabs = TabBar::new("background-kind")
-                    .segmented()
+                let tabs = small_segments(TabBar::new("background-kind"), cx)
                     .small()
                     .selected_index(kind)
                     .child(Tab::new().label(t!("Colour")))
@@ -1146,8 +1146,7 @@ impl Render for ThemesPage {
         };
         let preview = preview_size(window.viewport_size(), cx);
         let theme = cx.theme().clone();
-        let sample_tabs = TabBar::new("sample")
-            .segmented()
+        let sample_tabs = small_segments(TabBar::new("sample"), cx)
             .xsmall()
             .selected_index(self.sample)
             .children(SAMPLES.map(|label| Tab::new().label(t!(label))))
