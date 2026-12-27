@@ -2452,7 +2452,7 @@ def s_remove_bible(t: Run) -> None:
     # A whole Bible takes a moment to go: one chosen meanwhile stays, with the verses found in it.
     seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
-    t.do(f'import/{kjv_file()}', wait={'bibles': 3}, bible=KJV)
+    t.do(f'import/{bible_file('kjv')}', wait={'bibles': 3}, bible=KJV)
     t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', 'key/enter', 'click/left/30/99', 'key/down', 'key/down',
          'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
     t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
@@ -3831,9 +3831,15 @@ def s_logo(t: Run) -> None:
 KJV = 'King James Version'
 
 
-def kjv_file() -> Path:
-    """The file the app downloads, as the site has it."""
-    return ROOT / 'site' / 'public' / re.search(r'bibles/kjv-[0-9a-f]{8}\.xml\.gz', (ROOT / 'src/download.rs').read_text('utf-8')).group()
+BSB = 'Berean Standard Bible'
+TAGALOG = 'Tagalog Unlocked Literal Bible'
+CEBUANO = 'Biblica® Open Ang Pulong sa Dios'
+
+
+def bible_file(short: str) -> Path:
+    """The file the app downloads, as the site has it. `short`: kjv, bsb, web, tgl or ceb."""
+    name = re.search(rf'"({short}-[0-9a-f]{{8}}\.xml\.gz)"', (ROOT / 'src/download.rs').read_text('utf-8')).group(1)
+    return ROOT / 'site' / 'public' / 'bibles' / name
 
 
 class BibleSite:
@@ -3869,7 +3875,7 @@ class BibleSite:
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.address = f'http://127.0.0.1:{self.server.server_address[1]}/bibles/{kjv_file().name}'
+        self.address = f'http://127.0.0.1:{self.server.server_address[1]}/'
         return self
 
     def __exit__(self, *_) -> None:
@@ -3879,12 +3885,12 @@ class BibleSite:
 
 
 def s_bible_download(t: Run) -> None:
-    """*Download* fetches the King James Version only when pressed, once however often it is pressed, and says nothing
+    """*Download* fetches the Bible of its row only when pressed, once however often it is pressed, and says nothing
     about who asks. Cancel ends it. The slide on screen, the locked output and another Bible in use stay."""
     t.start('songs')
-    download, cancel = 'action/operator::DownloadBible', 'action/operator::CancelDownload'
+    download, cancel = f'download/{KJV}', 'action/operator::CancelDownload'
     shown = dict(live_ix=0, text=VERSE[0], locked=True, item_title='Amazing Grace')
-    file = kjv_file().read_bytes()
+    file = bible_file('kjv').read_bytes()
     with BibleSite((200, file, 'half')) as site:
         t.do(f'download_from/{site.address}', 'song/Amazing Grace', 'next', 'lock', 'key/secondary-2', 'action/settings::ShowSettings',
              wait={'settings_open': True}, bibles=0, bible_download='idle', **shown)
@@ -3899,7 +3905,7 @@ def s_bible_download(t: Run) -> None:
         t.do(download, bibles=1, bible_download='idle')
         t.check(len(site.requests) == 2, f'{len(site.requests)} requests for two downloads')
         for path, headers in site.requests:
-            t.check(path == f'/bibles/{kjv_file().name}', f'it asked for {path}')
+            t.check(path == '/bibles/' + bible_file('kjv').name, f'it asked for {path}')
             said = {name: value for name, value in headers.items() if name not in ('host', 'connection', 'accept')}
             t.check(said.pop('user-agent', None) == 'Worship-Badi', f'the User-Agent: {headers}')
             t.check(said.pop('accept-encoding', 'identity') == 'identity', f'Accept-Encoding: {headers}')
@@ -3928,13 +3934,13 @@ def s_bible_download_fails(t: Run) -> None:
     """A download that brings anything but the file adds nothing and says why; *Try again* then works."""
     t.start()
     t.expected_log = ["the Bible wasn't downloaded"]
-    download = 'action/operator::DownloadBible'
-    file = kjv_file().read_bytes()
+    download = f'download/{KJV}'
+    file = bible_file('kjv').read_bytes()
     altered = bytearray(file)
     altered[len(file) // 2] ^= 1
     # A driven app that was given no server asks nobody.
     t.do(download, wait={'bible_download': 'offline'}, bibles=0)
-    t.do('download_from/http://127.0.0.1:1/kjv.xml.gz', download, wait={'bible_download': 'site'}, bibles=0)
+    t.do('download_from/http://127.0.0.1:1/', download, wait={'bible_download': 'site'}, bibles=0)
     page = b'<!doctype html><title>Sign in to Church Wi-Fi</title>'
     answers = [((200, page), 'wrong'), ((200, page.ljust(len(file))), 'wrong'), ((302, page), 'wrong'), ((200, bytes(altered)), 'wrong'),
                ((200, file + b' '), 'wrong'), ((200, file[:-1]), 'wrong'), ((404, page), 'site'), ((503, page), 'site')]
@@ -3945,6 +3951,60 @@ def s_bible_download_fails(t: Run) -> None:
             t.check(len(site.requests) == 1, f'{answer[0]}: {len(site.requests)} requests, a redirect or a retry nobody asked for')
     with BibleSite((200, file)) as site:
         t.do(f'download_from/{site.address}', download, wait={'bibles': 1, 'bible_download': 'idle'}, bible=KJV)
+
+
+def s_bible_choice(t: Run) -> None:
+    """One of the other Bibles: its licence is shown and agreed to first, it arrives with its joined verses and its licence,
+    and passages use it. A second one waits its turn, then comes beside it. One that is there isn't fetched again, and
+    another Bible's file is refused."""
+    t.start('songs')
+    t.expected_log = ["the Bible wasn't downloaded"]
+    cancel, idle = 'action/operator::CancelDownload', dict(bible_download='idle', bible_download_name='')
+    cebuano, berean = bible_file('ceb').read_bytes(), bible_file('bsb').read_bytes()
+    paths = lambda site: [path for path, _ in site.requests]
+    with BibleSite((200, cebuano, 'half'), (200, berean)) as site:
+        t.do(f'download_from/{site.address}', 'key/secondary-2', f'download/{CEBUANO}', dialog=True, bibles=0, **idle)
+        t.do('key/escape', dialog=False, bibles=0, **idle)
+        t.check(not site.requests, 'it connected before the licence was agreed to')
+        t.do(f'download/{CEBUANO}', 'key/enter', wait={'bible_download': 'running'}, dialog=False, bible_download_name=CEBUANO, bibles=0)
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        # One at a time, also for one that has no question.
+        t.do(f'download/{BSB}', bible_download='running', bible_download_name=CEBUANO)
+        site.go.set()
+        there = t.do(wait={'bibles': 1, 'bible_download': 'idle'}, bible=CEBUANO, tab='bible', bible_download_name='')
+        for part in ('© 2009, 2010, 2014, 2024 Biblica, Inc.', 'https://creativecommons.org/licenses/by-sa/4.0/',
+                     'https://ebible.org/find/details.php?id=cebocb', 'changed by Worship Badi'):
+            t.check(part in there['bible_copyright'], f'the licence kept: {there["bible_copyright"]!r}')
+        t.do('bible/jn 3:16', 'next', live_ix=15, caption=f'Juan 3:16 ({CEBUANO})')
+        up = t.do('bible/gen 1:18', 'next', live_ix=16, caption=f'Genesis 1:17–18 ({CEBUANO})')
+
+        t.do(f'download/{BSB}', wait={'bibles': 2, 'bible_download': 'idle'}, bible=CEBUANO, live_ix=16, text=up['text'])
+        t.check(paths(site) == [f'/bibles/{bible_file(short).name}' for short in ('ceb', 'bsb')], f'it asked for {paths(site)}')
+        # There already: no question, no request.
+        t.do('clearall', f'download/{CEBUANO}', f'download/{BSB}', wait={'bible': BSB}, bibles=2, **idle)
+        t.check(len(site.requests) == 2, f'asked again for a Bible that is there: {paths(site)}')
+        t.do('bible/jn 3:16', 'next', live_ix=15, caption=f'John 3:16 ({BSB})')
+
+    with BibleSite((200, berean), (200, bible_file('tgl').read_bytes())) as site:
+        t.do(f'download_from/{site.address}', f'download/{TAGALOG}', 'key/enter', wait={'bible_download': 'wrong'}, bible_download_name=TAGALOG, bibles=2)
+        t.do(cancel, **idle)
+        t.do(f'download/{TAGALOG}', 'key/enter', wait={'bibles': 3, 'bible_download': 'idle'}, bible_download_name='')
+        t.check(paths(site) == [f'/bibles/{bible_file("tgl").name}'] * 2, f'it asked for {paths(site)}')
+
+
+def s_bible_choice_keys(t: Run) -> None:
+    """With the keyboard alone: *Download a Bible…* opens the list, Tab reaches a row's button, and Esc still closes the
+    list once a download has taken that button away."""
+    t.start('songs,bible')
+    with BibleSite((200, bible_file('kjv').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', 'key/secondary-2', 'action/operator::ShowBibleList', dialog=True, bible_download='idle')
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, bible_download_name=KJV, dialog=True)
+        # To Cancel, the only button of the row that is left.
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'idle'}, dialog=True, bibles=1)
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False}, bible_download='running')
+        site.go.set()
+        t.do(wait={'bibles': 2, 'bible_download': 'idle'})
 
 
 def s_samples(t: Run) -> None:
@@ -3961,7 +4021,7 @@ def s_samples(t: Run) -> None:
     t.check('God so loved the world' in words, f'the passage without the Bible: {words!r}')
     t.do('clearall', remove, songs=0, service_items=0)
 
-    t.do(f'import/{kjv_file()}', wait={'bibles': 1}, bible=KJV)
+    t.do(f'import/{bible_file('kjv')}', wait={'bibles': 1}, bible=KJV)
     t.do(add, wait=added, bibles=1)
     t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
     t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)

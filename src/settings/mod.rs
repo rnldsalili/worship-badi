@@ -835,7 +835,7 @@ fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> 
     v_flex().gap_2().child(heading).child(body)
 }
 
-fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let border = cx.theme().border;
     v_flex()
         .rounded_lg()

@@ -744,23 +744,95 @@ _version: 2
   pt-BR: "Texto maior"
   ko: "글자 크게"
   id: "Teks lebih besar"
-# The King James Version and its download (src/download.rs)
+# The Bibles the app can download (src/download.rs)
 
-"King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent).":
-  en: "King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent)."
-  fil: "King James Version: public domain, maliban sa United Kingdom, kung saan hawak ng Korona ang karapatang mag-imprenta nito (letters patent)."
-  es: "King James Version: de dominio público, excepto en el Reino Unido, donde la Corona tiene el derecho de imprimirla (letters patent)."
-  pt-BR: "King James Version: domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
-  ko: "King James Version: 퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
-  id: "King James Version: domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."
+"Public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent).":
+  en: "Public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent)."
+  fil: "Public domain, maliban sa United Kingdom, kung saan hawak ng Korona ang karapatang mag-imprenta nito (letters patent)."
+  es: "De dominio público, excepto en el Reino Unido, donde la Corona tiene el derecho de imprimirla (letters patent)."
+  pt-BR: "Domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
+  ko: "퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
+  id: "Domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."
 
-"%{size} from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch this one file, and sends nothing about you.":
-  en: "%{size} from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch this one file, and sends nothing about you."
-  fil: "%{size} mula sa %{site}. Kumokonekta lang sa internet ang Worship Badi kapag pinindot mo ang I-download, para lang kunin ang isang file na ito, at walang ipinapadalang anuman tungkol sa iyo."
-  es: "%{size} desde %{site}. Worship Badi se conecta a internet solo cuando pulsas Descargar, solo para traer este único archivo, y no envía nada sobre ti."
-  pt-BR: "%{size} de %{site}. O Worship Badi se conecta à internet só quando você clica em Baixar, só para buscar este único arquivo, e não envia nada sobre você."
-  ko: "%{site}에서 %{size}. Worship Badi는 다운로드를 누를 때만, 이 파일 하나를 받기 위해서만 인터넷에 연결하며, 사용자에 관한 정보는 아무것도 보내지 않습니다."
-  id: "%{size} dari %{site}. Worship Badi terhubung ke internet hanya saat Anda menekan Unduh, hanya untuk mengambil satu berkas ini, dan tidak mengirim apa pun tentang Anda."
+"Public domain.":
+  en: "Public domain."
+  fil: "Public domain."
+  es: "De dominio público."
+  pt-BR: "Domínio público."
+  ko: "퍼블릭 도메인입니다."
+  id: "Domain publik."
+
+"The classic translation, first printed in 1611.":
+  en: "The classic translation, first printed in 1611."
+  fil: "Ang klasikong bersyon, unang inilimbag noong 1611."
+  es: "La versión clásica, impresa por primera vez en 1611."
+  pt-BR: "A versão clássica, impressa pela primeira vez em 1611."
+  ko: "1611년에 처음 인쇄된 고전 역본입니다."
+  id: "Versi klasik, pertama kali dicetak pada tahun 1611."
+
+"A modern translation, completed in 2020.":
+  en: "A modern translation, completed in 2020."
+  fil: "Isang makabagong bersyon, natapos noong 2020."
+  es: "Una versión moderna, terminada en 2020."
+  pt-BR: "Uma versão moderna, concluída em 2020."
+  ko: "2020년에 완성된 현대 역본입니다."
+  id: "Versi modern, selesai pada tahun 2020."
+
+"A modern translation, revised from the American Standard Version of 1901.":
+  en: "A modern translation, revised from the American Standard Version of 1901."
+  fil: "Isang makabagong bersyon, nirebisa mula sa American Standard Version ng 1901."
+  es: "Una versión moderna, revisada a partir de la American Standard Version de 1901."
+  pt-BR: "Uma versão moderna, revisada a partir da American Standard Version de 1901."
+  ko: "1901년 American Standard Version을 개정한 현대 역본입니다."
+  id: "Versi modern, direvisi dari American Standard Version tahun 1901."
+
+"A literal translation that writes God's name as Yahweh.":
+  en: "A literal translation that writes God's name as Yahweh."
+  fil: "Isang literal na bersyon na Yahweh ang sulat sa pangalan ng Diyos."
+  es: "Una versión literal que escribe el nombre de Dios como Yahweh."
+  pt-BR: "Uma versão literal que escreve o nome de Deus como Yahweh."
+  ko: "하나님의 이름을 Yahweh로 적은 직역 역본입니다."
+  id: "Versi harfiah yang menulis nama Allah sebagai Yahweh."
+
+"A modern translation in everyday words.":
+  en: "A modern translation in everyday words."
+  fil: "Isang makabagong bersyon sa pang-araw-araw na salita."
+  es: "Una versión moderna con palabras de todos los días."
+  pt-BR: "Uma versão moderna com palavras do dia a dia."
+  ko: "일상적인 말로 옮긴 현대 역본입니다."
+  id: "Versi modern dengan kata sehari-hari."
+
+"English":
+  en: "English"
+  fil: "Ingles"
+  es: "Inglés"
+  pt-BR: "Inglês"
+  ko: "영어"
+  id: "Bahasa Inggris"
+
+"Tagalog":
+  en: "Tagalog"
+  fil: "Tagalog"
+  es: "Tagalo"
+  pt-BR: "Tagalo"
+  ko: "타갈로그어"
+  id: "Bahasa Tagalog"
+
+"Cebuano":
+  en: "Cebuano"
+  fil: "Cebuano"
+  es: "Cebuano"
+  pt-BR: "Cebuano"
+  ko: "세부아노어"
+  id: "Bahasa Cebuano"
+
+"The files come from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch that one file, and sends nothing about you.":
+  en: "The files come from %{site}. Worship Badi connects to the internet only when you press Download, only to fetch that one file, and sends nothing about you."
+  fil: "Galing sa %{site} ang mga file. Kumokonekta lang sa internet ang Worship Badi kapag pinindot mo ang I-download, para lang kunin ang isang file na iyon, at walang ipinapadalang anuman tungkol sa iyo."
+  es: "Los archivos vienen de %{site}. Worship Badi se conecta a internet solo cuando pulsas Descargar, solo para traer ese único archivo, y no envía nada sobre ti."
+  pt-BR: "Os arquivos vêm de %{site}. O Worship Badi se conecta à internet só quando você clica em Baixar, só para buscar aquele único arquivo, e não envia nada sobre você."
+  ko: "파일은 %{site}에 있습니다. Worship Badi는 다운로드를 누를 때만, 그 파일 하나를 받기 위해서만 인터넷에 연결하며, 사용자에 관한 정보는 아무것도 보내지 않습니다."
+  id: "Berkasnya berasal dari %{site}. Worship Badi terhubung ke internet hanya saat Anda menekan Unduh, hanya untuk mengambil satu berkas itu, dan tidak mengirim apa pun tentang Anda."
 
 "This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how.":
   en: "This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how."

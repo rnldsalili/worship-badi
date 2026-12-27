@@ -1,15 +1,68 @@
 # Notices
 
-Worship Badi's own code is under the [MIT License](LICENSE). The texts below are not ours. They are in the public domain, with one exception for the Bible in the United Kingdom.
+Worship Badi's own code is under the [MIT License](LICENSE). The texts below are not ours. The hymns and three of the Bibles are in the public domain, with one exception for the King James Version in the United Kingdom. The Tagalog and Cebuano Bibles are under CC BY-SA 4.0, and so are our files of them.
+
+The app downloads a Bible when you ask for it; none is in the app itself.
 
 ## King James Version
 
-The app downloads this Bible when you ask for it; it is not in the app itself. [site/public/bibles/kjv-0be9af1f.xml.gz](site/public/bibles/kjv-0be9af1f.xml.gz) holds the King James (Authorized) Version of the Bible in the standard text of 1769: 66 books, 31,102 verses.
+[site/public/bibles/kjv-0be9af1f.xml.gz](site/public/bibles/kjv-0be9af1f.xml.gz) holds the King James (Authorized) Version of the Bible in the standard text of 1769: 66 books, 31,102 verses.
 
 - **Source:** the USFX file of `eng-kjv2006` at [eBible.org](https://ebible.org/find/details.php?id=eng-kjv2006), dated 15 November 2026, "brought to you courtesy of the Crosswire Bible Society and eBible.org".
 - **What we changed:** only the file format. Strong's numbers, footnotes, headings, psalm titles, the notes at the end of the letters, paragraph marks and the marks around added words are left out. The words of the verses are unchanged.
 - **Rights:** public domain outside the United Kingdom.
 - **In the United Kingdom** the Crown holds the right to print this translation, under letters patent that never expire. [eBible.org's copyright page](https://ebible.org/eng-kjv2006/copyright.htm) says that you need permission to print it there or to import printed copies, and that Cambridge University Press, Oxford University Press and Collins have the exclusive right to print it. We found no rule about showing it with an app. Cambridge explains [how to ask](https://www.cambridge.org/bibles/about/rights-and-permissions/).
+
+## Berean Standard Bible
+
+[site/public/bibles/bsb-efc9e355.xml.gz](site/public/bibles/bsb-efc9e355.xml.gz) holds the Berean Standard Bible: 66 books, 31,086 verses.
+
+- **Source:** the USFX file of `engbsb` at [eBible.org](https://ebible.org/find/details.php?id=engbsb), dated 25 December 2026.
+- **What we changed:** only the file format. Strong's numbers, footnotes, headings, the references under them and psalm titles are left out. The words of the verses are unchanged.
+- **Rights:** public domain. Contributor: BSB Publishing, LLC.
+
+## World English Bible
+
+[site/public/bibles/web-a5d0e3ab.xml.gz](site/public/bibles/web-a5d0e3ab.xml.gz) holds the World English Bible, 2020 stable text edition, in the edition that writes God's name as "LORD": 66 books, 31,098 verses.
+
+- **Source:** the USFX file of `engwebp` at [eBible.org](https://ebible.org/find/details.php?id=engwebp), dated 25 December 2026.
+- **What we changed:** only the file format. The preface, the glossary and the books outside the 66 are left out, and so are Strong's numbers, footnotes, cross-references, psalm titles, the letters of Psalm 119 and the speakers in the Song of Solomon. Five verses that have only a footnote in the source (Luke 17:36, Acts 8:37, 15:34 and 24:7, Romans 16:25) are not in the file. The words of the verses are unchanged.
+- **Rights:** public domain. "World English Bible" is a trademark of eBible.org, which asks that a changed text no longer has that name.
+
+## Tagalog Unlocked Literal Bible
+
+[site/public/bibles/tgl-05cba29a.xml.gz](site/public/bibles/tgl-05cba29a.xml.gz) holds the Tagalog Unlocked Literal Bible: 66 books, 31,095 texts, 6 of them for more than one verse.
+
+- **Copyright** © 2018 [Door43 World Missions Community](https://door43.org/), under the [Creative Commons Attribution-ShareAlike 4.0 licence](https://creativecommons.org/licenses/by-sa/4.0/). Our file has the same licence.
+- **Source:** the USFX file of `tglulb` at [eBible.org](https://ebible.org/find/details.php?id=tglulb), from source files dated 12 December 2025.
+- **What we changed**, not Door43:
+  - The file format. Two psalm titles that stood apart (Psalms 9 and 90) are left out; the others are part of verse 1, as in the source.
+  - In 1 Chronicles 8:17, 19, 20, 22, 23, 24 and 26 and Daniel 4:28 the source has only "-", because their text is in the verse that follows. They are joined with it: 1 Chronicles 8:17–18, 19–21, 22–25 and 26–27, Daniel 4:28–29.
+  - 24 invisible control characters are taken out.
+  - The book names EZRA, JUAN and Mga taga-Efeso are written Ezra, Juan and Mga Taga-Efeso.
+  - The words of the verses are unchanged, and so are their slips.
+
+## Biblica® Open Ang Pulong sa Dios
+
+[site/public/bibles/ceb-1784fe3a.xml.gz](site/public/bibles/ceb-1784fe3a.xml.gz) holds the Cebuano Bible: 66 books, 30,552 texts, 457 of them for more than one verse, as in the source.
+
+> Biblica® Open Ang Pulong sa Dios™
+> Katungod sa pagmantala © 2009, 2010, 2014, 2024 Biblica, Inc.
+> Biblica® Open Cebuano Contemporary Bible™
+> Copyright © 2009, 2010, 2014, 2024 by Biblica, Inc.
+> “Biblica” narehistro kini nga tatak sa United States Patent ug Trademark Office sa Biblica, Inc.
+> Gigamit pinaagi sa pagtugot.
+> “Biblica” is a trademark registered in the United States Patent and Trademark Office by Biblica, Inc.
+> Used with permission.
+
+- **Licence:** [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Our file has the same licence.
+- **The original** Work by its copyright holders is available for free at [www.biblica.com](https://www.biblica.com) and [open.bible](https://open.bible).
+- **Source:** the USFX file of `cebocb` at [eBible.org](https://ebible.org/find/details.php?id=cebocb), from source files dated 30 April 2025.
+- **What we changed**, not Biblica:
+  - The file format. Headings, the references under them, psalm titles, the letters of Psalm 119, the speakers in the Song of Songs, footnotes and cross-references are left out.
+  - Where a bracket round a disputed verse opens at the end of the verse before, it stands at the start of the verse it belongs to.
+  - No-break spaces are plain spaces, and there is none between two quotation marks.
+  - The words of the verses are unchanged.
 
 ## Hymns
 
@@ -24,4 +77,4 @@ The app downloads this Bible when you ask for it; it is not in the app itself. [
 
 ## Rebuilding these files
 
-To correct a hymn, edit its text file and run `python3 -I scripts/starter.py`. To rebuild the Bible too, download the USFX zip from eBible.org yourself and add its path to that command; the script downloads nothing. A changed Bible gets a new file name, and the older files stay as they are: released apps still ask for them.
+To correct a hymn, edit its text file and run `python3 -I scripts/starter.py`. To rebuild the Bibles too, download their USFX zips from eBible.org yourself and add their paths to that command; the script downloads nothing. A changed Bible gets a new file name, and the older files stay as they are: released apps still ask for them.
