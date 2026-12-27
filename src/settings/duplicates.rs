@@ -51,6 +51,8 @@ struct Panel {
     uses: HashMap<i64, i64>,
     services: HashMap<i64, Vec<String>>,
     cards: Vec<Card>,
+    /// The card to scroll to: its merge waits to be confirmed at its end.
+    reveal: Option<usize>,
 }
 
 impl Panel {
@@ -71,7 +73,7 @@ impl Panel {
                 preview: None,
             })
             .collect();
-        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
+        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards, reveal: None })
     }
 
     /// Reads the library again through a connection of its own, off this thread: the outputs share it.
@@ -120,6 +122,7 @@ impl Panel {
         let card = &self.cards[ix];
         let preview = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx);
         self.cards[ix].preview = preview;
+        self.reveal = Some(ix);
         cx.notify();
     }
 
@@ -299,7 +302,11 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scroll = window.use_keyed_state("duplicate-groups-scroll", cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        if let Some(ix) = self.reveal.take() {
+            scroll.scroll_to_item(ix);
+        }
         let muted = cx.theme().muted_foreground;
         let intro = match self.cards.len() {
             0 if self.loading => t!("Looking for duplicates…"),
@@ -319,6 +326,7 @@ impl Render for Panel {
                     .id("duplicate-groups")
                     .max_h(px(560.))
                     .overflow_y_scroll()
+                    .track_scroll(&scroll)
                     .gap_3()
                     .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, cx))),
             )
