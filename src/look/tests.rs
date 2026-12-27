@@ -1,0 +1,232 @@
+use super::palette::{Channels, contrast, luminance, over};
+use super::picture::{Baked, bake, decode, kept};
+use super::{Backdrop, FONT, FONTS, Look, Palette, Preset, Tone};
+use crate::db::Db;
+use gpui_kit::{Rgba, rgb};
+use image::RgbImage;
+
+fn modes() -> impl Iterator<Item = (bool, Tone)> {
+    [true, false].into_iter().flat_map(|dark| Tone::ALL.map(|tone| (dark, tone)))
+}
+
+fn channels(color: Rgba) -> Channels {
+    [color.r, color.g, color.b]
+}
+
+/// Every pair of words and surface, at every pixel that is drawn.
+fn lowest(baked: &Baked, palette: &Palette) -> (f32, &'static str) {
+    let mut pixels: Vec<[u8; 4]> = baked.pixels.pixels().map(|p| p.0).collect();
+    pixels.sort_unstable();
+    pixels.dedup();
+    let surfaces = palette.surfaces();
+    let mut lowest = (f32::MAX, "");
+    for [b, g, r, _] in pixels {
+        let drawn = [r, g, b].map(|v| f32::from(v) / 255.);
+        for (place, text, on) in &surfaces {
+            let ratio = contrast(*text, on.iter().fold(drawn, |under, c| over(under, *c)));
+            if ratio < lowest.0 {
+                lowest = (ratio, place);
+            }
+        }
+    }
+    lowest
+}
+
+/// Smaller than what is drawn, for the time it takes; the picture is softened as a part of its size.
+fn small(picture: &RgbImage) -> RgbImage {
+    image::imageops::thumbnail(picture, 240, 240 * picture.height() / picture.width())
+}
+
+#[test]
+fn every_word_can_be_read_over_every_preset() {
+    std::thread::scope(|threads| {
+        for preset in Preset::ALL {
+            threads.spawn(move || {
+                let picture = small(&decode(preset.jpeg()).unwrap());
+                for ((dark, tone), blur) in modes().flat_map(|mode| [0, 80, 100].map(|blur| (mode, blur))) {
+                    let palette = Palette::of(dark, tone);
+                    let (ratio, place) = lowest(&bake(&picture, blur, palette), palette);
+                    assert!(ratio >= 4.5, "{preset:?} {tone:?}, dark {dark}, blur {blur}: {ratio:.2} on the {place}");
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn every_word_can_be_read_over_hard_pictures() {
+    let plain = |color: [u8; 3]| RgbImage::from_pixel(64, 40, image::Rgb(color));
+    let checks = RgbImage::from_fn(64, 40, |x, y| image::Rgb([if (x / 8 + y / 8) % 2 == 0 { 255 } else { 0 }; 3]));
+    let halves = RgbImage::from_fn(64, 40, |x, _| image::Rgb(if x < 32 { [255, 255, 0] } else { [0, 0, 255] }));
+    let mut pictures = vec![("checks", checks), ("halves", halves)];
+    pictures.extend([
+        ("white", plain([255; 3])),
+        ("black", plain([0; 3])),
+        ("red", plain([255, 0, 0])),
+        ("green", plain([0, 255, 0])),
+        ("blue", plain([0, 0, 255])),
+        ("cyan", plain([0, 255, 255])),
+        ("magenta", plain([255, 0, 255])),
+        ("yellow", plain([255, 255, 0])),
+    ]);
+    for ((name, picture), (dark, tone)) in pictures.iter().flat_map(|p| modes().map(move |mode| (p, mode))) {
+        for blur in [0, 100] {
+            let palette = Palette::of(dark, tone);
+            let (ratio, place) = lowest(&bake(picture, blur, palette), palette);
+            assert!(ratio >= 4.5, "{name} {tone:?}, dark {dark}, blur {blur}: {ratio:.2} on the {place}");
+        }
+    }
+}
+
+/// Popups are solid, and filled controls bring their own background.
+#[test]
+fn every_word_can_be_read_on_popups_and_filled_controls() {
+    for (dark, tone) in modes() {
+        let p = Palette::of(dark, tone);
+        let popup = channels(p.popup);
+        let white = rgb(0xffffff);
+        let pairs = [
+            ("popup", p.text, popup),
+            ("popup, secondary", p.secondary, popup),
+            ("popup row", p.text, over(popup, p.popup_hover)),
+            ("popup row, secondary", p.secondary, over(popup, p.popup_hover)),
+            ("popup button", p.text, over(popup, p.raised)),
+            ("popup, danger", p.danger, popup),
+            ("popup, warning", p.warning, popup),
+            ("danger button", p.danger, over(popup, Rgba { a: 0.14, ..p.danger })),
+            ("primary", p.primary_text, channels(p.primary)),
+            ("live tag", white, channels(p.live_tag)),
+        ];
+        for (name, text, under) in pairs {
+            let ratio = contrast(text, under);
+            assert!(ratio >= 4.5, "{tone:?}, dark {dark}: {ratio:.2} for {name}");
+        }
+        for (name, solid) in [("popup", p.popup), ("primary", p.primary), ("live tag", p.live_tag), ("wash", p.wash)] {
+            assert_eq!(solid.a, 1., "{name} is see-through");
+        }
+        // Outlines and dots, WCAG's 3:1.
+        for (name, line) in [("live", p.live), ("ring", p.ring)] {
+            let ratio = contrast(line, channels(p.wash)).min(contrast(line, over(channels(p.wash), p.panel)));
+            assert!(ratio >= 3., "{tone:?}, dark {dark}: {ratio:.2} for the {name} outline");
+        }
+    }
+}
+
+/// The wash of the approved pictures of the look: presets in the order of `Preset::ALL`.
+#[test]
+fn the_wash_is_the_one_the_look_was_approved_with() {
+    let approved = [
+        (true, Tone::Soft, [0.62, 0.72, 0.82, 0.75, 0.62, 0.79, 0.70, 0.62]),
+        (true, Tone::Muted, [0.45, 0.60, 0.73, 0.63, 0.45, 0.69, 0.58, 0.45]),
+        (true, Tone::Neutral, [0.80; 8]),
+        (false, Tone::Soft, [0.74; 8]),
+        (false, Tone::Muted, [0.70, 0.70, 0.68, 0.67, 0.72, 0.67, 0.71, 0.69]),
+        (false, Tone::Neutral, [0.86; 8]),
+    ];
+    let pictures = Preset::ALL.map(|preset| decode(preset.jpeg()).unwrap());
+    let mut off = vec![];
+    for (dark, tone, washes) in approved {
+        for ((preset, picture), wash) in Preset::ALL.iter().zip(&pictures).zip(washes) {
+            let made = bake(&small(picture), Look::default().blur, Palette::of(dark, tone)).wash;
+            if (made - wash).abs() > 0.03 {
+                off.push(format!("{preset:?} {tone:?}, dark {dark}: {made:.3}, not {wash}"));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+#[test]
+fn a_dark_picture_shows_no_bands() {
+    let ramp = RgbImage::from_fn(960, 540, |x, _| image::Rgb([20 + (x / 60) as u8; 3]));
+    let baked = bake(&ramp, 80, Palette::of(true, Tone::Neutral));
+    // Rounded one way it is a few flat stripes, with an edge between them.
+    let row: Vec<u8> = (0..960).map(|x| baked.pixels.get_pixel(x, 270).0[0]).collect();
+    let changes = row.windows(2).filter(|pair| pair[0] != pair[1]).count();
+    assert!(changes > 200, "{changes} changes in {row:?}");
+}
+
+#[test]
+fn a_look_is_read_back_and_anything_unknown_is_the_default() -> anyhow::Result<()> {
+    let db = Db::open_in_memory()?;
+    assert_eq!(Look::load(&db), Look { backdrop: Backdrop::Preset(Preset::Indigo), tone: Tone::Soft, blur: 80 });
+    for backdrop in Preset::ALL.map(Backdrop::Preset).into_iter().chain([Backdrop::Own(12)]) {
+        for (tone, blur) in Tone::ALL.into_iter().zip([0, 55, 100]) {
+            let look = Look { backdrop, tone, blur };
+            look.save(&db)?;
+            assert_eq!(Look::load(&db), look);
+        }
+    }
+    for (key, value) in [("window_background", "own:x"), ("window_tone", "loud"), ("window_blur", "101")] {
+        db.set_setting(key, value)?;
+    }
+    assert_eq!(Look::load(&db), Look::default());
+    db.set_setting("window_background", "")?;
+    db.set_setting("window_blur", "-1")?;
+    assert_eq!(Look::load(&db), Look::default());
+    Ok(())
+}
+
+#[test]
+fn a_picture_is_kept_small_and_upright() -> anyhow::Result<()> {
+    let dir = crate::package::TempDir::new("look-test-kept")?;
+    let wide = dir.join("wide.png");
+    RgbImage::from_pixel(4000, 1000, image::Rgb([200, 40, 40])).save(&wide)?;
+    let picture = decode(&kept(&wide)?)?;
+    assert_eq!((picture.width(), picture.height()), (1600, 400));
+
+    // Red on the left as stored, turned a quarter clockwise by its EXIF orientation: red on top.
+    let turned = dir.join("turned.jpg");
+    let stored = RgbImage::from_fn(60, 40, |x, _| image::Rgb(if x < 30 { [220, 30, 30] } else { [30, 30, 220] }));
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new(std::fs::File::create(&turned)?);
+    image::ImageEncoder::set_exif_metadata(
+        &mut encoder,
+        b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00".to_vec(),
+    )?;
+    encoder.encode_image(&stored)?;
+    let picture = decode(&kept(&turned)?)?;
+    assert_eq!((picture.width(), picture.height()), (40, 60));
+    let (top, bottom) = (picture.get_pixel(20, 5).0, picture.get_pixel(20, 55).0);
+    assert!(top[0] > 150 && bottom[2] > 150, "{top:?} {bottom:?}");
+
+    let words = dir.join("words.png");
+    std::fs::write(&words, "not a picture")?;
+    assert!(kept(&words).is_err());
+    Ok(())
+}
+
+/// The systems find a face by these; that each is then drawn as its own is the e2e scenario `look`.
+#[test]
+fn every_font_file_names_its_family_and_weight() {
+    assert_eq!(FONTS.map(ttf_weight), [500, 600, 700, 800].map(|weight| (weight, FONT.to_string())));
+}
+
+/// The weight class (OS/2) and the family (name 1) in a font file.
+fn ttf_weight(file: &[u8]) -> (u16, String) {
+    let u16_at = |at: usize| u16::from_be_bytes([file[at], file[at + 1]]);
+    let u32_at = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+    let table = |tag: &[u8]| (0..u16_at(4) as usize).map(|i| 12 + 16 * i).find(|&r| &file[r..r + 4] == tag).map(|r| u32_at(r + 8)).unwrap();
+    let name = table(b"name");
+    let family = (0..u16_at(name + 2) as usize)
+        .map(|i| name + 6 + 12 * i)
+        .find(|&r| u16_at(r) == 3 && u16_at(r + 6) == 1)
+        .map(|r| {
+            let at = name + u16_at(name + 4) as usize + u16_at(r + 10) as usize;
+            let units: Vec<u16> = (0..u16_at(r + 8) as usize / 2).map(|i| u16_at(at + 2 * i)).collect();
+            String::from_utf16(&units).unwrap()
+        })
+        .unwrap();
+    (u16_at(table(b"OS/2") + 4), family)
+}
+
+#[test]
+fn a_live_outline_is_the_only_red() {
+    let red = |c: Rgba| c.r > 0.7 && c.g < 0.5 && c.b < 0.5;
+    for (dark, tone) in modes() {
+        let p = Palette::of(dark, tone);
+        assert!(red(p.live) && luminance(channels(p.live)) > 0.);
+        for calm in [p.primary, p.text, p.ring, p.warning, p.popup, p.wash] {
+            assert!(!red(calm), "{tone:?}, dark {dark}: {calm:?}");
+        }
+    }
+}

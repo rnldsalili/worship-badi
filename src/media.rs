@@ -541,7 +541,7 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
 }
 
 /// Turned as its EXIF orientation says, as GPUI turns an `img`.
-fn open_upright(path: &Path) -> Result<image::DynamicImage> {
+pub fn open_upright(path: &Path) -> Result<image::DynamicImage> {
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format().is_none() {
         return Ok(crate::platform::read_picture(path)?.into());
