@@ -3814,8 +3814,9 @@ def s_palette_enter(t: Run) -> None:
 
 def s_long_list(t: Run) -> None:
     """The slide list builds only the rows in view: a 40-slide song keeps its live row in view
-    when a key moves it, after a jump to the end, and on a song just loaded."""
-    app = t.start('songs')
+    when a key moves it, after a jump to the end, and on a song just loaded. In front: a covered
+    window draws no slide change to its end."""
+    app = t.start('songs', front=True)
     folder = app.dir / 'seed' / 'long'
     folder.mkdir(parents=True, exist_ok=True)
     verses = '\n\n'.join(f'[Verse {n}]\nLine one of verse {n}\nLine two of verse {n}' for n in range(1, 41))
