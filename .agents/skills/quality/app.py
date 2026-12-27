@@ -3205,6 +3205,50 @@ def s_inbox_auto_bible(t: Run) -> None:
     t.do('bible/jn 3:16', 'next', bibles=2, text='For God loved the world so much')
 
 
+def s_inbox_auto_bible_download(t: Run) -> None:
+    """A Bible from the Inbox and a downloaded one of the same name never replace each other, whichever comes first, also
+    during the download. One from the Inbox keeps its rights line and its joined verses, as one imported by hand does."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    named = {'kjv': KJV, 'bsb': 'Berean Standard Bible', 'web': 'World English Bible'}
+
+    def there(name: str) -> tuple:
+        verse = f"FROM verses JOIN bibles ON bibles.id = bible_id WHERE name = '{named[name]}' AND (book, chapter, verse) = (43, 3, 16)"
+        return tuple(query(t.app.library, f'SELECT {column} {verse}') for column in ('text', 'last', 'copyright'))
+
+    def send(name: str, file: str = '') -> None:
+        text = zefania(named[name], f'The {name} of the Inbox').replace('vnumber="16"', 'vnumber="16" e="17"')
+        text = text.replace('<BIBLEBOOK', '<INFORMATION><rights>© 2020 Somebody</rights></INFORMATION><BIBLEBOOK', 1)
+        drop_in(t.app, file or f'{name}.xml', text)
+
+    def brought(name: str) -> tuple:
+        return f'The {name} of the Inbox', 17, '© 2020 Somebody'
+
+    # The Inbox first.
+    send('kjv')
+    t.do('inbox', wait={'bibles': 1}, bible=KJV)
+    t.check(there('kjv') == brought('kjv'), f'the Bible came as {there("kjv")}')
+    with BibleSite((200, bible_file('bsb').read_bytes())) as site:
+        t.do(f'download_from/{site.address}', f'download/{KJV}', 'quiet/500', 'quiet/0', bibles=1, bible_download='idle')
+        t.check(not site.requests, 'it fetched a Bible that is here')
+        # The download first: another text waits, and its own file brings nothing new.
+        t.do(f'download/{named["bsb"]}', wait={'bibles': 2, 'bible_download': 'idle'})
+    downloaded = there('bsb')
+    send('bsb')
+    shutil.copy2(bible_file('bsb'), t.app.dir / 'inbox' / 'copy.xml.gz')
+    t.do('inbox', 'quiet/3000', 'quiet/0', bibles=2)
+    offers(t, 'Waiting.txt', 'bsb.xml')
+    # During the download.
+    with BibleSite((200, bible_file('web').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', f'download/{named["web"]}', bible_download='running')
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        send('web')
+        t.do('inbox', wait={'bibles': 3}, bible_download='running')
+        site.go.set()
+        t.do(wait={'bible_download': 'idle'}, bibles=3, dialog=False)
+    t.check((there('kjv'), there('bsb'), there('web')) == (brought('kjv'), downloaded, brought('web')), 'one replaced the other')
+
+
 def s_corrected_package(t: Run) -> None:
     """A service package whose song is here with other words asks before it opens: Esc opens it with the church's words,
     Enter with the new ones."""
