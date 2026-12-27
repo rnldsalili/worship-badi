@@ -176,9 +176,7 @@ pub fn bible_rows(library: &[(i64, String)], cx: &App) -> Vec<AnyElement> {
         let bible = &BIBLES[place];
         let status = download.filter(|download| download.bible() == Some(place)).and_then(|_| download_status(false, cx));
         let button = || {
-            Button::new(("download-bible", place))
-                .small()
-                .outline()
+            parts::pill(Button::new(("download-bible", place)), true)
                 .icon(IconName::Download)
                 .label(t!("Download"))
                 .accessibility_label(t!("Download %{name}", name = bible.name))
@@ -241,7 +239,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
         Download::Running { percent, .. } => {
             let text = t!("Downloading %{name}: %{percent}%", name = name, percent = percent);
             let bar = Progress::new("bible-download").small().value(f32::from(*percent)).accessibility_label(text.clone());
-            let cancel = cancel(Button::new("cancel-download").outline().label(t!("Cancel")));
+            let cancel = cancel(parts::pill(Button::new("cancel-download"), true).label(t!("Cancel")));
             status.child(line(text)).child(h_flex().gap_2().child(div().flex_1().child(bar)).child(cancel))
         }
         Download::Adding { .. } => {
@@ -250,15 +248,11 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
             status.child(line(text)).child(bar)
         }
         Download::Failed { problem, .. } => {
-            let again = Button::new("download-again")
-                .small()
-                .outline()
+            let again = parts::pill(Button::new("download-again"), true)
                 .label(t!("Try again"))
                 .accessibility_label(t!("Download %{name}", name = name))
                 .on_click(move |_, window, cx| window.dispatch_action(Box::new(DownloadBible(place)), cx));
-            let page = Button::new("download-page")
-                .small()
-                .outline()
+            let page = parts::pill(Button::new("download-page"), true)
                 .label(t!("Open the download page"))
                 .on_click(|_, _, cx| cx.open_url(download::PAGE));
             let close = cancel(Button::new("close-download").ghost().icon(IconName::X))

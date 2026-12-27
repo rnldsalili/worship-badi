@@ -1,5 +1,5 @@
-use super::themes::{Media, tabular_digits};
-use super::{SettingsView, library, report, scaled, setting_row};
+use super::themes::Media;
+use super::{SettingsView, library, report, setting_row};
 use crate::library::OperatorWindow;
 use crate::look::parts::segmented;
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
@@ -7,8 +7,8 @@ use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, WindowExt, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -129,13 +129,7 @@ impl Background {
             }),
             cx,
         );
-        let blur = h_flex()
-            .w(scaled(300.))
-            .gap_3()
-            .child(div().flex_1().child(Slider::new(&self.blur).accessibility_label(t!("Blur"))))
-            .child(
-                div().w(scaled(44.)).text_sm().text_right().font_features(tabular_digits()).child(format!("{}%", look.blur)),
-            );
+        let blur = super::slider(&self.blur, t!("Blur"), format!("{}%", look.blur));
         [
             pictures.into_any_element(),
             setting_row(t!("Tone"), t!("How strong the colours and the contrast are."), tone, cx).into_any_element(),

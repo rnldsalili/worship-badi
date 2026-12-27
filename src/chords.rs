@@ -3,6 +3,7 @@
 //! or more chord tokens and nothing else is a chord-only line; bracketed text that isn't a valid chord
 //! stays text.
 use std::borrow::Cow;
+use std::ops::Range;
 
 const SHARPS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLATS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
@@ -202,6 +203,19 @@ pub fn is_section(line: &str) -> bool {
     }
 }
 
+/// Where `lyrics` has its section markers (true) and its chords (false), in bytes.
+pub fn marks(lyrics: &str) -> Vec<(Range<usize>, bool)> {
+    let (mut marks, mut at) = (vec![], 0);
+    for line in lyrics.split_inclusive('\n') {
+        match is_section(line) {
+            true => marks.push((at..at + line.trim_end().len(), true)),
+            false => marks.extend(tokens(line).into_iter().map(|(from, to)| (at + from..at + to, false))),
+        }
+        at += line.len();
+    }
+    marks
+}
+
 pub fn has_chords(text: &str) -> bool {
     text.lines().any(|l| !is_section(l) && !tokens(l).is_empty())
 }
@@ -336,6 +350,13 @@ pub fn inline_chord_lines(lines: &[String]) -> (Vec<String>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_lines_and_chords_are_marked_where_they_stand() {
+        let lyrics = "[Taludtód]\nPag-ibig ñ [G]Mo ang [text] [A7]awit\n\n  [C]  \nHuli";
+        let marked: Vec<_> = marks(lyrics).into_iter().map(|(at, section)| (&lyrics[at], section)).collect();
+        assert_eq!(marked, [("[Taludtód]", true), ("[G]", false), ("[A7]", false), ("  [C]", true)]);
+    }
 
     #[test]
     fn chords_are_recognised() {

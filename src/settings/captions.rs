@@ -1,10 +1,8 @@
-use super::{group, library, report, setting_row, scaled};
+use super::{group, library, report, setting_row, slider};
 use crate::layers::CaptionStyle;
-use crate::look::parts::small_segments;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use crate::look::parts::segmented;
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Sizable, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -66,23 +64,20 @@ fn share(s: CaptionStyle, cx: &mut App) {
 impl Render for CaptionsGroup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = library(cx).1.read(cx).captions;
-        let lines = small_segments(TabBar::new("captions-lines"), cx)
-            .small()
-            .selected_index(usize::from(s.lines - CaptionStyle::LINES.0))
-            .children((CaptionStyle::LINES.0..=CaptionStyle::LINES.1).map(|n| Tab::new().label(n.to_string())))
-            .on_click(|ix: &usize, window, cx| save(window, cx, |s| s.lines = CaptionStyle::LINES.0 + *ix as u8));
-        let position = small_segments(TabBar::new("captions-position"), cx)
-            .small()
-            .selected_index(usize::from(!s.top))
-            .children([t!("Top"), t!("Bottom")].map(|l| Tab::new().label(l)))
-            .on_click(|ix: &usize, window, cx| save(window, cx, |s| s.top = *ix == 0));
-        let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
-            h_flex()
-                .w(scaled(240.))
-                .gap_3()
-                .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(scaled(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
-        };
+        let lines = segmented(
+            "captions-lines",
+            &(CaptionStyle::LINES.0..=CaptionStyle::LINES.1).map(|n| n.to_string()).collect::<Vec<_>>(),
+            usize::from(s.lines - CaptionStyle::LINES.0),
+            |ix, window, cx| save(window, cx, |s| s.lines = CaptionStyle::LINES.0 + *ix as u8),
+            cx,
+        );
+        let position = segmented(
+            "captions-position",
+            &[t!("Top"), t!("Bottom")],
+            usize::from(!s.top),
+            |ix, window, cx| save(window, cx, |s| s.top = *ix == 0),
+            cx,
+        );
         let stage = Switch::new("captions-stage")
             .checked(s.stage)
             .accessibility_label(t!("Captions on the stage display"))
@@ -107,14 +102,14 @@ impl Render for CaptionsGroup {
                 setting_row(
                     t!("Text size"),
                     t!("As a share of the screen height."),
-                    slider(&self.size, t!("Captions text size").into(), format!("{:.1}%", s.size)),
+                    slider(&self.size, t!("Captions text size"), format!("{:.1}%", s.size)),
                     cx,
                 )
                 .into_any_element(),
                 setting_row(
                     t!("Background"),
                     t!("The dark strip behind each line. 0% shows the slide through."),
-                    slider(&self.opacity, t!("Captions background opacity").into(), format!("{:.0}%", s.opacity * 100.)),
+                    slider(&self.opacity, t!("Captions background opacity"), format!("{:.0}%", s.opacity * 100.)),
                     cx,
                 )
                 .into_any_element(),

@@ -5,7 +5,7 @@ use crate::db::ServiceItem;
 use crate::duplicates::{fold_words, normalize_title};
 use crate::find::Typed;
 use crate::listener::{self, BookNames, Hit};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 
 actions!(operator, [NewServiceFromList]);
 
@@ -211,13 +211,13 @@ impl Operator {
         .detach();
         let this = cx.entity().downgrade();
         let field = list.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let (this, text) = (this.clone(), list.clone());
             let hint = t!("Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.");
             let body = v_flex()
                 .gap_2()
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(hint))
-                .child(Textarea::new(&list).h(px(280.)).aria_label(t!("Order of service")));
+                .child(parts::text_area(&list, window, cx).h(px(280.)).aria_label(t!("Order of service")));
             dialog.title(t!("New service from a list")).w(scaled_px(520., cx)).child(body).footer(
                 h_flex()
                     .gap_2()

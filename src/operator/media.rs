@@ -1,3 +1,4 @@
+use super::songs::{LIST_PAD, ROW_PAD};
 use super::*;
 use crate::db::{Clip, Media};
 use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
@@ -206,15 +207,6 @@ fn detail(m: &Media) -> String {
         MediaKind::Audio => length(&t!("Audio")),
         MediaKind::Pdf if m.pages == 1 => t!("PDF · 1 page").into(),
         MediaKind::Pdf => t!("PDF · %{count} pages", count = m.pages).into(),
-    }
-}
-
-fn kind_icon(kind: MediaKind) -> IconName {
-    match kind {
-        MediaKind::Image => IconName::Image,
-        MediaKind::Video => IconName::Film,
-        MediaKind::Audio => IconName::Music,
-        MediaKind::Pdf => IconName::FileText,
     }
 }
 
@@ -557,8 +549,8 @@ impl Operator {
             audio.position.update(cx, |s, cx| s.set_value(at, window, cx));
         }
         audio.shown = shown;
-        // Only the preview pane shows it (the player, the time left under LIVE); the stage ticks on its own.
-        self.panes.preview.update(cx, |_, cx| cx.notify());
+        // The player in the library panel, and the time left under LIVE; the stage ticks on its own.
+        self.redraw([Some(&self.panes.library), Some(&self.panes.preview)], cx);
         true
     }
 
@@ -697,7 +689,7 @@ impl Operator {
         let refused = cx.new(|_| None::<SharedString>);
         let this = cx.entity().downgrade();
         let field = start.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let save = {
                 let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -721,7 +713,7 @@ impl Operator {
             };
             let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
             let time = |label: &'static str, input: &Entity<InputState>| {
-                v_flex().flex_1().gap_1().child(div().text_sm().child(t!(label))).child(Input::new(input))
+                parts::labeled(t!(label), parts::field(input, window, cx)).flex_1()
             };
             let times = h_flex().gap_3().child(time(tk!("Starts at"), &start)).child(time(tk!("Ends at"), &end));
             let why = refused.read(cx).clone().map(|why| div().text_sm().text_color(danger).child(why));
@@ -935,10 +927,6 @@ impl Operator {
         }
     }
 
-    pub(super) fn audio_open(&self) -> bool {
-        self.bin.audio.is_some()
-    }
-
     pub(super) fn render_audio(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let audio = self.bin.audio.as_ref()?;
         let theme = cx.theme();
@@ -948,49 +936,62 @@ impl Operator {
             Some(length) => format!("{} / {}", clock(at), clock(length)),
             None => clock(at),
         };
+        let name = audio.name.clone();
         Some(
             v_flex()
-                .gap_1()
-                .pt_2()
-                .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child(t!("AUDIO")))
+                .id("audio-player")
+                .role(Role::Group)
+                .aria_label(t!("Audio"))
+                .flex_none()
+                .mx(px(LIST_PAD))
+                .px(px(LIST_PAD))
+                .pt_3()
+                .pb(px(14.))
+                .gap(px(10.))
+                .border_t_1()
+                .border_color(theme.border)
                 .child(
                     h_flex()
-                        .gap_1()
-                        .child(Icon::new(IconName::Music).small().text_color(theme.muted_foreground))
-                        .child(div().flex_1().min_w_0().text_sm().truncate().child(audio.name.clone()))
-                        .child(div().text_xs().text_color(theme.muted_foreground).child(times)),
-                )
-                .child(Slider::new(&audio.position).accessibility_label(t!("Audio position")))
-                .child(
-                    h_flex()
-                        .gap_1()
+                        .gap(px(9.))
                         .child(
                             Button::new("audio-play")
-                                .small()
-                                .ghost()
+                                .primary()
+                                .size(px(38.))
+                                .p_0()
+                                .rounded(px(19.))
                                 .icon(if playing { IconName::Pause } else { IconName::Play })
                                 .accessibility_label(if playing { t!("Pause") } else { t!("Play") })
                                 .tooltip(if playing { t!("Pause") } else { t!("Play") })
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_audio(window, cx))),
                         )
                         .child(
+                            v_flex()
+                                .id("audio-name")
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_size(scaled(13.)).font_semibold().truncate().child(name.clone()))
+                                .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(times))
+                                .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
+                        )
+                        .child(volume_row(&audio.volume, t!("Audio volume"), cx).flex_none().w(px(78.)))
+                        .child(
                             Button::new("audio-stop")
                                 .small()
                                 .ghost()
-                                .icon(IconName::Square)
+                                .icon(IconName::X)
                                 .accessibility_label(t!("Stop"))
                                 .tooltip(t!("Stop and close the audio"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.audio = None;
                                     cx.notify();
                                 })),
-                        )
-                        .child(volume_row(&audio.volume, t!("Audio volume"), cx).flex_1()),
-                ),
+                        ),
+                )
+                .child(Slider::new(&audio.position).accessibility_label(t!("Audio position"))),
         )
     }
 
-    pub(super) fn render_media(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_media(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.bin.search.read(cx).value().trim().to_lowercase();
         // Rows by index into `files`: only the ones in view are built (`render_media_row`).
         let shown: Vec<usize> = self.bin.lower.iter().enumerate().filter(|(_, name)| name.contains(&query)).map(|(ix, _)| ix).collect();
@@ -1005,20 +1006,12 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px_2()
-                    .gap_1()
+                    .px(px(LIST_PAD + 3.))
+                    .pb(px(6.))
+                    .gap_2()
+                    .child(div().flex_1().child(parts::search_field(&self.bin.search, window, cx)))
                     .child(
-                        div().flex_1().child(
-                            Input::new(&self.bin.search)
-                                .small()
-                                .prefix(Icon::new(IconName::Search).small().text_color(theme.muted_foreground))
-                                .cleanable(true),
-                        ),
-                    )
-                    .child(
-                        Button::new("add-media")
-                            .small()
-                            .ghost()
+                        parts::round(Button::new("add-media"), false)
                             .icon(IconName::Plus)
                             .accessibility_label(t!("Add media"))
                             .tooltip(t!("Add images, videos, audio or PDFs (or drop them on the window)"))
@@ -1027,7 +1020,7 @@ impl Operator {
             )
             .when(copying > 0, |d| {
                 let text = if copying == 1 { t!("Copying 1 file…") } else { t!("Copying %{count} files…", count = copying) };
-                d.child(div().px_3().pt_1().text_xs().text_color(theme.muted_foreground).child(text))
+                d.child(div().px(px(LIST_PAD + ROW_PAD)).py_1().text_xs().text_color(theme.muted_foreground).child(text))
             })
             .child(
                 v_flex()
@@ -1047,8 +1040,7 @@ impl Operator {
                                 }),
                             )
                             .flex_1()
-                            .px_2()
-                            .py_1(),
+                            .px(px(LIST_PAD)),
                         )
                     })
                     .when(empty, |d| {
@@ -1065,7 +1057,7 @@ impl Operator {
                         d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
                     .when(!empty && none_match, |d| {
-                        d.child(div().p_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
+                        d.child(div().px(px(LIST_PAD + ROW_PAD)).py_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
                     }),
             )
             .when_some(picked_item.filter(|_| !picked.is_empty()), |d, show| {
@@ -1073,30 +1065,26 @@ impl Operator {
                 let add = show.clone();
                 d.child(
                     h_flex()
-                        .gap_1()
-                        .px_2()
-                        .py_1p5()
-                        .border_t_1()
-                        .border_color(theme.border)
+                        .flex_wrap()
+                        .gap_1p5()
+                        .pl(px(LIST_PAD + ROW_PAD))
+                        .pr(px(LIST_PAD))
+                        .py_2()
                         .child(div().flex_1().text_xs().text_color(theme.muted_foreground).child(t!("%{count} picked", count = count)))
                         .child(
-                            Button::new("load-picked")
-                                .xsmall()
-                                .outline()
+                            parts::chip(Button::new("load-picked"), false)
                                 .label(t!("Load"))
                                 .tooltip(t!("Load the picked files as one slide show"))
                                 .on_click(cx.listener(move |this, _, window, cx| this.load_media_item(show.clone(), window, cx))),
                         )
                         .child(
-                            Button::new("add-picked")
-                                .xsmall()
-                                .outline()
+                            parts::chip(Button::new("add-picked"), false)
                                 .label(t!("Add to service"))
                                 .on_click(cx.listener(move |this, _, window, cx| _ = this.add_to_service(add.clone(), window, cx))),
                         )
                         .child(
                             Button::new("clear-picked")
-                                .xsmall()
+                                .small()
                                 .ghost()
                                 .icon(IconName::X)
                                 .accessibility_label(t!("Clear the picked files"))
@@ -1162,8 +1150,8 @@ impl Operator {
         let check = is_picked.then(|| {
             div()
                 .absolute()
-                .top_0p5()
-                .right_0p5()
+                .top_1()
+                .right_1()
                 .rounded_full()
                 .bg(theme.primary)
                 .p_0p5()
@@ -1176,23 +1164,22 @@ impl Operator {
             _ => None,
         };
         let (key, is_sel) = (("media", id as u64), first == Some(id));
-        let dots = self.has_dots(key, is_sel);
         let row = super::songs::list_row(h_flex().id(key), is_loaded || is_picked, cx)
+            .h(scaled(62.))
+            .pl(px(8.))
+            .gap_3()
             .role(Role::Button)
             .aria_label(spoken)
             .aria_selected(is_loaded)
-            .gap_2()
             .child(
                 div()
                     .relative()
-                    .w(px(64.))
-                    .h(px(36.))
+                    .w(px(80.))
+                    .h(px(45.))
                     .flex_none()
-                    .rounded_sm()
+                    .rounded(px(THUMB_RADIUS))
                     .overflow_hidden()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(black())
+                    .bg(theme.secondary)
                     .child(thumb)
                     .children(check),
             )
@@ -1202,12 +1189,20 @@ impl Operator {
                     .min_w_0()
                     // File-style names differ at the end ("…_001_720p-2"): keep both ends.
                     .child(
-                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis_middle()
+                            .child(m.name.clone()),
                     )
                     .child(
                         div()
-                            .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
-                            .child(div().text_xs().text_color(crate::look::secondary(is_loaded || is_picked, cx)).truncate().child(detail(m))),
+                            .text_xs()
+                            .text_color(crate::look::secondary(is_loaded || is_picked, cx))
+                            .truncate()
+                            .child(detail(m)),
                     ),
             )
             .tooltip({
@@ -1239,9 +1234,7 @@ impl Operator {
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
-        let row = self.with_menu(row, key, is_sel, Styled::bottom_0p5, menu, cx);
-        // Every row the same height (uniform_list measures the first), with the gap the list had under it.
-        div().pb_0p5().child(row).into_any_element()
+        self.with_menu(row, key, is_sel, menu, cx)
     }
 }
 
@@ -1252,22 +1245,29 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
     }
 }
 
+const THUMB_RADIUS: f32 = 10.;
+
 fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
+    let icon = |icon: IconName| {
+        div().absolute().inset_0().flex().items_center().justify_center().child(Icon::new(icon))
+    };
     let made = match m.kind {
         MediaKind::Image => crate::media::image_thumb(&m.path, window, cx),
         MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, Some(window), cx),
-        kind => {
+        MediaKind::Video => {
+            let still = crate::media::video_still(&m.path, window, cx);
+            let still = still.map(|still| crate::media::picture_file(still, ObjectFit::Cover, px(THUMB_RADIUS)));
+            let on_still = still.is_some();
             return div()
                 .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Icon::new(kind_icon(kind)).text_color(white().opacity(0.7)))
+                .children(still)
+                .child(icon(IconName::Play).when(on_still, |d| d.text_color(white())))
                 .into_any_element();
         }
+        MediaKind::Audio => return icon(IconName::Music).into_any_element(),
     };
     match made {
-        Some(png) => crate::media::picture(png, ObjectFit::Contain).into_any_element(),
+        Some(png) => crate::media::picture(png, ObjectFit::Contain).rounded(px(THUMB_RADIUS)).into_any_element(),
         None => div().into_any_element(),
     }
 }

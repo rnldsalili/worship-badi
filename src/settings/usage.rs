@@ -1,5 +1,6 @@
-use super::{library, report, scaled_px};
+use super::{CONTROL, library, report, scaled, scaled_px};
 use crate::db::{Db, UsageSpan};
+use crate::look::parts::pill;
 use anyhow::Context as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
@@ -67,10 +68,10 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
         d.title(t!("Song usage report")).w(scaled_px(480., cx)).on_ok(on_enter).child(dialog.clone()).footer(
             h_flex()
                 .gap_2()
-                .child(Button::new("every-use").label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx)))
+                .child(pill(Button::new("every-use"), true).label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx)))
                 .child(div().flex_1())
-                .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                .child(Button::new("export-report").primary().label(t!("Export…")).on_click(export())),
+                .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                .child(pill(Button::new("export-report"), true).primary().label(t!("Export…")).on_click(export())),
         )
     });
 }
@@ -101,7 +102,7 @@ impl Render for UsageDialog {
                 h_flex()
                     .gap_3()
                     .child(div().text_sm().text_color(muted).child(t!("From and to")))
-                    .child(DatePicker::new(&self.days).presets(presets.into_iter().flatten().collect()).flex_1()),
+                    .child(DatePicker::new(&self.days).presets(presets.into_iter().flatten().collect()).flex_1().h(scaled(CONTROL)).rounded(px(13.))),
             )
             .child(
                 v_flex()

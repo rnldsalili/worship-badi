@@ -46,6 +46,11 @@ impl Frame {
         self.pill < 44.
     }
 
+    /// The library panel's, until it is dragged.
+    pub fn library_w(self, window: &Window) -> f32 {
+        library_w(f32::from(window.viewport_size().width))
+    }
+
     fn control(self) -> f32 {
         self.pill - 2. * PILL_PAD
     }
@@ -408,6 +413,9 @@ impl Operator {
         let line = "Hide output 0123456789";
         let width = |weight| text_width(line, 1., FontWeight(weight), window, cx);
         state.font_widths = *WIDTHS.get_or_init(|| [400., 500., 600., 700., 800.].map(width));
+        if let Some((page, over)) = crate::settings::qa_pages(window, cx) {
+            (state.settings_page, state.settings_names_over) = (Some(page), over);
+        }
         let look = look::look(cx);
         state.window_background = look.backdrop.key();
         (state.window_tone, state.window_blur) = (look.tone.key(), look.blur);
@@ -487,7 +495,7 @@ impl Operator {
     /// of their width.
     pub(super) fn timers_shown(&self, window: &Window, cx: &App) -> bool {
         let frame = Frame::of(window);
-        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) > PREVIEW_LEAST * frame.preview_w()
+        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) >= 0.85 * frame.preview_w()
     }
 }
 
@@ -525,8 +533,11 @@ pub(super) fn left_side(window: &Window, frame: Frame) -> Pixels {
     }
 }
 
-/// The share of their width the previews keep when the clock or an audio file takes its room.
-pub(super) const PREVIEW_LEAST: f32 = 0.85;
+pub(super) const LIBRARY_LEAST: f32 = 236.;
+
+fn library_w(window: f32) -> f32 {
+    (LIBRARY_LEAST + (window - 980.) * 54. / 460.).clamp(LIBRARY_LEAST, 290.).round()
+}
 
 /// The room above the clock and the timers and below them, and their line's own height at the Normal text size.
 pub(super) fn timers_space(frame: Frame) -> (f32, f32, f32) {
@@ -604,5 +615,6 @@ mod tests {
         assert_eq!(at(1440., 900.), Frame { bar: 74., pill: 44., margin: 16., right_w: 372. });
         assert_eq!(at(980., 600.), Frame { bar: 62., pill: 40., margin: 14., right_w: 270. });
         assert_eq!(at(2560., 1400.).right_w, 372.);
+        assert_eq!([980., 1440., 2560.].map(library_w), [236., 290., 290.]);
     }
 }

@@ -1,7 +1,7 @@
 use super::palette;
 use crate::settings::scaled;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, IconName, Sizable, StyledExt, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -104,6 +104,7 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
 const PILL: f32 = 40.;
 /// How wide `round` is.
 pub const ROUND: f32 = PILL;
+const FIELD: f32 = 42.;
 const SMALL_PILL: f32 = 34.;
 
 /// A button that stands on its own on the backdrop.
@@ -118,15 +119,58 @@ pub fn round(button: Button, small: bool) -> Button {
     button.w(side).h(side).p_0().rounded(px(30.))
 }
 
-/// One of the choices that narrow a list.
+/// One of the choices that narrow a list. The kit's `selected` would dim the one that is on.
 pub fn chip(button: Button, on: bool) -> Button {
     button.map(|b| if on { b.primary() } else { b }).h(scaled(28.)).px_3().rounded(px(20.)).border_0().text_xs().font_semibold()
 }
 
+/// The edge of a text field made with `bordered(false)`: a line, and one outline of 2 pt while the field has the keys.
+/// The kit's own focus is a line and a band around it, which a panel cuts off.
+pub fn field_edge<T: Styled>(field: T, focused: bool, cx: &App) -> T {
+    let p = palette(cx);
+    if focused { field.border_2().border_color(p.ring) } else { field.border_1().border_color(p.line) }
+}
+
+pub fn field(state: &Entity<InputState>, window: &Window, cx: &App) -> Input {
+    let focused = state.focus_handle(cx).is_focused(window);
+    // The words stay where they are as the edge gets thicker.
+    let input = Input::new(state).bordered(false).rounded(px(14.)).px(px(if focused { 13. } else { 14. }));
+    field_edge(tall(input, FIELD), focused, cx)
+}
+
+pub fn text_area(state: &Entity<TextareaState>, window: &Window, cx: &App) -> Textarea {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let inset = px(if focused { 5. } else { 6. });
+    field_edge(Textarea::new(state).bordered(false).rounded(px(18.)).px(inset).py(inset), focused, cx)
+}
+
+/// A button that shows what is chosen and opens the choices, as one of a form's fields.
+pub fn picker(button: Button, cx: &App) -> Button {
+    let line = palette(cx).line;
+    button.w_full().h(scaled(FIELD)).rounded(px(14.)).border_1().border_color(line).dropdown_caret(true)
+}
+
+/// `input` under its name.
+pub fn labeled(label: impl Into<SharedString>, input: impl IntoElement) -> Div {
+    let label = div().px(px(6.)).text_size(scaled(12.5)).font_bold().child(label.into());
+    v_flex().gap(px(7.)).min_w_0().child(label).child(input)
+}
+
+/// `search` with the edge of `field`.
+pub fn search_field(state: &Entity<InputState>, window: &Window, cx: &App) -> Input {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let input = search(Input::new(state).bordered(false), cx).when(focused, |input| input.pl(px(13.)));
+    field_edge(input, focused, cx)
+}
+
+/// `Input::h` is for fields of several lines only.
+fn tall(input: Input, height: f32) -> Input {
+    Styled::h(input, scaled(height))
+}
+
 /// A list's search field, as high as the `round` button beside it.
 pub fn search(input: Input, cx: &App) -> Input {
-    input
-        .h(scaled(PILL))
+    tall(input, PILL)
         .pl(px(14.))
         .rounded(px(30.))
         .prefix(Icon::new(IconName::Search).small().text_color(super::secondary(false, cx)))
@@ -164,8 +208,9 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .child(text.into())
 }
 
-pub fn small_segments(bar: TabBar, cx: &App) -> TabBar {
-    bar.pill().p(px(2.)).rounded(px(10.)).bg(palette(cx).raised)
+/// The name of a part of a list or a form.
+pub fn section(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().text_xs().font_bold().text_color(super::secondary(false, cx)).child(text.into())
 }
 
 pub fn segmented<L: Into<SharedString> + Clone>(

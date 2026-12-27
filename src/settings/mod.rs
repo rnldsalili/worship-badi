@@ -14,13 +14,14 @@ use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
 use crate::look;
-use crate::look::parts::{panel, segmented};
+use crate::look::parts::{heading, panel, segmented};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -58,9 +59,23 @@ impl Section {
     }
 }
 
+const NAV: [(IconName, Section); 6] = [
+    (IconName::Settings, Section::General),
+    (IconName::Monitor, Section::Outputs),
+    (IconName::Mic, Section::Listener),
+    (IconName::Folder, Section::Library),
+    (IconName::MonitorSmartphone, Section::Remote),
+    (IconName::Palette, Section::Themes(None)),
+];
+
+fn shown(section: Section) -> bool {
+    section != Section::Listener || crate::platform::SPEECH
+}
+
 const MAX_LINES: usize = 20;
 
 const MARGIN: f32 = 14.;
+const CONTROL: f32 = 34.;
 const TITLE_H: f32 = 56.;
 
 /// Of the window, for the list of pages and the space around it.
@@ -177,6 +192,26 @@ fn view(cx: &App) -> Option<Entity<SettingsView>> {
         Some(Open::Shown(_, view)) => view.upgrade(),
         _ => None,
     }
+}
+
+/// The page open, and by how many points the longest name in the list of pages is cut off.
+pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, f32)> {
+    let page = match view(cx)?.read(cx).page {
+        Section::General => "general",
+        Section::Outputs => "outputs",
+        Section::Listener => "listener",
+        Section::Library => "library",
+        Section::Remote => "remote",
+        Section::Themes(_) => "themes",
+    };
+    let font = Font { weight: FontWeight::SEMIBOLD, ..font(cx.theme().font_family.clone()) };
+    let widest = NAV.iter().filter(|(_, section)| shown(*section)).map(|(_, section)| {
+        let name = section.title().into_owned();
+        let run = TextRun { len: name.len(), font: font.clone(), color: black(), background_color: None, underline: None, strikethrough: None };
+        window.text_system().shape_line(name.into(), cx.theme().font_size * 0.875, &[run], None).width
+    });
+    let over = widest.fold(px(0.), Pixels::max) - (nav_w(cx) - px(2. * (10. + 13.) + 16. + 12. + 2.));
+    Some((page, f32::from(over).max(0.)))
 }
 
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
@@ -593,12 +628,8 @@ impl SettingsView {
         let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == self.ui_language).unwrap_or_default();
         let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
         let entity = cx.entity().downgrade();
-        Button::new("ui-language")
-            .small()
-            .outline()
+        picker("ui-language")
             .label(if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() })
-            .max_w(scaled(240.))
-            .dropdown_caret(true)
             .accessibility_label(t!("Language"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, code: &'static str| {
@@ -629,12 +660,8 @@ impl SettingsView {
         let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
         let current = logo.as_ref().map(|t| t.id);
         let entity = cx.entity().downgrade();
-        Button::new("logo-theme")
-            .small()
-            .outline()
+        picker("logo-theme")
             .label(logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into()))
-            .max_w(scaled(240.))
-            .dropdown_caret(true)
             .accessibility_label(t!("Logo theme"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
@@ -652,12 +679,8 @@ impl SettingsView {
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let saved = self.listener_locale.clone();
         let entity = cx.entity().downgrade();
-        Button::new("listener-language")
-            .small()
-            .outline()
+        picker("listener-language")
             .label(crate::platform::language_name(&saved))
-            .max_w(scaled(240.))
-            .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener language"))
             .dropdown_menu(move |menu, _, _| {
                 // Asks the system about every language, so only when the menu opens.
@@ -684,12 +707,8 @@ impl SettingsView {
         let saved = self.listener_input.clone();
         let entity = cx.entity().downgrade();
         let label = |name: &str| if name.is_empty() { t!("System default").into_owned() } else { name.to_string() };
-        Button::new("listener-input")
-            .small()
-            .outline()
+        picker("listener-input")
             .label(label(&saved))
-            .max_w(scaled(240.))
-            .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener microphone"))
             .dropdown_menu(move |menu, _, _| {
                 std::iter::once(String::new()).chain(crate::platform::microphones()).fold(menu, |menu, name| {
@@ -766,14 +785,14 @@ impl SettingsView {
                         setting_row(
                             t!("Lines per slide"),
                             t!("Longer song slides are split evenly. 0 = no limit."),
-                            div().w(scaled(120.)).child(NumberInput::new(&self.lines).small().accessibility_label(t!("Lines per slide"))),
+                            number(&self.lines, t!("Lines per slide"), cx),
                             cx,
                         )
                         .into_any_element(),
                         setting_row(
                             t!("CCLI licence number"),
                             t!("Shown in the copyright line on each song's first slide."),
-                            div().w(scaled(200.)).child(Input::new(&self.ccli).small()),
+                            field(&self.ccli, 200., cx),
                             cx,
                         )
                         .into_any_element(),
@@ -834,24 +853,6 @@ impl SettingsView {
             .child(section(t!("Captions"), div().children(self.captions.clone()), cx))
             .into_any_element()
     }
-
-    fn render_library(&self, cx: &mut Context<Self>) -> AnyElement {
-        let usage = group(
-            [setting_row(
-                t!("Song usage report"),
-                t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
-                Button::new("export-usage")
-                    .label(t!("Export…"))
-                    .small()
-                    .outline()
-                    .on_click(|_, window, cx| usage::open(window, cx)),
-                cx,
-            )
-            .into_any_element()],
-            cx,
-        );
-        library::render(&self.backup_keep, cx).child(section(t!("Song usage"), usage, cx)).into_any_element()
-    }
 }
 
 impl Focusable for SettingsView {
@@ -862,15 +863,7 @@ impl Focusable for SettingsView {
 
 impl SettingsView {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let sections = [
-            Some((IconName::Settings, Section::General)),
-            Some((IconName::Monitor, Section::Outputs)),
-            crate::platform::SPEECH.then_some((IconName::Mic, Section::Listener)),
-            Some((IconName::Folder, Section::Library)),
-            Some((IconName::MonitorSmartphone, Section::Remote)),
-            Some((IconName::Palette, Section::Themes(None))),
-        ];
-        let items = sections.into_iter().flatten().map(|(icon, section)| {
+        let items = NAV.into_iter().filter(|(_, section)| shown(*section)).map(|(icon, section)| {
             let open = self.page == section;
             Button::new(("settings-nav", icon as usize))
                 .ghost()
@@ -881,7 +874,8 @@ impl SettingsView {
                 .role(Role::Tab)
                 .aria_selected(open)
                 .accessibility_label(section.title())
-                .when(open, |b| b.bg(look::palette(cx).selection))
+                // Its fill stays while the pointer that picked it is still on it.
+                .when(open, |b| b.selected(true).bg(look::palette(cx).selection))
                 .child(
                     h_flex().w_full().gap(px(12.)).child(Icon::new(icon).size_4()).child(div().flex_1().min_w_0().truncate().font_semibold().child(section.title())),
                 )
@@ -903,7 +897,7 @@ impl Render for SettingsView {
             Section::General => self.render_general(cx),
             Section::Outputs => self.render_outputs(cx),
             Section::Listener => self.render_listener(cx),
-            Section::Library => self.render_library(cx),
+            Section::Library => library::render(&self.backup_keep, cx),
             Section::Remote => remote::render(&self.remote_port, cx),
             Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
@@ -947,8 +941,61 @@ fn page(id: &'static str) -> Stateful<Div> {
 }
 
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> Div {
-    let heading = div().px_1().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title.into());
-    v_flex().gap_2().child(heading).child(body)
+    v_flex().gap(px(10.)).child(over_group(Some(title.into()), None, None, cx)).child(body)
+}
+
+fn over_group(title: Option<SharedString>, help: Option<SharedString>, add: Option<AnyElement>, cx: &App) -> Div {
+    let words = v_flex()
+        .flex_1()
+        .min_w(scaled(300.))
+        .gap_1()
+        .children(title.map(heading))
+        .children(help.map(|help| div().text_xs().text_color(look::secondary(false, cx)).child(help)));
+    h_flex().pt_1p5().px(px(6.)).gap_x_5().gap_y_2().flex_wrap().items_end().child(words).children(add)
+}
+
+fn picker(id: impl Into<ElementId>) -> Button {
+    Button::new(id)
+        .h(scaled(CONTROL))
+        .px(scaled(13.))
+        .rounded(px(13.))
+        .border_0()
+        .font_semibold()
+        .max_w(scaled(260.))
+        .dropdown_caret(true)
+}
+
+fn field(input: &Entity<InputState>, width: f32, cx: &App) -> Input {
+    Input::new(input).w(scaled(width)).h(scaled(CONTROL)).rounded(px(13.)).bg(look::palette(cx).raised)
+}
+
+fn number(input: &Entity<InputState>, label: impl Into<SharedString>, cx: &App) -> NumberInput {
+    let fill = look::palette(cx).raised;
+    NumberInput::new(input).flex_none().w(scaled(120.)).h(scaled(CONTROL)).rounded(px(13.)).bg(fill).accessibility_label(label)
+}
+
+fn about(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    div().px_5().py(px(14.)).text_xs().text_color(cx.theme().muted_foreground).child(text.into()).into_any_element()
+}
+
+fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
+    let side = scaled(28.);
+    Button::new(id).small().ghost().w(side).h(side).rounded(px(20.)).icon(icon).tooltip(label.clone()).accessibility_label(label)
+}
+
+fn quiet_danger(cx: &App) -> ButtonCustomVariant {
+    let danger = cx.theme().danger;
+    ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
+}
+
+fn slider(state: &Entity<SliderState>, label: impl Into<SharedString>, value: String) -> Div {
+    h_flex()
+        .w(scaled(260.))
+        .gap_3()
+        .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
+        .child(
+            div().w(scaled(54.)).whitespace_nowrap().text_sm().font_semibold().text_right().font_features(themes::tabular_digits()).child(value),
+        )
 }
 
 pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {

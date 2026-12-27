@@ -55,13 +55,12 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, h_resizable,
     resizable_panel, v_flex,
 };
-use gpui_kit::component::resizable::ResizableState;
+use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 pub use frame::WINDOW_BUTTONS;
@@ -343,6 +342,7 @@ pub struct Operator {
     service: Vec<service::Entry>,
     service_rows: ListState,
     service_rows_new: bool,
+    service_rows_small: bool,
     service_reveal: Option<usize>,
     service_sel: Option<i64>,
     places: place::Places,
@@ -404,6 +404,9 @@ pub struct Operator {
     menu_slide: Option<usize>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
     pane_sizes: Entity<ResizableState>,
+    /// The library pane's width as the operator dragged it, and as `fit_library` asked for it last.
+    library_dragged: Option<Pixels>,
+    library_asked: Option<Pixels>,
     window_buttons: Point<Pixels>,
     tab_focus: [FocusHandle; 5],
     panes: Panes,
@@ -587,6 +590,7 @@ impl Operator {
             service: vec![],
             service_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
             service_rows_new: false,
+            service_rows_small: false,
             service_reveal: None,
             service_sel: None,
             places: Default::default(),
@@ -628,6 +632,8 @@ impl Operator {
             row_menu: row_menu::RowMenu::new(cx),
             menu_slide: None,
             pane_sizes: cx.new(|_| ResizableState::default()),
+            library_dragged: None,
+            library_asked: None,
             window_buttons: WINDOW_BUTTONS,
             tab_focus: std::array::from_fn(|_| cx.focus_handle()),
             panes,
@@ -666,6 +672,13 @@ impl Operator {
             let library_w = this.library_w(cx);
             if placed.replace(library_w) != Some(library_w) {
                 this.redraw([Some(&this.panes.center)], cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&this.pane_sizes, |this, sizes, _: &ResizablePanelEvent, cx| {
+            let width = sizes.read(cx).sizes().first().copied();
+            if this.library_asked.zip(width).is_some_and(|(asked, width)| (asked - width).abs() > px(1.)) {
+                (this.library_dragged, this.library_asked) = (width, width);
             }
         })
         .detach();
@@ -876,7 +889,7 @@ impl Operator {
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
-        let was = (self.cleared, self.over.is_some(), self.live_item);
+        let was = (self.cleared, self.over.is_some(), self.live_item, self.live_ix.is_none());
         let track = self.track_to_start();
         let live = self.show_media(ix, live, cx);
         if self.live_ix.is_none() {
@@ -905,14 +918,14 @@ impl Operator {
         self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
-        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
+        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which song or service item
         // is live and whether its words are cleared. A media item's audio and slide show are in more places: all of it then.
         if !self.bin.slides.is_empty() {
             return cx.notify();
         }
         let panes = &self.panes;
         let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
-        let library = was.2 != self.live_item || was.0;
+        let library = was.2 != self.live_item || was.0 || was.3;
         self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
     }
 
@@ -1114,19 +1127,21 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let small = Frame::of(window).pill < 44.;
         let body = match self.tab {
-            0 => self.render_songs(cx).into_any_element(),
+            0 => self.render_songs(window, cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
-            listener::TAB => self.render_listener(cx).into_any_element(),
-            media::TAB => self.render_media(cx).into_any_element(),
-            _ => self.render_service(cx).into_any_element(),
+            listener::TAB => self.render_listener(window, cx).into_any_element(),
+            media::TAB => self.render_media(window, cx).into_any_element(),
+            _ => self.render_service(small, window, cx).into_any_element(),
         };
         v_flex()
             .size_full()
-            .pt(px(TAB_PAD))
+            .pt(px(if small { 13. } else { 15. }))
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
             .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
             .child(body)
+            .children(self.render_audio(cx))
     }
 
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1146,6 +1161,24 @@ impl Operator {
     fn library_w(&self, cx: &App) -> Pixels {
         let width = self.pane_sizes.read(cx).sizes().first().copied().unwrap_or(px(300.));
         if large_text(cx) { width.max(library_min_w(cx)) } else { width }
+    }
+
+    /// The library pane keeps the width it was dragged to, else the one for this window, in every window that leaves the
+    /// slides their room.
+    fn fit_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Pixels {
+        let frame = Frame::of(window);
+        let most = window.viewport_size().width - px(2. * frame.margin + frame.right_w + CENTER_LEAST);
+        let least = library_min_w(cx);
+        let width = self.library_dragged.unwrap_or(px(PANES_GAP) + scaled_px(frame.library_w(window), cx)).min(most).max(least);
+        let first = self.library_asked.is_none();
+        if self.library_asked != Some(width) && !self.pane_sizes.read(cx).is_resizing() {
+            self.library_asked = Some(width);
+            if !first {
+                let sizes = self.pane_sizes.clone();
+                window.defer(cx, move |window, cx| sizes.update(cx, |sizes, cx| sizes.resize_panel(0, width, window, cx)));
+            }
+        }
+        width
     }
 
     fn center_w(&self, window: &Window, cx: &App) -> Pixels {
@@ -1597,7 +1630,6 @@ impl Operator {
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
         }
-        let audio = self.render_audio(cx);
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
         // Square around a video that can't be drawn round.
@@ -1696,7 +1728,6 @@ impl Operator {
                     .child(next_shield),
             )
             .child(div().pt(px(above_transport)).child(self.render_transport(window, cx)))
-            .children(audio.map(|audio| small_line(div()).child(audio)))
     }
 
     /// Beside *Next*: the section it is, or the item while nothing of that is on the screen.
@@ -1769,11 +1800,8 @@ impl Operator {
         let rest = 2. * frame.pad_y() + 2. * line(15.) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
             + lines as f32 * (line(12.) + PREVIEW_GAP);
         let aspect = self.output_aspect(cx);
-        let room = |under: f32| ((panel - rest - under) / 2. - 2. * PREVIEW_LINE) * aspect;
-        let widest = frame.preview_w();
-        // The audio's slider and buttons are under Next: they cost the previews some of their size, not most of it.
-        let with_audio = if self.audio_open() { room(AUDIO_H * k).max(frame::PREVIEW_LEAST * widest) } else { widest };
-        let w = widest.min(room(0.)).min(with_audio).max(120.).floor();
+        let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
+        let w = frame.preview_w().min(h * aspect).max(120.).floor();
         size(px(w), px(w / aspect))
     }
 }
@@ -1789,6 +1817,7 @@ impl Render for Operator {
         crate::qa::render("operator", cx);
         let frame = Frame::of(window);
         let Frame { margin, right_w, .. } = frame;
+        let library_w = self.fit_library(window, cx);
         if self.window_buttons != frame.window_buttons() {
             self.window_buttons = frame.window_buttons();
             crate::platform::place_window_buttons(window, self.window_buttons);
@@ -1883,8 +1912,9 @@ impl Render for Operator {
                                 .with_state(&self.pane_sizes)
                                 .child(
                                     resizable_panel()
-                                        .size(library_min_w(cx) + px(34.))
+                                        .size(library_w)
                                         .size_range(library_min_w(cx)..px(480.))
+                                        .fixed()
                                         .child(div().size_full().pr(px(PANES_GAP)).child(
                                             panel(cx).size_full().child(cached_pane(&self.panes.library, window)),
                                         )),
@@ -2043,21 +2073,6 @@ fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn section_pill(label: &SharedString) -> SectionPill {
-    SectionPill { label: label.clone() }
-}
-
-#[derive(IntoElement)]
-struct SectionPill {
-    label: SharedString,
-}
-
-impl RenderOnce for SectionPill {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().text_xs().font_bold().text_color(crate::look::secondary(false, cx)).child(self.label)
-    }
-}
-
 pub(crate) fn display_name(ix: usize, d: &Rc<dyn PlatformDisplay>, primary: Option<DisplayId>) -> String {
     let b = d.bounds();
     let (n, size) = (ix + 1, format!("{}×{}", f32::from(b.size.width), f32::from(b.size.height)));
@@ -2145,12 +2160,11 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
         .tooltip(tip)
 }
 
-const TAB_PAD: f32 = 8.;
 const PANES_GAP: f32 = 8.;
+/// The width a dragged library pane leaves the slides in a small window.
+const CENTER_LEAST: f32 = 400.;
 const PREVIEW_GAP: f32 = 10.;
 const PREVIEW_LINE: f32 = 3.;
-/// `render_audio` and the space over it.
-const AUDIO_H: f32 = 126.;
 const PREVIEW_RADIUS: Pixels = px(14.);
 
 /// Under the status, over and under *Next*, and over the buttons.
@@ -2179,7 +2193,7 @@ fn header_button(id: &'static str, icon: IconName, word: Option<SharedString>, s
 
 /// The library panel's smallest width, with the space beside it.
 fn library_min_w(cx: &App) -> Pixels {
-    px(PANES_GAP) + scaled_px(256., cx)
+    px(PANES_GAP) + scaled_px(frame::LIBRARY_LEAST, cx)
 }
 
 /// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. A list reset and not drawn
@@ -2254,17 +2268,6 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
             (of > 1).then_some((ix - st + 1, of))
         })
         .collect()
-}
-
-fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
-    div()
-        .px_1p5()
-        .rounded_sm()
-        .text_xs()
-        .font_bold()
-        .bg(bg)
-        .text_color(fg)
-        .child(text.into())
 }
 
 /// In points, `size` in rems. Measure with this, never by drawing a control twice: with a screen reader on, a debug

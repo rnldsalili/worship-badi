@@ -351,14 +351,6 @@ _version: 2
   ko: "이 Mac에서만 인식합니다. 오디오는 Mac 밖으로 나가지 않으며 아무것도 녹음되지 않습니다. 목록에는 시스템 설정 → 키보드 → 받아쓰기에 설치된 언어 중 오프라인으로 작동하는 언어가 표시됩니다."
   id: "Dikenali hanya di Mac ini: audio tidak pernah keluar dan tidak ada yang direkam. Daftar ini menampilkan bahasa dikte yang terpasang di Pengaturan Sistem → Papan Ketik → Dikte dan bisa bekerja offline."
 
-"Song usage":
-  en: "Song usage"
-  fil: "Paggamit ng kanta"
-  es: "Uso de canciones"
-  pt-BR: "Uso de músicas"
-  ko: "곡 사용 기록"
-  id: "Penggunaan lagu"
-
 "Song usage report":
   en: "Song usage report"
   fil: "Ulat ng paggamit ng kanta"
@@ -1925,6 +1917,14 @@ _version: 2
   pt-BR: "Subir"
   ko: "떠오르기"
   id: "Naik"
+
+"What the preview shows":
+  en: "What the preview shows"
+  fil: "Ang ipinapakita ng preview"
+  es: "Lo que muestra la vista previa"
+  pt-BR: "O que a pré-visualização mostra"
+  ko: "미리 보기에 표시할 내용"
+  id: "Yang ditampilkan pratinjau"
 
 "Play the transition on the preview":
   en: "Play the transition on the preview"

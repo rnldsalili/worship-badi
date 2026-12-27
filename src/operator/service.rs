@@ -1,12 +1,11 @@
+use super::songs::{LIST_PAD, PREVIEW_W, ROW_PAD, editor_body, editor_header, preview_column};
 use super::*;
 use crate::db::ServiceItem;
-use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{InputEvent, NumberInput, Position, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, NumberInput, Position, TextareaState};
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
-use std::borrow::Cow;
 use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -75,8 +74,10 @@ pub(super) struct ServiceRows {
     resume: Option<usize>,
     numbers: Vec<Option<usize>>,
     count: usize,
-    timings: Vec<String>,
+    starts: Vec<String>,
+    lengths: Vec<String>,
     themes: Vec<Arc<Theme>>,
+    small: bool,
 }
 
 #[derive(Clone)]
@@ -521,9 +522,9 @@ impl Operator {
         .detach();
         let this = cx.entity().downgrade();
         let field = input.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let (this, done, input) = (this.clone(), done.clone(), input.clone());
-            dialog.title(t!(title)).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
+            dialog.title(t!(title)).w(scaled_px(380., cx)).child(parts::field(&input, window, cx)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
@@ -1338,7 +1339,7 @@ impl Operator {
     }
 
 
-    pub(super) fn render_service(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_service(&mut self, small: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.service_id.is_none() {
             let actions = vec![
                 Button::new("first-service")
@@ -1363,6 +1364,7 @@ impl Operator {
         let today = today_iso();
         let practising = self.practice.is_some();
         let switch = Button::new("services")
+            .small()
             .ghost()
             .icon(IconName::ChevronDown)
             .accessibility_label(t!("Services"))
@@ -1408,9 +1410,9 @@ impl Operator {
                 item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)
             });
         let entity = cx.entity().downgrade();
-        let add = Button::new("add-item")
+        let add = parts::round(Button::new("add-item"), true)
             .ghost()
-            .icon(IconName::Plus)
+            .icon(Icon::new(IconName::Plus).size(scaled(19.)))
             .accessibility_label(t!("Add to the service"))
             .tooltip(t!("Add a song, passage, custom slide, countdown or header"))
             .dropdown_menu(move |menu, _, _| {
@@ -1446,14 +1448,13 @@ impl Operator {
                     this.finish_rename(false, window, cx);
                     window.focus(&this.focus, cx);
                 }))
-                .child(Input::new(&self.service_name).small())
+                .child(Styled::h(parts::field(&self.service_name, window, cx), scaled(34.)))
                 .into_any_element()
         } else {
             v_flex()
                 .id("service-title")
                 .min_w_0()
-                .h_6()
-                .px_1()
+                .h(scaled(34.))
                 .justify_center()
                 .tooltip(|window, cx| Tooltip::new(t!("Double-click to rename").into_owned()).build(window, cx))
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
@@ -1461,7 +1462,14 @@ impl Operator {
                         this.start_rename(window, cx);
                     }
                 }))
-                .child(div().font_semibold().truncate().child(self.service_label()))
+                .child(
+                    div()
+                        .text_size(scaled(if small { 17. } else { 20. }))
+                        .line_height(relative(1.3))
+                        .font_extrabold()
+                        .truncate()
+                        .child(self.service_label()),
+                )
                 .into_any_element()
         };
 
@@ -1469,20 +1477,17 @@ impl Operator {
         let rows = self.service.len();
         let numbers = item_numbers(&self.service);
         let count = numbers.iter().flatten().count();
-        let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: Cow<'static, str>, enabled: bool| {
-            Button::new(id).ghost().icon(icon).accessibility_label(t!(label)).tooltip(tooltip).disabled(!enabled)
-        };
-        let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
-        let move_up = t!("Move up (%{keys})", keys = key_label("alt-up"));
-        let move_down = t!("Move down (%{keys})", keys = key_label("alt-down"));
-        let sel_id = self.service_sel;
         let open = self.services.iter().find(|s| Some(s.0) == self.service_id);
         let start = open.and_then(|s| s.3);
         let lengths = planned_lengths(&self.service);
         // Row times only once some item has a length: before that every row reads the start time.
         let starts = start.filter(|_| lengths.iter().any(Option::is_some)).map(|start| planned_starts(start, &lengths));
         let date = open.and_then(|s| s.2.as_deref()).map(|d| date_label(d, &today_iso()));
-        let run = date.into_iter().chain(Some(run_label(start, lengths.iter().flatten().sum()))).filter(|s| !s.is_empty());
+        let items = match count {
+            1 => t!("1 item"),
+            n => t!("%{count} items", count = n),
+        };
+        let run = date.into_iter().chain([run_label(start, lengths.iter().flatten().sum()), items.into()]).filter(|s| !s.is_empty());
         let run = run.collect::<Vec<_>>().join(" · ");
         let pace = self.service_pace();
         let shared = ServiceRows {
@@ -1494,9 +1499,14 @@ impl Operator {
             resume: self.ix_of(self.service_resume),
             numbers,
             count,
-            timings: (0..rows).map(|ix| timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix])).collect(),
+            starts: (0..rows).map(|ix| timing_label(starts.as_ref().map(|s| s[ix]), None)).collect(),
+            lengths: lengths.iter().map(|&length| timing_label(None, length)).collect(),
             themes: self.prefs.read(cx).themes.clone(),
+            small,
         };
+        if std::mem::replace(&mut self.service_rows_small, small) != small {
+            self.service_rows.remeasure();
+        }
         if self.service_rows.item_count() != rows {
             self.reset_service_rows();
         }
@@ -1511,41 +1521,38 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px_2()
+                    .pl(px(LIST_PAD + ROW_PAD))
+                    .pr(px(LIST_PAD + 5.))
                     .gap_1()
                     .child(title)
                     .child(switch)
                     .when(!self.renaming, |d| d.child(div().flex_1()))
                     .child(add),
             )
-            .when(!run.is_empty(), |d| {
-                d.child(
-                    h_flex()
-                        .id("service-run")
-                        .px_3()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .cursor_pointer()
-                        .tooltip(|window, cx| {
-                            Tooltip::new(t!("Planned times. Click to set the start time").into_owned()).build(window, cx)
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
-                        .child(div().flex_1().min_w_0().truncate().child(run))
-                        .when_some(pace, |d, behind| {
-                            let color = if behind > 0 { theme.warning } else { theme.muted_foreground };
-                            d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
-                        }),
-                )
-            })
+            .child(
+                h_flex()
+                    .id("service-run")
+                    .px(px(LIST_PAD + ROW_PAD))
+                    .pb_1()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .cursor_pointer()
+                    .tooltip(|window, cx| Tooltip::new(t!("Planned times. Click to set the start time").into_owned()).build(window, cx))
+                    .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
+                    .child(div().flex_1().min_w_0().truncate().child(run))
+                    .when_some(pace, |d, behind| {
+                        let color = if behind > 0 { theme.warning } else { theme.muted_foreground };
+                        d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
+                    }),
+            )
             .child(if self.service.is_empty() {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
+                    .px(px(LIST_PAD + ROW_PAD))
                     .child(
-                        div().p_2().text_sm().text_color(theme.muted_foreground).child(t!(
+                        div().py_2().text_sm().text_color(theme.muted_foreground).child(t!(
                             "Add songs, passages, custom slides, countdowns and headers with +. Or \
                              right-click a song or verse, or press Add to service above its slides."
                         )),
@@ -1560,47 +1567,28 @@ impl Operator {
                     .aria_label(t!("Service order"))
                     .flex_1()
                     .min_h_0()
-                    .child(list(self.service_rows.clone(), rows).flex_1().px_2().py_1())
+                    .child(list(self.service_rows.clone(), rows).flex_1().px(px(LIST_PAD)))
                     .into_any_element()
             })
             .child(
                 h_flex()
-                    .gap_0p5()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
+                    .id("service-search")
+                    .role(Role::Button)
+                    .aria_label(t!("Search"))
+                    .flex_none()
+                    .m(px(LIST_PAD))
+                    .mt_1()
+                    .h(scaled(38.))
+                    .px(px(ROW_PAD))
+                    .gap(px(10.))
+                    .rounded(px(14.))
+                    .cursor_pointer()
                     .text_color(theme.muted_foreground)
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(div().flex_1().child(match count {
-                        1 => t!("1 item"),
-                        n => t!("%{count} items", count = n),
-                    }))
-                    .child(
-                        tool("item-up", IconName::ArrowUp, tk!("Move up"), move_up, selected.is_some_and(|ix| ix > 0))
-                            .on_click(cx.listener(|this, _, window, cx| this.move_item(-1, window, cx))),
-                    )
-                    .child(
-                        tool("item-down", IconName::ArrowDown, tk!("Move down"), move_down, {
-                            selected.is_some_and(|ix| ix + 1 < rows)
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.move_item(1, window, cx))),
-                    )
-                    .child(
-                        tool("item-edit", IconName::Pencil, tk!("Edit"), t!(edit.unwrap_or(tk!("Edit"))), edit.is_some()).on_click(
-                            cx.listener(move |this, _, window, cx| {
-                                if let Some(id) = sel_id {
-                                    this.edit_service_item(id, window, cx);
-                                }
-                            }),
-                        ),
-                    )
-                    .child(
-                        tool("item-remove", IconName::X, tk!("Remove from service"), t!("Remove from service"), {
-                            selected.is_some()
-                        })
-                            .on_click(cx.listener(|this, _, window, cx| this.remove_item(window, cx))),
-                    ),
+                    .hover(|d| d.bg(theme.list_hover))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)))
+                    .child(Icon::new(IconName::Search).small())
+                    .child(div().flex_1().min_w_0().text_size(scaled(13.)).truncate().child(t!("Search")))
+                    .child(div().flex_none().text_xs().child(key_label("secondary-k"))),
             )
     }
 
@@ -1645,22 +1633,17 @@ impl Operator {
         let band = (!e.band_note.is_empty()).then(|| t!("For the band: %{note}", note = e.band_note).into_owned());
         label.extend(band.clone());
         let notes = [Some(e.note.clone()).filter(|n| !n.is_empty()), band].into_iter().flatten().collect::<Vec<_>>().join("\n");
-        let timing = shared.timings[ix].clone();
+        let (choices, missing) = arrangements::song_item_choices(e, &shared.themes);
+        label.extend(choices.iter().cloned());
+        let problem = if e.available { missing } else { Some(e.detail.to_string()) };
+        let (start, length) = (&shared.starts[ix], &shared.lengths[ix]);
+        let timing = [start, length].into_iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
         label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
-        // The tooltip only adds what the row can't show: the whole title and detail once
-        // either is cut off (measured while painting), and the note.
-        let cut = Rc::new(Cell::new(false));
+        // The row has the title alone; the rest of what the item says is here.
         let tip = {
-            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), notes.clone());
-            move |window: &mut Window, cx: &mut App| {
-                let tip = match (cut.get(), note.is_empty()) {
-                    (false, true) => return cx.new(|_| EmptyView).into(),
-                    (false, false) => note.clone(),
-                    (true, true) => text.clone(),
-                    (true, false) => format!("{text}\n\n{note}"),
-                };
-                Tooltip::new(tip).build(window, cx)
-            }
+            let about = [e.detail.to_string()].into_iter().chain(choices).chain([timing.clone()]).filter(|s| !s.is_empty());
+            let about = std::iter::once(e.label.to_string()).chain(about).collect::<Vec<_>>().join("\n");
+            SharedString::from(if notes.is_empty() { about } else { format!("{about}\n\n{notes}") })
         };
         let icon = match e.item {
             Item::Song { .. } => IconName::Music,
@@ -1671,15 +1654,7 @@ impl Operator {
             Item::Media { .. } => IconName::Images,
             Item::Unknown(_) => IconName::CircleAlert,
         };
-        let note = (!notes.is_empty()).then(|| {
-            let note = SharedString::from(notes);
-            div()
-                .id(("service-note", id as u64))
-                .flex_none()
-                .child(Icon::new(IconName::MessageSquareText).small().text_color(theme.muted_foreground))
-                .tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
-        });
-        let (header_note, note) = if header { (note, None) } else { (None, note) };
+        let note = (!notes.is_empty()).then(|| Icon::new(IconName::MessageSquareText).small().flex_none());
         let menu = {
             let (entity, edit) = (entity.clone(), edit_label(e));
             move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -1754,104 +1729,57 @@ impl Operator {
             }
         };
         let key = ("service-item", id as u64);
-        let dots = self.has_dots(key, is_sel);
         let quiet = crate::look::secondary(is_sel, cx);
+        let small = shared.small;
         let row = super::songs::list_row(h_flex().id(key), is_sel, cx)
             .role(Role::ListItem)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
             .aria_label(label.join(", "))
             .aria_selected(is_sel)
-            .items_start()
-            .gap_2()
-            .tooltip(tip)
-            .when(header, |d| {
-                d.pb_0p5().when(dots, |d| d.pr(scaled(row_menu::ROOM + 8.))).child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .truncate()
-                                .text_color(quiet)
-                                .child(e.label.to_uppercase())
-                                .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
-                        )
-                        .child(div().flex_1().h_px().bg(theme.border))
-                        .children(header_note),
-                )
-            })
-            .when(!header, |d| d.child(
-                div()
-                    .min_w_4()
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .map(|d| match header {
+                true => d
+                    .py(px(if small { 2. } else { 4. }))
+                    .gap_2()
                     .text_xs()
-                    .text_right()
-                    .mt_0p5()
                     .text_color(quiet)
-                    .child(shared.numbers[ix].map_or(String::new(), |n| n.to_string())),
-            )
-            .child(Icon::new(icon).small().mt_0p5().text_color(quiet))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    // The state tag ends the title line, so it never squeezes the detail and,
-                    // being shorter than the title's line, never changes the row's height.
+                    .child(div().min_w_0().font_bold().truncate().child(e.label.clone()))
+                    .children(note),
+                false => d
+                    .h(scaled(if small { 38. } else { 49. }))
+                    .gap(px(if small { 10. } else { 12. }))
                     .child(
-                        h_flex()
-                            .gap_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_sm()
-                                    .truncate()
-                                    // Done reads quieter but stays readable; never dim the whole row.
-                                    .when(!e.available || done, |d| d.text_color(quiet))
-                                    .child(e.label.clone())
-                                    .child(cut_off(e.label.clone(), cut.clone())),
-                            )
-                            .children(note)
-                            .map(|d| match (tally, is_loaded, is_next) {
-                                (Some(tally), ..) => d.child(tally.tag(cx).flex_none()),
-                                (_, true, _) => {
-                                    d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
-                                }
-                                (.., true) => d.child(parts::tag(t!("UP NEXT"), parts::Tag::Quiet, cx)),
-                                _ => d,
-                            }),
+                        Icon::new(icon)
+                            .size(scaled(if small { 15. } else { 17. }))
+                            .flex_none()
+                            .when(done || !e.available, |icon| icon.text_color(quiet)),
                     )
                     .child(
-                        h_flex()
-                            .gap_1()
+                        div()
+                            .flex_1()
                             .min_w_0()
-                            .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
-                            .children(arrangements::song_item_badges(e, &shared.themes, is_sel, cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(match e.available {
-                                        true => quiet,
-                                        false if is_sel => quiet,
-                                        false => theme.warning,
-                                    })
-                                    .child(e.detail.clone())
-                                    .child(cut_off(e.detail.clone(), cut.clone())),
-                            )
-                            .when(!timing.is_empty(), |d| {
-                                d.child(div().flex_none().text_xs().text_color(quiet).child(timing.clone()))
-                            }),
-                    ),
-            ))
-            .when(header && !timing.is_empty(), |d| {
-                d.child(div().flex_none().text_xs().text_color(quiet).child(timing))
+                            .text_size(scaled(if small { 13. } else { 14. }))
+                            .truncate()
+                            .map(|d| match done || !e.available {
+                                true => d.font_medium().text_color(quiet),
+                                false => d.font_semibold(),
+                            })
+                            .child(e.label.clone()),
+                    )
+                    .children(note.map(|note| note.text_color(quiet)))
+                    .children(problem.is_some().then(|| Icon::new(IconName::CircleAlert).small().flex_none().text_color(theme.warning)))
+                    .map(|d| match (tally, is_loaded, is_next) {
+                        (Some(tally), ..) => d.child(tally.tag(cx).flex_none()),
+                        (_, true, _) => d.child(parts::tag(t!("LOADED"), parts::Tag::Strong, cx)),
+                        (.., true) => d.child(parts::tag(t!("UP NEXT"), parts::Tag::Quiet, cx)),
+                        _ if !e.available => {
+                            d.child(div().max_w(relative(0.45)).text_xs().text_color(quiet).truncate().child(e.detail.clone()))
+                        }
+                        _ => d.child(
+                            div().flex_none().text_xs().text_color(quiet).child(if start.is_empty() { length } else { start }.clone()),
+                        ),
+                    }),
             })
             // One click selects, a double click loads (renames a header): a click
             // never changes what the next press shows.
@@ -1868,23 +1796,21 @@ impl Operator {
             .on_drag(DraggedItem { id, ix, label: e.label.clone() }, |drag, _, _, cx| {
                 cx.new(|_| drag.clone())
             })
-            // The thick edge shows where it lands: below this row coming from above, else
-            // above. The padding gives back the extra border, so the row keeps its height.
+            // The thick edge shows where it lands: below this row coming from above, else above.
             .drag_over::<DraggedItem>(move |style, drag, _, cx| {
-                let line = cx.theme().drag_border;
-                let line_gap = scaled_px(4., cx) - px(1.);
+                let style = style.rounded(px(0.)).border_color(cx.theme().drag_border);
                 match drag.ix.cmp(&ix) {
-                    Ordering::Less => style.border_b_2().pb(line_gap).border_color(line),
-                    Ordering::Greater => style.border_t_2().pt(line_gap).border_color(line),
+                    Ordering::Less => style.border_b_2(),
+                    Ordering::Greater => style.border_t_2(),
                     Ordering::Equal => style,
                 }
             })
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
             }));
-        let row = self.with_menu(row, key, is_sel, if header { Styled::bottom_0 } else { Styled::bottom_0p5 }, menu, cx);
+        let row = self.with_menu(row, key, is_sel, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
-        div().w_full().when(header && ix > 0, |d| d.pt_3()).child(row).into_any_element()
+        div().w_full().when(header, |d| d.pt(px(if small { 7. } else { 9. }))).child(row).into_any_element()
     }
 
     pub(super) fn render_item_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1899,7 +1825,7 @@ impl Operator {
         let prefs = self.prefs.read(cx).clone();
         let slides = if error.is_some() { vec![] } else { item_slides(&item) };
 
-        let card = size(px(220.), px(220. / self.output_aspect(cx)));
+        let card = size(px(PREVIEW_W), px(PREVIEW_W / self.output_aspect(cx)));
         let slide_theme = theme::pick(&prefs.themes, &[item_theme(&item), prefs.song_theme]);
         let renders: Vec<Div> = slides
             .iter()
@@ -1911,16 +1837,14 @@ impl Operator {
             .collect();
 
         let own = own_theme(item_theme(&item), &prefs.themes);
+        let small = self.center_w(window, cx) < f32::from(scaled_px(520., cx)).into();
         let default_label = t!("Default (%{name})", name = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
             .collect();
         let entity = cx.entity().downgrade();
-        let theme_select = Button::new("item-theme")
-            .outline()
-            .w_full()
-            .dropdown_caret(true)
+        let theme_select = parts::picker(Button::new("item-theme"), cx)
             .label(theme_label)
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, (id, name)| {
@@ -1938,10 +1862,7 @@ impl Operator {
 
         let advance = ed.advance;
         let entity = cx.entity().downgrade();
-        let advance_select = Button::new("item-advance")
-            .outline()
-            .w_full()
-            .dropdown_caret(true)
+        let advance_select = parts::picker(Button::new("item-advance"), cx)
             .label(media::advance_label(advance))
             .dropdown_menu(move |menu, _, _| {
                 std::iter::once(None).chain(media::ADVANCE.map(Some)).fold(menu, |menu, choice| {
@@ -1959,13 +1880,11 @@ impl Operator {
 
         let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
-            v_flex()
-                .gap_1()
-                .min_w_0()
-                .child(div().text_xs().font_medium().child(t!(label)))
-                .child(input)
-                .when(!hint.is_empty(), |d| d.child(div().text_xs().text_color(theme.muted_foreground).child(t!(hint))))
+            parts::labeled(t!(label), input).when(!hint.is_empty(), |d| {
+                d.child(div().px(px(6.)).text_xs().text_color(theme.muted_foreground).child(t!(hint)))
+            })
         };
+        let input = |state: &Entity<InputState>| parts::field(state, window, cx).into_any_element();
         let large = large_text(cx);
         let hint = || {
             div().text_xs().text_color(theme.muted_foreground).child(t!(
@@ -1978,52 +1897,39 @@ impl Operator {
             (true, true) => t!("New countdown"),
             (false, true) => t!("Edit countdown"),
         };
-        let header = h_flex()
-            .gap_2()
-            .px_3()
-            .h_12()
-            .flex_none()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(div().when(large, |d| d.min_w_0().truncate()).font_semibold().child(heading))
-            .child(div().flex_1())
-            .child(
-                Button::new("cancel")
-                    .small()
-                    .label(t!("Cancel"))
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
-            )
-            .child(
-                Button::new("save")
-                    .small()
-                    .primary()
-                    .icon(IconName::Save)
-                    .label(t!("Save"))
-                    .tooltip(t!("Save (%{keys})", keys = key_label("secondary-s")))
-                    .disabled(error.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
-            );
-
         let note = labeled(tk!("Note"), tk!("Only you see it, beside the item in the service list"), {
-            Input::new(&ed.note).into_any_element()
+            input(&ed.note)
         });
         let form = if countdown {
-            let mode = ButtonGroup::new("countdown-mode")
-                .outline()
-                .child(Button::new("for").label(t!("For|countdown length")).selected(!ed.until))
-                .child(Button::new("until").label(t!("Until")).selected(ed.until))
-                .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                    if let Some(ed) = &mut this.item_editor {
-                        ed.until = clicked.contains(&1);
-                    }
-                    cx.notify();
-                }));
+            // Two buttons, not the kit's tabs: their arrow keys are the slides'.
+            let choice = |id: &'static str, label: SharedString, until: bool| {
+                parts::chip(Button::new(id), ed.until == until)
+                    .when(ed.until != until, |b| b.ghost())
+                    .h(scaled(34.))
+                    .text_size(scaled(13.))
+                    .label(label)
+                    .toggled(ed.until == until)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(ed) = &mut this.item_editor {
+                            ed.until = until;
+                        }
+                        cx.notify();
+                    }))
+            };
+            let mode = h_flex()
+                .h(scaled(42.))
+                .px(px(4.))
+                .gap_1()
+                .rounded(px(21.))
+                .bg(crate::look::palette(cx).raised)
+                .child(choice("for", t!("For|countdown length").into(), false))
+                .child(choice("until", t!("Until").into(), true));
             let length = if ed.until {
                 // Typing in it must not move slides: the slide keys are off inside an `Input` context.
-                let field = div().key_context("Input").child(TimeField::new(&ed.time));
+                let field = div().key_context("Input").child(TimeField::new(&ed.time).h(scaled(42.)).rounded(px(14.)));
                 labeled(tk!("Time of day"), "", field.into_any_element())
             } else {
-                let field = NumberInput::new(&ed.minutes).accessibility_label(t!("Minutes"));
+                let field = NumberInput::new(&ed.minutes).h(scaled(42.)).py(scaled(4.)).rounded(px(14.)).accessibility_label(t!("Minutes"));
                 labeled(tk!("Minutes"), "", field.into_any_element())
             };
             let hint = match ed.until {
@@ -2034,7 +1940,7 @@ impl Operator {
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(labeled(tk!("Caption|countdown"), "", Input::new(&ed.title).into_any_element()))
+                .child(labeled(tk!("Caption|countdown"), "", input(&ed.title)))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -2053,7 +1959,7 @@ impl Operator {
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(labeled(tk!("Name"), tk!("Only shown in the service list"), Input::new(&ed.title).into_any_element()))
+                .child(labeled(tk!("Name"), tk!("Only shown in the service list"), input(&ed.title)))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -2070,59 +1976,27 @@ impl Operator {
                         .gap_1()
                         .child(
                             h_flex()
-                                .items_start()
                                 .gap_2()
-                                .child(div().text_xs().font_medium().child(t!("Text")))
+                                .px(px(6.))
+                                .child(div().text_size(scaled(12.5)).font_bold().child(t!("Text")))
                                 .child(div().flex_1().min_w_0().when(!large, |d| d.child(hint())))
                                 .child(
-                                    Button::new("split")
-                                        .xsmall()
-                                        .outline()
+                                    parts::chip(Button::new("split"), false)
                                         .label(t!("Split into slides"))
                                         .tooltip(t!("Break text that is too long for one slide: at each line, and after a sentence"))
                                         .on_click(cx.listener(|this, _, window, cx| this.split_item_text(window, cx))),
                                 ),
                         )
                         .when(large, |d| d.child(hint()))
-                        .child(div().flex_1().min_h_0().child(Textarea::new(&ed.text).h_full())),
+                        .child(div().flex_1().min_h_0().child(parts::text_area(&ed.text, window, cx).h_full())),
                 )
         };
 
-        let preview = v_flex()
-            .id("item-preview")
-            .w(card.width + px(2.))
-            .flex_none()
-            .gap_1p5()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(theme.muted_foreground)
-                    .child(match slides.len() {
-                        0 => t!("PREVIEW"),
-                        1 => t!("PREVIEW · 1 slide"),
-                        n => t!("PREVIEW · %{count} slides", count = n),
-                    }),
-            )
-            .children(renders.into_iter().map(|render| {
-                div()
-                    .w(card.width + px(2.))
-                    .h(card.height + px(2.))
-                    .flex_none()
-                    .rounded_md()
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(theme.border)
-                    .child(render)
-            }));
-
+        let preview = renders.into_iter().map(|render| (SharedString::default(), render));
+        let preview = preview_column("item-preview", card, preview, &[], cx);
         let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
-        let body = if narrow.get() {
-            v_flex().id("item-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3().child(form.flex_none()).child(preview)
-        } else {
-            h_flex().id("item-body").flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())
-        };
+        let body = editor_body("item-body", narrow.get(), small, form, preview);
+        let header = editor_header(heading, None, small, None, error.is_none(), cx);
         let measure = canvas(
             move |bounds, window, _| {
                 let now = bounds.size.width < card.width + form_w;
