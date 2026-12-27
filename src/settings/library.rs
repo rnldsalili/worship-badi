@@ -2,7 +2,7 @@ use super::{group, library, report, scaled, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
-use crate::operator::{AddSamples, DownloadBible, Operator, RemoveSamples, adding_samples, download_status};
+use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, bible_rows};
 use crate::songfile::{self, Imported};
 use crate::{backup, download, samples};
 use anyhow::{Context as _, anyhow};
@@ -107,7 +107,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
             ),
         ))
         .child(section(t!("Recently deleted"), deleted_rows(cx)))
-        .child(section(t!("Bible"), bible_rows(cx)))
+        .child(section(t!("Bibles to download"), bibles(cx)))
         .child(section(t!("Samples"), sample_rows(cx)))
         .child(section(
             t!("Backup"),
@@ -135,25 +135,10 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         .child(section(t!("Inbox"), inbox_rows(cx)))
 }
 
-fn bible_rows(cx: &App) -> Div {
+fn bibles(cx: &App) -> Div {
     let here = library(cx).0.bibles().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
-    let here = here.iter().any(|b| b.1 == download::BIBLE);
-    let status = download_status(cx);
-    let control = match (here, &status) {
-        (true, _) => div().text_xs().text_color(cx.theme().muted_foreground).child(t!("In your library")).into_any_element(),
-        // It has the buttons.
-        (false, Some(_)) => div().into_any_element(),
-        (false, None) => Button::new("download-bible")
-            .label(t!("Download"))
-            .small()
-            .outline()
-            .accessibility_label(t!("Download the %{name}", name = download::BIBLE))
-            .tooltip(download::rights())
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(DownloadBible), cx))
-            .into_any_element(),
-    };
-    let row = setting_row(download::BIBLE, download::about(), control, cx).into_any_element();
-    group([row].into_iter().chain(status.map(|status| status.px_4().py_3().into_any_element())), cx)
+    let about = div().px_3().py_3().text_xs().text_color(cx.theme().muted_foreground).child(download::about());
+    group([about.into_any_element()].into_iter().chain(bible_rows(&here, cx)), cx)
 }
 
 fn sample_rows(cx: &App) -> Div {

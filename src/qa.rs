@@ -41,7 +41,8 @@
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
-//! | `download_from/<address>` | Where *Download* gets the King James Version from: a server of the driver's on this computer, `http://127.0.0.1:<port>/…`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
+//! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
+//! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
@@ -97,7 +98,8 @@
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
-//! | `bible_download` | How the download of the King James Version goes: `idle`, `running`, `adding`, or why it failed: `offline`, `site`, `insecure`, `wrong` (what came back is not the file), `no_downloader`, `disk_full`, `library` |
+//! | `bible_download_name` | The Bible `bible_download` is about; empty for none |
+//! | `bible_download` | How the download of a Bible goes: `idle`, `running`, `adding`, or why it failed: `offline`, `site`, `insecure`, `wrong` (what came back is not the file), `no_downloader`, `disk_full`, `library` |
 //! | `verse_hits`, `verse_hits_for` | How many verses the Bible tab lists; the words they were found by when no verse has the ones typed (*Closest matches for*), else null |
 //! | `bible_hint` | The line under the Bible tab's search box: what Enter does with what is typed |
 //! | `bible_suggestion` | The passage the Bible tab offers for a misspelled book name (*Did you mean*), as its row names it; null for none |
@@ -209,7 +211,7 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::VideoTimes(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::VideoTimes(_));
                                 let done = channel.run(command, cx);
                                 if keys {
                                     channel.draw(cx);
@@ -288,6 +290,8 @@ enum Command {
     Quiet(Duration),
     Hear(String),
     SlowSearch(Duration),
+    /// A place in `download::BIBLES`.
+    Download(usize),
     DownloadFrom(String),
     Service(String),
     SecondBible(String),
@@ -387,9 +391,9 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "download" => Command::Download(crate::download::BIBLES.iter().position(|bible| bible.name == arg.trim())?),
         "download_from" => {
-            let (port, _) = arg.trim().strip_prefix("http://127.0.0.1:")?.split_once('/')?;
-            port.parse::<u16>().ok()?;
+            arg.trim().strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?.parse::<u16>().ok()?;
             Command::DownloadFrom(arg.trim().into())
         }
         "service" => Command::Service(given(arg.trim())?),
@@ -498,8 +502,12 @@ impl Channel {
                     cx.notify();
                 })
             }),
-            Command::DownloadFrom(url) => {
-                crate::download::qa_from(url);
+            Command::Download(place) => cx.update(|cx| {
+                let pressed = self.key_window(cx).update(cx, |_, window, cx| crate::operator::press_download(place, window, cx));
+                pressed.is_ok()
+            }),
+            Command::DownloadFrom(site) => {
+                crate::download::qa_from(site);
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
@@ -663,6 +671,7 @@ pub struct State {
     pub bible: String,
     pub bible_copyright: String,
     pub bible_download: &'static str,
+    pub bible_download_name: &'static str,
     pub verse_hits: usize,
     pub verse_hits_for: Option<String>,
     pub bible_hint: String,
@@ -939,7 +948,8 @@ mod tests {
         assert_eq!(["stage_menu/second", "stage_menu/transpose/12", "stage_menu/size/2"].map(parse), [None, None, None]);
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
-        let server = "http://127.0.0.1:8123/kjv.xml.gz";
+        assert_eq!(parse("download/Berean Standard Bible"), Some(Command::Download(1)));
+        let server = "http://127.0.0.1:8123/";
         assert_eq!(parse(&format!("download_from/{server}")), Some(Command::DownloadFrom(server.into())));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
@@ -958,8 +968,8 @@ mod tests {
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
-        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download_from/",
-            "download_from/https://worship.tellbadi.com/kjv.xml.gz", "download_from/http://127.0.0.1:80@example.com/kjv.xml.gz", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download/", "download/KJV", "download_from/",
+            "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -969,7 +979,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download_from/http://127.0.0.1:1/x", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -1012,7 +1022,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "bible_download_name", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",

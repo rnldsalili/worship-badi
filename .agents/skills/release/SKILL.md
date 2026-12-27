@@ -34,10 +34,13 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 `python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
-The app downloads the King James Version from the site, so the site must have the file **before** the release. This must print the hash in `SHA256` of `src/download.rs`; if it doesn't, stop and ask the user to deploy the site:
+The app downloads its Bibles from the site, so the site must have every file in `BIBLES` of `src/download.rs` **before** the release. Each line must end in `OK`; if one doesn't, stop and ask the user to deploy the site:
 
 ```bash
-curl -fsS "$(sed -n 's/^const FILE: &str = "\(.*\)";/\1/p' src/download.rs)" | shasum -a 256
+sed -n 's/^ *file: "\(.*\)",/\1/p; s/^ *sha256: "\(.*\)",/\1/p' src/download.rs | while read -r file && read -r hash; do
+  got=$(curl -fsS "https://worship.tellbadi.com/bibles/$file" | shasum -a 256 | cut -d' ' -f1)
+  [ "$got" = "$hash" ] && echo "$file OK" || echo "$file WRONG: $got"
+done
 ```
 
 ## 5. Commit, tag, push

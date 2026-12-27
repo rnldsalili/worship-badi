@@ -288,7 +288,9 @@ impl Operator {
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
-        state.bible_download = cx.try_global::<crate::download::Download>().map_or("idle", |download| download.name());
+        let download = cx.try_global::<crate::download::Download>();
+        state.bible_download = download.map_or("idle", |download| download.name());
+        state.bible_download_name = download.and_then(|download| download.bible()).map_or("", |place| crate::download::BIBLES[place].name);
         state.verse_hits = self.verse_hits.len();
         state.verse_hits_for = self.hits_for.as_ref().filter(|_| !self.verse_hits.is_empty()).map(|words| words.to_string());
         (state.palette_guess, state.palette_again) = self.palette_guess().unzip();

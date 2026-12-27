@@ -1,7 +1,7 @@
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
-use super::download::{download_status, rights};
+use super::download::{bible_rows, download_status};
 use crate::download;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
@@ -15,7 +15,7 @@ pub(super) struct AddedBible {
     /// False: one of that name was there and stayed.
     new: bool,
     name: String,
-    licence: String,
+    pub(super) licence: String,
     verses: usize,
 }
 
@@ -230,7 +230,7 @@ impl Operator {
                 1 => t!("Imported %{name} (1 verse)", name = name),
                 n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
             };
-            let done = Notification::success(if licence.is_empty() { imported.clone() } else { licence.clone().into() });
+            let done = Notification::success(if licence.is_empty() { imported.clone() } else { super::palette::excerpt(&licence, 200).into() });
             super::samples::tell(if licence.is_empty() { done } else { done.title(imported) }, window, cx);
         }
         self.reload_bibles(stay.or(Some(id)), window, cx);
@@ -606,26 +606,29 @@ impl Operator {
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))
+                .small()
+                .outline()
+                .tooltip(t!("A USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
-            let title = t!("No Bibles yet");
-            let empty = match download_status(cx) {
-                Some(status) => super::songs::library_empty(IconName::BookOpen, title, "", vec![], cx)
-                    .child(status.text_left().child(h_flex().child(import.small().outline()))),
-                None => {
-                    let download = Button::new("download-bible")
-                        .icon(IconName::Download)
-                        .label(t!("Download"))
-                        .accessibility_label(t!("Download the %{name}", name = download::BIBLE))
-                        .tooltip(download::about())
-                        .on_click(cx.listener(|this, _, window, cx| this.download_bible(window, cx)));
-                    let body = t!("Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from \
-                        eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.",
-                        name = download::BIBLE, size = download::size(), site = download::SITE);
-                    super::songs::library_empty(IconName::BookOpen, title, body, vec![download, import], cx)
-                }
-            };
-            // Scrolls: the longest message in Large text is taller than a small window.
-            return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(empty.child(rights(cx))));
+            let muted = cx.theme().muted_foreground;
+            let page = v_flex()
+                .px_2()
+                .pt_4()
+                .pb_2()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_1()
+                        .text_center()
+                        .child(Icon::new(IconName::BookOpen).size_8().text_color(muted))
+                        .child(div().font_semibold().child(t!("No Bibles yet")))
+                        .child(div().text_sm().text_color(muted).child(t!("Download one here, or import a Bible you have.")))
+                        .child(import.mt_1()),
+                )
+                .child(settings::group(bible_rows(&self.bibles, cx), cx))
+                .child(div().text_xs().text_color(muted).child(download::about()));
+            return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(page));
         }
 
         let entity = cx.entity().downgrade();
@@ -635,7 +638,7 @@ impl Operator {
         let second = self.second_for(self.bibles[current].0);
         let others: Vec<(i64, String)> = bibles.iter().filter(|b| b.0 != bibles[current].0).cloned().collect();
         let picker = entity.clone();
-        let offer_download = !bibles.iter().any(|b| b.1 == download::BIBLE);
+        let offer_download = !download::BIBLES.iter().all(|bible| bibles.iter().any(|b| b.1 == bible.name));
         // Whole in the menus: a button keeps its label's width, and the panel may be 270 pt wide.
         let short = |name: &str| super::palette::excerpt(name, 30);
         let second_translation = Button::new("second-translation")
@@ -660,7 +663,9 @@ impl Operator {
             .icon(IconName::BookMarked)
             .dropdown_caret(true)
             .label(short(&current_name))
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, _| {
+                // Scrolls: with a long licence in Large text it is taller than a small window.
+                let menu = menu.scrollable(true).max_h(window.viewport_size().height - px(140.));
                 let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, &(id, ref name))| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(name.clone()).checked(ix == current).on_click(move |_, window, cx| {
@@ -668,16 +673,14 @@ impl Operator {
                     }))
                 });
                 let (import, rename, remove, ask) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                // The selected translation's licence line: many free ones must be shown with it.
-                let menu = if copyright.is_empty() { menu } else { menu.separator().label(copyright.clone()) };
-                menu.separator()
+                let menu = menu
+                    .separator()
                     .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
                     }))
                     .when(offer_download, |menu| {
-                        let label = t!("Download the %{name}…", name = download::BIBLE);
-                        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                            _ = ask.update(cx, |this, cx| this.ask_download(window, cx));
+                        menu.item(PopupMenuItem::new(t!("Download a Bible…")).on_click(move |_, window, cx| {
+                            _ = ask.update(cx, |this, cx| this.show_bible_list(window, cx));
                         }))
                     })
                     .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
@@ -685,7 +688,17 @@ impl Operator {
                     }))
                     .item(PopupMenuItem::new(t!("Remove \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
                         _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));
-                    }))
+                    }));
+                if copyright.is_empty() {
+                    return menu;
+                }
+                // The selected translation's licence: many free ones must be shown with it. Not the kit's label, which
+                // keeps to one line; last, so that the commands are in sight when it is long.
+                let line = copyright.clone();
+                let licence = PopupMenuItem::element(move |_, _| {
+                    div().w(rems(24.)).py_1().text_xs().whitespace_normal().child(line.clone())
+                });
+                menu.separator().item(licence.accessibility_label(copyright.clone()).disabled(true))
             });
 
         let back = cx.entity();
@@ -726,7 +739,7 @@ impl Operator {
                 v_flex()
                     .px_2()
                     .gap_1()
-                    .children(download_status(cx).map(|status| status.px_1().pb_1()))
+                    .children(download_status(true, cx).map(|status| status.px_1().pb_1()))
                     .child(
                         h_flex().flex_wrap().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
                     )
