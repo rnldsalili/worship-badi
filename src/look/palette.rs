@@ -24,10 +24,8 @@ pub struct Palette {
     pub faded: Rgba,
     pub panel: Rgba,
     pub line: Rgba,
-    /// A row under the pointer; the track of a segmented control.
     pub hover: Rgba,
     pub selection: Rgba,
-    /// A button, a tag.
     pub raised: Rgba,
     pub primary: Rgba,
     pub primary_text: Rgba,
@@ -42,9 +40,7 @@ pub struct Palette {
     pub popup: Rgba,
     pub popup_line: Rgba,
     pub popup_hover: Rgba,
-    /// Over the window, under a dialog.
     pub shade: Rgba,
-    /// What the picture is covered with.
     pub wash: Rgba,
     /// Of the picture, after the 1.35 every tone starts from.
     pub saturation: f32,

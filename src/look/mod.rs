@@ -8,7 +8,6 @@ use crate::db::Db;
 use crate::library::{Library, OperatorWindow};
 use gpui_kit::component::{Theme as UiTheme, ThemeMode};
 use gpui_kit::*;
-use image::RgbImage;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
 use std::sync::{Arc, mpsc};
@@ -86,7 +85,6 @@ impl Preset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backdrop {
     Preset(Preset),
-    /// A row of `window_pictures`.
     Own(i64),
 }
 
@@ -174,12 +172,8 @@ struct Wanted {
     look: Look,
 }
 
-/// The picture a backdrop is made from, kept so that a dragged slider doesn't decode it again.
-type Source = (Backdrop, Arc<RgbImage>);
-
 struct Made {
     of: Wanted,
-    source: Source,
     baked: picture::Baked,
 }
 
@@ -190,15 +184,12 @@ struct Shown {
     tone: Tone,
     picture: Option<Arc<RenderImage>>,
     wash: f32,
-    source: Option<Source>,
     making: bool,
-    /// The picture of the launch.
     first: Option<mpsc::Receiver<Made>>,
 }
 
 impl Global for Shown {}
 
-/// The colours the app's own windows are drawn with now.
 pub fn palette(cx: &App) -> &'static Palette {
     cx.try_global::<Shown>().map_or(Palette::of(true, Tone::Soft), |s| Palette::of(s.dark, s.tone))
 }
@@ -208,7 +199,6 @@ pub fn wash(cx: &App) -> f32 {
     cx.try_global::<Shown>().map_or(0., |s| s.wash)
 }
 
-/// The look on screen, not one still being made.
 pub fn settled(cx: &App) -> bool {
     cx.try_global::<Shown>().is_some_and(|s| !s.making && s.picture.is_some())
 }
@@ -225,16 +215,15 @@ pub fn init(dark: bool, cx: &mut App) {
     let library = cx.global::<Library>().db.clone();
     let wanted = Wanted { dark, look: Look::load(&library) };
     let (made, first) = mpsc::channel();
-    let work = source(wanted.look.backdrop, None, &library);
+    let jpeg = source(wanted.look.backdrop, &library);
     // Not GPUI's executor: the main thread waits for this one.
-    std::thread::spawn(move || _ = made.send(make(wanted, work)));
+    std::thread::spawn(move || _ = made.send(make(wanted, &jpeg)));
     cx.set_global(Shown {
         wanted,
         dark,
         tone: wanted.look.tone,
         picture: None,
         wash: 0.,
-        source: None,
         making: true,
         first: Some(first),
     });
@@ -288,9 +277,9 @@ fn start(cx: &mut App) {
     let shown = cx.global_mut::<Shown>();
     shown.making = true;
     let wanted = shown.wanted;
-    let work = source(wanted.look.backdrop, shown.source.as_ref(), &db);
+    let jpeg = source(wanted.look.backdrop, &db);
     cx.spawn(async move |cx| {
-        let made = cx.background_spawn(async move { make(wanted, work) }).await;
+        let made = cx.background_spawn(async move { make(wanted, &jpeg) }).await;
         cx.update(|cx| land(made, cx));
     })
     .detach();
@@ -301,7 +290,6 @@ fn land(made: Made, cx: &mut App) {
     shown.making = false;
     let recoloured = (shown.dark, shown.tone) != (made.of.dark, made.of.look.tone);
     (shown.dark, shown.tone, shown.wash) = (made.of.dark, made.of.look.tone, made.baked.wash);
-    shown.source = Some(made.source);
     let old = shown.picture.replace(made.baked.image());
     let newer = shown.wanted != made.of;
     match recoloured {
@@ -322,16 +310,8 @@ fn land(made: Made, cx: &mut App) {
     }
 }
 
-enum Work {
-    Decoded(Arc<RgbImage>),
-    Encoded(Cow<'static, [u8]>),
-}
-
-fn source(backdrop: Backdrop, kept: Option<&Source>, db: &Db) -> Work {
-    if let Some((_, picture)) = kept.filter(|(of, _)| *of == backdrop) {
-        return Work::Decoded(picture.clone());
-    }
-    Work::Encoded(match backdrop {
+fn source(backdrop: Backdrop, db: &Db) -> Cow<'static, [u8]> {
+    match backdrop {
         Backdrop::Preset(preset) => preset.jpeg().into(),
         Backdrop::Own(id) => match db.window_picture(id) {
             Ok(Some(jpeg)) => jpeg.into(),
@@ -340,19 +320,15 @@ fn source(backdrop: Backdrop, kept: Option<&Source>, db: &Db) -> Work {
                 Preset::default().jpeg().into()
             }
         },
-    })
+    }
 }
 
-fn make(of: Wanted, work: Work) -> Made {
-    let picture = match work {
-        Work::Decoded(picture) => picture,
-        Work::Encoded(jpeg) => Arc::new(picture::decode(&jpeg).unwrap_or_else(|e| {
-            log::error!("{e:#}");
-            picture::decode(Preset::default().jpeg()).unwrap_or_default()
-        })),
-    };
-    let baked = picture::bake(&picture, of.look.blur, Palette::of(of.dark, of.look.tone));
-    Made { of, source: (of.look.backdrop, picture), baked }
+fn make(of: Wanted, jpeg: &[u8]) -> Made {
+    let picture = picture::decode(jpeg).unwrap_or_else(|e| {
+        log::error!("{e:#}");
+        picture::decode(Preset::default().jpeg()).unwrap_or_default()
+    });
+    Made { of, baked: picture::bake(&picture, of.look.blur, Palette::of(of.dark, of.look.tone)) }
 }
 
 fn paint(cx: &mut App) {
@@ -361,7 +337,6 @@ fn paint(cx: &mut App) {
     UiTheme::update(cx, |theme| palette.paint(theme));
 }
 
-/// The bottom layer of a window of the app's own.
 pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     let (wash, picture) = (palette(cx).wash, cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
     canvas(

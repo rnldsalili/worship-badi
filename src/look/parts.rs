@@ -1,4 +1,3 @@
-//! The pieces the app's own windows are built from.
 use super::palette;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{StyledExt, h_flex};
@@ -38,7 +37,6 @@ pub fn pill_group(id: &'static str, height: Pixels, cx: &App) -> Stateful<Div> {
 /// From a `pill_group`'s edge to its first control, its border included.
 pub const PILL_PAD: f32 = 4.;
 
-/// The name of a panel or of a part of it.
 pub fn heading(text: impl Into<SharedString>) -> Div {
     div().text_size(crate::settings::scaled(15.)).font_semibold().child(text.into())
 }
@@ -47,7 +45,6 @@ pub fn heading(text: impl Into<SharedString>) -> Div {
 pub enum Tag {
     /// On the screen now: the one red one.
     Live,
-    /// The one that matters next to it.
     Strong,
     Quiet,
 }
@@ -72,12 +69,10 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// A `TabBar` of a few words in a row of controls, its own size kept.
 pub fn small_segments(bar: TabBar, cx: &App) -> TabBar {
     bar.pill().p(px(2.)).rounded(px(10.)).bg(palette(cx).raised)
 }
 
-/// One choice of a few words, all in view.
 pub fn segmented<L: Into<SharedString> + Clone>(
     id: &'static str,
     labels: &[L],

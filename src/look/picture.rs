@@ -2,11 +2,11 @@ use super::palette::{Channels, Palette, luminance, over};
 use anyhow::{Context as _, Result};
 use gpui_kit::{RenderImage, Rgba};
 use image::{ImageBuffer, Rgb, RgbImage, RgbaImage};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Of the longer side: what a picture of the user's is kept at, and the most one is drawn from.
 const KEPT: u32 = 1600;
-/// The least width a softened picture is drawn from.
 const SOFT: f32 = 960.;
 /// The words' contrast the wash aims for: a little over the 4.5 they must have, for what rounding takes.
 const GOAL: f32 = 4.6;
@@ -30,7 +30,6 @@ pub fn kept(path: &std::path::Path) -> Result<Vec<u8>> {
     Ok(jpeg)
 }
 
-/// As it is, cut to `size`: for a choice of pictures.
 pub fn tile(jpeg: &[u8], size: (u32, u32)) -> Result<Arc<RenderImage>> {
     let picture = image::DynamicImage::from(decode(jpeg)?);
     let mut pixels = picture.resize_to_fill(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8();
@@ -38,7 +37,6 @@ pub fn tile(jpeg: &[u8], size: (u32, u32)) -> Result<Arc<RenderImage>> {
     Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
 }
 
-/// Softened, coloured and washed: all that is left to do is draw it.
 pub struct Baked {
     pub pixels: RgbaImage,
     pub wash: f32,
@@ -50,18 +48,25 @@ impl Baked {
     }
 }
 
-/// The picture softened and coloured.
-fn colors(picture: &RgbImage, blur: u8, palette: &Palette) -> Vec<Channels> {
-    soften(picture, softness(blur)).pixels().map(|p| saturate(saturate(p.0, 1.35), palette.saturation)).collect()
+type Colors = ImageBuffer<Rgb<f32>, Vec<f32>>;
+
+fn colors(picture: &RgbImage, blur: u8, palette: &Palette) -> Colors {
+    let mut colors = soften(picture, softness(blur));
+    colors.pixels_mut().for_each(|p| p.0 = saturate(saturate(p.0, 1.35), palette.saturation));
+    colors
 }
 
 pub fn bake(picture: &RgbImage, blur: u8, palette: &Palette) -> Baked {
-    let (colors, size) = (colors(picture, blur, palette), drawn(picture, softness(blur)));
+    let colors = colors(picture, blur, palette);
     let wash = palette.wash_for(&hardest(&colors, palette.dark), GOAL);
+    let (width, height) = drawn(picture, softness(blur));
+    let (across, down) = (between(width, colors.width()), between(height, colors.height()));
     let mut random = 0x9e37_79b9_u32;
-    let mut pixels = RgbaImage::new(size.0, size.1);
-    for (color, pixel) in colors.iter().zip(pixels.as_chunks_mut::<4>().0) {
-        let washed = over(*color, Rgba { a: wash, ..palette.wash });
+    let mut pixels = RgbaImage::new(width, height);
+    for (x, y, pixel) in pixels.enumerate_pixels_mut() {
+        let ((x0, x1, right), (y0, y1, low)) = (across[x as usize], down[y as usize]);
+        let row = |y| mix(colors.get_pixel(x0, y).0, colors.get_pixel(x1, y).0, right);
+        let washed = over(mix(row(y0), row(y1), low), Rgba { a: wash, ..palette.wash });
         let mut byte = |v: f32| {
             random ^= random << 13;
             random ^= random >> 17;
@@ -70,24 +75,49 @@ pub fn bake(picture: &RgbImage, blur: u8, palette: &Palette) -> Baked {
             (v * 255. + (random >> 8) as f32 / (1 << 24) as f32).clamp(0., 255.) as u8
         };
         // GPUI draws BGRA.
-        *pixel = [byte(washed[2]), byte(washed[1]), byte(washed[0]), 255];
+        pixel.0 = [byte(washed[2]), byte(washed[1]), byte(washed[0]), 255];
     }
     Baked { pixels, wash }
 }
 
-/// The size a picture is drawn from: one softened a lot looks the same from fewer pixels.
-fn drawn(picture: &RgbImage, softness: f32) -> (u32, u32) {
-    let side = picture.width().max(picture.height());
-    let drawn = (4. / softness.max(0.001)).max(SOFT).min(side.min(KEPT) as f32);
-    let small = |v: u32| ((v as f32 * drawn / side as f32).round() as u32).max(1);
+fn mix(a: Channels, b: Channels, by: f32) -> Channels {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * by)
+}
+
+/// For each of `large` pixels: the two of `small` its middle lies between, and how near it is to the second.
+fn between(large: u32, small: u32) -> Vec<(u32, u32, f32)> {
+    let last = small - 1;
+    (0..large)
+        .map(|at| {
+            let at = ((at as f32 + 0.5) * small as f32 / large as f32 - 0.5).clamp(0., last as f32);
+            (at as u32, (at as u32 + 1).min(last), at.fract())
+        })
+        .collect()
+}
+
+/// `picture`'s size with its longer side `side`, or its own when that is smaller.
+fn sized(picture: &RgbImage, side: f32) -> (u32, u32) {
+    let own = picture.width().max(picture.height());
+    let by = side.min(own.min(KEPT) as f32) / own as f32;
+    let small = |v: u32| ((v as f32 * by).round() as u32).max(1);
     (small(picture.width()), small(picture.height()))
 }
 
-fn soften(picture: &RgbImage, softness: f32) -> ImageBuffer<Rgb<f32>, Vec<f32>> {
-    let (width, height) = drawn(picture, softness);
+/// Enough pixels that the dither is too fine to see.
+fn drawn(picture: &RgbImage, softness: f32) -> (u32, u32) {
+    sized(picture, softened(softness).max(SOFT))
+}
+
+/// A picture softened a lot has nothing to show in more pixels, and takes far less time and memory in few.
+fn softened(softness: f32) -> f32 {
+    16. / softness.max(0.001)
+}
+
+fn soften(picture: &RgbImage, softness: f32) -> Colors {
+    let (width, height) = sized(picture, softened(softness));
     let picture = match width < picture.width() || height < picture.height() {
-        true => image::imageops::thumbnail(picture, width, height),
-        false => picture.clone(),
+        true => Cow::Owned(image::imageops::thumbnail(picture, width, height)),
+        false => Cow::Borrowed(picture),
     };
     let float = ImageBuffer::from_fn(width, height, |x, y| Rgb(picture.get_pixel(x, y).0.map(|v| f32::from(v) / 255.)));
     let sigma = softness * width.max(height) as f32;
@@ -100,13 +130,17 @@ fn saturate(color: Channels, by: f32) -> Channels {
 }
 
 /// The pixels words are hardest to read over: the brightest under light words, the darkest under dark ones.
-fn hardest(colors: &[Channels], dark: bool) -> Vec<Channels> {
+fn hardest(colors: &Colors, dark: bool) -> Vec<Channels> {
     const FEW: usize = 256;
+    const ROUND: usize = 4096;
     let sign = if dark { -1. } else { 1. };
-    let mut ranked: Vec<(f32, Channels)> = colors.iter().map(|&c| (sign * brightness(c), c)).collect();
-    if ranked.len() > FEW {
-        ranked.select_nth_unstable_by(FEW, |a, b| a.0.total_cmp(&b.0));
-        ranked.truncate(FEW);
+    let mut ranked: Vec<(f32, Channels)> = Vec::with_capacity(FEW + ROUND);
+    for some in colors.as_chunks::<3>().0.chunks(ROUND) {
+        ranked.extend(some.iter().map(|&c| (sign * brightness(c), c)));
+        if ranked.len() > FEW {
+            ranked.select_nth_unstable_by(FEW, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(FEW);
+        }
     }
     // The real luminance decides among those the cheap one picked.
     ranked.sort_by(|a, b| (sign * luminance(a.1)).total_cmp(&(sign * luminance(b.1))));

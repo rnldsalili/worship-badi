@@ -13,7 +13,6 @@ fn channels(color: Rgba) -> Channels {
     [color.r, color.g, color.b]
 }
 
-/// Every pair of words and surface, at every pixel that is drawn.
 fn lowest(baked: &Baked, palette: &Palette) -> (f32, &'static str) {
     let mut pixels: Vec<[u8; 4]> = baked.pixels.pixels().map(|p| p.0).collect();
     pixels.sort_unstable();
@@ -195,7 +194,7 @@ fn a_picture_is_kept_small_and_upright() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The systems find a face by these; that each is then drawn as its own is the e2e scenario `look`.
+/// The systems find a face by these; that each is then drawn as its own is the e2e scenario `title_bar`.
 #[test]
 fn every_font_file_names_its_family_and_weight() {
     assert_eq!(FONTS.map(ttf_weight), [500, 600, 700, 800].map(|weight| (weight, FONT.to_string())));
