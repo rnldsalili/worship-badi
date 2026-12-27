@@ -5,7 +5,7 @@ pub mod parts;
 pub mod picture;
 
 use crate::db::Db;
-use crate::library::Library;
+use crate::library::{Library, OperatorWindow};
 use gpui_kit::component::{Theme as UiTheme, ThemeMode};
 use gpui_kit::*;
 use image::RgbImage;
@@ -299,11 +299,21 @@ fn start(cx: &mut App) {
 fn land(made: Made, cx: &mut App) {
     let shown = cx.global_mut::<Shown>();
     shown.making = false;
+    let recoloured = (shown.dark, shown.tone) != (made.of.dark, made.of.look.tone);
     (shown.dark, shown.tone, shown.wash) = (made.of.dark, made.of.look.tone, made.baked.wash);
     shown.source = Some(made.source);
     let old = shown.picture.replace(made.baked.image());
     let newer = shown.wanted != made.of;
-    paint(cx);
+    match recoloured {
+        true => paint(cx),
+        // The kit's theme redraws every window, the outputs too.
+        false => {
+            let operator = cx.try_global::<OperatorWindow>().map(|window| window.0);
+            for window in operator.into_iter().chain(crate::settings::window(cx)) {
+                _ = window.update(cx, |_, window, _| window.refresh());
+            }
+        }
+    }
     if let Some(old) = old {
         cx.drop_image(old, None);
     }
