@@ -157,9 +157,9 @@ samples in [*Settings → Library → Samples*](#samples).
 7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
    an output is open asks first.
 
-The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
-*Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
-and what is *NEXT*.
+At the top are the tabs of your library (*Songs*, *Bible*, *Service*, *Listen*, *Media*) and the
+controls. Below them, the window has three parts. On the left is the open tab. In the middle are the
+slides of what you loaded. On the right you see what is on the screen and what is next.
 
 ## User guide
 
@@ -423,7 +423,7 @@ A notice says where the new item went.
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
 countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
-*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
+*Next*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
 The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
 display shows it on one line under the header while the item is on screen, or while it is loaded
@@ -461,7 +461,7 @@ default order and *Check service…* says so.
 - If the app closes while the output is open, the next launch that day says where you were, for
   example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
   the slide cued. Nothing shows until you press *Next*.
-- On an item's last slide, the *NEXT* preview already shows where the following item opens.
+- On an item's last slide, the *Next* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
 What the list tells you:
@@ -567,7 +567,7 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under *LIVE*. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under the live preview. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume under the previews. It plays on until you stop it. |
 
 The app remembers the volume of each video and audio file, so it plays the same next time. A video
@@ -586,7 +586,7 @@ The menu in the slide header sets:
   else
 - *Play again at the end*, for video and audio
 
-The time left shows under the *LIVE* preview and on the stage display, which shows the file's
+The time left shows under the live preview and on the stage display, which shows the file's
 name instead of words.
 
 #### Backing tracks
@@ -766,10 +766,11 @@ across its top naming the display it is for: drag it there by the bar, then clic
 Your keys keep driving the slides. Hiding and showing the output opens the windows afresh, so
 during a service use *Black* or *Clear* instead. The stage display works the same way.
 
-The right-hand pane shows what is live and what is next. A red dot marks *LIVE* while the
-audience sees it. While the text is cleared, the slide's row and its item in the service say
-*CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that work like the arrow keys, and
-where you are ("2 / 4").
+The right-hand pane shows what is live and what is next. Its heading says what the audience sees:
+*On the screen* with a red dot, or *Output hidden*, *Cleared*, *Black*, *Logo*, *Practice* and so on.
+Beside it is where you are ("2 of 4"). While the text is cleared, the slide's row and its item in the
+service say *CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that
+work like the arrow keys.
 
 #### Clear, Black, Logo and Lock
 
@@ -780,9 +781,8 @@ where you are ("2 / 4").
 | *Logo* | L | Shows your church's logo. Press L again, or show any slide, to leave it. Your place in the song and the cued slide are kept. |
 | *Lock* | ⌘L | Locks the output. Until you unlock it, nothing but *Black* changes what the audience sees. You can still cue, load, search and edit. |
 
-These four buttons keep their place and name. While one is on, it is filled (amber, black or
-white, blue, red). Press it again to turn it off. In a narrow window the less urgent toolbar
-buttons show only their icons; hover for their names.
+These four buttons keep their place. While one is on, it is filled. Press it again to turn it off.
+In a narrow window more of the buttons at the top show only their icons; hover for their names.
 
 To set the logo, pick a theme with the logo as its background in *Settings → Outputs → Logo
 theme*.
@@ -844,7 +844,7 @@ hard cut. With Reduce Motion on, every style crossfades.
 A loose cable or a power cycle is handled for you:
 
 1. The output window closes at once, so it never lands on your own screen, and *Black* turns on.
-2. The toolbar shows *Projector disconnected*. Your place in the song or passage is kept.
+2. The heading of the right-hand pane says *Projector disconnected*. Your place in the song or passage is kept.
 3. When the same display comes back (or, if you never picked one, any display other than
    yours), the output reopens on it, still black.
 4. Press `.` or *Black* when you want the audience to see it.
@@ -998,10 +998,10 @@ The song itself doesn't change, and the transpose starts at none at each launch.
 *Stage → Timers* has a *Service* and a *Sermon* timer. Both count up (12:34, then 1:02:03 past
 an hour). Start, pause and reset them there.
 
-- ⌘⇧T starts or pauses the sermon timer. So does clicking the timer readout in the toolbar.
+- ⌘⇧T starts or pauses the sermon timer. So does clicking the timers at the bottom right.
 - Pick the *Sermon length* (30 minutes unless you change it). On the stage the sermon timer
   turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
-- Running timers show beside the stage's clock and in the toolbar.
+- Running timers show beside the stage's clock and at the bottom right of the window.
 - Timers start from zero at each launch.
 
 #### Stage message
@@ -1187,7 +1187,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, [text size](#larger-text), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
+| *General* | Light or dark appearance, [the window's background](#window-background), [text size](#larger-text), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
 | *Library* | The library's files and backups, the song usage report. |
@@ -1196,6 +1196,15 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
 Bahasa Indonesia. The translations are machine-made, so wording may be rough.
+
+#### Window background
+
+*Settings → General* also sets what is behind Worship Badi's own windows. The audience never sees it.
+
+- *Window background*: pick one of eight, or *Add picture…* for your own. Worship Badi keeps a small
+  copy in your library, so it is in your backups and your file is not touched. The × on it removes it.
+- *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to none.
+- *Blur*: how soft the picture is. The words stay readable at any setting.
 
 #### Larger text
 
