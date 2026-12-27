@@ -2,7 +2,7 @@ use super::{group, library, report, scaled, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
-use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, bible_rows};
+use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, ask, bible_rows};
 use crate::songfile::{self, Imported};
 use crate::{backup, download, samples};
 use anyhow::{Context as _, anyhow};
@@ -838,7 +838,7 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    ask(window, cx, move |alert, _, _| {
         let (on_ok, on_close) = (unpacked.clone(), unpacked.clone());
         alert
             .confirm()

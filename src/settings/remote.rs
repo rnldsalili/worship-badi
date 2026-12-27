@@ -1,4 +1,5 @@
 use super::{group, library, page, report, section, setting_row, scaled};
+use crate::operator::ask;
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
 use crate::remote::{self, Status};
@@ -91,7 +92,7 @@ fn parse_port(text: &str) -> Result<Option<u16>, ()> {
 }
 
 pub fn new_pin(window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, |alert, _, _| {
+    ask(window, cx, |alert, _, _| {
         alert
             .confirm()
             .title(t!("Make a new PIN?"))

@@ -600,7 +600,7 @@ impl Operator {
         let Some(id) = self.service_id else { return };
         let name = self.service_label();
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let this = this.clone();
             alert
                 .confirm()

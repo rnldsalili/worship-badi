@@ -2819,9 +2819,10 @@ def s_deleted_song(t: Run) -> None:
     t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
     t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
     t.do('key/escape', songs=4, item_title='Bilingual Hymn')
-    # Enter presses the button reached with Tab. Back to the last one, then round to the first, *Cancel*: from there, or
-    # from the dialog itself, whose first button gets the focus with a frame that a covered window never draws.
-    t.do('delete_song/Bilingual Hymn', 'key/shift-tab', 'key/tab', 'key/enter', 'quiet/300', songs=4, item_title='Bilingual Hymn')
+    # The question opens on *Delete*, which Enter presses and Space, before Tab, does not. Tab goes round to *Cancel*.
+    t.do('delete_song/Bilingual Hymn', 'key/space', dialog=True, songs=4, item_title='Bilingual Hymn')
+    t.do('key/tab', 'key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
+    t.do('delete_song/Bilingual Hymn', 'key/tab', 'key/space', dialog=False, songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
     song = app.dir / 'seed' / 'Newcomer.txt'
     song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
