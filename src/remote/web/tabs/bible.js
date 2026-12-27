@@ -272,6 +272,7 @@
     if (!result.verses.length) {
       return list.appendChild(el('p', 'empty', t('No reference or verse matches "%{input}"', { input: result.text })));
     }
+    if (result.close) list.appendChild(el('h3', 'list-title', t('Closest matches for "%{words}"', { words: result.close })));
     result.verses.forEach(function (v) {
       var row = button('hit', '', function () { look(v.label); });
       row.appendChild(el('span', 'hit-label', v.label));

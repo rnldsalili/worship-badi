@@ -239,6 +239,12 @@ pub struct Operator {
     browse_book: Option<(u32, u32)>,
     reference_hint: SharedString,
     verse_hits: Vec<Verse>,
+    /// The words `verse_hits` were found by instead of the ones typed, which no verse has.
+    hits_for: Option<SharedString>,
+    /// The search for those, off this thread; dropping it drops its answer.
+    close_search: Option<Task<()>>,
+    /// The same for ⌘K.
+    palette_close_search: Option<Task<()>>,
     suggestion: Option<scripture::Suggestion>,
     hit_rows: ListState,
 
@@ -472,6 +478,9 @@ impl Operator {
             browse_book: None,
             reference_hint: "".into(),
             verse_hits: vec![],
+            hits_for: None,
+            close_search: None,
+            palette_close_search: None,
             suggestion: None,
             hit_rows: ListState::new(0, ListAlignment::Top, px(200.)),
             services: vec![],

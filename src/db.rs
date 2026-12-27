@@ -7,6 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 // Serde for service packages (`package.rs`): a field added later needs only a default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -261,6 +262,7 @@ pub struct Db {
     conn: rusqlite::Connection,
     media: PathBuf,
     song_writes: std::cell::Cell<u64>,
+    verse_words: std::cell::RefCell<Option<Arc<VerseWords>>>,
 }
 
 /// 1, plus one per migration.
@@ -504,6 +506,40 @@ const MAX_CLOSE_SONGS: usize = 30;
 /// Each is compared with every word of the library.
 const MAX_CLOSE_WORDS: usize = 12;
 const MAX_NEAR_WORDS: usize = 20;
+/// Each is compared with every word of the Bibles.
+const MAX_MISSPELLED: usize = 3;
+
+/// Every word of the Bibles in the library, and how many verses have it, for a search that found nothing. Reading them
+/// takes tens of milliseconds, going through them well under one.
+struct VerseWords {
+    /// `verse_index_stamp` when they were read.
+    stamp: Vec<u8>,
+    /// One after the other, each with its end in it.
+    text: String,
+    words: Vec<(u32, u32)>,
+}
+
+impl VerseWords {
+    /// The words `typed` may be a misspelling of, likeliest first: the fewest edits, then the same first letter, then
+    /// the word more verses have.
+    fn near(&self, word: &str) -> Vec<&str> {
+        let typed = crate::find::Typed::new(word);
+        if !typed.may_be_misspelled() {
+            return vec![];
+        }
+        let (mut near, mut start) = (vec![], 0);
+        for &(end, verses) in &self.words {
+            let known = &self.text[start..end as usize];
+            start = end as usize;
+            if let Some((edits, longer)) = typed.distance(known) {
+                let other_start = known.chars().next() != word.chars().next();
+                near.push(((edits, other_start, std::cmp::Reverse(verses), longer), known));
+            }
+        }
+        near.sort_unstable();
+        near.into_iter().map(|(_, known)| known).collect()
+    }
+}
 
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
     Ok(Song {
@@ -692,8 +728,11 @@ fn fts_query(query: &str, prefix: impl Fn(&str) -> bool) -> Option<String> {
 }
 
 /// In this connection's temp schema, so nothing is written to the library. Before `query_only`, which refuses it.
-fn name_song_words(conn: &Connection) -> Result<()> {
-    Ok(conn.execute_batch("CREATE VIRTUAL TABLE temp.song_words USING fts5vocab(main, songs_fts, row)")?)
+fn name_words(conn: &Connection) -> Result<()> {
+    Ok(conn.execute_batch(
+        "CREATE VIRTUAL TABLE temp.song_words USING fts5vocab(main, songs_fts, row);
+         CREATE VIRTUAL TABLE temp.verse_words USING fts5vocab(main, verses_fts, row)",
+    )?)
 }
 
 /// A transaction holding the write lock from its start (`BEGIN IMMEDIATE`). A deferred one that reads before it writes
@@ -765,10 +804,10 @@ impl Db {
             bail!("the library's schema version {version} is not this app's {SCHEMA_VERSION}");
         }
         tune(&conn)?;
-        name_song_words(&conn)?;
+        name_words(&conn)?;
         conn.pragma_update(None, "query_only", true)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
-        Ok(Db { conn, media, song_writes: Default::default() })
+        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
     }
 
     #[cfg(test)]
@@ -785,7 +824,7 @@ impl Db {
         create_v1(&conn)?;
         migrate(&conn, &MIGRATIONS[..version as usize - 1])?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
-        Ok(Db { conn, media, song_writes: Default::default() })
+        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
     }
 
     /// In the first release's columns: `save_song` and `add_songs` write this version's.
@@ -845,8 +884,8 @@ impl Db {
         if version < SCHEMA_VERSION {
             migrate(&conn, &MIGRATIONS)?;
         }
-        name_song_words(&conn)?;
-        Ok(Db { conn, media, song_writes: Default::default() })
+        name_words(&conn)?;
+        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
     }
 
     /// Moves when songs change, from any window: the operator then reads its song list again. A write that rolls back (a
@@ -1707,6 +1746,99 @@ impl Db {
             }
         }
         Ok(found)
+    }
+
+    /// Changes with every write to the index, whichever connection makes it: FTS5's structure record, which counts its
+    /// segments and what was written to them.
+    fn verse_index_stamp(&self) -> Result<Vec<u8>> {
+        let mut stmt = self.conn.prepare_cached("SELECT block FROM verses_fts_data WHERE id = 10")?;
+        Ok(stmt.query_row([], |r| r.get(0))?)
+    }
+
+    fn verse_words(&self) -> Result<Arc<VerseWords>> {
+        // Before the words: a write in between makes them old, never wrong.
+        let stamp = self.verse_index_stamp()?;
+        if let Some(words) = self.verse_words.borrow().as_ref().filter(|words| words.stamp == stamp) {
+            return Ok(words.clone());
+        }
+        let (mut text, mut words) = (String::new(), vec![]);
+        let mut stmt = self.conn.prepare_cached("SELECT term, doc FROM temp.verse_words")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            text.push_str(row.get_ref(0)?.as_str()?);
+            words.push((u32::try_from(text.len())?, row.get(1)?));
+        }
+        text.shrink_to_fit();
+        words.shrink_to_fit();
+        let words = Arc::new(VerseWords { stamp, text, words });
+        self.verse_words.replace(Some(words.clone()));
+        Ok(words)
+    }
+
+    /// The bytes the words take once read anew.
+    #[cfg(test)]
+    pub fn read_verse_words(&self) -> Result<usize> {
+        self.verse_words.take();
+        let words = self.verse_words()?;
+        Ok(words.stamp.capacity() + words.text.capacity() + words.words.capacity() * size_of::<(u32, u32)>())
+    }
+
+    /// Not on the main thread. For a search that found nothing: `query` with each word this Bible doesn't have replaced by the nearest it has
+    /// that is in a verse with the rest, and what that finds. One word of more than two that nothing is near is left out.
+    pub fn close_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Option<(String, Vec<Verse>)>> {
+        let Some((low, high)) = verse_rowids(bible) else { return Ok(None) };
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM verses_fts WHERE verses_fts MATCH ?1 AND rowid BETWEEN ?2 AND ?3)")?;
+        let mut any = |words: &str| stmt.query_row(params![words, low, high], |r| r.get::<_, bool>(0));
+        let mut typed = crate::find::words(query);
+        typed.truncate(MAX_CLOSE_WORDS);
+        let (may_miss, mut missed) = (typed.len() > 2, false);
+        // Each word's FTS5 query, and the words it may stand for.
+        let (mut terms, mut misspelled) = (vec![], vec![]);
+        for word in &mut typed {
+            let begins = format!("\"{word}\"*");
+            if any(&begins)? {
+                terms.push(begins);
+                continue;
+            }
+            if misspelled.len() == MAX_MISSPELLED {
+                return Ok(None);
+            }
+            let (words, mut near) = (self.verse_words()?, vec![]);
+            for known in words.near(word) {
+                // The list has the words of every Bible, and may have those of one removed.
+                if near.len() < MAX_NEAR_WORDS && any(&format!("\"{known}\""))? {
+                    near.push(known.to_string());
+                }
+            }
+            if near.is_empty() {
+                if !may_miss || std::mem::replace(&mut missed, true) {
+                    return Ok(None);
+                }
+                word.clear();
+                continue;
+            }
+            misspelled.push((terms.len(), near.clone()));
+            terms.push(format!("({})", near.iter().map(|word| format!("\"{word}\"")).collect::<Vec<_>>().join(" OR ")));
+        }
+        typed.retain(|word| !word.is_empty());
+        // Every word is right, or they are not in one verse.
+        if misspelled.is_empty() && !missed || !any(&terms.join(" AND "))? {
+            return Ok(None);
+        }
+        for (ix, near) in misspelled {
+            for word in near {
+                terms[ix] = format!("\"{word}\"");
+                if any(&terms.join(" AND "))? {
+                    typed[ix] = word;
+                    break;
+                }
+            }
+        }
+        let meant = typed.join(" ");
+        let verses = self.search_verses(bible, &meant, limit)?;
+        Ok((!verses.is_empty()).then_some((meant, verses)))
     }
 
     fn is_common(&self, word: &str, low: i64, high: i64) -> Result<bool> {
@@ -3969,6 +4101,92 @@ mod tests {
         let wrong = db.save_song(&song("Bleesed", ""))?;
         db.save_song(&Song { id: wrong, ..song("Blessed", "") })?;
         assert_eq!(close("bleesed")?, [wrong]);
+        Ok(())
+    }
+
+    /// A Bible of one chapter, Psalm 23, a verse for each text.
+    fn psalm(name: &str, texts: &[&str]) -> ParsedBible {
+        let verse = |(text, verse): (&&str, u32)| Verse { book: 19, chapter: 23, verse, last: verse, text: text.to_string() };
+        let books = vec![Book { number: 19, name: "Psalms".into() }];
+        ParsedBible { name: name.into(), copyright: String::new(), books, verses: texts.iter().zip(1..).map(verse).collect() }
+    }
+
+    #[test]
+    fn close_verses_for_a_search_that_finds_none() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let id = db.import_bible(&psalm("One", &[
+            "The LORD is my shepherd; I shall not want.",
+            "My saviour, my peace, the haven of heaven.",
+            "Heaven and peace from the shepherds of heaven.",
+            "A piece of bread from heaven, given in peace.",
+            "여호와는 나의 목자시니 내게 부족함이 없으리로다",
+        ]))?;
+        let close = |query: &str| -> Result<Option<(String, Vec<u32>)>> {
+            assert!(db.search_verses(id, query, 9)?.is_empty(), "{query}");
+            let found = db.close_verses(id, query, 9)?;
+            Ok(found.map(|(meant, verses)| (meant, verses.iter().map(|v| v.verse).collect())))
+        };
+        for (query, meant, verses) in [
+            ("shephard", "shepherd", &[1, 3][..]),
+            ("Savior", "saviour", &[2]),
+            // The words around it stay, and their order counts first.
+            ("the lord is my shephard", "the lord is my shepherd", &[1]),
+            ("shephards of heven", "shepherds of heaven", &[3]),
+            // "haven" and "heaven", "piece" and "peace": the word more verses have, unless the rest is not with it.
+            ("heavan", "heaven", &[2, 3, 4]),
+            ("peice", "peace", &[2, 3, 4]),
+            ("peice bread", "peace bread", &[4]),
+            ("havven of heaven", "haven of heaven", &[2]),
+            // One word of more than two may be wrong altogether.
+            ("the lord is my qqqqq shephard", "the lord is my shepherd", &[1]),
+            ("목쟈시니", "목자시니", &[5]),
+        ] {
+            assert_eq!(close(query)?, Some((meant.to_string(), verses.to_vec())), "{query}");
+        }
+        for query in [
+            "zebra", "teh", "!", "", "shephard 7", "qqqqq", "qqqqq wwwww is my shephard", "lord bread", "shephard bread",
+            "shephrd saviuor heavan breda", &"x".repeat(5000),
+        ] {
+            assert_eq!(close(query)?, None, "{query}");
+        }
+        assert_eq!(db.close_verses(id + 1, "shephard", 9)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn close_verses_follow_the_library() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-close-verses")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        // Another connection, as an import's, a phone's and the background search's are.
+        let other = Db::open(&dir.join("library.db"))?;
+        assert!(db.verse_words()?.words.is_empty());
+        let kept = || db.verse_words.borrow().as_ref().is_some_and(|words| words.stamp == db.verse_index_stamp().unwrap());
+        let english = other.import_bible(&psalm("English", &["The good shepherd"]))?;
+        assert!(!kept(), "added");
+        let close = |bible: i64, query: &str| -> Result<Option<String>> {
+            Ok(db.close_verses(bible, query, 9)?.map(|found| found.0))
+        };
+        assert_eq!(close(english, "shephard")?.as_deref(), Some("shepherd"));
+        assert!(kept());
+        // Nearer words, more of them than are tried, but none in the Bible searched.
+        let nearer: Vec<String> = ('a'..='z').map(|c| format!("shephar{c} shephard{c}")).collect();
+        let nearer = other.import_bible(&psalm("Nearer", &nearer.iter().map(String::as_str).collect::<Vec<_>>()))?;
+        assert_eq!(close(english, "shephard")?.as_deref(), Some("shepherd"));
+        assert_eq!(close(english, "shepharde")?.as_deref(), Some("shepherd"));
+        assert!(kept());
+        db.set_setting("anything", "else")?;
+        other.rename_bible(nearer, "Renamed")?;
+        other.save_song(&song("Shephard", "shephard"))?;
+        assert!(kept(), "no Bible's words changed");
+        // Replaced by one of as many words.
+        other.import_bible(&psalm("English", &["The good saviours"]))?;
+        assert!(!kept(), "replaced");
+        assert_eq!((close(english, "shephard")?, close(english, "savior")?.as_deref()), (None, Some("saviours")));
+        other.delete_bible(english)?;
+        assert!(!kept(), "removed");
+        assert_eq!(close(english, "savior")?, None);
+        let reader = Db::open_read_only(&dir.join("library.db"))?;
+        assert_eq!(reader.verse_words()?.text, db.verse_words()?.text);
         Ok(())
     }
 

@@ -331,7 +331,9 @@ The whole chapter loads as slides, with the verse you asked for cued. A verse ra
 slides where it fits.
 
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
-start of a word, case and accents are ignored, and verses with the exact phrase come first.
+start of a word, case and accents are ignored, and verses with the exact phrase come first. When no
+verse has the words, a misspelled one (`the lord is my shephard`) is taken for the nearest word this
+translation has, and *Closest matches for* names the words that were used. ⌘K and the phone do the same.
 
 **Go back to a passage.** The clock beside the search box lists the passages that were on screen
 earlier. Pick one to load it as it was, cued.
