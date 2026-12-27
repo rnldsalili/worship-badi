@@ -150,8 +150,8 @@ pub fn bind_keys(cx: &mut App) {
 fn enter_presses_button(cx: &mut App) {
     cx.set_global(EnterDown(false));
     Root::register_plugin(cx, |window, cx| {
-        // Let go in another app or in a file dialog, it isn't heard here.
-        cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(false))).detach();
+        // Pressed or let go in another app or in a file dialog, it isn't heard here.
+        cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(crate::platform::enter_down()))).detach();
         EnterLetGo
     });
     let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();

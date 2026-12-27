@@ -87,6 +87,12 @@ pub fn finish_quit() {}
 #[cfg(not(target_os = "windows"))]
 pub fn end_process() {}
 
+/// Whether Enter is down now, also when it was pressed in another app or a file dialog. False where the system can't tell.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn enter_down() -> bool {
+    false
+}
+
 /// Unix seconds.
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

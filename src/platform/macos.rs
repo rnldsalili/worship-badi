@@ -277,6 +277,12 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
+pub fn enter_down() -> bool {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
+    // kVK_Return and kVK_ANSI_KeypadEnter.
+    [0x24, 0x4c].into_iter().any(|key| CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, key))
+}
+
 pub fn places_windows(_cx: &App) -> bool {
     true
 }
