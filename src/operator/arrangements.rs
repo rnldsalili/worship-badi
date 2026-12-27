@@ -1,4 +1,4 @@
-use super::service::Entry;
+use super::service::{Entry, ItemEditor};
 use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
 use super::*;
 
@@ -135,10 +135,8 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let Some(SongOptions { song, item }) = self.item_editor.as_ref().and_then(|e| e.song.as_ref()) else {
-            return div();
-        };
-        let (song, item) = (song.clone(), item.clone());
+        let Some(ItemEditor { song: Some(SongOptions { song, item }), view, .. }) = &self.item_editor else { return div() };
+        let (song, item, view) = (song.clone(), item.clone(), view.clone());
         let prefs = self.prefs.read(cx).clone();
         let names: Vec<String> = song.arrangements.iter().map(|a| a.0.clone()).collect();
         let [arrangements, themes, lines, translation] = choices(&item, &names, &prefs.themes);
@@ -201,8 +199,6 @@ impl Operator {
         let small = pane < scaled_px(520., cx);
         let labeled = |label: &'static str, input: AnyElement| parts::labeled(t!(label), input);
         let form = v_flex()
-            .flex_1()
-            .min_w_0()
             .gap_3()
             .child(
                 h_flex()
@@ -218,11 +214,12 @@ impl Operator {
             .when_some(missing, |d, name| {
                 d.child(
                     h_flex()
+                        .items_start()
                         .gap_1()
                         .text_xs()
                         .text_color(theme.warning)
-                        .child(Icon::new(IconName::CircleAlert).xsmall())
-                        .child(missing_arrangement(&name)),
+                        .child(Icon::new(IconName::CircleAlert).xsmall().flex_none().mt_0p5())
+                        .child(div().flex_1().min_w_0().child(missing_arrangement(&name))),
                 )
             })
             .child(div().text_xs().text_color(theme.muted_foreground).child(t!(
@@ -231,7 +228,7 @@ impl Operator {
             .child(labeled(tk!("Note"), parts::field(&note, window, cx).into_any_element()));
         let slides = slides.into_iter().map(|s| s.label).zip(renders).collect::<Vec<_>>();
         let preview = preview_column("song-options-preview", card, slides.into_iter(), &[], cx);
-        let body = editor_body("song-options-body", under, small, form, preview);
+        let body = editor_body("song-options-body", under, small, &view, form, preview);
         let header = editor_header(t!("%{title} in this service", title = song.title), None, small, None, true, cx);
         div().size_full().child(v_flex().size_full().child(header).child(body))
     }

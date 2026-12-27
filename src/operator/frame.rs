@@ -273,6 +273,8 @@ impl Operator {
                 bar.pr(px(frame.margin + if crate::platform::DRAWS_WINDOW_BUTTONS { window_buttons() } else { 0. }))
             })
             .gap(px(PILL_GAP))
+            // A button of it has the focus: its keys are the slides' only without an editor (`SLIDE_KEYS`).
+            .when(self.editing(), |d| d.key_context("Aside"))
             .child(self.render_tabs(words, frame, cx))
             .child(div().flex_1())
             .children(self.render_message_pill(words.message, frame, cx))
@@ -413,8 +415,8 @@ impl Operator {
         let line = "Hide output 0123456789";
         let width = |weight| text_width(line, 1., FontWeight(weight), window, cx);
         state.font_widths = *WIDTHS.get_or_init(|| [400., 500., 600., 700., 800.].map(width));
-        if let Some((page, over)) = crate::settings::qa_pages(window, cx) {
-            (state.settings_page, state.settings_names_over) = (Some(page), over);
+        if let Some((page, tab, over)) = crate::settings::qa_pages(window, cx) {
+            (state.settings_page, state.settings_tab, state.settings_names_over) = (Some(page), tab, over);
         }
         let look = look::look(cx);
         state.window_background = look.backdrop.key();

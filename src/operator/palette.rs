@@ -1,5 +1,5 @@
 //! It lives inside the operator's element tree, not in a Dialog, so its actions reach the operator, its key hints
-//! come from the operator's bindings and its field keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a
+//! come from the operator's bindings and its field keeps the slide keys off (`SLIDE_KEYS`). Nothing in it shows a
 //! slide: loading only cues.
 use super::*;
 use super::scripture::Asked;
@@ -189,7 +189,7 @@ impl Operator {
         if let Some(palette) = self.palette.take()
             && palette.focus.contains_focused(window, cx)
         {
-            window.focus(&self.focus, cx);
+            self.rest_focus(window, cx);
         }
         self.palette_close_search = None;
         cx.notify();

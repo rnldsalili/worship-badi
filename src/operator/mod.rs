@@ -104,18 +104,21 @@ actions!(
 );
 
 /// Bindings that must not fire while the operator types in a field or has a menu open, which takes only some of the keys.
-const NOT_TYPING: &str = "Operator && !Input && !PopupMenu";
+const NOT_TYPING: &str = "Operator && !Input && !PopupMenu && !Editor";
+/// The slides' own, which also stay off in the library while an editor is open: only a click on the slides brings them
+/// back.
+const SLIDE_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("right", NextSlide, Some(NOT_TYPING)),
-        KeyBinding::new("down", NextSlide, Some(NOT_TYPING)),
-        KeyBinding::new("space", NextSlide, Some(NOT_TYPING)),
-        KeyBinding::new("left", PrevSlide, Some(NOT_TYPING)),
-        KeyBinding::new("up", PrevSlide, Some(NOT_TYPING)),
-        KeyBinding::new("home", FirstSlide, Some(NOT_TYPING)),
-        KeyBinding::new("end", LastSlide, Some(NOT_TYPING)),
-        KeyBinding::new("escape", ToggleClear, Some(NOT_TYPING)),
+        KeyBinding::new("right", NextSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("down", NextSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("space", NextSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("left", PrevSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("up", PrevSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("home", FirstSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("end", LastSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("escape", ToggleClear, Some(SLIDE_KEYS)),
         // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
         KeyBinding::new("pagedown", NextSlide, None),
         KeyBinding::new("pageup", PrevSlide, None),
@@ -294,6 +297,10 @@ pub struct Operator {
     db: Rc<Db>,
     prefs: Entity<Prefs>,
     focus: FocusHandle,
+    library_focus: FocusHandle,
+    library_drawn: Rc<Cell<Pixels>>,
+    audio_shown: bool,
+    editor_focus: FocusHandle,
     live: Entity<Live>,
     /// By index into `Prefs.outputs`.
     outputs: Vec<output_window::OutputWindow>,
@@ -438,7 +445,7 @@ impl Operator {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it, and no key binding reaches an unfocused window.
-        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        cx.on_focus_lost(window, Self::rest_focus).detach();
         // A clicker's keys from a dialog or another window, where no `Operator` element hears them. Deferred: a
         // dialog's key arrives while this window is being updated.
         let next = Self::from_outside(window, cx, |this, window, cx| this.step(1, window, cx));
@@ -551,6 +558,10 @@ impl Operator {
             db,
             prefs,
             focus,
+            library_focus: cx.focus_handle(),
+            library_drawn: Rc::default(),
+            audio_shown: false,
+            editor_focus: cx.focus_handle(),
             live,
             outputs: output_layout.iter().map(|_| Default::default()).collect(),
             output_layout,
@@ -1127,7 +1138,11 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::qa::library(None);
         let small = Frame::of(window).pill < 44.;
+        if std::mem::replace(&mut self.audio_shown, self.bin.has_audio()) != self.bin.has_audio() {
+            self.keep_row_in_view(cx);
+        }
         let body = match self.tab {
             0 => self.render_songs(window, cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
@@ -1135,13 +1150,27 @@ impl Operator {
             media::TAB => self.render_media(window, cx).into_any_element(),
             _ => self.render_service(small, window, cx).into_any_element(),
         };
+        let width = self.library_drawn.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                if width.replace(bounds.size.width) != bounds.size.width {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         v_flex()
+            .relative()
             .size_full()
             .pt(px(if small { 13. } else { 15. }))
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
-            .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.rest_focus(window, cx)))
+            .when(self.editing(), |d| d.track_focus(&self.library_focus).key_context("Aside"))
+            .child(measure)
             .child(body)
-            .children(self.render_audio(cx))
+            .children(self.render_audio(window, cx))
     }
 
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1151,9 +1180,44 @@ impl Operator {
             0 => focus_search(&self.song_search, window, cx),
             1 => focus_search(&self.reference, window, cx),
             media::TAB => focus_search(&self.bin.search, window, cx),
-            _ => window.focus(&self.focus, cx),
+            _ => self.focus_list(window, cx),
         }
         cx.notify();
+    }
+
+    fn editing(&self) -> bool {
+        self.editor.is_some() || self.item_editor.is_some()
+    }
+
+    /// Where the keys go when nothing else has them: to the slides, but to the open editor while there is one. A letter
+    /// typed there must never change the output.
+    fn rest_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ed) = &self.editor {
+            return ed.focus_tab(window, cx);
+        }
+        match &self.item_editor {
+            Some(ed) => ed.focus_first(window, cx),
+            None => window.focus(&self.focus, cx),
+        }
+    }
+
+    /// The list's keys work without the slides' while an editor is open.
+    fn focus_list(&self, window: &mut Window, cx: &mut App) {
+        window.focus(if self.editing() { &self.library_focus } else { &self.focus }, cx);
+    }
+
+    /// Between the library panel's edges, as drawn last: the kit's `library_w` is a frame late as the window's size changes.
+    fn library_inner(&self, cx: &App) -> Pixels {
+        match self.library_drawn.get() {
+            Pixels::ZERO => self.library_w(cx) - px(PANES_GAP + 2.),
+            width => width,
+        }
+    }
+
+    /// Between a list row's own spaces, in points; `dots`: beside its "⋯".
+    fn row_room(&self, dots: bool, cx: &App) -> f32 {
+        let dots = if dots { f32::from(scaled_px(row_menu::ROOM, cx)) } else { 0. };
+        f32::from(self.library_inner(cx)) - 2. * (songs::LIST_PAD + songs::ROW_PAD) - dots
     }
 
     /// The library pane's width. The kit's own number can be under the pane's smallest after the window got smaller:
@@ -1187,11 +1251,23 @@ impl Operator {
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.editor.is_some() {
-            return self.render_editor(window, cx).into_any_element();
-        }
-        if self.item_editor.is_some() {
-            return self.render_item_editor(window, cx).into_any_element();
+        if self.editing() {
+            let editor = match self.editor {
+                Some(_) => self.render_editor(window, cx).into_any_element(),
+                None => self.render_item_editor(window, cx).into_any_element(),
+            };
+            return div()
+                .size_full()
+                .track_focus(&self.editor_focus)
+                .key_context("Editor")
+                .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                    if !this.editor_focus.contains_focused(window, cx) {
+                        this.rest_focus(window, cx);
+                    }
+                }))
+                .on_any_mouse_down(|_, window, _| window.prevent_default())
+                .child(editor)
+                .into_any_element();
         }
 
         // A song, passage or media from its tab, or an item that isn't in the open service (any more).
@@ -1826,6 +1902,8 @@ impl Render for Operator {
             .size_full()
             .track_focus(&self.focus)
             .key_context("Operator")
+            // A click beside everything leaves the keys with the editor: here the slides would get them.
+            .when(self.editing(), |d| d.on_any_mouse_down(|_, window, _| window.prevent_default()))
             .on_action(cx.listener(Self::next))
             .on_action(cx.listener(Self::prev))
             .on_action(cx.listener(Self::first))
@@ -2274,6 +2352,21 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
 /// build panics.
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
     line_width(text, size, Font { weight, ..font(cx.theme().font_family.clone()) }, window)
+}
+
+/// Tells the QA channel when a part of `row`, in its first children, lies over the next one or past the row's end.
+fn watched(row: Div) -> Div {
+    if !crate::qa::on() {
+        return row;
+    }
+    row.relative().child(div().absolute().inset_0()).on_children_prepainted(|parts, _, _| {
+        let [row, parts @ ..] = &parts[..] else { return };
+        let beside = |a: &Bounds<Pixels>, b: &Bounds<Pixels>| a.top() < b.bottom() && b.top() < a.bottom();
+        let next = parts.windows(2).filter(|two| beside(&two[0], &two[1])).map(|two| two[0].right() - two[1].left());
+        let out = parts.iter().map(|part| (part.right() - row.right()).max(row.left() - part.left()));
+        let over = out.chain(next).fold(px(0.), Pixels::max);
+        crate::qa::library(Some(f32::from(over).round()));
+    })
 }
 
 fn line_width(text: &str, size: f32, font: Font, window: &Window) -> f32 {

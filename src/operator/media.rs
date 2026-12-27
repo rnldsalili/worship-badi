@@ -33,6 +33,7 @@ pub(super) struct Bin {
     /// `files`' names in lower case, index for index.
     lower: Vec<String>,
     pub(super) search: Entity<InputState>,
+    rows: UniformListScrollHandle,
     /// Rows ⌘-clicked for a slide show, in click order.
     picked: Vec<i64>,
     copying: usize,
@@ -76,6 +77,10 @@ struct Slideshow {
 }
 
 impl Bin {
+    pub(super) fn has_audio(&self) -> bool {
+        self.audio.is_some()
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Operator>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search media")));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
@@ -88,6 +93,7 @@ impl Bin {
             files: vec![],
             lower: vec![],
             search,
+            rows: UniformListScrollHandle::new(),
             picked: vec![],
             copying: 0,
             slides: vec![],
@@ -927,7 +933,47 @@ impl Operator {
         }
     }
 
-    pub(super) fn render_audio(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    /// The row of the loaded file, or none that is in view now.
+    fn loaded_media_row_in_view(&self, cx: &App) -> Option<usize> {
+        let Some(Item::Media { ids, .. }) = &self.custom else { return None };
+        let query = self.bin.search.read(cx).value().trim().to_lowercase();
+        let mut shown = self.bin.lower.iter().zip(&self.bin.files).filter(|(name, _)| name.contains(&query));
+        let ix = shown.position(|(_, file)| ids.contains(&file.id))?;
+        let rows = self.bin.rows.0.borrow();
+        let (list, all) = (rows.base_handle.bounds().size.height, rows.last_item_size?);
+        let row = all.item.height;
+        let top = row * ix as f32 + rows.base_handle.offset().y;
+        (top >= px(-1.) && top + row <= list + px(1.)).then_some(ix)
+    }
+
+    /// The audio player appears under the lists and makes them shorter: what is live or loaded stays in view if it was.
+    pub(super) fn keep_row_in_view(&mut self, cx: &mut Context<Self>) {
+        if self.tab == TAB {
+            if let Some(ix) = self.loaded_media_row_in_view(cx) {
+                self.bin.rows.scroll_to_item(ix, ScrollStrategy::Nearest);
+            }
+            return;
+        }
+        let song = |id: Option<i64>| self.songs.iter().position(|song| Some(song.id) == id);
+        let (rows, chosen) = match self.tab {
+            0 => (&self.song_rows, [song(self.song_on_screen()), song(self.song.as_ref().map(|song| song.id))]),
+            2 => (&self.service_rows, [self.ix_of(self.live_item), self.ix_of(self.loaded_item)]),
+            _ => return,
+        };
+        let view = rows.viewport_bounds();
+        let in_view = |ix: &usize| {
+            rows.bounds_for_item(*ix).is_some_and(|row| row.top() >= view.top() - px(1.) && row.bottom() <= view.bottom() + px(1.))
+        };
+        let Some(ix) = chosen.into_iter().flatten().find(in_view) else { return };
+        let (rows, pane) = (rows.clone(), self.panes.library.clone());
+        // Once this frame has measured the shorter list.
+        cx.defer(move |cx| {
+            rows.scroll_to_reveal_item(ix);
+            pane.update(cx, |_, cx| cx.notify());
+        });
+    }
+
+    pub(super) fn render_audio(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let audio = self.bin.audio.as_ref()?;
         let theme = cx.theme();
         let playing = !audio.player.paused() && !audio.player.ended();
@@ -937,6 +983,13 @@ impl Operator {
             None => clock(at),
         };
         let name = audio.name.clone();
+        // Zeros: the widest digits, so nothing moves as the time runs. The time is whole; the volume gives way to it, and
+        // goes beside the position when nothing worth having is left.
+        let digits: String = times.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        let times_w = text_width(&digits, 0.75, FontWeight::NORMAL, window, cx).ceil();
+        let room = f32::from(self.library_inner(cx)) - 4. * LIST_PAD - 38. - f32::from(scaled_px(24., cx)) - 3. * 9. - times_w;
+        let volume = |w: f32| volume_row(&audio.volume, t!("Audio volume"), cx).flex_none().w(px(w));
+        let above = room >= 62.;
         Some(
             v_flex()
                 .id("audio-player")
@@ -951,7 +1004,7 @@ impl Operator {
                 .border_t_1()
                 .border_color(theme.border)
                 .child(
-                    h_flex()
+                    watched(h_flex())
                         .gap(px(9.))
                         .child(
                             Button::new("audio-play")
@@ -968,12 +1021,12 @@ impl Operator {
                             v_flex()
                                 .id("audio-name")
                                 .flex_1()
-                                .min_w_0()
+                                .min_w(px(times_w))
                                 .child(div().text_size(scaled(13.)).font_semibold().truncate().child(name.clone()))
-                                .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(times))
+                                .child(div().text_xs().text_color(theme.muted_foreground).whitespace_nowrap().child(times))
                                 .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
                         )
-                        .child(volume_row(&audio.volume, t!("Audio volume"), cx).flex_none().w(px(78.)))
+                        .when(above, |d| d.child(volume(room.min(78.))))
                         .child(
                             Button::new("audio-stop")
                                 .small()
@@ -987,7 +1040,12 @@ impl Operator {
                                 })),
                         ),
                 )
-                .child(Slider::new(&audio.position).accessibility_label(t!("Audio position"))),
+                .child(
+                    h_flex()
+                        .gap(px(14.))
+                        .child(div().flex_1().child(Slider::new(&audio.position).accessibility_label(t!("Audio position"))))
+                        .when(!above, |d| d.child(volume(78.))),
+                ),
         )
     }
 
@@ -1039,6 +1097,7 @@ impl Operator {
                                         .collect::<Vec<_>>()
                                 }),
                             )
+                            .track_scroll(&self.bin.rows)
                             .flex_1()
                             .px(px(LIST_PAD)),
                         )
@@ -1052,8 +1111,8 @@ impl Operator {
                         };
                         let add = Button::new("first-media")
                             .icon(IconName::Plus)
-                            .label(t!("Add media…"))
                             .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx)));
+                        let add = (add, t!("Add media…").into());
                         d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
                     .when(!empty && none_match, |d| {
@@ -1205,7 +1264,7 @@ impl Operator {
                             .child(detail(m)),
                     ),
             )
-            .tooltip({
+            .when(!self.row_menu_open(), |d| d.tooltip({
                 let name = SharedString::from(m.name.clone());
                 move |window, cx| {
                     let name = name.clone();
@@ -1222,7 +1281,7 @@ impl Operator {
                     })
                     .build(window, cx)
                 }
-            })
+            }))
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 if e.modifiers().secondary(cx) {
                     match this.bin.picked.iter().position(|p| *p == id) {

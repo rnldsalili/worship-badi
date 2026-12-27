@@ -3888,7 +3888,8 @@ def s_slide_glide_grid(t: Run) -> None:
 
 
 def s_library_tab_keys(t: Run) -> None:
-    """With the focus on the library's tabs the arrow keys, Home and End go from tab to tab, and move no slide."""
+    """With the focus on the library's tabs the arrow keys, Home and End go from tab to tab, and move no slide, with an
+    editor open neither."""
     t.start('songs,service')
     t.do('song/Amazing Grace', 'first', live_ix=0)
     t.do('key/tab', 'key/right', tab='bible', live_ix=0, cleared=False)
@@ -3897,6 +3898,11 @@ def s_library_tab_keys(t: Run) -> None:
     t.do('key/right', tab='songs')
     t.do('key/end', tab='media')
     t.do('key/home', tab='songs', live_ix=0)
+    # With an editor open none of a tab's keys, nor another title bar button's, moves a slide.
+    t.do('action/operator::EditSlide', editor='song')
+    t.do('action/operator::ShowService', 'key/shift-tab', 'key/right', editor='song', live_ix=0)
+    for key in ('key/right', 'key/left', 'key/end', 'key/home', 'key/down', 'key/up', 'key/space', 'key/escape', 'type/.2'):
+        t.do(key, live_ix=0, cleared=False, black=False, editor='song')
 
 
 def s_row_menu(t: Run) -> None:
@@ -4046,6 +4052,13 @@ def s_settings_pages(t: Run) -> None:
         t.do(row[page], settings_page=page)
     t.do(row['outputs'], 'resize/960/680', settings_page='outputs', outputs=1)
     t.do('click/left/875/83', outputs=2)
+    # The theme editor's tabs are one Tab stop; the arrows, Home and End go from one to another, Enter opens it.
+    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
+    t.do('click/left/564/423', settings_tab=1)
+    for keys, tab in (('right right enter', 3), ('end enter', 4), ('right enter', 0), ('left enter', 4), ('home enter', 0),
+                      ('right right tab enter', 0)):
+        t.do(f'key/{keys}', settings_tab=tab)
+        t.do('key/escape')
     for text_size in ('normal', 'large'):
         for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
             t.step = f'{language}, {text_size} text'
@@ -4053,6 +4066,71 @@ def s_settings_pages(t: Run) -> None:
             t.do(row['themes'], settings_page='themes')
             t.do(row['outputs'], settings_page='outputs')
     t.do('key/secondary-w', wait={'settings_open': False}, settings_page=None)
+
+
+def s_settings_fit(t: Run) -> None:
+    """In the smallest window with large text, in every language, on each page and each tab of the theme editor: a
+    slider has a track to aim at, no control lies over its name, and nothing is past the edge of its card."""
+    t.expected_log = ['QA Photo.png']  # a missing file has the longest name
+    app = t.start('away_photo,overlay,remote,words')
+    app.stop()
+    edit_song_theme(app, outline={'color': 0, 'width': 4})
+    app.launch()
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
+    # A look of one's own, then two more outputs: only those have a bin.
+    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', 'click/left/872/278', 'key/down', 'key/enter')
+    t.do('click/left/875/83', outputs=2)
+    t.do('click/left/875/83', outputs=3)
+    wrong = []
+
+    def fits(where: str) -> None:
+        for size, languages in (('large', ('en', 'fil', 'es', 'pt-BR', 'ko', 'id')), ('normal', ('en',))):
+            for language in languages:
+                t.do(f'general/text_size/{size}', f'general/language/{language}', 'resize/820/560')
+                state = t.do('resize/820/560')  # what the draw before it measured
+                track, name, card = (state[f'settings_{key}'] for key in ('track', 'label_over', 'card_over'))
+                if (track is not None and track < 72) or name or card:
+                    wrong.append(f'{where}, {language}, {size}: track {track}, over a name {name}, past a card {card}')
+
+    for page in pages[1:-1]:
+        t.do(row[page], settings_page=page)
+        fits(page)
+    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
+    for tab, x in enumerate((499, 564, 640, 719, 814)):
+        t.do(f'click/left/{x}/423', settings_tab=tab)
+        fits(f'theme tab {tab}')
+        t.do('resize/960/680')
+    t.check(not wrong, '; '.join(wrong))
+
+
+def s_duplicate_songs(t: Run) -> None:
+    """Duplicate songs in the smallest window with large text, in every language: Merge… brings the whole question into
+    view, and only its answer merges."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'duplicates'
+    folder.mkdir(parents=True, exist_ok=True)
+    for title in ('Be Thou My Vision', 'Be Thou my Vision!'):
+        (folder / f'{title}.txt').write_text(
+            f'{title}\n\nVerse 1\nBe Thou my vision, O Lord of my heart\nNaught be all else to me, save that Thou art\n\n'
+            'Verse 2\nThou my best thought, by day or by night\nWaking or sleeping, Thy presence my light\n', encoding='utf-8')
+    count = len(SONGS) + 2
+    t.do(f'import/{folder}', wait={'songs': count})
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    t.do('window/settings', 'resize/960/680', f'click/left/100/{201 if sys.platform == "darwin" else 162}', settings_page='library')
+    for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
+        t.step = language
+        t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
+        t.do('click/left/900/330')
+        time.sleep(0.5)  # the songs are read off the window's thread
+        t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_question_below=None)
+        t.do(*['key/tab'] * 7, 'key/enter')
+        t.do('resize/830/560', 'resize/820/560', settings_question_below=0, songs=count)
+        if language != 'en':
+            t.do('key/escape')
+            time.sleep(0.5)  # a dialog fading out still takes the clicks
+    t.do('click/left/711/432', wait={'songs': count - 1})
 
 
 def s_palette(t: Run) -> None:
@@ -4123,9 +4201,146 @@ def s_library_panel(t: Run) -> None:
     import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
                    media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
     t.do('item/1', 'next', wait={'audio_playing': True})
-    for tab in range(1, 6):
-        x, y = t.do(f'key/secondary-{tab}', 'quiet/300', audio_playing=True)['audio_slider']
-        t.check(x < 306 and y > 700, f'tab {tab} has the audio at {x}, {y}')
+    tabs = {'songs': 'key/secondary-1', 'bible': 'key/secondary-2', 'service': 'key/secondary-3', 'media': click_tab(535, 353)}
+    if sys.platform == 'darwin':
+        tabs['listen'] = 'action/operator::ShowListener'
+    for tab, opens in tabs.items():
+        x, y = t.do(opens, 'quiet/300', audio_playing=True, tab=tab)['audio_slider']
+        t.check(x < 306 and y > 700, f'{tab} has the audio at {x}, {y}')
+
+
+def s_editor_keys(t: Run) -> None:
+    """Whatever is clicked in an open editor, or beside it in the library and the title bar, letters, digits, `.` and the
+    arrows typed next never reach the slides; after a click on the slides they do."""
+    t.start('service,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', live_ix=0)
+
+    def typed(*lines: str) -> None:
+        t.do(*lines, 'type/.2', 'key/right', live_ix=0, black=False)
+
+    def everywhere() -> None:
+        for y in range(90, 790, 80):
+            for x in range(350, 930, 140):
+                if y > 130 or x < 600:  # not Cancel and Save
+                    # Esc: out of a menu, or of a question.
+                    typed(f'click/left/{x}/{y}', 'key/escape')
+
+    def beside() -> None:
+        # The library's empty part, a row, its header's name, another tab's list, the gap between panels, the title bar.
+        for at in ('150/600', '150/257', '80/305', '320/500', '608/36'):
+            typed('key/secondary-3', f'click/left/{at}')
+        typed('action/operator::ShowListener')
+        typed('key/secondary-1', 'key/escape')
+        typed('key/secondary-k', 'key/escape')
+        t.do('key/secondary-3')
+
+    lyrics, details = 'click/left/372/170', 'click/left/444/170'
+    t.do('edit/1', editor='song')
+    typed(details)
+    everywhere()
+    typed(details, 'click/left/400/250', 'key/down', 'key/enter')
+    typed(lyrics)
+    everywhere()
+    beside()
+    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do('edit/3', editor='item')
+    everywhere()
+    beside()
+    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do('edit/1', 'click/left/1098/210', 'type/2', editor='song', live_ix=1)
+    t.do('type/.', black=True)
+
+
+def s_library_fits(t: Run) -> None:
+    """In the smallest window with large text, in all six languages, nothing in the library panel lies over anything
+    else or past its row: songs with writers, a key, the day they were shown and a tag; planned times beside tags, notes
+    and missing items; the audio player; the first buttons of a library without a service."""
+    languages = ('en', 'fil', 'es', 'pt-BR', 'ko', 'id')
+    app = t.start('window')
+
+    def fits(what: str) -> None:
+        t.step = what
+        app._poll(lambda s: s['library_over'] == 0, 3, lambda s: f'over by {s["library_over"]} points')
+
+    def speak(language: str) -> None:
+        t.do(f'general/language/{language}', 'resize/981/600', 'resize/980/600')
+
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('general/text_size/large')
+    for language in languages:
+        speak(language)
+        t.do('key/secondary-3')
+        fits(f'{language}: no service yet')
+    song = lambda id, title, author, key: {'id': id, 'title': title, 'author': author, 'key': key, 'lyrics': '[Verse 1]\nHoly holy holy'}
+    songs = [song(1, 'Holy, Holy, Holy', 'Reginald Heber and John Bacchus Dykes', 'Bbm'), song(2, 'Holy, Holy, Holy', 'Another Writer', 'F#')]
+    item = lambda id, title, **more: {'kind': 'song', 'song_id': id, 'title': title, 'planned_minutes': 5, **more}
+    items = [{'kind': 'header', 'title': 'Gathering and a call to worship'}, item(1, 'Holy, Holy, Holy', note='Slowly'),
+             item(2, 'Holy, Holy, Holy', arrangement='Short'), item(99, 'A song nobody has any more'),
+             {'kind': 'media', 'ids': [1], 'name': 'Quiet', 'planned_minutes': 5}, item(1, 'Holy, Holy, Holy')]
+    long = 'Quiet piano for the offering and the prayers'
+    import_service(t, 'Morning', items, files={'quiet.wav': silence(3700)}, songs=songs,
+                   media=[{'id': 1, 'name': long, 'kind': 'audio', 'file': 'quiet.wav'}])
+    t.do('output', wait={'outputs_open': 1})
+    t.do('general/text_size/normal', 'resize/1280/800', 'general/language/en')
+    t.do('item/4', 'next', click_tab(535, 353), wait={'audio_playing': True}, tab='media')
+    t.do('general/text_size/large')
+    for language in languages:
+        speak(language)
+        fits(f'{language}: media')
+    for language in languages:
+        speak(language)
+        # The start time's question, whose Save is in the row Enter presses.
+        t.do('key/secondary-3', 'item/1', 'next', 'click/left/100/131', wait={'dialog': True}, live_item=1)
+        fits(f"{language}: the start time's question")
+        t.do('key/enter', wait={'dialog': False})
+        fits(f'{language}: a live item')
+        t.do('item/4')
+        fits(f'{language}: a loaded item')
+        t.do('song/Holy, Holy, Holy')
+        fits(f'{language}: an item up next')
+        t.do('next', 'key/secondary-1')
+        fits(f'{language}: a live song')
+
+
+def s_list_keeps_its_row(t: Run) -> None:
+    """The audio player that appears under the service takes room from the list, never the live row's."""
+    t.start('window')
+    items = [{'kind': 'custom', 'title': f'Slide {n}', 'text': 'Words', 'theme_id': None} for n in range(1, 10)]
+    import_service(t, 'Long', [*items, {'kind': 'media', 'ids': [1], 'name': 'Quiet'}, *items], files={'quiet.wav': silence(60)},
+                   media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
+    t.do('output', wait={'outputs_open': 1})
+    before = t.do('resize/980/600', 'item/10', item=10)['service_top']
+    # A window another app covers draws only as its size changes.
+    t.do('next', 'resize/980/601', 'resize/980/600', wait={'audio_playing': True}, live_item=10)
+    t.eventually(lambda: t.app.state()['service_top'] > before, 'the list had not made room for the live row')
+
+
+def s_typing_in_view(t: Run) -> None:
+    """In the smallest window with large text, the line being typed shows with at least five lines of its field: the
+    lyrics and a custom slide's text, at their last line and their first. In front."""
+    t.start('service,window', front=True)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('general/text_size/large', 'resize/980/600')
+    long = '[Verse 1]\n' + '\n'.join(f'Line {n} of the song' for n in range(40))
+    import_service(t, 'Long', [{'kind': 'song', 'song_id': 7, 'title': 'Long Song'},
+                               {'kind': 'custom', 'title': 'Notes', 'text': long, 'theme_id': None}],
+                   songs=[{'id': 7, 'title': 'Long Song', 'lyrics': long, 'translation': long}])
+
+    def typing(where: str) -> None:
+        for key in ('key/secondary-down', 'key/secondary-up'):
+            t.do(key, 'type/x')
+            t.step = f'{where}, {key}'
+            t.app._poll(lambda s: s['typing_lines'] >= 5, 3, lambda s: f'{s["typing_lines"]} lines show')
+
+    for language in ('en', 'fil'):
+        t.do(f'general/language/{language}')
+        t.do('edit/1', editor='song')
+        typing(f'{language}: lyrics')
+        t.do('key/secondary-s', editor=None)
+        t.do('edit/2', *TO_SLIDE_TEXT, editor='item')
+        typing(f"{language}: a custom slide's text")
+        t.do('key/secondary-s', editor=None)
 
 
 def s_item_notes(t: Run) -> None:

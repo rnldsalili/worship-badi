@@ -103,6 +103,7 @@ pub(super) struct SongEditor {
     /// The Translation column beside the lyrics; hidden, its text is still saved.
     show_translation: bool,
     width: Rc<Cell<Pixels>>,
+    view: FormView,
     preview: Option<EditorPreview>,
 }
 
@@ -135,6 +136,13 @@ struct CleanedUp {
 }
 
 impl SongEditor {
+    pub(super) fn focus_tab(&self, window: &mut Window, cx: &mut App) {
+        match self.tab {
+            0 => self.lyrics.update(cx, |s, cx| s.focus(window, cx)),
+            _ => self.arrangement.update(cx, |s, cx| s.focus(window, cx)),
+        }
+    }
+
     pub(super) fn value(&self, cx: &App) -> Song {
         let text = |s: &Entity<InputState>| s.read(cx).value().to_string();
         let mut orders = self.orders.clone();
@@ -538,6 +546,7 @@ impl Operator {
                 tab: 0,
                 show_translation: !song.translation.trim().is_empty(),
                 width: Rc::new(Cell::new(px(f32::MAX))),
+                view: FormView::default(),
                 preview: None,
                 original: song.clone(),
             };
@@ -900,14 +909,18 @@ impl Operator {
                     .overflow_y_scroll()
                     .when(self.songs.is_empty() && query_empty, |d| {
                         let actions = vec![
-                            Button::new("first-song")
-                                .icon(IconName::Plus)
-                                .label(t!("New song"))
-                                .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
-                            Button::new("import-songs")
-                                .icon(IconName::FileUp)
-                                .label(t!("Import songs…"))
-                                .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
+                            (
+                                Button::new("first-song")
+                                    .icon(IconName::Plus)
+                                    .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
+                                t!("New song").into(),
+                            ),
+                            (
+                                Button::new("import-songs")
+                                    .icon(IconName::FileUp)
+                                    .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
+                                t!("Import songs…").into(),
+                            ),
                         ];
                         d.child(library_empty(IconName::Music, t!("No songs yet"), t!("Add your first song to get started."), actions, cx))
                     })
@@ -924,7 +937,7 @@ impl Operator {
                     .into_any_element()
             } else {
                 // Only the rows in view are built and measured; the rest count as `SONG_ROW_H` (`reset_song_rows`).
-                list(self.song_rows.clone(), cx.processor(move |this, ix, _, cx| this.render_song_row(ix, live, cx)))
+                list(self.song_rows.clone(), cx.processor(move |this, ix, window, cx| this.render_song_row(ix, live, window, cx)))
                     .flex_1()
                     .min_h_0()
                     .px(px(LIST_PAD))
@@ -951,7 +964,13 @@ impl Operator {
             })
     }
 
-    fn render_song_row(&mut self, ix: usize, live: Option<(i64, Tally)>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_song_row(
+        &mut self,
+        ix: usize,
+        live: Option<(i64, Tally)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(id) = self.songs.get(ix).map(|song| song.id) else { return div().into_any_element() };
         let line = self.listed_line(id);
         let song = &self.songs[ix];
@@ -959,6 +978,11 @@ impl Operator {
         let key = ("song", id as u64);
         let tally = live.filter(|live| live.0 == id).map(|live| live.1);
         let shown = self.song_list.last_shown.get(&id).cloned();
+        let tag_words = match tally {
+            Some(Tally::Live) => t!("LIVE"),
+            Some(Tally::Cleared) => t!("CLEARED"),
+            _ => "".into(),
+        };
         let entity = cx.entity().downgrade();
         let operator = entity.clone();
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -989,19 +1013,37 @@ impl Operator {
         };
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
         let quiet = crate::look::secondary(is_selected, cx);
-        let second = h_flex().w_full().text_xs().text_color(quiet);
+        let second = watched(h_flex()).w_full().text_xs().text_color(quiet);
         let second = match (line, song.author.is_empty(), shown) {
             (Some(line), ..) => Some(second.child(div().min_w_0().truncate().child(line))),
             (None, true, None) => None,
-            // The writers give way: the day is what is looked for.
-            (None, no_author, day) => Some(
-                second
-                    .when(!no_author, |d| d.child(div().min_w_0().truncate().child(song.author.clone())))
-                    .when(!no_author && day.is_some(), |d| d.child(div().flex_none().child("\u{a0}· ")))
-                    .children(day.map(|day| div().when(!no_author, |d| d.flex_none()).truncate().child(day))),
-            ),
+            (None, false, None) => Some(second.child(div().min_w_0().truncate().child(song.author.clone()))),
+            (None, no_author, Some(day)) => {
+                let after_writers = format!("\u{a0}· {day}");
+                let width = |text: &str, size: f32, weight| match text {
+                    "" => 0.,
+                    text => text_width(text, size / 16., weight, window, cx),
+                };
+                let beside = [(song.key.as_str(), 12., FontWeight::SEMIBOLD, 8.), (tag_words.as_ref(), 10.5, FontWeight::BOLD, 22.)]
+                    .into_iter()
+                    .filter(|part| !part.0.is_empty())
+                    .map(|(text, size, weight, space)| width(text, size, weight) + space)
+                    .sum::<f32>();
+                let room = self.row_room(self.has_dots(key, is_selected), cx)
+                    - beside
+                    - width(&after_writers, 12., FontWeight::NORMAL)
+                    - 1.;
+                // The writers give way: the day is what is looked for.
+                let writers = !no_author && room >= width(&song.author, 12., FontWeight::NORMAL).min(40.);
+                let day = if writers { after_writers.into() } else { day };
+                Some(
+                    second
+                        .when(writers, |d| d.child(div().min_w_0().truncate().child(song.author.clone())))
+                        .child(div().map(|d| if writers { d.flex_none() } else { d.min_w_0() }).truncate().child(day)),
+                )
+            }
         };
-        let row = list_row(h_flex().id(key).h(scaled(SONG_ROW_H)).gap_2(), is_selected, cx)
+        let row = list_row(watched(h_flex()).id(key).h(scaled(SONG_ROW_H)).gap_2(), is_selected, cx)
             .role(Role::Button)
             .aria_label(match tally {
                 Some(Tally::Live) => format!("{}, {}", song.title, t!("live")).into(),
@@ -1020,13 +1062,15 @@ impl Operator {
                 d.child(div().flex_none().text_xs().font_semibold().text_color(quiet).child(song.key.clone()))
             })
             .children(tally.map(|tally| tally.tag(cx).flex_none()))
-            .tooltip(move |window, cx| {
-                let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
-                Tooltip::element(move |_, _| {
-                    let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
-                    v_flex().max_w(scaled(360.)).children(lines.iter().enumerate().map(line))
+            .when(!self.row_menu_open(), |d| {
+                d.tooltip(move |window, cx| {
+                    let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
+                    Tooltip::element(move |_, _| {
+                        let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
+                        v_flex().max_w(scaled(360.)).children(lines.iter().enumerate().map(line))
+                    })
+                    .build(window, cx)
                 })
-                .build(window, cx)
             })
             .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
         self.with_menu(row, key, is_selected, menu, cx)
@@ -1253,9 +1297,10 @@ impl Operator {
                 .text_size(scaled(13.))
                 .label(t!(label))
                 .aria_selected(on)
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(ed) = &mut this.editor {
                         ed.tab = ix;
+                        ed.focus_tab(window, cx);
                     }
                     cx.notify();
                 }))
@@ -1322,25 +1367,23 @@ impl Operator {
                         ))
                         .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
                 );
-            let column = |area: &Entity<TextareaState>, label: &'static str| {
-                let area = parts::text_area(area, window, cx).text_size(scaled(14.5)).line_height(relative(1.66));
-                div().flex_1().min_w_0().h_full().child(area.h_full().aria_label(t!(label)))
+            let column = |state: &Entity<TextareaState>, label: &'static str| {
+                let area = parts::text_area(state, window, cx).text_size(scaled(14.5)).line_height(relative(1.66));
+                ed.view.follow(state, area.h_full().aria_label(t!(label)), TYPING_H).flex_1().min_w_0()
             };
             v_flex()
                 .flex_1()
-                .min_h_0()
                 .gap_3()
                 .child(pair(
                     labeled(tk!("Title"), input(&ed.title)),
                     labeled(tk!("Writers"), input(&ed.author)),
                 ))
                 .child(
-                    v_flex().flex_1().min_h_0().gap_1p5().child(tools).child(
+                    v_flex().flex_1().gap_1p5().child(tools).child(
                         div()
                             .flex()
                             .when(ed.width.get() - beside - card_w < scaled_px(400., cx), |d| d.flex_col())
                             .flex_1()
-                            .min_h_0()
                             .gap_3()
                             .child(column(&ed.lyrics, tk!("Lyrics")))
                             .when(ed.show_translation, |d| d.child(column(&ed.translation, tk!("Translation")))),
@@ -1364,10 +1407,6 @@ impl Operator {
                     .into_any_element()
             };
             v_flex()
-                .id("song-details")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
                 .gap_6()
                 .child(
                     v_flex()
@@ -1404,10 +1443,13 @@ impl Operator {
                     labeled(tk!("Copyright"), input(&ed.copyright)),
                     labeled(tk!("CCLI song number"), input(&ed.ccli)),
                 ))
-                .child(labeled(tk!("Notes"), parts::text_area(&ed.notes, window, cx).h(scaled(96.)).into_any_element()))
+                .child(labeled(
+                    tk!("Notes"),
+                    ed.view.follow(&ed.notes, parts::text_area(&ed.notes, window, cx).h_full(), 96.).into_any_element(),
+                ))
                 .into_any_element()
         };
-        let form = v_flex().flex_1().min_w_0().gap_4().child(tabs).child(body);
+        let form = v_flex().gap_4().child(tabs).child(body);
 
         let slides = slides.iter().map(|s| s.label.clone()).zip(renders).collect::<Vec<_>>();
         let preview = preview_column("editor-preview", card, slides.into_iter(), &problems, cx);
@@ -1421,7 +1463,7 @@ impl Operator {
             },
             |_, _, _, _| {},
         );
-        let body = editor_body("editor-body", under, small, form, preview);
+        let body = editor_body("editor-body", under, small, &ed.view, form, preview);
         div().size_full().relative().child(measure.absolute().size_full()).child(v_flex().size_full().child(header).child(body))
     }
 }
@@ -1430,16 +1472,24 @@ pub(super) fn library_empty(
     icon: IconName,
     title: impl Into<SharedString>,
     body: impl Into<SharedString>,
-    actions: Vec<Button>,
+    actions: Vec<(Button, SharedString)>,
     cx: &App,
 ) -> Div {
     let has_actions = !actions.is_empty();
-    let buttons = actions.into_iter().enumerate().map(|(ix, b)| parts::pill(if ix == 0 { b.primary() } else { b }, true));
+    // A long name takes a second line.
+    let buttons = actions.into_iter().enumerate().map(|(ix, (button, name))| {
+        parts::pill(if ix == 0 { button.primary() } else { button }, true)
+            .h_auto()
+            .min_h(scaled(34.))
+            .max_w_full()
+            .accessibility_label(name.clone())
+            .child(div().min_w_0().py_1().whitespace_normal().line_height(relative(1.25)).child(name))
+    });
     empty_state(icon, title, body, cx)
         .w_full()
         .max_w(scaled(260.))
         .mx_auto()
-        .when(has_actions, |d| d.child(h_flex().mt_2().gap_2().flex_wrap().justify_center().children(buttons)))
+        .when(has_actions, |d| d.child(watched(h_flex()).w_full().mt_2().gap_2().flex_wrap().justify_center().children(buttons)))
 }
 
 /// Of a song's row, in points at the Normal text size. The song list counts every row with it (`Operator::song_rows`).
@@ -1458,25 +1508,25 @@ pub(super) fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful
     })
 }
 
-/// Section lines bold and chords quiet, as they are typed.
+/// Section lines bold and chords quiet, as they are typed. Observed: the kit tells of no change for text it is given
+/// (Transpose, Clean up).
 fn mark_lyrics(input: &Entity<TextareaState>, cx: &mut Context<Operator>) {
-    fn mark(input: &Entity<TextareaState>, cx: &mut App) {
-        input.update(cx, |input, cx| {
-            let style = |section| match section {
-                true => HighlightStyle { font_weight: Some(FontWeight::BOLD), ..HighlightStyle::default() },
-                false => HighlightStyle { fade_out: Some(0.2), ..HighlightStyle::default() },
-            };
-            let marks = crate::chords::marks(&input.value());
-            input.set_decorations(marks.into_iter().map(|(range, section)| TextDecoration::new(range, style(section))).collect(), cx);
-        });
-    }
-    mark(input, cx);
-    cx.subscribe(input, |_, input, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            mark(&input, cx);
+    let mut marked = None;
+    let mut mark = move |input: &Entity<TextareaState>, cx: &mut App| {
+        let text = input.read(cx).value();
+        if marked.as_ref() == Some(&text) {
+            return;
         }
-    })
-    .detach();
+        let style = |section| match section {
+            true => HighlightStyle { font_weight: Some(FontWeight::BOLD), ..HighlightStyle::default() },
+            false => HighlightStyle { fade_out: Some(0.2), ..HighlightStyle::default() },
+        };
+        let marks = crate::chords::marks(&text).into_iter().map(|(range, section)| TextDecoration::new(range, style(section)));
+        input.update(cx, |input, cx| input.set_decorations(marks.collect(), cx));
+        marked = Some(text);
+    };
+    mark(input, cx);
+    cx.observe(input, move |_, input, cx| mark(&input, cx)).detach();
 }
 
 /// The room beside an editor's form and between it and the preview, in points.
@@ -1531,21 +1581,78 @@ pub(super) fn editor_header(
         .child(buttons)
 }
 
+/// A text field of an editor is at least so high: five lines of lyrics and its edge.
+pub(super) const TYPING_H: f32 = 146.;
+
+/// Where the caret is in its field, and how high the view is.
+type CaretAt = (Point<Pixels>, Pixels);
+
+/// The part of an editor that scrolls, and the line being typed in it.
+#[derive(Clone, Default)]
+pub(super) struct FormView {
+    scroll: ScrollHandle,
+    /// As drawn last.
+    caret: Rc<Cell<Option<CaretAt>>>,
+}
+
+impl FormView {
+    /// `area`, the field of `state`, at least `height` high: when the caret in it moves, its line and the ones around it
+    /// come into view.
+    pub(super) fn follow(&self, state: &Entity<TextareaState>, area: impl IntoElement, height: f32) -> Div {
+        let (state, view) = (state.clone(), self.clone());
+        let follow = move |_: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            let state = state.read(cx);
+            if !state.focus_handle(cx).is_focused(window) {
+                return;
+            }
+            let Some(caret) = state.prepaint_caret_geometry() else { return };
+            let (field, line, seen) = (caret.input_bounds(), caret.line_height(), view.scroll.bounds());
+            let at = caret.cursor_bounds();
+            let shown = field.intersect(&seen);
+            crate::qa::typing(match at.top() >= shown.top() - px(1.) && at.bottom() <= shown.bottom() + px(1.) {
+                true => ((shown.size.height + px(1.)) / line) as usize,
+                false => 0,
+            });
+            let now = (at.origin - field.origin, seen.size.height);
+            if view.caret.replace(Some(now)) == Some(now) {
+                return;
+            }
+            let lines = line * 5.;
+            let top = (at.center().y - lines / 2.).min(field.bottom() - lines).max(field.top());
+            let by = (seen.bottom() - (top + lines).min(field.bottom())).min(px(0.)).max(seen.top() - top);
+            if by != px(0.) {
+                view.scroll.set_offset(view.scroll.offset() + point(px(0.), by));
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        };
+        // After the field, which works out where the caret is.
+        div().relative().min_h(scaled(height)).child(area).child(canvas(follow, |_, _, _, _| {}).absolute().size_full())
+    }
+}
+
 /// The form with its preview beside it, or `under` it, a scroll away.
-pub(super) fn editor_body(id: &'static str, under: bool, small: bool, form: Div, preview: Stateful<Div>) -> Stateful<Div> {
+pub(super) fn editor_body(
+    id: &'static str,
+    under: bool,
+    small: bool,
+    view: &FormView,
+    form: Div,
+    preview: Stateful<Div>,
+) -> Stateful<Div> {
     let pad = px(editor_pad(small));
+    let scrolls = |d: Stateful<Div>| d.pl(pad).overflow_y_scroll().track_scroll(&view.scroll);
+    let form = form.w_full().min_h_full().flex_none();
     match under {
-        true => v_flex()
+        true => scrolls(v_flex().id(id)).child(form).child(preview.w_full()),
+        false => h_flex()
             .id(id)
-            .overflow_y_scroll()
-            .child(form.w_full().when(id == "editor-body", |form| form.h_full().min_h(scaled(460.))).flex_none())
-            .child(preview.w_full()),
-        false => h_flex().id(id).items_start().child(form.h_full()).child(preview.h_full()),
+            .items_start()
+            .child(scrolls(v_flex().id("editor-form")).flex_1().min_w_0().h_full().child(form))
+            .child(preview.h_full()),
     }
     .flex_1()
     .min_h_0()
     .gap(px(EDITOR_GAP))
-    .pl(pad)
 }
 
 /// Beside an editor's form: every slide as it will show, under its section's name.
