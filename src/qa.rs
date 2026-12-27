@@ -27,6 +27,8 @@
 //! | `hold/<keystroke>` | As `key/`, but the key stays down: another `hold/` of it is the key repeating (as X11 sends it, not marked as a repeat), and `key/` lets it go |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
+//! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
+//! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as *Edit* in its row's menu does |
@@ -292,6 +294,10 @@ enum Command {
     Keys(Vec<Keystroke>),
     Hold(Keystroke),
     Click(MouseButton, Point<Pixels>),
+    /// The left button goes down there, else up.
+    Mouse(bool, Point<Pixels>),
+    /// So many times, one each so long.
+    Repeat(Keystroke, u32, Duration),
     Action(String),
     Import(PathBuf),
     /// The number of a service item.
@@ -375,6 +381,16 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             };
             let mut at = || Some(px(f32::from(parts.next()?.parse::<u16>().ok()?)));
             Command::Click(button, point(at()?, at()?))
+        }
+        "mouse_down" | "mouse_up" => {
+            let (x, y) = arg.trim().split_once('/')?;
+            let at = |n: &str| Some(px(f32::from(n.parse::<u16>().ok()?)));
+            Command::Mouse(name.eq_ignore_ascii_case("mouse_down"), point(at(x)?, at(y)?))
+        }
+        "repeat" => {
+            let mut parts = arg.trim().splitn(3, '/');
+            let key = Keystroke::parse_with_os(&given(parts.next()?)?, os).ok()?;
+            Command::Repeat(key, parts.next()?.parse().ok()?, Duration::from_millis(parts.next()?.parse().ok()?))
         }
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(absolute(arg)?),
@@ -476,20 +492,20 @@ impl Channel {
                 }
             }),
             Command::Hold(key) => self.press(key, cx),
-            Command::Click(button, position) => {
-                let modifiers = Modifiers::default();
-                let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
-                let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
-                let up = MouseUpEvent { button, position, modifiers, click_count: 1 };
-                let events = [PlatformInput::MouseMove(moved), PlatformInput::MouseDown(down), PlatformInput::MouseUp(up)];
-                // Drawn after each: what is under the pointer may come with it.
-                events.into_iter().all(|event| {
-                    let sent = cx.update(|cx| {
-                        self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(event, cx)).is_ok()
-                    });
-                    self.draw(cx);
-                    sent
+            Command::Click(button, at) => self.mouse_down(button, at, cx) && self.mouse_up(button, at, cx),
+            Command::Mouse(true, at) => self.mouse_down(MouseButton::Left, at, cx),
+            Command::Mouse(false, at) => self.mouse_up(MouseButton::Left, at, cx),
+            Command::Repeat(key, times, every) => {
+                let window = cx.update(|cx| self.key_window(cx));
+                let from = Instant::now();
+                cx.spawn(async move |cx| {
+                    for n in 1..=times {
+                        _ = cx.update(|cx| window.update(cx, |_, window, cx| _ = window.dispatch_keystroke(key.clone(), cx)));
+                        cx.background_executor().timer((from + every * n).saturating_duration_since(Instant::now())).await;
+                    }
                 })
+                .detach();
+                true
             }
             Command::Action(name) => cx.update(|cx| match cx.build_action(&name, None) {
                 Ok(action) => self.key_window(cx).update(cx, |_, window, cx| window.dispatch_action(action, cx)).is_ok(),
@@ -589,6 +605,26 @@ impl Channel {
                 allowed
             }),
         }
+    }
+
+    fn mouse_down(&mut self, button: MouseButton, position: Point<Pixels>, cx: &mut AsyncApp) -> bool {
+        let modifiers = Modifiers::default();
+        let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
+        let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+        self.mouse(PlatformInput::MouseMove(moved), cx) && self.mouse(PlatformInput::MouseDown(down), cx)
+    }
+
+    fn mouse_up(&mut self, button: MouseButton, position: Point<Pixels>, cx: &mut AsyncApp) -> bool {
+        let up = MouseUpEvent { button, position, modifiers: Modifiers::default(), click_count: 1 };
+        self.mouse(PlatformInput::MouseUp(up), cx)
+    }
+
+    /// Drawn after it: what is under the pointer may come with the next.
+    fn mouse(&mut self, event: PlatformInput, cx: &mut AsyncApp) -> bool {
+        let sent =
+            cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(event, cx)).is_ok());
+        self.draw(cx);
+        sent
     }
 
     fn press(&mut self, key: Keystroke, cx: &mut AsyncApp) -> bool {
@@ -1072,6 +1108,10 @@ mod tests {
         assert_eq!(parse("window/Settings"), Some(Command::Window(Target::Settings)));
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
+        assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
+        assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
+        let right = Keystroke::parse("right").expect("a key");
+        assert_eq!(parse("repeat/right/20/33"), Some(Command::Repeat(right, 20, Duration::from_millis(33))));
         assert_eq!(parse("click/right/20/300"), Some(Command::Click(MouseButton::Right, point(px(20.), px(300.)))));
         assert_eq!(parse("resize/980/600"), Some(Command::Resize(gpui_kit::size(px(980.), px(600.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
@@ -1104,7 +1144,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/", "download/", "download/KJV", "download_from/",
             "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {

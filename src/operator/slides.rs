@@ -45,6 +45,14 @@ const CAPTION: f32 = 27.;
 const MIN_THUMB: f32 = 190.;
 const SMALL_MIN_THUMB: f32 = 160.;
 
+/// A second press this soon and this near is the end of a double click, also when the OS doesn't count it as one.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+const NEAR: f32 = 10.;
+
+fn near(a: Point<Pixels>, b: Point<Pixels>) -> bool {
+    (a - b).magnitude() <= f64::from(NEAR)
+}
+
 /// What the rows were laid out for.
 #[derive(Clone, Copy, PartialEq)]
 struct Laid {
@@ -71,17 +79,34 @@ pub(super) struct Slides {
     top: (usize, f32),
     /// `Operator::too_small`, asked once in a motion.
     too_small: HashMap<usize, bool>,
+    /// The slide the left button went down on, and where.
+    pressed: Option<(usize, Point<Pixels>)>,
+    /// When and where a slide was clicked last.
+    clicked: Option<(Instant, Point<Pixels>)>,
 }
 
 impl Slides {
+    /// The second press of a double click is none: the rows moved, so it is on another slide than the first.
+    fn press(&mut self, ix: usize, e: &MouseDownEvent) {
+        let again = |&(at, place): &(Instant, Point<Pixels>)| {
+            near(place, e.position) && (e.click_count > 1 || at.elapsed() < DOUBLE_CLICK)
+        };
+        self.pressed = Some((ix, e.position));
+        if self.clicked.as_ref().is_some_and(again) {
+            (self.pressed, self.clicked) = (None, Some((Instant::now(), e.position)));
+        }
+    }
+
     /// The words changed: laid out again, still at the row they were at.
     pub(super) fn changed(&mut self) {
         self.laid = None;
+        self.pressed = None;
     }
 
     pub(super) fn start_at_top(&mut self) {
         self.laid = None;
         self.top = (0, 0.);
+        self.pressed = None;
     }
 
     pub(super) fn qa_shows(&self, ix: usize) -> Option<bool> {
@@ -178,6 +203,10 @@ impl Operator {
         pane.scroll.set_offset(point(px(0.), px(-y)));
         let rows = in_view(&tops, y, y + view);
         pane.top = (rows.start, y - tops[rows.start]);
+        // After the slides' own: GPUI drops the click of a slide that moved from under the pointer since the press, or
+        // with a key pressed in between.
+        let up = cx.listener(|this, e: &MouseUpEvent, window, cx| this.click_pressed(|_, at| near(at, e.position), window, cx));
+        let up = Rc::new(up);
         let content = div().relative().w_full().h(px(*tops.last().unwrap_or(&0.) + BELOW)).map(|d| match columns {
             Some(columns) => self.grid_content(d, &laid, columns, rows, &tops, window, cx),
             None => self.list_content(d, &laid, &sizes, rows, &tops, window, cx),
@@ -187,6 +216,8 @@ impl Operator {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.slide_pane.scroll)
+            .on_mouse_up(MouseButton::Left, { let up = up.clone(); move |e, window, cx| up(e, window, cx) })
+            .on_mouse_up_out(MouseButton::Left, move |e, window, cx| up(e, window, cx))
             .child(content)
             .into_any_element()
     }
@@ -252,12 +283,26 @@ impl Operator {
             .absolute()
             .cursor_pointer()
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus, cx);
-                if !this.locked_out(window, cx) {
-                    this.show(ix, cx);
-                }
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e, _, _| this.slide_pane.press(ix, e)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| match e.mouse_position() {
+                Some(_) => this.click_pressed(|pressed, _| pressed == ix, window, cx),
+                None => this.click_slide(ix, window, cx),
             }))
+    }
+
+    /// Shows the slide the button went down on, if `is` it.
+    fn click_pressed(&mut self, is: impl Fn(usize, Point<Pixels>) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((ix, at)) = self.slide_pane.pressed.take().filter(|&(ix, at)| is(ix, at)) {
+            self.slide_pane.clicked = Some((Instant::now(), at));
+            self.click_slide(ix, window, cx);
+        }
+    }
+
+    fn click_slide(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        if !self.locked_out(window, cx) {
+            self.show(ix, cx);
+        }
     }
 
     /// LIVE (or CLEARED) and NEXT, each as visible as the slide is it, one over the other.

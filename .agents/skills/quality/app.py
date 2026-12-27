@@ -3831,7 +3831,8 @@ def s_long_list(t: Run) -> None:
     t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, wait=settled)
 
 
-def slide_glide(t: Run, view: str) -> None:
+def long_songs(t: Run, view: str) -> App:
+    """Two songs of 40 slides, *Long Song* with its first one live, in front: macOS draws no covered window."""
     app = t.start('songs,window' + (',grid' if view == 'grid' else ''), front=True)
     folder = app.dir / 'seed' / 'long'
     folder.mkdir(parents=True, exist_ok=True)
@@ -3840,6 +3841,11 @@ def slide_glide(t: Run, view: str) -> None:
         (folder / f'{title}.txt').write_text(f'{title}\n\n{verses}\n', encoding='utf-8')
     t.do(f'import/{folder}', wait={'songs': 5})
     t.do('output', wait={'outputs_open': 1})
+    return app
+
+
+def slide_glide(t: Run, view: str) -> None:
+    app = long_songs(t, view)
 
     def rests(ix: int, *lines: str, **shown: object) -> dict:
         t.do(*lines, live_ix=ix)
@@ -3885,6 +3891,35 @@ def s_slide_glide_list(t: Run) -> None:
 def s_slide_glide_grid(t: Run) -> None:
     """`slide_glide_list` in the grid, where the outline glides."""
     slide_glide(t, 'grid')
+
+
+def s_slide_double_click(t: Run) -> None:
+    """A double click low in the list or grid shows the slide its first click was on, though the rows move between the
+    two, also when the second is a few points off; a click elsewhere right after it still works. A slide pressed while
+    the rows move is shown when the button comes up, and none when it comes up elsewhere."""
+    for view in ('list', 'grid'):
+        app = long_songs(t, view)
+        t.do('resize/1280/800', 'song/Long Song', 'key/home', wait={'slides_moving': False}, live_ix=0)
+        for y in range(420, 721, 60):
+            t.do('key/end', 'key/home', wait={'slides_moving': False}, live_ix=0)
+            first = t.do(f'click/left/450/{y}')['live_ix']
+            time.sleep(0.12)
+            again = t.do(f'click/left/453/{y + 4}')
+            t.check(again['live_ix'] == first, f'{view}: a double click at {y} showed slide {first}, then {again["live_ix"]}')
+            other = t.do('click/left/450/230', wait={'slides_moving': False})['live_ix']
+            t.check(other != first, f'{view}: a click elsewhere right after a double click did nothing')
+        t.do('key/home', wait={'slides_moving': False})
+        aimed = t.do('click/left/450/600', wait={'slides_moving': False})['live_ix']
+        time.sleep(0.6)
+        t.do('key/end', 'key/home', wait={'slides_moving': False})
+        t.do('mouse_down/450/600', 'key/end', wait={'slides_moving': False}, live_ix=39)
+        t.do('mouse_up/450/600', live_ix=aimed)
+        time.sleep(0.6)
+        t.do('key/end', 'key/home', wait={'slides_moving': False})
+        t.do('mouse_down/450/600', 'mouse_up/450/300', live_ix=0)
+        t.do('mouse_down/450/600', 'mouse_up/60/600', 'mouse_up/450/600', live_ix=0)
+        wrong, t.app = t.finish(), None
+        t.check(not wrong, '; '.join(wrong))
 
 
 def s_library_tab_keys(t: Run) -> None:
