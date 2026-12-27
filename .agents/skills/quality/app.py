@@ -4104,13 +4104,18 @@ def s_window_picture(t: Run) -> None:
 
 def s_title_bar(t: Run) -> None:
     """The title bar holds the library's tabs; in the smallest window every control fits in all six languages, with
-    large text and with an audience message, and so does the right panel."""
-    app = t.start('service,window')
+    large text and with an audience message, and so does the right panel. The slide header has its words wherever
+    they fit, right after the window got smaller too."""
+    app = t.start('service,window', front=True)
     widths = app.state()['font_widths']
     t.check(widths[0] == widths[1] and len(set(widths)) == 4, f'the interface font has not four weights: {widths}')
     t.do('resize/1440/900', 'click/left/250/37', tab='bible')
     t.do('click/left/160/37', tab='songs')
     t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', wait={'slide_header_words': True})
+    t.do('resize/980/600')
+    time.sleep(QUIET_S)
+    t.do('', slide_header_words=True)
     t.do('item/1', 'next', 'key/secondary-j', 'type/Will the owner of a blue car please come to the desk', 'key/enter',
          'key/secondary-shift-t', text=VERSE[0], sermon_timer='running')
     t.do('key/secondary-,', wait={'settings_open': True})

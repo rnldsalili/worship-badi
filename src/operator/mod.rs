@@ -661,6 +661,15 @@ impl Operator {
         Self::watch_displays(window, cx);
         let operator = cx.entity().downgrade();
         cx.observe_displays(move |_, cx| _ = operator.update(cx, |this, _| this.aspect.set(None))).detach();
+        // The kit places the panes after they are rendered, and the header is laid out by the width it finds.
+        let mut placed = None;
+        cx.observe(&this.pane_sizes, move |this, _, cx| {
+            let library_w = this.library_w(cx);
+            if placed.replace(library_w) != Some(library_w) {
+                this.redraw([Some(&this.panes.center)], cx);
+            }
+        })
+        .detach();
         cx.defer_in(window, Self::sync_stage);
         cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
         cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
@@ -1184,6 +1193,7 @@ impl Operator {
         let pane = f32::from(self.center_w(window, cx));
         let need = 144. * k + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8. * k).sum::<f32>();
         let compact = pane < need;
+        crate::qa::slide_header(!compact);
         let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
         let view_toggle = ButtonGroup::new("slide-view")
             .small()

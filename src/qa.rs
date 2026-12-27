@@ -124,6 +124,7 @@
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `status` | What the right panel says of the output, in the language showing: `On the screen`, `Black`, `Output hidden`…, with ` · no background` while *Clear background* shows |
 //! | `title_bar_over`, `right_panel_over` | How many points the title bar's controls, or the right panel's contents, are larger than their place, as drawn last: 0 when all of it shows |
+//! | `slide_header_words` | The buttons over the slides were drawn last with their words, not as icons alone |
 //! | `window_background`, `window_tone`, `window_blur`, `window_pictures` | What Settings → General has for the app's own windows, by its settings values (an own picture is `own:<id>`), and the names of the own pictures |
 //! | `window_dark`, `window_wash`, `window_settled` | What those windows are drawn with now: dark or light, how much of the picture the wash covers (0 to 1), and whether it is what was chosen, not one before it |
 //! | `font_widths` | How wide a line is in the interface's font at the weights 400, 500, 600, 700 and 800, in points: the last four differ when each is drawn in its own |
@@ -624,10 +625,11 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, text_size, stage_song, title_bar_over }) = probe else { return };
+            let Some(Probe { pacing, renders, press, text_size, stage_song, title_bar_over, slide_header_words }) = probe else { return };
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
+            state.slide_header_words = *slide_header_words;
             state.output_renders = pacing.renders;
             state.transition_frames = pacing.frames;
             state.transition_ms = ms(pacing.last.duration_since(pacing.first));
@@ -726,6 +728,7 @@ pub struct State {
     pub captions: bool,
     pub status: String,
     pub title_bar_over: f32,
+    pub slide_header_words: bool,
     pub right_panel_over: f32,
     pub window_background: String,
     pub window_tone: &'static str,
@@ -815,6 +818,7 @@ struct Probe {
     text_size: Option<f32>,
     stage_song: Option<String>,
     title_bar_over: f32,
+    slide_header_words: bool,
 }
 
 thread_local! {
@@ -877,6 +881,11 @@ pub fn text_size(share: f32) {
 /// `over`: past the title bar's end, in points.
 pub fn title_bar(over: f32) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.title_bar_over = over.max(0.)));
+}
+
+/// From the draw of the header over the slides: its buttons have their words.
+pub fn slide_header(words: bool) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.slide_header_words = words));
 }
 
 pub fn stage_song(lit: Option<&str>) {
@@ -1058,7 +1067,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",
