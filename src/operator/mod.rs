@@ -406,7 +406,6 @@ pub struct Operator {
     menu_slide: Option<usize>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
     pane_sizes: Entity<ResizableState>,
-    /// Where macOS shows them now.
     window_buttons: Point<Pixels>,
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
@@ -2315,9 +2314,7 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
 }
 
 const TAB_PAD: f32 = 8.;
-/// Between a panel and the slides.
 const PANES_GAP: f32 = 8.;
-/// Between the parts of the right panel.
 const PREVIEW_GAP: f32 = 10.;
 
 /// The library panel's smallest width, with the space beside it.

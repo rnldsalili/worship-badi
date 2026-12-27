@@ -17,7 +17,6 @@ const COLUMNS: u16 = 5;
 /// Pixels of a tile's picture, drawn at about half of it.
 const TILE: (u32, u32) = (320, 200);
 
-/// The rows of Settings → General that pick what is behind the app's own windows.
 pub struct Background {
     blur: Entity<SliderState>,
     own: Vec<(i64, String)>,

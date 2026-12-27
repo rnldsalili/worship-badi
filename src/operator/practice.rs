@@ -13,7 +13,6 @@ pub(super) struct Practice {
     listening: bool,
 }
 
-/// Its height, at any text size.
 pub(super) const STRIP_H: f32 = 40.;
 
 impl Operator {

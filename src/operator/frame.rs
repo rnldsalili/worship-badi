@@ -8,7 +8,6 @@ use gpui_kit::component::resizable::ResizablePanelGroup;
 /// Sizes in points, at any text size: only the words grow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
-    /// The title bar, with the space under it.
     pub bar: f32,
     pub pill: f32,
     pub margin: f32,
@@ -29,7 +28,6 @@ impl Frame {
         }
     }
 
-    /// A control inside a pill.
     fn control(self) -> f32 {
         self.pill - 2. * PILL_PAD
     }
@@ -38,12 +36,10 @@ impl Frame {
         if self.pill < 44. { point(px(17.), px(24.)) } else { WINDOW_BUTTONS }
     }
 
-    /// Next and Previous.
     pub(super) fn transport(self) -> f32 {
         if self.pill < 44. { 46. } else { 60. }
     }
 
-    /// Beside a control's word.
     fn pad(self) -> f32 {
         if self.pill < 44. { 11. } else { 14. }
     }
@@ -52,7 +48,6 @@ impl Frame {
 /// In a window that opens at its usual size: with the middle of the pills beside them.
 pub const WINDOW_BUTTONS: Point<Pixels> = point(px(22.), px(30.));
 
-/// Between the pills, and between the controls in one.
 const PILL_GAP: f32 = 8.;
 const CONTROL_GAP: f32 = 2.;
 const CARET_W: f32 = 24.;
@@ -86,7 +81,6 @@ const WORDS: [Words; 7] = {
     [all, tabs, short, output, message, tab, Words { live: false, ..tab }]
 };
 
-/// What the title bar's words take, in points.
 struct Measured {
     tabs: Vec<f32>,
     open_tab: usize,
@@ -299,7 +293,6 @@ impl Operator {
         cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some())
     }
 
-    /// What the audience sees now, in words, over its preview.
     pub(super) fn screen_status(&self, cx: &mut App) -> Status {
         let (open, waiting) = (self.output_open(cx), self.output_waiting());
         let live = self.live.read(cx);
@@ -407,7 +400,6 @@ impl Operator {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Status {
-    /// An English key.
     pub word: &'static str,
     /// *Clear background* is on where the audience can see it.
     pub no_background: bool,
@@ -451,7 +443,6 @@ pub(super) fn title_bar(window: &Window) -> TitleBar {
         .border_b_0()
 }
 
-/// Nothing between the panes until the pointer is there.
 pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
     panes.with_handle_appearance(Rc::new(|handle, _, cx| {
         let grip = (handle.state() != ResizeHandleState::Idle).then(|| {
