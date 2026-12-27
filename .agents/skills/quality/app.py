@@ -2452,7 +2452,7 @@ def s_remove_bible(t: Run) -> None:
     # A whole Bible takes a moment to go: one chosen meanwhile stays, with the verses found in it.
     seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
-    t.do(f'import/{bible_file('kjv')}', wait={'bibles': 3}, bible=KJV)
+    t.do(f'import/{bible_file("kjv")}', wait={'bibles': 3}, bible=KJV)
     t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', 'key/enter', 'click/left/30/99', 'key/down', 'key/down',
          'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
     t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
@@ -4028,7 +4028,7 @@ def s_samples(t: Run) -> None:
     t.check('God so loved the world' in words, f'the passage without the Bible: {words!r}')
     t.do('clearall', remove, songs=0, service_items=0)
 
-    t.do(f'import/{bible_file('kjv')}', wait={'bibles': 1}, bible=KJV)
+    t.do(f'import/{bible_file("kjv")}', wait={'bibles': 1}, bible=KJV)
     t.do(add, wait=added, bibles=1)
     t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
     t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)

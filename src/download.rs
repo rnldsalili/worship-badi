@@ -334,7 +334,7 @@ fn sha256(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{BIBLE, BIBLES, Bible, Download, PAGE, Problem, SITE, get_from, is_the_file, listed, read, sha256};
+    use super::{BIBLE, BIBLES, Bible, Download, PAGE, Problem, SITE, get_from, is_the_file, listed, read, sha256, site};
     use crate::bible::Verse;
     use crate::remote::test_site::{self, Answer};
     use std::path::{Path, PathBuf};
@@ -361,6 +361,7 @@ pub(crate) mod tests {
             assert_eq!((file.len(), sha256(&file).as_str()), (bible.size, bible.sha256), "{}", bible.name);
             assert!(page.contains(&format!("href=\"bibles/{}\"", bible.file)), "no link to save {}", bible.name);
         }
+        assert_eq!(site().as_deref(), Some("https://worship.tellbadi.com/"));
         assert!(PAGE.starts_with(&format!("https://{SITE}/")) && page.contains("id=\"bible\""));
         let headers = std::fs::read_to_string(public().join("_headers")).unwrap();
         assert!(headers.contains("/bibles/*\n  Cache-Control: public, max-age=31536000, immutable"));
