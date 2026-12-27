@@ -194,6 +194,12 @@ pub fn palette(cx: &App) -> &'static Palette {
     cx.try_global::<Shown>().map_or(Palette::of(true, Tone::Soft), |s| Palette::of(s.dark, s.tone))
 }
 
+/// Quiet words; `strong` on a selected, live or cued row, where a warning is drawn in it too.
+pub fn secondary(strong: bool, cx: &App) -> Hsla {
+    let palette = palette(cx);
+    if strong { palette.on_selection.into() } else { palette.secondary.into() }
+}
+
 /// How much of the picture the wash covers, for the QA state; 0 with no picture yet.
 pub fn wash(cx: &App) -> f32 {
     cx.try_global::<Shown>().map_or(0., |s| s.wash)

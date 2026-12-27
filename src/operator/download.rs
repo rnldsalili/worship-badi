@@ -198,7 +198,7 @@ pub fn bible_rows(library: &[(i64, String)], cx: &App) -> Vec<AnyElement> {
 }
 
 fn here(cx: &App) -> Div {
-    let muted = cx.theme().muted_foreground;
+    let muted = crate::look::secondary(true, cx);
     h_flex().gap_1().text_xs().text_color(muted).child(Icon::new(IconName::Check).xsmall()).child(t!("In your library"))
 }
 
@@ -206,7 +206,7 @@ fn bible_row(bible: &'static Bible, control: Option<AnyElement>, status: Option<
     let line = |text: std::borrow::Cow<'static, str>| div().child(text);
     let about = v_flex()
         .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .text_color(crate::look::secondary(true, cx))
         .child(format!("{} · {}", t!(bible.language), bible.size()))
         .child(line(bible.about()))
         .child(line(bible.rights()));

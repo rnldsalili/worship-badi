@@ -1202,7 +1202,7 @@ impl Operator {
                     .child(
                         div()
                             .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
-                            .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+                            .child(div().text_xs().text_color(crate::look::secondary(is_loaded || is_picked, cx)).truncate().child(detail(m))),
                     ),
             )
             .tooltip({

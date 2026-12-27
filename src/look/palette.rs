@@ -18,7 +18,7 @@ pub struct Palette {
     pub dark: bool,
     pub text: Rgba,
     pub secondary: Rgba,
-    /// `secondary` on a selected row.
+    /// `secondary` on a selected, live or cued row, and on a panel in a panel.
     pub on_selection: Rgba,
     /// The words of slides that aren't on screen.
     pub faded: Rgba,
@@ -167,7 +167,7 @@ static LIGHT_MUTED: Palette = Palette {
     dark: false,
     text: c(0x1b1922, 1.),
     secondary: c(0x1b1922, 0.84),
-    on_selection: c(0x1b1922, 0.84),
+    on_selection: c(0x1b1922, 0.94),
     faded: c(0x1b1922, 0.80),
     panel: white(0.50),
     line: c(0x1e192d, 0.10),
@@ -235,6 +235,10 @@ pub fn contrast(text: Rgba, under: Channels) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// How strongly the row of a live or cued slide is tinted, and while the pointer is on it.
+pub const TALLY: f32 = 0.08;
+pub const TALLY_HOVER: f32 = 0.14;
+
 /// What a text role is drawn on: these over the washed picture, in this order.
 type On = Vec<Rgba>;
 
@@ -253,6 +257,12 @@ impl Palette {
     /// Every pair of words and see-through surface the windows draw: the wash is as strong as the worst of them needs.
     pub fn surfaces(&self) -> Vec<(&'static str, Rgba, On)> {
         let mut pairs = vec![("faded", self.faded, vec![])];
+        // A group of rows in a panel, and a slide's row that is live or cued.
+        pairs.extend([("card", self.text, vec![self.panel; 2]), ("card", self.on_selection, vec![self.panel; 2])]);
+        for tally in [self.live, self.primary] {
+            let hovered = Rgba { a: TALLY_HOVER, ..tally };
+            pairs.extend([("tally row", self.text, vec![hovered]), ("tally row", self.on_selection, vec![hovered])]);
+        }
         for (place, base) in [("backdrop", vec![]), ("panel", vec![self.panel])] {
             let on = |top: Rgba| base.iter().copied().chain([top]).collect::<Vec<_>>();
             pairs.extend([

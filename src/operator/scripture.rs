@@ -916,7 +916,6 @@ impl Operator {
 
     fn render_verse_hit(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(v) = self.verse_hits.get(ix) else { return div().into_any_element() };
-        let theme = cx.theme();
         let verse = v.clone();
         let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.label());
         let is_open = self.chapter.as_ref().is_some_and(|c| {
@@ -933,7 +932,7 @@ impl Operator {
                     .font_semibold()
                     .child(reference),
             )
-            .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
+            .child(div().text_xs().text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
         let row = self.with_menu(row, key, is_open, Styled::top_0p5, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.

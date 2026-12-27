@@ -1,5 +1,5 @@
 use super::palette::{Channels, contrast, luminance, over};
-use super::picture::{Baked, bake, decode, kept};
+use super::picture::{Baked, bake, decode, kept, tile};
 use super::{Backdrop, FONT, FONTS, Look, Palette, Preset, Tone};
 use crate::db::Db;
 use gpui_kit::{Rgba, rgb};
@@ -67,6 +67,7 @@ fn every_word_can_be_read_over_hard_pictures() {
         ("cyan", plain([0, 255, 255])),
         ("magenta", plain([255, 0, 255])),
         ("yellow", plain([255, 255, 0])),
+        ("purple and blue", RgbImage::from_fn(64, 40, |x, _| image::Rgb(if x < 32 { [64, 0, 128] } else { [0, 0, 224] }))),
     ]);
     for ((name, picture), (dark, tone)) in pictures.iter().flat_map(|p| modes().map(move |mode| (p, mode))) {
         for blur in [0, 100] {
@@ -188,9 +189,35 @@ fn a_picture_is_kept_small_and_upright() -> anyhow::Result<()> {
     let (top, bottom) = (picture.get_pixel(20, 5).0, picture.get_pixel(20, 55).0);
     assert!(top[0] > 150 && bottom[2] > 150, "{top:?} {bottom:?}");
 
+    // The colour of a see-through pixel isn't part of the picture.
+    let clear = dir.join("clear.png");
+    image::RgbaImage::from_fn(60, 40, |x, _| image::Rgba([255, 0, 0, if x < 30 { 0 } else { 255 }])).save(&clear)?;
+    let picture = decode(&kept(&clear)?)?;
+    let (left, right) = (picture.get_pixel(5, 20).0, picture.get_pixel(55, 20).0);
+    assert!(left.iter().all(|v| v.abs_diff(128) < 12) && right[0] > 240 && right[1] < 30, "{left:?} {right:?}");
+
     let words = dir.join("words.png");
     std::fs::write(&words, "not a picture")?;
     assert!(kept(&words).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_tile_shows_the_middle_of_a_picture_of_any_shape() -> anyhow::Result<()> {
+    let jpeg = |width, height| -> anyhow::Result<Vec<u8>> {
+        let third = |x: u32, y: u32| if width > height { x * 3 / width } else { y * 3 / height };
+        let picture = RgbImage::from_fn(width, height, |x, y| image::Rgb(if third(x, y) == 1 { [0, 0, 255] } else { [255, 0, 0] }));
+        let mut jpeg = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&picture)?;
+        Ok(jpeg)
+    };
+    for (width, height) in [(1600, 1), (1, 1600), (900, 100), (100, 900)] {
+        let tile = tile(&jpeg(width, height)?, (320, 200))?;
+        assert_eq!(tile.size(0), gpui_kit::size(320.into(), 200.into()));
+        // BGRA.
+        let middle = &tile.as_bytes(0).unwrap()[(100 * 320 + 160) * 4..][..3];
+        assert!(middle[0] > 200 && middle[2] < 60, "{width}×{height}: {middle:?}");
+    }
     Ok(())
 }
 

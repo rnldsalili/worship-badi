@@ -1755,6 +1755,7 @@ impl Operator {
         };
         let key = ("service-item", id as u64);
         let dots = self.has_dots(key, is_sel);
+        let quiet = crate::look::secondary(is_sel, cx);
         let row = super::songs::list_row(h_flex().id(key), is_sel, cx)
             .role(Role::ListItem)
             .aria_position_in_set(ix + 1)
@@ -1775,7 +1776,7 @@ impl Operator {
                                 .text_xs()
                                 .font_semibold()
                                 .truncate()
-                                .text_color(theme.muted_foreground)
+                                .text_color(quiet)
                                 .child(e.label.to_uppercase())
                                 .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
                         )
@@ -1789,10 +1790,10 @@ impl Operator {
                     .text_xs()
                     .text_right()
                     .mt_0p5()
-                    .text_color(theme.muted_foreground)
+                    .text_color(quiet)
                     .child(shared.numbers[ix].map_or(String::new(), |n| n.to_string())),
             )
-            .child(Icon::new(icon).small().mt_0p5().text_color(theme.muted_foreground))
+            .child(Icon::new(icon).small().mt_0p5().text_color(quiet))
             .child(
                 v_flex()
                     .flex_1()
@@ -1810,7 +1811,7 @@ impl Operator {
                                     .text_sm()
                                     .truncate()
                                     // Done reads quieter but stays readable; never dim the whole row.
-                                    .when(!e.available || done, |d| d.text_color(theme.muted_foreground))
+                                    .when(!e.available || done, |d| d.text_color(quiet))
                                     .child(e.label.clone())
                                     .child(cut_off(e.label.clone(), cut.clone())),
                             )
@@ -1820,9 +1821,7 @@ impl Operator {
                                 (_, true, _) => {
                                     d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
                                 }
-                                (.., true) => d.child(
-                                    tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground).flex_none(),
-                                ),
+                                (.., true) => d.child(parts::tag(t!("UP NEXT"), parts::Tag::Quiet, cx)),
                                 _ => d,
                             }),
                     )
@@ -1831,7 +1830,7 @@ impl Operator {
                             .gap_1()
                             .min_w_0()
                             .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
-                            .children(arrangements::song_item_badges(e, &shared.themes, cx))
+                            .children(arrangements::song_item_badges(e, &shared.themes, is_sel, cx))
                             .child(
                                 div()
                                     .flex_1()
@@ -1839,20 +1838,20 @@ impl Operator {
                                     .text_xs()
                                     .truncate()
                                     .text_color(match e.available {
-                                        true => theme.muted_foreground,
+                                        true => quiet,
+                                        false if is_sel => quiet,
                                         false => theme.warning,
                                     })
                                     .child(e.detail.clone())
                                     .child(cut_off(e.detail.clone(), cut.clone())),
                             )
                             .when(!timing.is_empty(), |d| {
-                                let muted = theme.muted_foreground;
-                                d.child(div().flex_none().text_xs().text_color(muted).child(timing.clone()))
+                                d.child(div().flex_none().text_xs().text_color(quiet).child(timing.clone()))
                             }),
                     ),
             ))
             .when(header && !timing.is_empty(), |d| {
-                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(timing))
+                d.child(div().flex_none().text_xs().text_color(quiet).child(timing))
             })
             // One click selects, a double click loads (renames a header): a click
             // never changes what the next press shows.

@@ -338,7 +338,7 @@ pub(super) fn song_item_menu(
     }))
 }
 
-pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Vec<AnyElement> {
+pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], selected: bool, cx: &App) -> Vec<AnyElement> {
     let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = &e.item else { return vec![] };
     let colors = cx.theme();
     let badge = |key: &'static str, text: String, tip: String, warn: bool| {
@@ -350,7 +350,7 @@ pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Ve
             .border_1()
             .border_color(colors.border)
             .text_xs()
-            .text_color(if warn { colors.warning } else { colors.muted_foreground })
+            .text_color(if warn && !selected { colors.warning } else { crate::look::secondary(selected, cx) })
             .child(text)
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .into_any_element()

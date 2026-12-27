@@ -51,16 +51,19 @@ pub enum Tag {
 
 pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
     let p = palette(cx);
-    let (bg, fg) = match kind {
-        Tag::Live => (p.live_tag, white().into()),
-        Tag::Strong => (p.primary, p.primary_text),
-        Tag::Quiet => (p.raised, p.text),
+    // Quiet has no fill of its own: on a selected row, light on light, its words would be hard to read.
+    let (bg, fg, line) = match kind {
+        Tag::Live => (p.live_tag, white().into(), p.live_tag),
+        Tag::Strong => (p.primary, p.primary_text, p.primary),
+        Tag::Quiet => (transparent_black().into(), p.text, p.ring),
     };
     div()
         .flex_none()
-        .px(px(7.))
-        .py(px(2.))
+        .px(px(6.))
+        .py(px(1.))
         .rounded(px(7.))
+        .border_1()
+        .border_color(line)
         .text_size(crate::settings::scaled(10.5))
         .line_height(relative(1.3))
         .font_bold()

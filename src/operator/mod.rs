@@ -37,7 +37,8 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::look::parts::panel;
+use crate::look::palette::{TALLY, TALLY_HOVER};
+use crate::look::parts::{self, panel};
 use crate::output::{self, Live, Motion, plain_text, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
@@ -1582,8 +1583,8 @@ impl Operator {
         let is_live = Some(ix) == self.live_ix;
         let is_cue = Some(ix) == self.cue;
         let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
-        let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label));
         let tally = Tally::of(is_live, is_cue, self.cleared);
+        let pill = (starts && !slide.label.is_empty()).then(|| SectionPill { strong: tally.is_some(), ..section_pill(&slide.label) });
         let tag = tally.map(|t| t.tag(cx));
         // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
         // first when there is no pill, so the row's height never changes when it comes or goes.
@@ -1606,12 +1607,12 @@ impl Operator {
             .cursor_pointer()
             .border_color(theme.border)
             .map(|d| match tally.map(|t| t.color(cx)) {
-                Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
+                Some(c) => d.border_color(c).bg(c.opacity(TALLY)).hover(move |d| d.bg(c.opacity(TALLY_HOVER))),
                 None => d.hover(|d| d.bg(theme.list_hover)),
             })
             .child(gutter.w(scaled(76.)).flex_none().items_start())
             .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
-                true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
+                true => d.italic().text_color(crate::look::secondary(tally.is_some(), cx)).child(t!("Background only")),
                 false => d.child(plain_text(&slide.text)),
             }))
             .when(small, |d| d.child(small_text_icon(ix, cx)))
@@ -1825,7 +1826,7 @@ impl Operator {
                 .child(el)
         };
         let palette = crate::look::palette(cx);
-        let live_border = on_air(open, &live).then_some(palette.live.into());
+        let live_border = (open && !live.black && live.shows_something()).then_some(palette.live.into());
         let overlay = if live.black {
             Some(t!("BLACK · . to restore"))
         } else if let Some(text) = self.override_text() {
@@ -2224,15 +2225,19 @@ fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
 }
 
 fn section_pill(label: &SharedString) -> SectionPill {
-    SectionPill(label.clone())
+    SectionPill { label: label.clone(), strong: false }
 }
 
 #[derive(IntoElement)]
-struct SectionPill(SharedString);
+struct SectionPill {
+    label: SharedString,
+    /// On a tinted row.
+    strong: bool,
+}
 
 impl RenderOnce for SectionPill {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().text_xs().font_bold().text_color(crate::look::palette(cx).secondary).child(self.0)
+        div().text_xs().font_bold().text_color(crate::look::secondary(self.strong, cx)).child(self.label)
     }
 }
 

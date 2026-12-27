@@ -4090,6 +4090,19 @@ def s_window_picture(t: Run) -> None:
     t.check(not any(app.dir.glob('media/*Hills*')), 'it went to the Media tab')
     t.expected_log = ['is not a picture Worship Badi can read']
     t.do(f'general/add/{broken}', window_background='own:2')
+    # Read for a while: what is chosen meanwhile stays, and closing Settings doesn't lose it.
+    large = app.dir / 'Large.png'
+    large.write_bytes(png(6000, 4000, (60, 90, 140)))
+    t.do(f'general/add/{large}', 'general/backdrop/mist', wait={'window_pictures': ['Hills', 'Field', 'Large'], 'window_settled': True},
+         window_background='mist')
+    t.do('general/remove/Large', wait={'window_pictures': ['Hills', 'Field']})
+    t.do('general/backdrop/own:2', wait={'window_background': 'own:2'})
+    t.do(f'general/add/{large}', 'window/settings', 'key/secondary-w', wait={'settings_open': False})
+    app.wait({'window_pictures': ['Hills', 'Field', 'Large'], 'window_background': 'own:4', 'window_settled': True})
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('general/remove/Large', wait={'window_pictures': ['Hills', 'Field']}, window_background='indigo')
+    t.do('general/backdrop/own:2', wait={'window_background': 'own:2', 'window_settled': True})
+    large.unlink()
     for file in (hills, field, broken):
         file.unlink()
     app.stop()
@@ -4135,6 +4148,8 @@ def s_screen_status(t: Run) -> None:
     t.start('service,window,logo')
     t.expect(status='Output hidden')
     t.do('output', wait={'outputs_open': 1}, status='Nothing on screen')
+    t.do('action/operator::ShowTestPattern', test_pattern=True, status='On the screen')
+    t.do('key/escape', test_pattern=False, status='Cleared')
     t.do('item/1', 'next', status='On the screen')
     t.do('action/operator::ToggleClearBackground', status='On the screen · no background')
     t.do('clear', status='Cleared · no background')

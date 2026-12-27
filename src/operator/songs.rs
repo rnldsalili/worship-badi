@@ -966,7 +966,6 @@ impl Operator {
         let shown = self.song_list.last_shown.get(&id).cloned();
         let entity = cx.entity().downgrade();
         let operator = entity.clone();
-        let theme = cx.theme();
         let one_line = line.is_none() && song.author.is_empty() && shown.is_none();
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
@@ -995,6 +994,7 @@ impl Operator {
             listed_theme_menu(&entity, menu, window, cx)
         };
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
+        let quiet = crate::look::secondary(is_selected, cx);
         let row = list_row(v_flex().id(key).w_full(), is_selected, cx)
             .role(Role::Button)
             .aria_label(song.title.clone())
@@ -1010,14 +1010,14 @@ impl Operator {
                                 .flex_none()
                                 .text_xs()
                                 .font_medium()
-                                .text_color(theme.muted_foreground)
+                                .text_color(quiet)
                                 .child(song.key.clone()),
                         )
                     }),
             )
             // One line, whichever it is: a taller row needs `SONG_ROW_H` raised.
             .map(|d| {
-                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground).when(dots, |d| d.pr(scaled(row_menu::ROOM)));
+                let second = h_flex().gap_2().text_xs().text_color(quiet).when(dots, |d| d.pr(scaled(row_menu::ROOM)));
                 let text = div().flex_1().min_w_0().truncate();
                 match line {
                     Some(line) => d.child(second.child(text.child(line))),
@@ -1231,8 +1231,8 @@ impl Operator {
 
         let quiet_danger = ButtonCustomVariant::new(cx)
             .foreground(theme.danger)
-            .hover(theme.danger.opacity(0.1))
-            .active(theme.danger.opacity(0.2));
+            .hover(theme.popover)
+            .active(theme.popover);
         let header = h_flex()
             .gap_2()
             .px_3()

@@ -568,14 +568,14 @@ impl Operator {
                                             .gap_2()
                                             .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
                                             .when(quoted, |d| {
-                                                d.child(div().flex_shrink_0().text_xs().text_color(theme.muted_foreground).child(t!("Quoted")))
+                                                d.child(div().flex_shrink_0().text_xs().text_color(crate::look::secondary(is_sel, cx)).child(t!("Quoted")))
                                             })
                                             // A long reference gives way; the time never wraps or clips.
-                                            .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(theme.muted_foreground).child(clock)),
+                                            .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(crate::look::secondary(is_sel, cx)).child(clock)),
                                     )
                                     .child(div().text_xs().line_clamp(2).text_ellipsis().child(text))
                                     .child(
-                                        div().text_xs().italic().truncate().text_color(theme.muted_foreground).child(snippet),
+                                        div().text_xs().italic().truncate().text_color(crate::look::secondary(is_sel, cx)).child(snippet),
                                     ),
                             )
                             .child(

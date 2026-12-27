@@ -296,7 +296,7 @@ impl Operator {
     pub(super) fn screen_status(&self, cx: &mut App) -> Status {
         let (open, waiting) = (self.output_open(cx), self.output_waiting());
         let live = self.live.read(cx);
-        let word = match (open, live.black, self.cleared, live.text.is_empty() && live.media.is_none()) {
+        let word = match (open, live.black, self.cleared, !live.shows_something()) {
             _ if self.practice.is_some() => tk!("Practice"),
             _ if waiting => tk!("Projector disconnected"),
             (false, ..) => tk!("Output hidden"),

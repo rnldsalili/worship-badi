@@ -41,6 +41,19 @@ pub struct Live {
     pub media: Option<Arc<Shown>>,
 }
 
+impl Live {
+    /// More than a background, when it isn't black.
+    pub fn shows_something(&self) -> bool {
+        let layers = &self.layers;
+        !self.text.is_empty()
+            || self.media.is_some()
+            || self.test_pattern
+            || layers.message.is_some()
+            || layers.overlay.is_some()
+            || layers.captions.is_some()
+    }
+}
+
 pub struct OutputView {
     shown: Live,
     /// None = it is in place; with how strong its caption and footer already were.
@@ -898,6 +911,7 @@ impl ByHand {
                 .child(
                     gpui_kit::component::button::Button::new("fill")
                         .small()
+                        .rounded(px(6.))
                         .custom(fill_button(cx))
                         .label(t!("Fill screen"))
                         .on_click(move |_, window, cx| toggle(window, cx)),
