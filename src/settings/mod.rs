@@ -927,10 +927,15 @@ impl Render for SettingsView {
                     .h(px(TITLE_H))
                     .pl(left)
                     .pr(px(if own_buttons { 0. } else { MARGIN }))
-                    .when(!whole, |bar| bar.child(page_title(self.page.title())))
-                    .children(in_bar)
-                    // The room for our own buttons: a padding of the bar would move them with it.
-                    .children(own_buttons.then(|| div().flex_none().w(px(look::parts::WINDOW_BUTTONS_W + MARGIN))))
+                    // Laid over the bar, not in it: the kit's bar grows with a long theme name, past the window's edge.
+                    .child(
+                        h_flex()
+                            .absolute()
+                            .inset_0()
+                            .when(own_buttons, |d| d.pr(px(look::parts::WINDOW_BUTTONS_W + MARGIN)))
+                            .when(!whole, |d| d.child(page_title(self.page.title())))
+                            .children(in_bar),
+                    )
                     .children(look::parts::window_buttons(window, cx)),
             )
             .child(
