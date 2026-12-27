@@ -2109,6 +2109,30 @@ def s_bible_passage(t: Run) -> None:
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
 
+KOREAN = [
+    (29, '요엘', 3, {16: 'Joel'}), (43, '요한복음', 3, {16: 'John'}), (45, '로마서', 8, {28: 'Romans'}),
+    (46, '고린도전서', 13, {4: 'Corinthians'}), (62, '요한일서', 4, {8: 'First John'}),
+]
+
+
+def s_bible_korean(t: Run) -> None:
+    """With a Korean Bible the usual short names open their own books, on the phone too: 요 is John, not Joel, whose
+    name begins with it."""
+    t.start('remote')
+    seed_bible(t.app, '개역', KOREAN)
+    t.do('key/secondary-2', 'type/요 3:16', bible_hint='↵  요한복음 3:16 · John')
+    t.do('key/enter', 'next', caption='요한복음 3:16 (개역)', text='John')
+    for typed, caption, text in (('롬 8:28', '로마서 8:28', 'Romans'), ('고전 13:4', '고린도전서 13:4', 'Corinthians'),
+                                 ('요1 4:8', '요한일서 4:8', 'First John'), ('요엘 3:16', '요엘 3:16', 'Joel')):
+        t.do(f'bible/{typed}', 'next', caption=f'{caption} (개역)', text=text)
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': '요 3:16'})
+    found = answer.get('data', {}).get('reference') or {}
+    t.check(found.get('label') == '요한복음 3:16', f'{status} {answer}')
+
+
 GOSPEL = [
     (43, 'John', 3, {15: 'Fifteen', 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 36: 'Thirty-six'}),
     (43, 'John', 4, {1: 'One', 2: 'Two', 3: 'Three'}),
