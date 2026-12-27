@@ -1,6 +1,9 @@
 use super::palette;
+use crate::settings::scaled;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Icon, IconName, Sizable, StyledExt, TitleBar, h_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, StyledExt, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -85,7 +88,47 @@ pub fn window_buttons(window: &Window, cx: &App) -> Option<impl IntoElement + us
 pub const PILL_PAD: f32 = 4.;
 
 pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(crate::settings::scaled(15.)).font_semibold().child(text.into())
+    div().text_size(scaled(15.)).font_semibold().child(text.into())
+}
+
+/// Over the middle part and its editors: the name of what is open, large, with `under` below it.
+pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, cx: &App) -> Div {
+    let size = if small { 21. } else { 30. };
+    v_flex()
+        .flex_1()
+        .min_w(px(60.))
+        .child(div().text_size(scaled(size)).line_height(relative(1.25)).font_extrabold().truncate().child(name))
+        .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(under)))
+}
+
+const PILL: f32 = 40.;
+const SMALL_PILL: f32 = 34.;
+
+/// A button that stands on its own on the backdrop.
+pub fn pill(button: Button, small: bool) -> Button {
+    let height = scaled(if small { SMALL_PILL } else { PILL });
+    button.h(height).px(scaled(if small { 11. } else { 15. })).rounded(px(30.)).font_semibold()
+}
+
+/// `pill` with only an icon.
+pub fn round(button: Button, small: bool) -> Button {
+    let side = scaled(if small { SMALL_PILL } else { PILL });
+    button.w(side).h(side).p_0().rounded(px(30.))
+}
+
+/// One of the choices that narrow a list.
+pub fn chip(button: Button, on: bool) -> Button {
+    button.map(|b| if on { b.primary() } else { b }).h(scaled(28.)).px_3().rounded(px(20.)).border_0().text_xs().font_semibold()
+}
+
+/// A list's search field, as high as the `round` button beside it.
+pub fn search(input: Input, cx: &App) -> Input {
+    input
+        .h(scaled(PILL))
+        .pl(px(14.))
+        .rounded(px(30.))
+        .prefix(Icon::new(IconName::Search).small().text_color(super::secondary(false, cx)))
+        .cleanable(true)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,7 +154,7 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .rounded(px(7.))
         .border_1()
         .border_color(line)
-        .text_size(crate::settings::scaled(10.5))
+        .text_size(scaled(10.5))
         .line_height(relative(1.3))
         .font_bold()
         .bg(bg)

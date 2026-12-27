@@ -852,8 +852,8 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px_2()
-                    .gap_1()
+                    .px_3()
+                    .gap_2()
                     .child(
                         div()
                             .flex_1()
@@ -866,16 +866,11 @@ impl Operator {
                                 cx.stop_propagation();
                             }))
                             .child(
-                                Input::new(&self.song_search)
-                                    .small()
-                                    .prefix(Icon::new(IconName::Search).small().text_color(theme.muted_foreground))
-                                    .cleanable(true),
+                                parts::search(Input::new(&self.song_search), cx),
                             ),
                     )
                     .child(
-                        Button::new("new-song")
-                            .small()
-                            .ghost()
+                        parts::round(Button::new("new-song"), false)
                             .icon(IconName::Plus)
                             .accessibility_label(t!("New song"))
                             .tooltip(t!("New song (%{keys})", keys = key_label("secondary-n")))
@@ -1047,20 +1042,18 @@ impl Operator {
         div()
             .id("song-tags")
             .flex_none()
-            .px_2()
-            .py_1()
+            .px_3()
+            .py_2()
             .flex()
             .flex_wrap()
-            .gap_1()
-            .max_h(scaled(3. * 20. + 2. * 4. + 8.))
+            .gap_1p5()
+            .max_h(scaled(3. * 28. + 2. * 6. + 16.))
             .content_start()
             .overflow_y_scroll()
             .children(self.song_list.tags.iter().enumerate().map(|(ix, tag)| {
                 let on = filter.iter().any(|f| same_tag(f, tag));
                 let t = tag.clone();
-                Button::new(("tag", ix))
-                    .xsmall()
-                    .map(|b| if on { b.primary() } else { b.outline() })
+                parts::chip(Button::new(("tag", ix)), on)
                     .label(tag.clone())
                     .selected(on)
                     .tooltip(if on { t!("Stop filtering by this tag") } else { t!("Show only songs with this tag") })
@@ -1233,27 +1226,26 @@ impl Operator {
             .foreground(theme.danger)
             .hover(theme.popover)
             .active(theme.popover);
+        let small = ed.width.get() < scaled_px(520., cx);
+        let (name, song_title) = match ed.original.id {
+            0 => (t!("New song"), None),
+            _ => (t!("Edit song"), Some(ed.original.title.clone().into())),
+        };
         let header = h_flex()
             .gap_2()
-            .px_3()
-            .h_12()
+            .px(px(if small { 16. } else { 24. }))
+            .pt_2()
+            .pb_3()
             .flex_none()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(div().flex_1().min_w_0().truncate().font_semibold().child(if ed.original.id == 0 {
-                t!("New song")
-            } else {
-                t!("Edit song")
-            }))
+            .child(parts::title(name, song_title, small, cx))
             .when(ed.original.id != 0, |d| {
                 d.child(
                     Button::new("delete")
-                        .small()
                         .custom(quiet_danger)
                         .icon(IconName::Trash)
-                        .map(|b| match ed.width.get() < scaled_px(420., cx) {
-                            true => b.tooltip(t!("Delete…")).accessibility_label(t!("Delete…")),
-                            false => b.label(t!("Delete…")),
+                        .map(|b| match small {
+                            true => parts::round(b, small).tooltip(t!("Delete…")).accessibility_label(t!("Delete…")),
+                            false => parts::pill(b, small).label(t!("Delete…")),
                         })
                         .mr_2()
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1264,14 +1256,12 @@ impl Operator {
                 )
             })
             .child(
-                Button::new("cancel")
-                    .small()
+                parts::pill(Button::new("cancel"), small)
                     .label(t!("Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
             )
             .child(
-                Button::new("save")
-                    .small()
+                parts::pill(Button::new("save"), small)
                     .primary()
                     .icon(IconName::Save)
                     .label(t!("Save"))
