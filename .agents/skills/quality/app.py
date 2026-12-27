@@ -4186,9 +4186,14 @@ def s_theme_editor(t: Run) -> None:
     new = 'click/left/870/28'
     t.do(new if sys.platform == 'darwin' else 'click/left/740/28', 'key/down', 'key/enter', settings_tab=0)
     t.check(names() == [*before, 'New theme'], f'the themes are {names()}')
+    # A name longer than the window leaves the buttons after it where they are.
+    long = 'W' * 60  # the longest the app keeps
+    t.do('click/left/868/28' if sys.platform == 'darwin' else 'click/left/730/28', 'key/secondary-a', f'type/{long}', 'key/enter')
+    t.check(names() == [*before, long], f'after the rename the themes are {names()}')
     t.do('click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_tab=0)
     t.do('key/enter', settings_page='themes', settings_tab=None)
     t.check(names() == before, f'after the delete the themes are {names()}')
+    t.do('key/secondary-,', 'quiet/300', settings_page='general', windows=2)
     t.do('key/secondary-w', wait={'settings_open': False})
 
 
