@@ -44,6 +44,7 @@ use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
+use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
@@ -144,8 +145,15 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// In a dialog, Enter presses the button reached with Tab, as Space does. Until Tab is pressed Enter confirms: the kit
-/// focuses the first button, often *Cancel*, as a dialog opens, and would press that.
+/// focuses the first button, often *Cancel*, as a dialog opens, and would press that. The Enter that opened a question
+/// is no answer to it, however long it is held down.
 fn enter_presses_button(cx: &mut App) {
+    cx.set_global(EnterDown(false));
+    Root::register_plugin(cx, |window, cx| {
+        // Let go in another app or in a file dialog, it isn't heard here.
+        cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(false))).detach();
+        EnterLetGo
+    });
     let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
     cx.intercept_keystrokes(move |event, window, cx| {
         let stroke = &event.keystroke;
@@ -154,12 +162,19 @@ fn enter_presses_button(cx: &mut App) {
             // Once this key has moved the focus.
             return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
         }
+        if stroke.key != "enter" {
+            return;
+        }
+        let held = std::mem::replace(&mut cx.global_mut::<EnterDown>().0, true);
         // A field's own context is deeper than the dialog's content.
         let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("DialogContent"));
-        if stroke.key != "enter" || stroke.modifiers.modified() || !in_dialog {
+        if stroke.modifiers.modified() || !in_dialog {
             return;
         }
         cx.stop_propagation();
+        if held {
+            return;
+        }
         if window.focused(cx).is_some_and(|focus| reached.borrow().as_ref() == Some(&focus.downgrade())) {
             press_focused(window, cx);
         } else {
@@ -167,6 +182,34 @@ fn enter_presses_button(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Whether Enter is down in the app. X11 marks no press as a held key's repeat, and GPUI's interceptors see no mark.
+struct EnterDown(bool);
+
+impl Global for EnterDown {}
+
+/// Hears Enter let go anywhere in a window: a dialog is no child of the window's own view.
+struct EnterLetGo;
+
+impl RootPlugin for EnterLetGo {
+    fn style(&self, root: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
+        root.interactivity().capture_key_up(|event, _, cx| {
+            if event.keystroke.key == "enter" {
+                cx.set_global(EnterDown(false));
+            }
+        });
+    }
+
+    fn has_open_layers(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Render for EnterLetGo {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
 }
 
 fn press_focused(window: &mut Window, cx: &mut App) {
