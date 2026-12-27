@@ -1,13 +1,14 @@
-use super::{group, library, report, scaled, scaled_px, setting_row};
+use super::{about, group, library, number, report, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
+use crate::look::parts::pill;
 use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, ask, bible_rows};
 use crate::songfile::{self, Imported};
 use crate::{backup, download, samples};
 use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::input::{InputState, NumberInput};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
@@ -63,10 +64,10 @@ pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
+pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
     let section = |title: Cow<'static, str>, group: Div| super::section(title, group, cx);
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
-        Button::new(id).label(label).small().outline().on_click(move |_, window, cx| action(window, cx))
+        pill(Button::new(id), true).label(label).on_click(move |_, window, cx| action(window, cx))
     };
     super::page("library")
         .child(section(
@@ -79,6 +80,13 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
                             FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
                             Songs already here are skipped."),
                         button("import-songs", t!("Import…"), import_songs),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        t!("Song usage report"),
+                        t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
+                        button("export-usage", t!("Export…"), super::usage::open),
                         cx,
                     )
                     .into_any_element(),
@@ -108,7 +116,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         ))
         .child(section(t!("Recently deleted"), deleted_rows(cx)))
         .child(section(t!("Bibles to download"), bibles(cx)))
-        .child(section(t!("Samples"), sample_rows(cx)))
+        .child(section(t!("Inbox"), inbox_rows(cx)))
         .child(section(
             t!("Backup"),
             group(
@@ -132,18 +140,20 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
             ),
         ))
         .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
-        .child(section(t!("Inbox"), inbox_rows(cx)))
+        .child(section(t!("Samples"), sample_rows(cx)))
+        .into_any_element()
 }
 
 fn bibles(cx: &App) -> Div {
     let here = library(cx).0.bibles().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
-    let about = div().px_3().py_3().text_xs().text_color(cx.theme().muted_foreground).child(download::about());
-    group([about.into_any_element()].into_iter().chain(bible_rows(&here, cx)), cx)
+    // The rows are the Bible tab's too, where they have less room.
+    let rows = bible_rows(&here, cx).into_iter().map(|row| div().px_2().py_1p5().child(row).into_any_element());
+    group([about(download::about(), cx)].into_iter().chain(rows), cx)
 }
 
 fn sample_rows(cx: &App) -> Div {
     let adding = adding_samples(cx);
-    let button = |id: &'static str, label: Cow<'static, str>| Button::new(id).label(label).small().outline();
+    let button = |id: &'static str, label: Cow<'static, str>| pill(Button::new(id), true).label(label);
     let buttons = h_flex()
         .gap_2()
         .child(
@@ -156,16 +166,16 @@ fn sample_rows(cx: &App) -> Div {
                 .disabled(adding || !samples::added(&library(cx).0))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(RemoveSamples), cx)),
         );
-    let about = t!("A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use \
+    let help = t!("A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use \
         in another service.");
-    group([setting_row(t!("Sample service"), about, buttons, cx).into_any_element()], cx)
+    group([setting_row(t!("Sample service"), help, buttons, cx).into_any_element()], cx)
 }
 
 fn deleted_rows(cx: &App) -> Div {
     let deleted = library(cx).0.deleted_songs().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
-    let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
+    let border = cx.theme().border;
     let locale = crate::i18n::formatter_locale();
-    let about = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
+    let help = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
         import gave it new words. Restoring an older version puts the present one here in its place.");
     let row = move |song: &DeletedSong, cx: &App| {
         let id = song.id;
@@ -175,10 +185,8 @@ fn deleted_rows(cx: &App) -> Div {
             false => (song.title.clone(), t!("Deleted %{day}", day = day)),
         };
         let about = if song.author.is_empty() { about.into_owned() } else { format!("{} · {about}", song.author) };
-        let restore = Button::new(("restore-song", id as u64))
+        let restore = pill(Button::new(("restore-song", id as u64)), true)
             .label(t!("Restore"))
-            .small()
-            .outline()
             .accessibility_label(t!("Restore \"%{name}\"", name = title))
             .on_click(move |_, window, cx| restore_song(id, window, cx));
         let full = SharedString::from(title.clone());
@@ -206,7 +214,7 @@ fn deleted_rows(cx: &App) -> Div {
         .max_h(px(270.))
         .into_any_element(),
     };
-    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx).child(rows)
+    group([about(help, cx)], cx).child(rows)
 }
 
 pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
@@ -255,17 +263,13 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                     .max_w(relative(0.65))
                     .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                     .child(
-                        Button::new("auto-backup-show")
+                        pill(Button::new("auto-backup-show"), true)
                             .label(t!("Show"))
-                            .small()
-                            .outline()
                             .on_click(|_, window, cx| show_backup_folder(window, cx)),
                     )
                     .child(
-                        Button::new("auto-backup-folder")
+                        pill(Button::new("auto-backup-folder"), true)
                             .label(t!("Choose…"))
-                            .small()
-                            .outline()
                             .on_click(|_, window, cx| choose_backup_folder(window, cx)),
                     ),
                 cx,
@@ -275,7 +279,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 t!("Keep the last"),
                 t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
                     there are never touched."),
-                div().w(scaled(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
+                number(keep, t!("Automatic backups to keep"), cx),
                 cx,
             )
             .into_any_element(),
@@ -361,14 +365,12 @@ fn inbox_rows(cx: &App) -> Div {
             .max_w(relative(0.65))
             .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(chosen))
             .child(
-                Button::new("inbox-folder")
+                pill(Button::new("inbox-folder"), true)
                     .label(t!("Choose…"))
-                    .small()
-                    .outline()
                     .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
             )
             .when(dir.is_some(), |row| {
-                row.child(Button::new("inbox-off").label(t!("Turn off")).small().outline().on_click(|_, window, cx| {
+                row.child(pill(Button::new("inbox-off"), true).label(t!("Turn off")).on_click(|_, window, cx| {
                     set_inbox_dir("", window, cx);
                 }))
             }),
@@ -693,7 +695,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         };
         let button = |id: &'static str, label: Cow<'static, str>, words: Words| {
             let reply = reply(Some(words));
-            Button::new(id).label(label).on_click(move |_, window, cx| {
+            pill(Button::new(id), true).label(label).on_click(move |_, window, cx| {
                 reply();
                 window.close_dialog(cx);
             })
@@ -712,8 +714,8 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
                     .flex_row_reverse()
                     .gap_2()
                     .child(button("words-new", t!("Use the new words"), Words::New).primary())
-                    .child(button("words-mine", t!("Keep mine"), Words::Mine).outline())
-                    .child(button("words-both", t!("Keep both"), Words::Both).outline()),
+                    .child(button("words-mine", t!("Keep mine"), Words::Mine))
+                    .child(button("words-both", t!("Keep both"), Words::Both)),
             )
             // Closed as its buttons do: the kit would give the keyboard to the window, not to a dialog under this one.
             .on_ok(move |_, window, cx| {

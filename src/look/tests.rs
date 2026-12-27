@@ -94,6 +94,8 @@ fn every_word_can_be_read_on_popups_and_filled_controls() {
             ("popup, danger", p.danger, popup),
             ("popup, warning", p.warning, popup),
             ("danger button", p.danger, over(popup, Rgba { a: 0.14, ..p.danger })),
+            ("merge, to confirm", p.text, over(popup, Rgba { a: 0.1, ..p.warning })),
+            ("merge, to confirm: its button", p.danger, over(over(popup, Rgba { a: 0.1, ..p.warning }), Rgba { a: 0.14, ..p.danger })),
             ("primary", p.primary_text, channels(p.primary)),
             ("live tag", white, channels(p.live_tag)),
         ];

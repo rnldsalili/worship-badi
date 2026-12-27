@@ -1,14 +1,15 @@
-use super::{group, library, report, scaled, scaled_px};
+use super::{group, icon_button, library, over_group, picker, quiet_danger, report, row_title, scaled, scaled_px};
+use crate::look::parts::{Tag, pill, tag};
 use crate::operator::{ask, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -16,10 +17,10 @@ use std::borrow::Cow;
 const SWITCH_W: f32 = 36.;
 const TARGET_W: f32 = 130.;
 /// The display menu's width when the row has room: a display's full name fits.
-const TARGET_WIDE: f32 = 264.;
+const TARGET_WIDE: f32 = 260.;
 const NAME_MIN_W: f32 = 96.;
 const LOOK_W: f32 = 140.;
-const ACTIONS_W: f32 = 56.;
+const ACTIONS_W: f32 = 60.;
 
 fn target_cell() -> Div {
     div().w(px(TARGET_WIDE)).min_w(px(TARGET_W))
@@ -93,12 +94,12 @@ fn ask_name(
     let field = input.clone();
     window.open_dialog(cx, move |dialog, _, cx| {
         let commit = commit.clone();
-        dialog.title(title.clone()).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
+        dialog.title(title.clone()).w(scaled_px(380., cx)).child(super::field(&input, 330., cx).w_full()).footer(
             h_flex()
                 .gap_2()
                 .justify_end()
-                .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                .child(Button::new("ok").primary().label(t!("OK")).on_click(move |_, window, cx| commit(window, cx))),
+                .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                .child(pill(Button::new("ok"), true).primary().label(t!("OK")).on_click(move |_, window, cx| commit(window, cx))),
         )
     });
     field.update(cx, |s, cx| s.focus(window, cx));
@@ -147,40 +148,24 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
         .enumerate()
         .map(|(ix, d)| (d.uuid().ok().map(|u| u.to_string()), crate::operator::display_name(ix, d, primary)))
         .collect();
-    let muted = cx.theme().muted_foreground;
-    let section = |title: Cow<'static, str>, help: Cow<'static, str>, body: Div| {
-        v_flex()
-            .gap_2()
-            .child(div().px_1().text_xs().font_semibold().text_color(muted).child(title))
-            .child(div().px_1().text_xs().text_color(muted).child(help))
-            .child(body)
+    let section = |title: Option<Cow<'static, str>>, help: Cow<'static, str>, add: AnyElement, body: Div| {
+        v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body)
     };
     let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, cx));
-    let add_output = Button::new("add-output").small().outline().label(t!("Add output")).on_click(|_, window, cx| {
+    let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|_, window, cx| {
         edit_outputs(window, cx, |list| {
             let name = t!("Output %{n}", n = list.len() + 1).into_owned();
             list.push(Output { name, target: Target::Window, ..Output::default() });
         })
     });
     let builtin_rows = looks.iter().filter(|l| outputs::built_in(&l.name)).map(|l| {
-        h_flex()
-            .px_4()
-            .py_3()
-            .gap_3()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_sm().child(outputs::look_label(&l.name).into_owned()))
-                    .child(div().text_xs().text_color(muted).child(describe(l, &prefs.themes))),
-            )
-            .child(div().text_xs().text_color(muted).child(t!("Built in")))
-            .into_any_element()
+        let words = row_title(outputs::look_label(&l.name).into_owned(), describe(l, &prefs.themes), cx).flex_1();
+        let built_in = tag(t!("Built in"), Tag::Quiet, cx);
+        h_flex().px_5().py(px(14.)).gap_5().child(words).child(built_in).into_any_element()
     });
     let own_rows: Vec<AnyElement> = prefs.looks.iter().enumerate().map(|(ix, l)| look_row(ix, l, &prefs.themes, cx)).collect();
     let copy_from: Vec<String> = looks.iter().map(|l| l.name.clone()).collect();
-    let new_look = Button::new("new-look").small().outline().label(t!("New look")).dropdown_caret(true).dropdown_menu(
+    let new_look = pill(Button::new("new-look"), true).icon(IconName::Plus).label(t!("New look")).dropdown_caret(true).dropdown_menu(
         move |menu, _, _| {
             copy_from.iter().fold(menu, |menu, name| {
                 let name = name.clone();
@@ -198,7 +183,7 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
     );
     super::page("outputs")
         .child(section(
-            t!("Outputs"),
+            None,
             t!(
                 "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: \
                  it plays a video's sound and goes black if its projector disconnects.",
@@ -212,20 +197,15 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
                         Fill screen.")
                 ))
             },
-            v_flex()
-                .gap_2()
-                .child(group(std::iter::once(output_header(cx)).chain(output_rows), cx))
-                .child(h_flex().child(add_output)),
+            add_output.into_any_element(),
+            group(std::iter::once(output_header(cx)).chain(output_rows), cx),
         ))
         .child(section(
-            t!("Looks"),
+            Some(t!("Looks")),
             t!("How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and \
                 layers. Built-in looks are read-only; copy one to edit it."),
-            v_flex()
-                .gap_2()
-                .child(group(builtin_rows, cx))
-                .when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx)))
-                .child(h_flex().child(new_look)),
+            new_look.into_any_element(),
+            v_flex().gap(px(10.)).child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
         ))
 }
 
@@ -244,12 +224,9 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .chain(displays.iter().map(|(uuid, name)| (name.clone(), Target::Display(uuid.clone()))))
         .chain(std::iter::once((window_label, Target::Window)))
         .collect();
-    let target = Button::new(("output-target", i))
-        .small()
-        .outline()
+    let target = picker(("output-target", i))
         .label(target_label)
         .w_full()
-        .dropdown_caret(true)
         .tooltip(t!("Where it shows"))
         .accessibility_label(t!("Where it shows"))
         .dropdown_menu(move |menu, _, _| {
@@ -263,12 +240,9 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         });
     let look_names: Vec<String> = looks.iter().map(|l| l.name.clone()).collect();
     let chosen = outputs::find(looks, &o.look).name.clone();
-    let look = Button::new(("output-look", i))
-        .small()
-        .outline()
+    let look = picker(("output-look", i))
         .label(outputs::look_label(&chosen).into_owned())
         .w(px(LOOK_W))
-        .dropdown_caret(true)
         .tooltip(t!("Look"))
         .accessibility_label(t!("Look"))
         .dropdown_menu(move |menu: PopupMenu, _, _| {
@@ -284,8 +258,8 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
     let name = o.name.clone();
     h_flex()
         // Fixed, so larger text leaves the columns their room.
-        .px(px(16.))
-        .py_2()
+        .px(px(20.))
+        .py(px(12.))
         .gap(px(12.))
         .child(
             div().w(px(SWITCH_W)).child(
@@ -297,7 +271,7 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
                 ),
             ),
         )
-        .child(div().flex_1().min_w(px(NAME_MIN_W)).text_sm().truncate().child(o.name.clone()))
+        .child(div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(o.name.clone()))
         .child(target_cell().child(target))
         .child(look)
         .child(
@@ -325,16 +299,11 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .into_any_element()
 }
 
-fn quiet_danger(cx: &App) -> ButtonCustomVariant {
-    let danger = cx.theme().danger;
-    ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
-}
-
 fn output_header(cx: &App) -> AnyElement {
     let heading = |text: Cow<'static, str>| div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text);
     h_flex()
-        .px(px(16.))
-        .py_1p5()
+        .px(px(20.))
+        .py_2()
         .gap(px(12.))
         .child(div().w(px(SWITCH_W)))
         .child(div().flex_1().min_w(px(NAME_MIN_W)).child(heading(t!("Name"))))
@@ -342,10 +311,6 @@ fn output_header(cx: &App) -> AnyElement {
         .child(div().w(px(LOOK_W)).child(heading(t!("Look"))))
         .child(div().w(scaled(ACTIONS_W)))
         .into_any_element()
-}
-
-fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
-    Button::new(id).small().ghost().icon(icon).tooltip(label.clone()).accessibility_label(label)
 }
 
 /// A deleted theme shows as the first choice.
@@ -359,12 +324,8 @@ fn choice<T: Copy + PartialEq + 'static>(
 ) -> AnyElement {
     let shown = choices.iter().find(|c| c.0 == current).unwrap_or(&choices[0]).1.clone();
     let look = look.to_string();
-    Button::new(id)
-        .small()
-        .outline()
+    picker(id)
         .label(shown)
-        .max_w(scaled(220.))
-        .dropdown_caret(true)
         .accessibility_label(label)
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (value, label)| {
@@ -390,12 +351,8 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     let lines = (0..=3).map(|n: u8| (n, if n == 0 { t!("As the slide").into() } else { lines_label(n.into()) })).collect();
     let lines = choice(id("look-lines"), t!("Lines"), &name, l.max_lines, lines, |l, n| l.max_lines = n);
     let (current_bg, look_name) = (l.background, name.clone());
-    let background = Button::new(id("look-background"))
-        .small()
-        .outline()
+    let background = picker(id("look-background"))
         .label(t!(l.background.label()))
-        .max_w(scaled(200.))
-        .dropdown_caret(true)
         .accessibility_label(t!("Background"))
         .dropdown_menu(move |menu, _, _| {
             Backdrop::ALL.iter().fold(menu, |menu, &(b, label)| {
@@ -406,12 +363,8 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
             })
         });
     let (current_key, look_name) = (l.chroma, name.clone());
-    let key = Button::new(id("look-key"))
-        .small()
-        .outline()
+    let key = picker(id("look-key"))
         .label(key_name(l.chroma))
-        .max_w(scaled(120.))
-        .dropdown_caret(true)
         .accessibility_label(t!("Key colour"))
         .dropdown_menu(move |menu, _, _| {
             KEY_COLOURS.iter().fold(menu, |menu, &(c, label)| {
@@ -437,13 +390,13 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     };
     let (rename_from, delete_name) = (name.clone(), name.clone());
     v_flex()
-        .px_4()
-        .py_3()
-        .gap_2()
+        .px_5()
+        .py(px(14.))
+        .gap(px(10.))
         .child(
             h_flex()
                 .gap_1()
-                .child(div().flex_1().min_w_0().text_sm().font_medium().truncate().child(name.clone()))
+                .child(div().flex_1().min_w_0().text_sm().font_bold().truncate().child(name.clone()))
                 .child(icon_button(id("look-rename"), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
                     let old = rename_from.clone();
                     ask_name(t!("Rename look").into(), &rename_from, window, cx, move |new, window, cx| {
@@ -491,6 +444,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .child(field(
             t!("Background"),
             h_flex()
+                .flex_wrap()
                 .gap_3()
                 .child(background)
                 .when(l.background == Backdrop::Chroma, |d| {

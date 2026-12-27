@@ -1,10 +1,11 @@
 use super::themes::Media;
-use super::{group, library, report, setting_row, scaled};
+use super::{group, library, picker, report, scaled, setting_row, slider};
 use crate::layers::{Corner, Overlay};
+use crate::look::parts::pill;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{Sizable, h_flex};
+use gpui_kit::component::h_flex;
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -98,19 +99,16 @@ impl Render for OverlayGroup {
         let image = h_flex()
             .gap_2()
             .child(div().max_w(scaled(180.)).truncate().text_sm().child(name))
-            .child(Button::new("overlay-choose").small().outline().label(t!("Choose…")).on_click(
+            .child(pill(Button::new("overlay-choose"), true).label(t!("Choose…")).on_click(
                 cx.listener(|this, _, window, cx| this.choose_image(window, cx)),
             ))
             .when(o.has_image(), |d| {
-                d.child(Button::new("overlay-remove").small().ghost().label(t!("Remove")).on_click(|_, window, cx| {
+                d.child(pill(Button::new("overlay-remove"), true).ghost().label(t!("Remove")).on_click(|_, window, cx| {
                     save(window, cx, |o| o.image = PathBuf::new())
                 }))
             });
-        let corner = Button::new("overlay-corner")
-            .small()
-            .outline()
+        let corner = picker("overlay-corner")
             .label(t!(o.corner.label()))
-            .dropdown_caret(true)
             .accessibility_label(t!("Overlay corner"))
             .dropdown_menu(move |menu, _, _| {
                 Corner::ALL.iter().fold(menu, |menu, &(c, label)| {
@@ -119,15 +117,8 @@ impl Render for OverlayGroup {
                     }))
                 })
             });
-        let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
-            h_flex()
-                .w(scaled(240.))
-                .gap_3()
-                .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(scaled(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
-        };
-        let size = slider(&self.size, t!("Overlay size").into(), format!("{:.0}%", o.size));
-        let margin = slider(&self.margin, t!("Overlay margin").into(), format!("{:.1}%", o.margin));
+        let size = slider(&self.size, t!("Overlay size"), format!("{:.0}%", o.size));
+        let margin = slider(&self.margin, t!("Overlay margin"), format!("{:.1}%", o.margin));
         group(
             [
                 setting_row(
@@ -147,7 +138,7 @@ impl Render for OverlayGroup {
                 setting_row(
                     t!("Opacity"),
                     t!("Lower lets the slide show through."),
-                    slider(&self.opacity, t!("Overlay opacity").into(), format!("{:.0}%", o.opacity * 100.)),
+                    slider(&self.opacity, t!("Overlay opacity"), format!("{:.0}%", o.opacity * 100.)),
                     cx,
                 )
                 .into_any_element(),
