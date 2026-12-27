@@ -107,6 +107,7 @@ pub fn rounds(_path: &Path, _take: u64, _cx: &mut App) -> bool {
 }
 
 /// Under the window's content where `goes_under` has just said so; else, as in LIVE and NEXT, a copy.
+#[expect(clippy::too_many_arguments)]
 pub fn video_plane(
     path: &Path,
     take: u64,

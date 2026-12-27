@@ -77,7 +77,7 @@ impl Slides {
         self.laid = None;
     }
 
-    pub(super) fn to_top(&mut self) {
+    pub(super) fn start_at_top(&mut self) {
         self.laid = None;
         self.top = (0, 0.);
     }

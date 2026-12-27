@@ -52,6 +52,7 @@ pub fn rounds(_path: &Path, _take: u64, _cx: &mut App) -> bool {
     false
 }
 
+#[expect(clippy::too_many_arguments)]
 pub fn video_plane(
     path: &Path,
     take: u64,

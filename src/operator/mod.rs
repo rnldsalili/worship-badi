@@ -753,7 +753,7 @@ impl Operator {
         self.cue = None;
         self.loaded_item = None;
         self.scroll_target = None;
-        self.slide_pane.to_top();
+        self.slide_pane.start_at_top();
     }
 
     fn build_slides(&mut self, cx: &App) {

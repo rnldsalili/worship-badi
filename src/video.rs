@@ -61,6 +61,7 @@ pub fn rounds(path: &Path, take: u64, cx: &mut App) -> bool {
 /// it; element opacity does not reach it. Drawn frame by frame, as `media_video` does: a part of a file (`Clip`), as a
 /// layer may show the picture next to it, and an output (`every` 0) in a covered window, whose layer the window server
 /// updates only now and then (grabs held one frame 0.2–0.5 s).
+#[expect(clippy::too_many_arguments)]
 pub fn video_plane(
     path: &Path,
     take: u64,

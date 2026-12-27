@@ -137,7 +137,7 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
             .gap(px(12.))
             .text_size(scaled(14.5))
             .font_semibold()
-            .children(icon.clone().map(|icon| Icon::new(icon).size(scaled(17.)).flex_none()))
+            .children(icon.map(|icon| Icon::new(icon).size(scaled(17.)).flex_none()))
             .child(div().min_w_0().max_w(relative(0.7)).flex_none().truncate().child(lit(&main, &query)))
             .child(div().flex_1().min_w_0().text_right().truncate().map(|d| match &end {
                 End::Words(more, _) if more.is_empty() => d,

@@ -580,7 +580,7 @@ pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Frame, Measured, Message, WORDS, Words, px, size};
+    use super::{Frame, Measured, Message, WORDS, Words, library_w, px, size};
 
     fn measured(message: bool) -> Measured {
         // Words of the longest language, at the Normal text size.
