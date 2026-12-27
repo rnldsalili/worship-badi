@@ -198,6 +198,17 @@ impl Glide {
         *self = Glide { pose, y, opacity: 1., run: None };
     }
 
+    /// Where the motion under way ends, at once.
+    pub fn finish(&mut self) {
+        self.rest(self.goal().clone(), self.goal_y());
+    }
+
+    /// The row the frame is on, or on its way to, is in view once nothing moves.
+    pub fn ends_in_view(&self, rows: &Rows, view: f32) -> bool {
+        let (goal, y) = (self.goal(), self.goal_y());
+        goal.shown > 0. && in_view(&rows.tops(goal), y, y + view).contains(&(goal.row as usize))
+    }
+
     /// The operator scrolled to `y`: a motion under way leaves the scrolling to them.
     pub fn scrolled(&mut self, y: f32) {
         self.y = y;
@@ -269,6 +280,11 @@ mod tests {
         glide.go(pose, y, VIEW, |y| in_view(&now, y, y + VIEW), false);
     }
 
+    fn shows(glide: &Glide, rows: &Rows, ix: usize) -> bool {
+        let tops = rows.tops(&glide.pose);
+        tops[ix] >= glide.y - 1. && tops[ix + 1] <= glide.y + VIEW + 1.
+    }
+
     fn resting(ix: usize) -> Glide {
         let mut glide = Glide::default();
         glide.rest(at(ix), 0.);
@@ -330,6 +346,21 @@ mod tests {
         let tops = rows.tops(&glide.pose);
         assert_eq!(glide.y, reveal(&tops, 19, 20, glide.y, VIEW), "the live row and the next are in view");
         assert!(tops[19] >= glide.y && tops[21] <= glide.y + VIEW);
+    }
+
+    #[test]
+    fn a_change_of_the_rows_finds_the_motion_at_its_end() {
+        let (rows, t0) = (rows(40), Instant::now());
+        let mut glide = resting(0);
+        go(&mut glide, &rows, 39);
+        glide.step(t0 - HOLD);
+        glide.step(t0 + ms(20));
+        assert!(!shows(&glide, &rows, 39) && glide.ends_in_view(&rows, VIEW));
+        glide.finish();
+        assert!(glide.pose == at(39) && shows(&glide, &rows, 39) && !glide.moving());
+        // The operator had scrolled away from it.
+        glide.scrolled(0.);
+        assert!(!glide.ends_in_view(&rows, VIEW));
     }
 
     #[test]

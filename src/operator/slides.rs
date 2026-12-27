@@ -73,6 +73,8 @@ pub(super) struct Slides {
     scroll: ScrollHandle,
     rows: Rows,
     laid: Option<Laid>,
+    /// The words are others than the rows were laid out for.
+    changed: bool,
     /// Each slide's words as they break at the large size, which they keep while they grow or shrink.
     lines: Vec<Rc<[SharedString]>>,
     /// The top row in view and how much of it is above, to stay there when the rows change.
@@ -99,8 +101,16 @@ impl Slides {
 
     /// The words changed: laid out again, still at the row they were at.
     pub(super) fn changed(&mut self) {
-        self.laid = None;
+        self.changed = true;
         self.pressed = None;
+    }
+
+    /// Where the motion under way ends, at once.
+    fn finish(&mut self, view: f32) {
+        self.glide.finish();
+        let (tops, y) = (self.rows.tops(&self.glide.pose), self.glide.y);
+        let first = in_view(&tops, y, y + view).start;
+        self.top = (first, y - tops[first]);
     }
 
     pub(super) fn start_at_top(&mut self) {
@@ -110,16 +120,23 @@ impl Slides {
     }
 
     pub(super) fn qa_shows(&self, ix: usize) -> Option<bool> {
-        let laid = self.laid.filter(|laid| laid.columns.is_none())?;
-        let tops = self.rows.tops(&self.glide.pose);
-        Some(tops[ix] >= self.glide.y - 1. && *tops.get(ix + 1)? <= self.glide.y + laid.view + 1.)
+        self.laid.filter(|laid| laid.columns.is_none()).map(|_| self.shows(ix, 1.))
+    }
+
+    fn shows(&self, ix: usize, but: f32) -> bool {
+        let Some(laid) = self.laid else { return false };
+        let (row, tops) = (ix / laid.columns.unwrap_or(1), self.rows.tops(&self.glide.pose));
+        tops[row] >= self.glide.y - but && tops.get(row + 1).is_some_and(|&end| end <= self.glide.y + laid.view + but)
+    }
+
+    fn frame(&self) -> f32 {
+        let columns = self.laid.and_then(|laid| laid.columns).unwrap_or(1) as f32;
+        self.glide.pose.row * columns + self.glide.pose.column
     }
 
     /// The slide the frame is on or on its way from, and whether anything still moves.
     pub(super) fn qa_frame(&self) -> (Option<f32>, bool) {
-        let columns = self.laid.and_then(|laid| laid.columns).unwrap_or(1) as f32;
-        let pose = &self.glide.pose;
-        ((pose.shown > 0.).then_some(pose.row * columns + pose.column), self.glide.moving() || self.laid.is_none())
+        ((self.glide.pose.shown > 0.).then_some(self.frame()), self.glide.moving() || self.changed || self.laid.is_none())
     }
 }
 
@@ -138,14 +155,15 @@ impl Operator {
         let (width, view, aspect) = (f32::from(size.width), f32::from(size.height), self.output_aspect(cx));
         let columns = self.thumbnails.then(|| grid_layout(width - 2. * sizes.pad_x, small).0);
         let laid = Laid { width, view, k, small, columns, aspect };
-        let new = self.slide_pane.laid != Some(laid) || self.slide_pane.rows.0.len() != self.slides.len().div_ceil(columns.unwrap_or(1));
+        let pane = &mut self.slide_pane;
+        let new = pane.changed || pane.laid != Some(laid) || pane.rows.0.len() != self.slides.len().div_ceil(columns.unwrap_or(1));
         // The live row stays in view when the rows change, unless the operator had scrolled away from it.
         let framed_ix = self.live_ix.or(self.cue);
-        let was_shown = new && self.slide_pane.laid.is_some() && framed_ix.is_some_and(|ix| {
-            let columns = self.slide_pane.laid.and_then(|laid| laid.columns).unwrap_or(1);
-            let (tops, y) = (self.slide_pane.rows.tops(self.slide_pane.glide.goal()), self.slide_pane.glide.goal_y());
-            in_view(&tops, y, y + self.slide_pane.laid.map_or(0., |laid| laid.view)).contains(&(ix / columns))
-        });
+        let mut was_shown = false;
+        if let Some(old) = pane.laid.filter(|_| new) {
+            was_shown = pane.glide.ends_in_view(&pane.rows, old.view);
+            pane.finish(old.view);
+        }
         if new {
             self.lay_out(laid, &sizes, window, cx);
         }
@@ -225,7 +243,7 @@ impl Operator {
     fn lay_out(&mut self, laid: Laid, sizes: &Sizes, window: &Window, cx: &App) {
         let k = laid.k;
         let pane = &mut self.slide_pane;
-        pane.laid = Some(laid);
+        (pane.laid, pane.changed) = (Some(laid), false);
         pane.lines.clear();
         if let Some(columns) = laid.columns {
             let height = thumb_height(&laid, sizes) + THUMB_ROW_GAP;

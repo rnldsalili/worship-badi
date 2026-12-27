@@ -3922,6 +3922,14 @@ def s_slide_double_click(t: Run) -> None:
         t.check(not wrong, '; '.join(wrong))
 
 
+def s_slide_edit_in_motion(t: Run) -> None:
+    """*Last*, then *Edit this slide* before the list has got there, and a save: the live slide is in view."""
+    long_songs(t, 'list')
+    t.do('song/Long Song', 'first', wait={'slides_moving': False}, live_ix=0)
+    t.do('last', 'action/operator::EditSlide', editor='song', live_ix=39)
+    t.do('type/More ', 'key/secondary-s', wait={'editor': None, 'slides_moving': False}, live_ix=39, live_row_shown=True)
+
+
 def s_reduce_motion_words(t: Run) -> None:
     """With *Reduce motion* the words of the slides never dim, however fast the live slide changes: the third verse's
     picture is the same while Esc clears and shows the first one again and again. macOS and Windows only."""
