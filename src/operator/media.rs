@@ -811,7 +811,11 @@ impl Operator {
         }
     }
 
-    pub(super) fn render_media_options(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_media_options(
+        &self,
+        button: impl Fn(&'static str, IconName, Option<SharedString>) -> Button,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let Some(Item::Media { ids, name, fill, advance, repeat }) = self.custom.clone() else { return None };
         let kinds: Vec<MediaKind> = ids.iter().filter_map(|id| self.media_file(*id)).map(|m| m.kind).collect();
         let pictures = kinds.iter().any(|k| matches!(k, MediaKind::Image | MediaKind::Pdf));
@@ -823,12 +827,8 @@ impl Operator {
             None => t!("Letterbox").into(),
         };
         Some(
-            Button::new("media-options")
-                .small()
-                .ghost()
-                .icon(IconName::Settings2)
-                .label(label)
-                .dropdown_caret(true)
+            button("media-options", IconName::Settings2, Some(label.clone()))
+                .accessibility_label(label)
                 .tooltip(t!("How this media shows"))
                 .dropdown_menu(move |menu, _, _| {
                     let choose = |menu: PopupMenu, label: SharedString, checked: bool, item: Item| {
@@ -850,7 +850,8 @@ impl Operator {
                         menu = choose(menu.separator(), t!("Play again at the end").into(), repeat, with(fill, advance, !repeat));
                     }
                     menu
-                }),
+                })
+                .into_any_element(),
         )
     }
 

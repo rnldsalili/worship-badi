@@ -92,6 +92,8 @@
 //! | `editor` | The editor open in place of the slide list: `song`, `item` (a custom slide, a countdown or a song's options), or null |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
+//! | `slide_frame` | The slide the frame in the list or grid is on, counted from 0, with a fraction while it moves; null with no frame |
+//! | `slides_moving` | Whether the slide list or grid is still on its way to its place, as drawn last |
 //! | `live_slide_tag`, `live_item_tag` | What the live slide's row and its service item's row say of it: `LIVE` or `CLEARED`; null for no live slide, and for the item with no output open or the live slide hidden |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
@@ -141,6 +143,8 @@
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center`, `preview` and `timers`, `stage` (the stage display) and `stage_slides` (its words), and `remote_feed` (the local-network feed's refresh, run or not) |
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
+//! | `key_glide_ms` | From the latest line to the draw that ended the slide list's motion after it. Null until then, and without one |
+//! | `glides`, `glide_frames`, `glide_ms`, `glide_max_gap_ms` | How often the list or grid started to move since launch (with *Reduce motion* it only fades: never); the last motion's or fade's draws, its length, and its longest wait between two draws |
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
@@ -625,7 +629,7 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, text_size, stage_song, title_bar_over, slide_header_words }) = probe else { return };
+            let Some(Probe { pacing, renders, press, glide, glides, text_size, stage_song, title_bar_over, slide_header_words }) = probe else { return };
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
@@ -638,6 +642,8 @@ impl Channel {
             state.renders = renders.clone();
             (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
                 (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
+            (state.key_glide_ms, state.glides, state.glide_frames) = (press.glide.map(ms), *glides, glide.frames);
+            (state.glide_ms, state.glide_max_gap_ms) = (ms(glide.last.duration_since(glide.first)), ms(glide.gap));
         });
         if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
             return false;
@@ -672,6 +678,8 @@ pub struct State {
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
+    pub slide_frame: Option<f32>,
+    pub slides_moving: bool,
     pub live_slide_tag: Option<&'static str>,
     pub live_item_tag: Option<&'static str>,
     pub live_item: Option<usize>,
@@ -765,6 +773,11 @@ pub struct State {
     pub key_operator_ms: Option<f64>,
     pub key_render_ms: Option<f64>,
     pub key_present_ms: Option<f64>,
+    pub key_glide_ms: Option<f64>,
+    pub glides: u64,
+    pub glide_frames: u32,
+    pub glide_ms: f64,
+    pub glide_max_gap_ms: f64,
 }
 
 /// Milliseconds to a tenth.
@@ -790,6 +803,25 @@ impl Default for Pacing {
     }
 }
 
+impl Pacing {
+    fn draw(&mut self, animating: bool, now: Instant) {
+        if animating && !self.moving {
+            (self.frames, self.first, self.last, self.gap) = (0, now, now, Duration::ZERO);
+            self.gaps.clear();
+        }
+        if animating || self.moving {
+            // Bounded: a ticker animates for as long as it runs.
+            if self.frames > 0 && self.gaps.len() < MAX_GAPS {
+                self.gaps.push(now.duration_since(self.last));
+            }
+            self.frames += 1;
+            self.gap = self.gap.max(now.duration_since(self.last));
+            self.last = now;
+        }
+        self.moving = animating;
+    }
+}
+
 #[derive(Default)]
 struct Press {
     at: Option<Instant>,
@@ -798,6 +830,8 @@ struct Press {
     operator: Option<Duration>,
     render: Option<Duration>,
     present: Option<Duration>,
+    /// The slide list's motion was over.
+    glide: Option<Duration>,
 }
 
 impl Press {
@@ -814,6 +848,9 @@ struct Probe {
     pacing: Pacing,
     renders: std::collections::BTreeMap<&'static str, u64>,
     press: Press,
+    /// The slide list's own motion.
+    glide: Pacing,
+    glides: u64,
     /// A share of the output's height here.
     text_size: Option<f32>,
     stage_song: Option<String>,
@@ -831,23 +868,18 @@ impl Probe {
     fn frame(&mut self, animating: bool, now: Instant) -> bool {
         let Probe { pacing, press, .. } = self;
         pacing.renders += 1;
-        if animating && !pacing.moving {
-            (pacing.frames, pacing.first, pacing.last, pacing.gap) = (0, now, now, Duration::ZERO);
-            pacing.gaps.clear();
-        }
-        if animating || pacing.moving {
-            // Bounded: a ticker animates for as long as it runs.
-            if pacing.frames > 0 && pacing.gaps.len() < MAX_GAPS {
-                pacing.gaps.push(now.duration_since(pacing.last));
-            }
-            pacing.frames += 1;
-            pacing.gap = pacing.gap.max(now.duration_since(pacing.last));
-            pacing.last = now;
-        }
-        pacing.moving = animating;
+        pacing.draw(animating, now);
         let Some(at) = press.at.filter(|_| press.render.is_none()) else { return false };
         press.render = Some(now.duration_since(at));
         true
+    }
+
+    fn glide(&mut self, moving: bool, travels: bool, now: Instant) {
+        self.glides += u64::from(travels && !self.glide.moving);
+        if self.glide.moving && !moving {
+            self.press.glide = self.press.at.map(|at| now.duration_since(at));
+        }
+        self.glide.draw(moving, now);
     }
 
     /// View `name` began to render at `now`; true when it is the operator's root drawing after the latest line and
@@ -871,6 +903,11 @@ pub fn frame(animating: bool, cx: &mut App) {
         let done = |p: &mut Probe| p.press.present = p.press.at.map(|at| at.elapsed());
         cx.defer(move |_| PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(done)));
     }
+}
+
+/// From each draw of the slide list or grid. `travels`: more than a fade.
+pub fn glide(moving: bool, travels: bool) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.glide(moving, travels, Instant::now())));
 }
 
 /// From an output's draw of the live slide: its text's size, as a share of the output's height.
@@ -1070,7 +1107,7 @@ mod tests {
             "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
-            "key_present_ms",
+            "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "slide_frame", "slides_moving",
         ];
         expected.sort_unstable();
         assert_eq!(keys, expected);

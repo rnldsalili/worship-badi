@@ -1,5 +1,6 @@
 use super::output_window::{badge_size, badge_window};
 use super::*;
+use gpui_kit::component::button::ButtonCustomVariant;
 use gpui_kit::component::input::InputEvent;
 use std::time::Duration;
 
@@ -253,7 +254,10 @@ impl Operator {
 
     pub(super) fn render_lock(&self, button: Button, cx: &mut Context<Self>) -> Button {
         let locked = self.output_locked;
-        filled_when(button, locked)
+        let red = crate::look::palette(cx).live_tag;
+        button
+            .toggled(locked)
+            .when(locked, |b| b.custom(ButtonCustomVariant::new(cx).color(red.into()).foreground(white()).hover(red.into()).active(red.into()).hover_foreground(white())))
             .icon(if locked { IconName::Lock } else { IconName::LockOpen })
             .accessibility_label(t!("Lock"))
             .tooltip(if locked {

@@ -363,7 +363,7 @@ pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
 }
 
 /// `every`: how often a ticker moves at most (0: each frame).
-pub fn render_message(m: &Message, size: Size<Pixels>, every: Duration, window: &mut Window, cx: &App) -> Div {
+pub fn render_message(m: &Message, size: Size<Pixels>, every: Duration, radius: Pixels, window: &mut Window, cx: &App) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_size = h * m.style.size / 100.;
     let pad = text_size * BAND_PAD;
@@ -371,7 +371,7 @@ pub fn render_message(m: &Message, size: Size<Pixels>, every: Duration, window: 
         .absolute()
         .left_0()
         .right_0()
-        .map(|d| if m.style.top { d.top_0() } else { d.bottom_0() })
+        .map(|d| if m.style.top { d.top_0().rounded_t(radius) } else { d.bottom_0().rounded_b(radius) })
         .bg(black().opacity(0.72))
         .text_color(white())
         .font_family(".SystemUIFont")

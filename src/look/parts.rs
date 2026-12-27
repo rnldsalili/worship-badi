@@ -102,6 +102,8 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
 }
 
 const PILL: f32 = 40.;
+/// How wide `round` is.
+pub const ROUND: f32 = PILL;
 const SMALL_PILL: f32 = 34.;
 
 /// A button that stands on its own on the backdrop.

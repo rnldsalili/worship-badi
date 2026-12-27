@@ -101,6 +101,11 @@ pub fn goes_under(video: Option<f32>, window: &mut Window, cx: &mut App) -> bool
     under.draw(video, Instant::now())
 }
 
+/// Whether `video_plane` can draw this one with round corners.
+pub fn rounds(_path: &Path, _take: u64, _cx: &mut App) -> bool {
+    false
+}
+
 /// Under the window's content where `goes_under` has just said so; else, as in LIVE and NEXT, a copy.
 pub fn video_plane(
     path: &Path,
@@ -108,6 +113,7 @@ pub fn video_plane(
     repeat: bool,
     fit: ObjectFit,
     every: Duration,
+    _radius: Pixels,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

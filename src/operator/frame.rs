@@ -5,6 +5,20 @@ use crate::look;
 use gpui_kit::base::ResizeHandleState;
 use gpui_kit::component::resizable::ResizablePanelGroup;
 
+actions!(operator, [NextTab, PrevTab, FirstTab, LastTab]);
+
+/// Of the tabs while one has the focus, as in any row of tabs: there the slides have the other keys.
+const TABS: &str = "LibraryTabs";
+
+pub(super) fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("right", NextTab, Some(TABS)),
+        KeyBinding::new("left", PrevTab, Some(TABS)),
+        KeyBinding::new("home", FirstTab, Some(TABS)),
+        KeyBinding::new("end", LastTab, Some(TABS)),
+    ]);
+}
+
 /// Sizes in points, at any text size: only the words grow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
@@ -28,20 +42,38 @@ impl Frame {
         }
     }
 
+    pub(super) fn small(self) -> bool {
+        self.pill < 44.
+    }
+
     fn control(self) -> f32 {
         self.pill - 2. * PILL_PAD
     }
 
     pub(super) fn window_buttons(self) -> Point<Pixels> {
-        if self.pill < 44. { point(px(17.), px(24.)) } else { WINDOW_BUTTONS }
+        if self.small() { point(px(17.), px(24.)) } else { WINDOW_BUTTONS }
     }
 
     pub(super) fn transport(self) -> f32 {
-        if self.pill < 44. { 46. } else { 60. }
+        if self.small() { 46. } else { 60. }
+    }
+
+    /// Inside the right panel.
+    pub(super) fn pad_x(self) -> f32 {
+        if self.small() { 16. } else { 18. }
+    }
+
+    pub(super) fn pad_y(self) -> f32 {
+        if self.small() { 14. } else { 18. }
+    }
+
+    /// The panel's border and the preview's own are 1 and `PREVIEW_LINE`.
+    pub(super) fn preview_w(self) -> f32 {
+        self.right_w - 2. * self.pad_x() - 2. - 2. * PREVIEW_LINE
     }
 
     fn pad(self) -> f32 {
-        if self.pill < 44. { 11. } else { 14. }
+        if self.small() { 11. } else { 14. }
     }
 }
 
@@ -252,6 +284,7 @@ impl Operator {
                 let word = if open { words.tab } else { words.tabs };
                 control(["songs", "bible", "service", "listen", "media"][ix], icon, word.then(|| t!(short).into()), t!(label), frame)
                     .role(Role::Tab)
+                    .track_focus(&self.tab_focus[ix])
                     .aria_selected(open)
                     .when(open, |b| b.bg(selection))
                     // A tooltip that repeats the word beside it says nothing.
@@ -263,7 +296,21 @@ impl Operator {
             .role(Role::TabList)
             .aria_label(t!("Library"))
             .gap(px(CONTROL_GAP))
+            .key_context(TABS)
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tab(|at, count| (at + 1) % count, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.step_tab(|at, count| (at + count - 1) % count, window, cx)))
+            .on_action(cx.listener(|this, _: &FirstTab, window, cx| this.step_tab(|_, _| 0, window, cx)))
+            .on_action(cx.listener(|this, _: &LastTab, window, cx| this.step_tab(|_, count| count - 1, window, cx)))
             .children(tabs)
+    }
+
+    /// Opens another tab from the one that has the focus, which goes with it and not into the tab's search field.
+    fn step_tab(&mut self, to: impl Fn(usize, usize) -> usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tabs: Vec<usize> = Self::tabs().map(|tab| tab.0).collect();
+        let at = tabs.iter().position(|&tab| self.tab_focus[tab].is_focused(window)).unwrap_or(0);
+        let tab = tabs[to(at, tabs.len())];
+        self.set_tab(tab, window, cx);
+        window.focus(&self.tab_focus[tab], cx);
     }
 
     /// An audience message on screen, with *Hide*: as much of it as there is room for, the preview shows it too.
@@ -368,37 +415,77 @@ impl Operator {
         state.status = self.screen_status(cx).label().to_string();
     }
 
-    /// Under the previews while a stage timer has something to show. Its own view: it draws once a second.
-    pub(super) fn render_timers(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some((service, sermon)) = self.timer_readouts() else { return div().into_any_element() };
+    /// At the foot of the right panel. Its own view: a running timer draws it each second, the clock each minute.
+    pub(super) fn render_timers(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = look::palette(cx);
+        let small = Frame::of(window).small();
         let readout = |name: Cow<'static, str>, time: SharedString| {
             v_flex()
-                .child(div().text_xs().text_color(palette.secondary).child(name))
-                .child(div().text_size(scaled(20.)).line_height(relative(1.2)).font_bold().font_features(TABULAR.clone()).child(time))
+                .child(div().text_size(scaled(12.)).line_height(relative(1.3)).font_medium().text_color(palette.secondary).child(name))
+                .child(
+                    div()
+                        .text_size(scaled(if small { 17. } else { 22. }))
+                        .line_height(relative(1.2))
+                        .font_bold()
+                        .font_features(TABULAR.clone())
+                        .child(time),
+                )
         };
+        let (service, sermon) = self.timer_readouts().unwrap_or_default();
         let target = self.sermon_length();
-        Button::new("stage-timers")
+        let sermon = sermon.unwrap_or_else(|| format!("{target}:00").into());
+        let name = self.timers_label().unwrap_or_else(|| t!("Sermon %{time}", time = sermon).into_owned());
+        let button = Button::new("stage-timers")
             .ghost()
-            .size_full()
-            .px_3()
-            .rounded(px(14.))
-            .accessibility_label(self.timers_label().unwrap_or_default())
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .children(service.map(|time| readout(t!("Service"), time)))
-                    .children(sermon.map(|time| readout(t!("Sermon timer"), time))),
-            )
+            .h_auto()
+            .px(px(8.))
+            .mr(px(-8.))
+            .rounded(px(10.))
+            .accessibility_label(name)
+            .child(readout(t!("Sermon timer"), sermon).items_end())
             .tooltip(t!(
                 "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
                  its target is %{minutes} minutes",
                 keys = key_label("secondary-shift-t"),
                 minutes = target
             ))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)));
+        let clock = readout(t!("Clock"), self.clock.clone());
+        h_flex()
+            .size_full()
+            .items_start()
+            .justify_between()
+            .child(clock.id("clock").role(Role::Timer).aria_label(format!("{} {}", t!("Clock"), self.clock)))
+            .children(service.map(|time| readout(t!("Service"), time).items_center()))
+            .child(button)
             .into_any_element()
+    }
+
+    /// Ticks for as long as the operator is there. Only a new minute draws anything.
+    pub(super) fn start_clock(cx: &mut Context<Self>) {
+        cx.spawn(async |this, cx| {
+            loop {
+                cx.background_executor().timer(stage::wait_for(Duration::from_secs(60))).await;
+                let there = this.update(cx, |this, cx| {
+                    let now = SharedString::from(stage::time_of_day(crate::platform::now()));
+                    if this.clock != now {
+                        this.clock = now;
+                        this.redraw([Some(&this.panes.timers)], cx);
+                    }
+                });
+                if there.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Whether the clock and the timers are there: always while a timer runs, else only where the previews keep most
+    /// of their width.
+    pub(super) fn timers_shown(&self, window: &Window, cx: &App) -> bool {
+        let frame = Frame::of(window);
+        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) >= 0.85 * frame.preview_w()
     }
 }
 
@@ -430,15 +517,15 @@ fn window_buttons() -> f32 {
 /// From the window's edge to the title bar's first pill: past the traffic lights, which a full-screen window hides.
 pub(super) fn left_side(window: &Window, frame: Frame) -> Pixels {
     match crate::platform::MAC_CONVENTIONS && !window.is_fullscreen() {
-        true if frame.pill < 44. => px(87.),
+        true if frame.small() => px(87.),
         true => px(100.),
         false => px(frame.margin),
     }
 }
 
-/// Of the timers under the previews, at `k` times the Normal text size.
-pub(super) fn timers_h(k: f32) -> f32 {
-    16. + 46. * k
+/// The room above the clock and the timers and below them, and their line's own height at the Normal text size.
+pub(super) fn timers_space(frame: Frame) -> (f32, f32, f32) {
+    if frame.small() { (9., frame.pad_y(), 37.) } else { (15., frame.pad_y(), 43.) }
 }
 
 pub(super) fn title_bar(window: &Window) -> TitleBar {
@@ -456,6 +543,14 @@ pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
         });
         Some(div().flex_none().relative().w(px(1.)).h_full().flex().items_center().children(grip).into_any_element())
     }))
+}
+
+/// A key in a small box, and what it does.
+pub(super) fn key_hint(key: &'static str, what: impl Into<SharedString>, cx: &App) -> Div {
+    let palette = look::palette(cx);
+    let boxed = h_flex().justify_center().min_w(scaled(24.)).h(scaled(22.)).px(px(7.)).rounded(px(7.)).bg(palette.raised)
+        .text_size(scaled(11.5)).font_semibold().text_color(palette.text).child(key);
+    h_flex().flex_none().gap(px(6.)).text_size(scaled(12.5)).text_color(palette.secondary).child(boxed).child(what.into())
 }
 
 pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {

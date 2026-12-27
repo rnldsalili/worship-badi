@@ -160,10 +160,10 @@ pub fn picture(path: impl Into<ImageSource>, fit: ObjectFit) -> Img {
 /// See `picture`: wider than any box a picture fills, so taffy never makes the box taller.
 const PICTURE_BOX_RATIO: f32 = 1000.;
 
-pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
+pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, radius: Pixels, window: &mut Window, cx: &mut App) -> Div {
     let fit = || if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
     let content = match &shown.source {
-        Source::Image(path) => Some(picture_file(path.clone(), fit())),
+        Source::Image(path) => Some(picture_file(path.clone(), fit(), radius)),
         Source::Page(pdf, page) => {
             let thumb = f32::from(size.width) <= THUMB.0;
             // The next page decoded now at this size, so a key press shows it at once.
@@ -171,19 +171,19 @@ pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Wi
                 let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
                 picture_at(&next, px, shown.fill, None, false, cx);
             }
-            page_image(pdf, *page, thumb, Some(window), cx).map(|path| picture_file(path, fit()))
+            page_image(pdf, *page, thumb, Some(window), cx).map(|path| picture_file(path, fit(), radius))
         }
         Source::Video(_) => {
             shown.video().map(|(path, take, repeat)| match motion {
-                _ if motion.still(take) => poster(path, fit(), window, cx),
+                _ if motion.still(take) => poster(path, fit(), radius, window, cx),
                 Motion::Full => crate::video::media_video(path, take, repeat, fit(), motion.every(), window, cx),
-                _ => crate::video::video_plane(path, take, repeat, fit(), motion.every(), window, cx),
+                _ => crate::video::video_plane(path, take, repeat, fit(), motion.every(), radius, window, cx),
             })
         }
         Source::Audio(_) => None,
     };
     let bare = motion == Motion::Under && shown.is_video();
-    div().size_full().relative().overflow_hidden().when(!bare, |d| d.bg(black())).children(content)
+    div().size_full().relative().overflow_hidden().rounded(radius).when(!bare, |d| d.bg(black())).children(content)
 }
 
 /// A picture whole, for an `img`. GPUI's own loading by path keeps a failure for good.
@@ -306,7 +306,7 @@ fn stepped(need: u32, own: u32) -> u32 {
 
 /// Decoded at the size its box needs, in a bounded cache, never through `img`, which keeps every file decoded whole for
 /// the session (a 12-megapixel photo is 49 MB, a GIF that much for every few frames, though only the first shows).
-pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
+pub fn picture_file(path: PathBuf, fit: ObjectFit, radius: Pixels) -> AnyElement {
     let cover = matches!(fit, ObjectFit::Cover);
     canvas(
         move |bounds, window, cx| {
@@ -319,7 +319,7 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
         move |bounds, image, window, _| {
             let Some(image) = image else { return };
             let at = fit.get_bounds(bounds, image.size(0));
-            if let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false) {
+            if let Err(e) = window.paint_image(bounds, at, Corners::all(radius), image, 0, false) {
                 log::error!("can't draw a picture: {e:#}");
             }
         },
@@ -712,9 +712,9 @@ pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf
 
 /// A video's first frame in its place, so no player opens for a thumbnail or NEXT. Where none can be made, the video
 /// plays.
-pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn poster(path: &Path, fit: ObjectFit, radius: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
     match made(path, cached_poster, window, cx) {
-        Some(still) if still != path => picture_file(still, fit),
+        Some(still) if still != path => picture_file(still, fit, radius),
         None if cx.global::<Thumbs>().made.get(path).is_none_or(|still| still.failed.0.is_none()) => div().into_any_element(),
         _ => crate::video::media_video(path, 0, true, fit, Duration::ZERO, window, cx),
     }

@@ -1,0 +1,535 @@
+//! The loaded item's slides, as a list of words or a grid of pictures. Only those in view are built. A slide change
+//! glides (`glide`): the frame moves to the slide now live while its words grow and the last one's shrink.
+use super::glide::{Glide, Pose, Rows, framed, in_view, mix, word_scale};
+use super::*;
+use crate::look::palette::Palette;
+
+/// In points at the Normal text size, but the radius and the outline.
+struct Sizes {
+    small: bool,
+    pad_x: f32,
+    pad_y: f32,
+    large_pad_y: f32,
+    label: f32,
+    /// Of the column with a slide's name, and the gap after it; at the smallest size the name is over the words.
+    column: f32,
+    gap: f32,
+    words: f32,
+    words_line: f32,
+    large: f32,
+    large_line: f32,
+    radius: f32,
+}
+
+const WIDE: Sizes = Sizes {
+    small: false, pad_x: 24., pad_y: 10., large_pad_y: 20., label: 13., column: 66., gap: 20., words: 18., words_line: 1.42,
+    large: 21., large_line: 1.52, radius: 24.,
+};
+const SMALL: Sizes = Sizes {
+    small: true, pad_x: 16., pad_y: 8., large_pad_y: 13., label: 12., column: 0., gap: 0., words: 14.5, words_line: 1.42,
+    large: 15., large_line: 1.52, radius: 20.,
+};
+
+/// Over the words at the smallest size, with the space under it.
+const LABEL_LINE: f32 = 21.;
+const LEAST_ROW: f32 = 66.;
+const OUTLINE: f32 = 2.;
+const BELOW: f32 = 8.;
+
+/// A thumbnail's outline, and between it and the next.
+const THUMB_LINE: f32 = 3.;
+const THUMB_RADIUS: f32 = 16.;
+const THUMB_GAP: f32 = 15.;
+const THUMB_ROW_GAP: f32 = 18.;
+const CAPTION: f32 = 27.;
+const MIN_THUMB: f32 = 200.;
+const SMALL_MIN_THUMB: f32 = 160.;
+
+/// What the rows were laid out for.
+#[derive(Clone, Copy, PartialEq)]
+struct Laid {
+    width: f32,
+    view: f32,
+    k: f32,
+    small: bool,
+    /// None: a list.
+    columns: Option<usize>,
+    aspect: f32,
+}
+
+#[derive(Default)]
+pub(super) struct Slides {
+    glide: Glide,
+    scroll: ScrollHandle,
+    rows: Rows,
+    laid: Option<Laid>,
+    /// Each slide's words as they break at the large size, which they keep while they grow or shrink.
+    lines: Vec<Rc<[SharedString]>>,
+    /// The top row in view and how much of it is above, to stay there when the rows change.
+    top: (usize, f32),
+    /// `Operator::too_small`, asked once in a motion.
+    too_small: HashMap<usize, bool>,
+}
+
+impl Slides {
+    /// The words changed: laid out again, still at the row they were at.
+    pub(super) fn changed(&mut self) {
+        self.laid = None;
+    }
+
+    pub(super) fn to_top(&mut self) {
+        self.laid = None;
+        self.top = (0, 0.);
+    }
+
+    pub(super) fn qa_shows(&self, ix: usize) -> Option<bool> {
+        let laid = self.laid.filter(|laid| laid.columns.is_none())?;
+        let tops = self.rows.tops(&self.glide.pose);
+        Some(tops[ix] >= self.glide.y - 1. && *tops.get(ix + 1)? <= self.glide.y + laid.view + 1.)
+    }
+
+    /// The slide the frame is on or on its way from, and whether anything still moves.
+    pub(super) fn qa_frame(&self) -> (Option<f32>, bool) {
+        let columns = self.laid.and_then(|laid| laid.columns).unwrap_or(1) as f32;
+        let pose = &self.glide.pose;
+        ((pose.shown > 0.).then_some(pose.row * columns + pose.column), self.glide.moving() || self.laid.is_none())
+    }
+}
+
+impl Operator {
+    pub(super) fn render_slides(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        div().flex_1().min_h_0().child(container_query(move |size, window, cx| {
+            this.update(cx, |this, cx| this.render_slides_in(size, window, cx))
+        }))
+    }
+
+    fn render_slides_in(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let k = f32::from(scaled_px(1., cx));
+        let small = Frame::of(window).small();
+        let sizes = if small { SMALL } else { WIDE };
+        let (width, view, aspect) = (f32::from(size.width), f32::from(size.height), self.output_aspect(cx));
+        let columns = self.thumbnails.then(|| grid_layout(width - 2. * sizes.pad_x, small).0);
+        let laid = Laid { width, view, k, small, columns, aspect };
+        let new = self.slide_pane.laid != Some(laid) || self.slide_pane.rows.0.len() != self.slides.len().div_ceil(columns.unwrap_or(1));
+        // The live row stays in view when the rows change, unless the operator had scrolled away from it.
+        let framed_ix = self.live_ix.or(self.cue);
+        let was_shown = new && self.slide_pane.laid.is_some() && framed_ix.is_some_and(|ix| {
+            let columns = self.slide_pane.laid.and_then(|laid| laid.columns).unwrap_or(1);
+            let (tops, y) = (self.slide_pane.rows.tops(self.slide_pane.glide.goal()), self.slide_pane.glide.goal_y());
+            in_view(&tops, y, y + self.slide_pane.laid.map_or(0., |laid| laid.view)).contains(&(ix / columns))
+        });
+        if new {
+            self.lay_out(laid, &sizes, window, cx);
+        }
+
+        let next = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Slide(ix) if ix < self.slides.len() => Some(ix),
+            _ => None,
+        };
+        let per_row = columns.unwrap_or(1);
+        let to = Pose::of(self.live_ix, next, self.cleared, per_row);
+        let target = self.scroll_target.take().or(framed_ix.filter(|_| was_shown));
+        let pane = &mut self.slide_pane;
+        let y = -f32::from(pane.scroll.offset().y);
+        if (y - pane.glide.y).abs() > 0.5 && !new {
+            pane.glide.scrolled(y);
+        }
+        let end = pane.rows.tops(&to);
+        let shows = |ix: usize, y: f32| {
+            let next = next.filter(|&next| next > ix && next / per_row <= ix / per_row + 1).unwrap_or(ix);
+            glide::reveal(&end, ix / per_row, next / per_row, y, view)
+        };
+        if new {
+            let y = glide::clamp_scroll(&end, end[pane.top.0.min(end.len() - 1)] + pane.top.1, view);
+            pane.glide.rest(to, target.map_or(y, |ix| shows(ix, y)));
+        } else if target.is_some() || pane.glide.goal() != &to {
+            let y = match target {
+                Some(ix) => shows(ix, pane.glide.y),
+                None => glide::clamp_scroll(&end, pane.glide.goal_y(), view),
+            };
+            if pane.glide.goal() != &to || pane.glide.goal_y() != y {
+                let now = pane.rows.tops(&pane.glide.pose);
+                pane.glide.go(to, y, view, |y| in_view(&now, y, y + view), cx.reduce_motion());
+            }
+        }
+        if !pane.glide.travels() {
+            pane.too_small.clear();
+        }
+        pane.glide.step(Instant::now());
+        crate::qa::glide(pane.glide.moving(), pane.glide.travels());
+        if pane.glide.moving() {
+            window.request_animation_frame();
+        }
+
+        let tops = pane.rows.tops(&pane.glide.pose);
+        let y = pane.glide.y;
+        pane.scroll.set_offset(point(px(0.), px(-y)));
+        let rows = in_view(&tops, y, y + view);
+        pane.top = (rows.start, y - tops[rows.start]);
+        let content = div().relative().w_full().h(px(*tops.last().unwrap_or(&0.) + BELOW)).map(|d| match columns {
+            Some(columns) => self.grid_content(d, &laid, columns, rows, &tops, window, cx),
+            None => self.list_content(d, &laid, &sizes, rows, &tops, window, cx),
+        });
+        div()
+            .id("slide-rows")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.slide_pane.scroll)
+            .child(content)
+            .into_any_element()
+    }
+
+    fn lay_out(&mut self, laid: Laid, sizes: &Sizes, window: &Window, cx: &App) {
+        let k = laid.k;
+        let pane = &mut self.slide_pane;
+        pane.laid = Some(laid);
+        pane.lines.clear();
+        if let Some(columns) = laid.columns {
+            let height = thumb_height(&laid, sizes) + THUMB_ROW_GAP;
+            pane.rows = Rows(vec![(height, height); self.slides.len().div_ceil(columns)]);
+            return;
+        }
+        let room = px(laid.width - 2. * sizes.pad_x - (sizes.column + sizes.gap) * k);
+        let font = Font { weight: FontWeight::EXTRA_BOLD, ..font(cx.theme().font_family.clone()) };
+        let mut wrapper = window.text_system().line_wrapper(font, px(sizes.large * k));
+        let mut lines = |text: &str| -> Rc<[SharedString]> {
+            let mut lines: Vec<SharedString> = vec![];
+            for line in plain_text(text).lines() {
+                let mut from = 0;
+                for end in wrapper.wrap_line(&[LineFragment::text(line)], room, IndentAdjustment::NoIndent) {
+                    lines.push(line[from..end.ix].trim_end().to_string().into());
+                    from = end.ix;
+                }
+                lines.push(line[from..].to_string().into());
+            }
+            lines.into()
+        };
+        pane.lines = self.slides.iter().map(|slide| match slide.text.is_empty() {
+            true => Rc::from([SharedString::from(t!("Background only"))]),
+            false => lines(&slide.text),
+        }).collect();
+        let over = if sizes.small { LABEL_LINE * k } else { 0. };
+        let least = if sizes.small { 0. } else { LEAST_ROW * k };
+        pane.rows = Rows(pane.lines.iter().map(|lines| {
+            let height = |size: f32, line: f32, pad: f32| (over + lines.len() as f32 * size * line * k + 2. * pad).max(least);
+            (
+                height(sizes.words, sizes.words_line, sizes.pad_y),
+                height(sizes.large, sizes.large_line, sizes.large_pad_y),
+            )
+        }).collect());
+    }
+
+    fn is_too_small(&mut self, ix: usize, window: &Window, cx: &App) -> bool {
+        if let Some(&small) = self.slide_pane.too_small.get(&ix) {
+            return small;
+        }
+        let small = self.too_small(ix, window, cx);
+        self.slide_pane.too_small.insert(ix, small);
+        small
+    }
+
+    /// A slide as a screen reader and a click have it, `id` its element's.
+    fn slide_button(&self, id: &'static str, ix: usize, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let is_live = Some(ix) == self.live_ix;
+        let tally = Tally::of(is_live, self.slide_pane.glide.goal().lit(ix).next == 1., self.cleared);
+        div()
+            .id((id, ix))
+            .role(Role::Button)
+            .aria_label(slide_name(&self.slides[ix], small, tally))
+            .aria_selected(is_live)
+            .absolute()
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus, cx);
+                if !this.locked_out(window, cx) {
+                    this.show(ix, cx);
+                }
+            }))
+    }
+
+    /// LIVE (or CLEARED) and NEXT, each as visible as the slide is it, one over the other.
+    fn slide_tags(&self, ix: usize, cx: &App) -> Option<Div> {
+        let lit = self.slide_pane.glide.pose.lit(ix);
+        let live = if self.cleared && Some(ix) == self.live_ix { Tally::Cleared } else { Tally::Live };
+        let tags = [(lit.next, Tally::Cued), (lit.live, live)].into_iter().filter(|tag| tag.0 > 0.);
+        let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown)).collect();
+        let last = tags.len().checked_sub(1)?;
+        Some(div().flex_none().relative().flex().children(tags.into_iter().enumerate().map(|(n, tag)| {
+            if n == last { tag } else { tag.absolute().top_0().right_0() }
+        })))
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn list_content(
+        &mut self,
+        content: Div,
+        laid: &Laid,
+        sizes: &Sizes,
+        rows: Range<usize>,
+        tops: &[f32],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let palette = crate::look::palette(cx);
+        let pose = &self.slide_pane.glide.pose;
+        let (top, height) = framed(tops, pose.row);
+        let frame = (pose.shown > 0.).then(|| {
+            div().absolute().left_0().right_0().top(px(top)).h(px(height)).rounded(px(sizes.radius)).bg(palette.panel)
+                .border(px(OUTLINE)).border_color(frame_color(pose.red, palette)).opacity(pose.shown)
+        });
+        // The frame fades with the words, which come back from a third with *Reduce motion*.
+        let content = content.opacity(self.slide_pane.glide.opacity).children(frame);
+        let parts = if sizes.small { section_parts(&self.slides) } else { vec![] };
+        rows.fold(content, |content, ix| {
+            let small = self.is_too_small(ix, window, cx);
+            let part = parts.get(ix).copied().flatten();
+            let row = self.slide_row(ix, part, small, laid.k, sizes, cx).top(px(tops[ix])).h(px(tops[ix + 1] - tops[ix]));
+            content.child(row)
+        })
+    }
+
+    fn slide_row(
+        &self,
+        ix: usize,
+        part: Option<(usize, usize)>,
+        small: bool,
+        k: f32,
+        sizes: &Sizes,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let palette = crate::look::palette(cx);
+        let (slide, lit) = (&self.slides[ix], self.slide_pane.glide.pose.lit(ix));
+        let strong = lit.large.max(lit.next);
+        let pad = mix(sizes.pad_y, sizes.large_pad_y, lit.large);
+        let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
+        let label = (!slide.label.is_empty() && (starts || sizes.small)).then(|| {
+            div()
+                .text_size(px(sizes.label * k))
+                .line_height(relative(1.3))
+                .font_bold()
+                .text_color(mix_color(palette.secondary, palette.text, lit.large))
+                .truncate()
+                .child(slide.label.clone())
+        });
+        let tags = self.slide_tags(ix, cx);
+        let head = match sizes.small {
+            true => h_flex()
+                .top(px(pad))
+                .right(px(sizes.pad_x))
+                .h(px((LABEL_LINE - 3.) * k))
+                .gap_2()
+                .children(label.map(|label| label.min_w_0()))
+                .children(part.map(|(n, of)| {
+                    div().flex_none().text_xs().text_color(palette.secondary).child(format!("{n}/{of}"))
+                }))
+                .children(tags),
+            false => v_flex()
+                .top(px(pad + mix(4., 6., lit.large) * k))
+                .w(px((sizes.column + sizes.gap - 4.) * k))
+                .items_start()
+                .gap(px(5.))
+                .children(label.map(|label| label.max_w_full()))
+                .children(tags),
+        };
+        let (size, line) = match lit.large {
+            0. => (sizes.words * k, sizes.words * sizes.words_line * k),
+            large => (
+                sizes.large * k * word_scale(sizes.words / sizes.large, large),
+                mix(sizes.words * sizes.words_line, sizes.large * sizes.large_line, large) * k,
+            ),
+        };
+        // The weight it ends with, from the start: there is none between the two.
+        let grows = self.slide_pane.glide.goal().lit(ix).large == 1.;
+        let words = Words {
+            lines: self.slide_pane.lines[ix].clone(),
+            font: Font {
+                weight: if grows { FontWeight::EXTRA_BOLD } else { FontWeight::BOLD },
+                style: if slide.text.is_empty() { FontStyle::Italic } else { FontStyle::Normal },
+                ..font(cx.theme().font_family.clone())
+            },
+            size: px(size),
+            line: px(line),
+        };
+        let above = if sizes.small { LABEL_LINE * k } else { 0. };
+        let (hover, hover_words) = (palette.hover, palette.secondary);
+        self.slide_button("slide", ix, small, cx)
+            .left_0()
+            .right_0()
+            .rounded(px(sizes.radius))
+            .text_color(mix_color(palette.faded, palette.text, strong))
+            .when(strong == 0., |d| d.hover(move |d| d.bg(hover).text_color(hover_words)))
+            .when(strong > 0. && lit.large == 0., |d| d.hover(move |d| d.bg(hover)))
+            .child(head.absolute().left(px(sizes.pad_x)))
+            .child(
+                words
+                    .paint()
+                    .absolute()
+                    .top(px(pad + above))
+                    .left(px(sizes.pad_x + (sizes.column + sizes.gap) * k))
+                    .right(px(sizes.pad_x))
+                    .h(px(line * self.slide_pane.lines[ix].len() as f32)),
+            )
+            .when(small, |d| d.child(div().absolute().top(px(pad + 4.)).right(px(5.)).child(small_text_icon(ix, cx))))
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn grid_content(
+        &mut self,
+        content: Div,
+        laid: &Laid,
+        columns: usize,
+        rows: Range<usize>,
+        tops: &[f32],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let sizes = if laid.small { SMALL } else { WIDE };
+        let palette = crate::look::palette(cx);
+        let (_, w) = grid_layout(laid.width - 2. * sizes.pad_x, laid.small);
+        let picture = size(px(w - 2. * THUMB_LINE), px((w - 2. * THUMB_LINE) / laid.aspect));
+        let left = |column: f32| px(sizes.pad_x + column * (w + THUMB_GAP));
+        let parts = section_parts(&self.slides);
+        let content = (rows.start * columns..(rows.end * columns).min(self.slides.len())).fold(content, |content, ix| {
+            let small = self.is_too_small(ix, window, cx);
+            let thumb = self.render_thumb(ix, parts[ix], small, picture, window, cx);
+            content.child(thumb.w(px(w)).top(px(tops[ix / columns])).left(left((ix % columns) as f32)))
+        });
+        let pose = &self.slide_pane.glide.pose;
+        // Over the pictures: they are opaque, and it crosses them.
+        content.when(pose.shown > 0., |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left(left(pose.column))
+                    .top(px(framed(tops, pose.row).0))
+                    .w(px(w))
+                    .h(picture.height + px(2. * THUMB_LINE))
+                    .rounded(px(THUMB_RADIUS))
+                    .border(px(THUMB_LINE))
+                    .border_color(frame_color(pose.red, palette))
+                    .opacity(pose.shown * self.slide_pane.glide.opacity),
+            )
+        })
+    }
+
+    /// `part`: (n, of) for one slide of a section split over several.
+    fn render_thumb(
+        &self,
+        ix: usize,
+        part: Option<(usize, usize)>,
+        small: bool,
+        picture: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let radius = px(THUMB_RADIUS - THUMB_LINE);
+        let slide = render_rounded(&self.slide_live(ix).unwrap_or_default(), picture, Motion::Still, radius, window, cx);
+        let palette = crate::look::palette(cx);
+        let (goal, lit) = (self.slide_pane.glide.goal(), self.slide_pane.glide.pose.lit(ix));
+        // The frame itself is on it when nothing of this item is live.
+        let next = if goal.lit(ix).large == 1. { 0. } else { lit.next };
+        let outline = Rgba { a: palette.ring.a * next, ..palette.ring };
+        let hover = palette.line;
+        self.slide_button("thumb", ix, small, cx)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(picture.height + px(2. * THUMB_LINE))
+                    .rounded(px(THUMB_RADIUS))
+                    .border(px(THUMB_LINE))
+                    .border_color(outline)
+                    .when(next == 0., |d| d.hover(move |d| d.border_color(hover)))
+                    .child(slide),
+            )
+            .child(
+                h_flex()
+                    .h(scaled(CAPTION))
+                    .pt(px(7.))
+                    .px(px(5.))
+                    .gap(px(7.))
+                    .text_size(scaled(13.))
+                    .font_bold()
+                    .child(div().flex_none().text_color(palette.secondary).child((ix + 1).to_string()))
+                    .child(div().min_w_0().truncate().child(self.slides[ix].label.clone()))
+                    .children(part.map(|(n, of)| {
+                        div().flex_none().text_xs().text_color(palette.secondary).child(format!("{n}/{of}"))
+                    }))
+                    .child(div().flex_1())
+                    .when(small, |d| d.child(small_text_icon(ix, cx)))
+                    .children(self.slide_tags(ix, cx)),
+            )
+    }
+}
+
+/// A slide's words, a line each, at any size.
+struct Words {
+    lines: Rc<[SharedString]>,
+    font: Font,
+    size: Pixels,
+    line: Pixels,
+}
+
+impl Words {
+    /// In the colour of the element around it, which the pointer may change.
+    fn paint(self) -> Canvas<()> {
+        let Words { lines, font, size, line } = self;
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, cx| {
+                let color = window.text_style().color;
+                for (n, text) in lines.iter().enumerate() {
+                    let run = TextRun {
+                        len: text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None,
+                    };
+                    let shaped = window.text_system().shape_line(text.clone(), size, &[run], None);
+                    let at = bounds.origin + point(px(0.), line * n as f32);
+                    if let Err(e) = shaped.paint(at, line, TextAlign::Left, None, window, cx) {
+                        log::error!("can't draw a slide's words: {e:#}");
+                    }
+                }
+            },
+        )
+    }
+}
+
+fn mix_color(a: Rgba, b: Rgba, t: f32) -> Hsla {
+    Rgba { r: mix(a.r, b.r, t), g: mix(a.g, b.g, t), b: mix(a.b, b.b, t), a: mix(a.a, b.a, t) }.into()
+}
+
+fn frame_color(red: f32, palette: &Palette) -> Hsla {
+    mix_color(palette.ring, palette.live, red)
+}
+
+/// How many thumbnails are side by side in `width`, and how wide each is.
+fn grid_layout(width: f32, small: bool) -> (usize, f32) {
+    let least = if small { SMALL_MIN_THUMB } else { MIN_THUMB };
+    let columns = ((width + THUMB_GAP) / (least + THUMB_GAP)).floor().max(1.) as usize;
+    (columns, ((width - THUMB_GAP * (columns - 1) as f32) / columns as f32).max(least / 4.))
+}
+
+fn thumb_height(laid: &Laid, sizes: &Sizes) -> f32 {
+    let (_, w) = grid_layout(laid.width - 2. * sizes.pad_x, laid.small);
+    (w - 2. * THUMB_LINE) / laid.aspect + 2. * THUMB_LINE + CAPTION * laid.k
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MIN_THUMB, THUMB_GAP, grid_layout};
+
+    #[test]
+    fn grid_fills_the_width() {
+        for width in [120., 200., 414., 415., 600., 1000., 1700.] {
+            let (columns, w) = grid_layout(width, false);
+            assert!(columns == 1 || w >= MIN_THUMB, "{width}: {columns} x {w}");
+            assert!((w * columns as f32 + THUMB_GAP * (columns - 1) as f32 - width).abs() < 0.01 || width < MIN_THUMB);
+        }
+        assert_eq!(grid_layout(414., false).0, 1);
+        assert_eq!(grid_layout(415., false).0, 2);
+        // The middle part at 1440 by 900, and at 980 by 600.
+        assert_eq!(grid_layout(666., false).0, 3);
+        assert_eq!(grid_layout(350., true).0, 2);
+    }
+}

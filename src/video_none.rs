@@ -14,12 +14,18 @@ pub fn goes_under(_video: Option<f32>, _window: &mut Window, _cx: &mut App) -> b
     false
 }
 
+/// Whether `video_plane` can draw this one with round corners.
+pub fn rounds(_path: &Path, _take: u64, _cx: &mut App) -> bool {
+    false
+}
+
 pub fn video_plane(
     path: &Path,
     take: u64,
     repeat: bool,
     fit: ObjectFit,
     every: Duration,
+    _radius: Pixels,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

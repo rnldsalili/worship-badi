@@ -4,6 +4,7 @@ mod commands;
 mod controls;
 mod download;
 mod frame;
+mod glide;
 mod intel_mac;
 mod listener;
 mod media;
@@ -23,6 +24,7 @@ mod scripture;
 mod sermon;
 mod service;
 mod shortcuts;
+mod slides;
 mod songs;
 mod stage;
 
@@ -37,9 +39,8 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::look::palette::{TALLY, TALLY_HOVER};
 use crate::look::parts::{self, panel};
-use crate::output::{self, Live, Motion, plain_text, render_slide_as, render_text};
+use crate::output::{self, Live, Motion, plain_text, render_rounded, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};
@@ -144,6 +145,7 @@ pub fn bind_keys(cx: &mut App) {
         binding("secondary-/", shortcuts::ShowShortcuts, Some("Operator"), cx),
     ]);
     controls::bind_keys(cx);
+    frame::bind_keys(cx);
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
     listener::bind_keys(cx);
@@ -276,10 +278,6 @@ fn press_focused(window: &mut Window, cx: &mut App) {
 /// Tabular digits: a readout doesn't jitter as its numbers change.
 static TABULAR: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
 
-/// Thumbnails are at least this wide (px), and this far apart.
-const MIN_THUMB: f32 = 200.;
-const GRID_GAP: f32 = 8.;
-
 #[derive(Clone, PartialEq)]
 struct SlideItem {
     label: SharedString,
@@ -375,6 +373,7 @@ pub struct Operator {
     /// When each countdown shown reaches 0:00, by service item id, for the session: loading it again resumes it.
     countdowns: HashMap<i64, Instant>,
     ticker: Option<Task<()>>,
+    clock: SharedString,
 
     item_title: SharedString,
     item_subtitle: SharedString,
@@ -387,10 +386,8 @@ pub struct Operator {
     /// Slide the next "next" press shows (set by a lookup or by Enter in the song search).
     cue: Option<usize>,
     cleared: bool,
-    slide_rows: ListState,
-    slide_rows_new: bool,
+    slide_pane: slides::Slides,
     thumbnails: bool,
-    grid_scroll: UniformListScrollHandle,
     scroll_target: Option<usize>,
     palette: Option<palette::Palette>,
     over: Option<controls::Override>,
@@ -408,6 +405,7 @@ pub struct Operator {
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
     pane_sizes: Entity<ResizableState>,
     window_buttons: Point<Pixels>,
+    tab_focus: [FocusHandle; 5],
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
@@ -606,6 +604,7 @@ impl Operator {
             item_editor: None,
             countdowns: HashMap::new(),
             ticker: None,
+            clock: stage::time_of_day(crate::platform::now()).into(),
             item_title: "".into(),
             item_subtitle: "".into(),
             slides: vec![],
@@ -615,11 +614,8 @@ impl Operator {
             live_ix: None,
             cue: None,
             cleared: false,
-            // Measured once per change, so a jump to a slide out of view scrolls exactly to it.
-            slide_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
-            slide_rows_new: false,
+            slide_pane: Default::default(),
             thumbnails,
-            grid_scroll: UniformListScrollHandle::new(),
             scroll_target: None,
             palette: None,
             over: None,
@@ -633,6 +629,7 @@ impl Operator {
             menu_slide: None,
             pane_sizes: cx.new(|_| ResizableState::default()),
             window_buttons: WINDOW_BUTTONS,
+            tab_focus: std::array::from_fn(|_| cx.focus_handle()),
             panes,
             aspect: Cell::default(),
             preview_live: None,
@@ -660,6 +657,7 @@ impl Operator {
         cx.defer_in(window, |this, window, cx| this.offer_apple_silicon(crate::platform::translated(), window, cx));
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
+        Self::start_clock(cx);
         let operator = cx.entity().downgrade();
         cx.observe_displays(move |_, cx| _ = operator.update(cx, |this, _| this.aspect.set(None))).detach();
         // The kit places the panes after they are rendered, and the header is laid out by the width it finds.
@@ -681,7 +679,7 @@ impl Operator {
         // measured, so each one is measured again here.
         cx.observe_global::<UiTheme>(|this, cx| {
             this.measure_song_rows(cx);
-            for rows in [&this.slide_rows, &this.service_rows, &this.hit_rows] {
+            for rows in [&this.service_rows, &this.hit_rows] {
                 rows.remeasure();
             }
         })
@@ -742,8 +740,7 @@ impl Operator {
         self.cue = None;
         self.loaded_item = None;
         self.scroll_target = None;
-        self.slide_rows.scroll_to(ListOffset::default());
-        self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
+        self.slide_pane.to_top();
     }
 
     fn build_slides(&mut self, cx: &App) {
@@ -766,15 +763,8 @@ impl Operator {
         let moved = |ix: Option<usize>| place::same_place(&before, &self.slides, ix?);
         (self.live_ix, self.cue) = (moved(self.live_ix), moved(self.cue));
         if self.slides != before {
-            self.reset_slide_rows();
+            self.slide_pane.changed();
         }
-    }
-
-    fn reset_slide_rows(&mut self) {
-        let top = self.slide_rows.logical_scroll_top();
-        self.slide_rows.reset(self.slides.len());
-        self.slide_rows.scroll_to(top);
-        self.slide_rows_new = true;
     }
 
     fn loaded_theme(&self, prefs: &Prefs) -> Arc<Theme> {
@@ -1160,7 +1150,7 @@ impl Operator {
 
     fn center_w(&self, window: &Window, cx: &App) -> Pixels {
         let frame = Frame::of(window);
-        window.viewport_size().width - self.library_w(cx) - px(2. * frame.margin + frame.right_w + 2. * PANES_GAP + 1.)
+        window.viewport_size().width - self.library_w(cx) - px(2. * frame.margin + frame.right_w + PANES_GAP + center_right(frame) + 1.)
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1171,51 +1161,60 @@ impl Operator {
             return self.render_item_editor(window, cx).into_any_element();
         }
 
-        let media_options = self.render_media_options(cx);
         // A song, passage or media from its tab, or an item that isn't in the open service (any more).
         let addable = self.ix_of(self.loaded_item).is_none()
             && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
         let edit_item = self.loaded_item.filter(|&id| self.custom.is_some() && !self.media_loaded() && self.of_service(id));
-        // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
-        // 120 pt of title. An icon button is 24 wide, a label adds 10 and its text, a caret 18;
-        // the media options keep their label. Each child adds a gap of 8.
+        let frame = Frame::of(window);
+        let small = frame.small();
+        // A button that has its word is its paddings, icon, the space between and the word; else a circle. The words go
+        // one by one, *Edit* first, before the name is cut short.
         let k = f32::from(scaled_px(1., cx));
-        let label = |text: &str| 10. * k + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
-        let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
-        let buttons = [
-            (self.chapter.is_some(), 56. * k),
-            (addable, 24. * k + label(&t!("Add to service"))),
-            (media_options.is_some(), 42. * k + media_words.iter().map(|w| label(w)).fold(0., f32::max)),
-            (media_options.is_none(), 42. * k + label(&self.theme.name)),
-            (true, 48. * k),
-            (self.song.is_some() || edit_item.is_some(), 24. * k + label(&t!("Edit"))),
-            (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24. * k),
-        ];
         let pane = f32::from(self.center_w(window, cx));
-        let need = 144. * k + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8. * k).sum::<f32>();
-        let compact = pane < need;
-        crate::qa::slide_header(!compact);
-        let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
-        let view_toggle = ButtonGroup::new("slide-view")
-            .small()
-            .ghost()
-            .child(
-                Button::new("list")
-                    .icon(IconName::List)
-                    .accessibility_label(t!("List"))
-                    .tooltip(t!("List"))
-                    .selected(!self.thumbnails),
-            )
-            .child(
-                Button::new("grid")
-                    .icon(IconName::LayoutGrid)
-                    .accessibility_label(t!("Thumbnails"))
-                    .tooltip(t!("Thumbnails"))
-                    .selected(self.thumbnails),
-            )
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                this.set_thumbnails(clicked.contains(&1), window, cx)
-            }));
+        let button = |text: &str| 56. * k + text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
+        let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
+        let round = parts::ROUND * k;
+        let edits = self.song.is_some() || edit_item.is_some();
+        let icons = [
+            (self.chapter.is_some(), 2. * round + HEADER_GAP),
+            (true, 2. * HEADER_CONTROL * k + 10.),
+            (matches!(self.custom, Some(Item::Countdown { until: None, .. })), round),
+        ];
+        let labels = [
+            (self.media_loaded(), media_words.iter().map(|w| button(w)).fold(0., f32::max)),
+            (!self.media_loaded(), button(&self.theme.name)),
+            (addable, button(&t!("Add to service"))),
+            (edits, button(&t!("Edit"))),
+        ];
+        let width = |shown: &[(bool, f32)]| shown.iter().filter(|b| b.0).map(|b| b.1 + HEADER_GAP).sum::<f32>();
+        let title = line_width(&self.item_title, 30. * k / f32::from(window.rem_size()),
+            Font { weight: FontWeight::EXTRA_BOLD, ..font(cx.theme().font_family.clone()) }, window);
+        let room = pane - 48. - title.min(300. * k) - width(&icons);
+        let words = (0..=labels.len()).rev().find(|&words| {
+            !small && width(&labels[..words]) + width(&labels[words..].iter().map(|b| (b.0, round)).collect::<Vec<_>>()) <= room
+        });
+        let has_word = |ix: usize| words.is_some_and(|words| ix < words);
+        crate::qa::slide_header(words == Some(labels.len()));
+        let style = |id: &'static str, icon: IconName, word: Option<SharedString>| header_button(id, icon, word, small);
+        let media_options = self.render_media_options(|id, icon, word| style(id, icon, word.filter(|_| has_word(0))), cx);
+        let theme_menu = media_options.is_none().then(|| {
+            self.render_theme_menu(style("theme", IconName::Palette, has_word(1).then(|| self.theme.name.clone().into())), has_word(1), cx)
+        });
+        let views = [("list", IconName::List, t!("List"), false), ("grid", IconName::LayoutGrid, t!("Thumbnails"), true)];
+        // At the smallest size only the one not shown.
+        let views = views.into_iter().filter(|view| !small || view.3 != self.thumbnails).map(|(id, icon, name, grid)| {
+            let on = grid == self.thumbnails;
+            header_button(id, icon, None, true)
+                .when(!small, |b| b.w(scaled(HEADER_CONTROL)).h(scaled(HEADER_CONTROL - 4.)).toggled(on))
+                .when(on, |b| b.bg(crate::look::palette(cx).selection))
+                .accessibility_label(name.clone())
+                .tooltip(name)
+                .on_click(cx.listener(move |this, _, window, cx| this.set_thumbnails(grid, window, cx)))
+        }).collect::<Vec<_>>();
+        let view_toggle = h_flex().flex_none().map(|d| match small {
+            true => d.children(views),
+            false => d.child(parts::pill_group("slide-view", scaled(parts::ROUND).to_pixels(window.rem_size()), cx).gap(px(2.)).children(views)),
+        });
         let position =
             self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
         let subtitle: SharedString = match position {
@@ -1223,128 +1222,95 @@ impl Operator {
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),
             None => self.item_subtitle.clone(),
         };
-        let header = (!self.item_title.is_empty()).then(|| h_flex()
-            .gap_2()
-            .px_3()
-            .h_12()
-            .flex_none()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(px(60.))
-                    .child({
-                        // The whole title on hover, only once it is cut off (measured while painting).
-                        let (cut, title) = (Rc::new(Cell::new(false)), self.item_title.clone());
-                        let tip = {
-                            let (cut, title) = (cut.clone(), title.clone());
-                            move |window: &mut Window, cx: &mut App| match cut.get() {
-                                true => Tooltip::new(title.clone()).build(window, cx),
-                                false => cx.new(|_| EmptyView).into(),
-                            }
-                        };
-                        div()
-                            .id("item-title")
-                            .relative()
-                            .font_semibold()
-                            .truncate()
-                            .child(title.clone())
-                            .child(service::cut_off(title, cut))
-                            .tooltip(tip)
-                    })
-                    .when(!subtitle.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .truncate()
-                                .child(subtitle),
-                        )
-                    }),
-            )
-            .when(self.chapter.is_some(), |d| {
-                d.child(
-                    Button::new("prev-ch")
-                        .small()
-                        .ghost()
-                        .icon(IconName::ChevronLeft)
-                        .accessibility_label(t!("Previous chapter"))
-                        .tooltip(t!("Previous chapter"))
-                        .on_click(cx.listener(|this, _, window, cx| this.step_chapter(-1, window, cx))),
-                )
-                .child(
-                    Button::new("next-ch")
-                        .small()
-                        .ghost()
-                        .icon(IconName::ChevronRight)
-                        .accessibility_label(t!("Next chapter"))
-                        .tooltip(t!("Next chapter"))
-                        .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
-                )
-            })
-            .when(addable, |d| {
-                d.child(
-                    Button::new("add-to-service")
-                        .small()
-                        .ghost()
-                        .icon(IconName::ListPlus)
-                        .when(!compact, |b| b.label(t!("Add to service")))
-                        .accessibility_label(t!("Add to service"))
-                        .tooltip(t!("Add to the service, after the selected item"))
-                        .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
-                )
-            })
-            .children(media_options)
-            .children(theme_menu)
-            .child(view_toggle)
-            .when(self.song.is_some(), |d| {
-                d.child(
-                    Button::new("edit")
-                        .small()
-                        .ghost()
-                        .icon(IconName::Pencil)
-                        .when(!compact, |b| b.label(t!("Edit")))
-                        .accessibility_label(t!("Edit song"))
-                        .tooltip(t!("Edit song"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(song) = this.song.clone() {
-                                this.edit_song(song, window, cx);
-                            }
-                        })),
-                )
-            })
-            .when_some(edit_item, |d, id| {
-                let what = match self.custom {
-                    Some(Item::Countdown { .. }) => t!("Edit countdown"),
-                    _ => t!("Edit custom slide"),
-                };
-                d.child(
-                    Button::new("edit-item")
-                        .small()
-                        .ghost()
-                        .icon(IconName::Pencil)
-                        .when(!compact, |b| b.label(t!("Edit")))
-                        .accessibility_label(what.clone())
-                        .tooltip(what)
-                        .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
-                )
-            })
-            .when(matches!(self.custom, Some(Item::Countdown { until: None, .. })), |d| {
-                d.child(
-                    Button::new("restart-countdown")
-                        .small()
-                        .ghost()
-                        .icon(IconName::TimerReset)
-                        .accessibility_label(t!("Restart the countdown"))
-                        .tooltip(t!("Restart the countdown"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if !this.locked_out(window, cx) {
-                                this.restart_countdown(cx);
-                            }
-                        })),
-                )
-            }));
+        let header = (!self.item_title.is_empty()).then(|| {
+            let buttons = h_flex()
+                .flex_none()
+                .gap(px(if small { 0. } else { HEADER_GAP }))
+                .when(self.chapter.is_some(), |d| {
+                    let step = [
+                        ("prev-ch", IconName::ChevronLeft, t!("Previous chapter"), -1),
+                        ("next-ch", IconName::ChevronRight, t!("Next chapter"), 1),
+                    ];
+                    d.children(step.map(|(id, icon, name, by)| {
+                        style(id, icon, None)
+                            .accessibility_label(name.clone())
+                            .tooltip(name)
+                            .on_click(cx.listener(move |this, _, window, cx| this.step_chapter(by, window, cx)))
+                    }))
+                })
+                .when(addable, |d| {
+                    d.child(
+                        style("add-to-service", IconName::ListPlus, has_word(2).then(|| t!("Add to service").into()))
+                            .accessibility_label(t!("Add to service"))
+                            .tooltip(t!("Add to the service, after the selected item"))
+                            .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
+                    )
+                })
+                .children(media_options)
+                .children(theme_menu)
+                .child(view_toggle)
+                .when(self.song.is_some(), |d| {
+                    d.child(
+                        style("edit", IconName::Pencil, has_word(3).then(|| t!("Edit").into()))
+                            .accessibility_label(t!("Edit song"))
+                            .tooltip(t!("Edit song"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(song) = this.song.clone() {
+                                    this.edit_song(song, window, cx);
+                                }
+                            })),
+                    )
+                })
+                .when_some(edit_item, |d, id| {
+                    let what = match self.custom {
+                        Some(Item::Countdown { .. }) => t!("Edit countdown"),
+                        _ => t!("Edit custom slide"),
+                    };
+                    d.child(
+                        style("edit-item", IconName::Pencil, has_word(3).then(|| t!("Edit").into()))
+                            .accessibility_label(what.clone())
+                            .tooltip(what)
+                            .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
+                    )
+                })
+                .when(matches!(self.custom, Some(Item::Countdown { until: None, .. })), |d| {
+                    d.child(
+                        style("restart-countdown", IconName::TimerReset, None)
+                            .accessibility_label(t!("Restart the countdown"))
+                            .tooltip(t!("Restart the countdown"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if !this.locked_out(window, cx) {
+                                    this.restart_countdown(cx);
+                                }
+                            })),
+                    )
+                });
+            // The whole title on hover, only once it is cut off (measured while painting).
+            let (cut, title) = (Rc::new(Cell::new(false)), self.item_title.clone());
+            let tip = {
+                let (cut, title) = (cut.clone(), title.clone());
+                move |window: &mut Window, cx: &mut App| match cut.get() {
+                    true => Tooltip::new(title.clone()).build(window, cx),
+                    false => cx.new(|_| EmptyView).into(),
+                }
+            };
+            let title = div()
+                .id("item-title")
+                .relative()
+                .truncate()
+                .child(title.clone())
+                .child(service::cut_off(title, cut))
+                .tooltip(tip);
+            h_flex()
+                .flex_none()
+                .gap(px(HEADER_GAP))
+                .map(|d| if small { d.px(px(16.)).pt(px(4.)).pb(px(8.)) } else { d.px(px(24.)).pt(px(8.)).pb(px(12.)) })
+                .child(parts::title(title, Some(subtitle).filter(|s| !s.is_empty()), small, cx))
+                .child(match small {
+                    true => parts::pill_group("slide-tools", px(36.), cx).child(buttons).into_any_element(),
+                    false => buttons.into_any_element(),
+                })
+        });
 
         let search_empty = self.song_search.read(cx).value().is_empty();
         let body = if self.slides.is_empty() && self.loaded_item.is_some() {
@@ -1422,7 +1388,7 @@ impl Operator {
                 ))
                 .into_any_element()
         } else {
-            let slides = if self.thumbnails { self.render_grid(cx) } else { self.render_list(cx) };
+            let slides = self.render_slides(cx);
             let this = cx.entity().downgrade();
             // One menu for them all, so a slide costs no more to draw. Nothing to offer, no menu.
             let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -1459,36 +1425,24 @@ impl Operator {
             .children(self.loaded_note().map(|note| {
                 div()
                     .flex_none()
-                    .px_3()
-                    .py_1p5()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
+                    .px(px(if small { 16. } else { 24. }))
+                    .pb(px(8.))
                     .child(service::note_line("item-note", note, cx))
             }))
             .child(body)
             // The hints do nothing until something is loaded. They wrap onto a second line that is cut off, so
             // a narrow pane drops whole hints from the end.
-            .when(!self.slides.is_empty(), |d| {
+            .when(!self.slides.is_empty() && !small, |d| {
+                let hints = hints.iter().chain(item_hints).map(|&(key, what)| frame::key_hint(key, t!(what), cx));
                 d.child(
-                    div()
-                        .flex_none()
-                        .px_3()
-                        .py_1p5()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .border_t_1()
-                        .border_color(cx.theme().border)
-                        .child(h_flex().flex_wrap().h(scaled(16.)).overflow_hidden().gap_x_3().children(
-                            hints.iter().chain(item_hints).map(|&(key, what)| {
-                                h_flex().h(scaled(16.)).gap_1().child(Kbd::label(key)).child(t!(what))
-                            }),
-                        )),
+                    div().flex_none().px(px(24.)).pt(px(12.)).pb(px(6.))
+                        .child(h_flex().flex_wrap().h(scaled(22.)).overflow_hidden().gap_x(px(20.)).children(hints)),
                 )
             })
             .into_any_element()
     }
 
-    fn render_theme_menu(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_theme_menu(&self, button: Button, word: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let prefs = self.prefs.read(cx);
         let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
         let default_name = theme::pick(&prefs.themes, &[prefs.song_theme]).name.clone();
@@ -1506,15 +1460,9 @@ impl Operator {
         let current = song_choice.unwrap_or(Some(self.theme.id));
         let edit_id = self.theme.id;
         let entity = cx.entity().downgrade();
-        Button::new("theme")
-            .small()
-            .ghost()
-            .icon(IconName::Palette)
-            .when(!compact, |b| b.label(self.theme.name.clone()))
+        button
             .accessibility_label(self.theme.name.clone())
-            // Icon-only, a button is a 24 pt square that would cut the caret off.
-            .dropdown_caret(!compact)
-            .tooltip(if compact { format!("{}\n{tooltip}", self.theme.name) } else { tooltip.into_owned() })
+            .tooltip(if word { tooltip.into_owned() } else { format!("{}\n{tooltip}", self.theme.name) })
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
                     let entity = entity.clone();
@@ -1545,22 +1493,6 @@ impl Operator {
         cx.notify();
     }
 
-    fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // The slide count changed without `build_slides` (an unavailable item has none).
-        if self.slide_rows.item_count() != self.slides.len() {
-            self.reset_slide_rows();
-        }
-        let new = std::mem::take(&mut self.slide_rows_new);
-        if let Some(ix) = self.scroll_target.take() {
-            self.scroll_target = reveal_row(&self.slide_rows, ix, new, &self.panes.center, cx);
-        }
-        list(self.slide_rows.clone(), cx.processor(|this, ix, window, cx| this.render_slide_row(ix, window, cx)))
-            .flex_1()
-            .min_h_0()
-            .p_2()
-            .into_any_element()
-    }
-
     /// Not asked of a passage: the operator doesn't write it, and the list would measure all of a long psalm as it loads.
     fn too_small(&self, ix: usize, window: &Window, cx: &App) -> bool {
         let Some(slide) = self.slide_live(ix).filter(|slide| !slide.prose) else { return false };
@@ -1574,160 +1506,6 @@ impl Operator {
 
     fn qa_small_slides(&self, window: &Window, cx: &App) -> usize {
         (0..self.slides.len()).filter(|&ix| self.too_small(ix, window, cx)).count()
-    }
-
-    fn render_slide_row(&mut self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(slide) = self.slides.get(ix) else { return div().into_any_element() };
-        let small = self.too_small(ix, window, cx);
-        let theme = cx.theme();
-        let is_live = Some(ix) == self.live_ix;
-        let is_cue = Some(ix) == self.cue;
-        let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
-        let tally = Tally::of(is_live, is_cue, self.cleared);
-        let pill = (starts && !slide.label.is_empty()).then(|| SectionPill { strong: tally.is_some(), ..section_pill(&slide.label) });
-        let tag = tally.map(|t| t.tag(cx));
-        // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
-        // first when there is no pill, so the row's height never changes when it comes or goes.
-        let slot = || div().h_5().flex().items_center();
-        let gutter = match pill {
-            Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tag)),
-            None => v_flex().child(slot().children(tag)),
-        };
-        let row = h_flex()
-            .id(("slide", ix))
-            .role(Role::Button)
-            .aria_label(slide_name(slide, small, tally))
-            .aria_selected(is_live)
-            .items_start()
-            .gap_3()
-            .px_2()
-            .py_1p5()
-            .rounded_md()
-            .border_1()
-            .cursor_pointer()
-            .border_color(theme.border)
-            .map(|d| match tally.map(|t| t.color(cx)) {
-                Some(c) => d.border_color(c).bg(c.opacity(TALLY)).hover(move |d| d.bg(c.opacity(TALLY_HOVER))),
-                None => d.hover(|d| d.bg(theme.list_hover)),
-            })
-            .child(gutter.w(scaled(76.)).flex_none().items_start())
-            .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
-                true => d.italic().text_color(crate::look::secondary(tally.is_some(), cx)).child(t!("Background only")),
-                false => d.child(plain_text(&slide.text)),
-            }))
-            .when(small, |d| d.child(small_text_icon(ix, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus, cx);
-                if !this.locked_out(window, cx) {
-                    this.show(ix, cx);
-                }
-            }));
-        // A list row is laid out on its own: as wide as the list, with the space a column's gap gave as padding.
-        div()
-            .w_full()
-            // Space between sections, so a song's sections read as groups. Bible slides are one verse each: they
-            // stay evenly spaced.
-            .when(starts && ix > 0 && self.song.is_some(), |d| d.pt_2())
-            .when(ix + 1 < self.slides.len(), |d| d.pb_1())
-            .child(row)
-            .into_any_element()
-    }
-
-    fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // The grid's width from the last layout; the first frame guesses and corrects itself.
-        let width = self.grid_scroll.0.borrow().last_item_size.map_or(600., |s| f32::from(s.item.width));
-        let (cols, thumb_w) = grid_layout(width);
-        if let Some(ix) = self.scroll_target.take() {
-            self.grid_scroll.scroll_to_item(ix / cols, ScrollStrategy::Nearest);
-        }
-        let aspect = self.output_aspect(cx);
-        let rows = self.slides.len().div_ceil(cols);
-        uniform_list(
-            "slide-grid",
-            rows,
-            cx.processor(move |this, range: Range<usize>, window, cx| {
-                if this.grid_scroll.0.borrow().last_item_size.is_some_and(|s| f32::from(s.item.width) != width) {
-                    window.request_animation_frame();
-                }
-                let parts = section_parts(&this.slides);
-                range
-                    .map(|row| {
-                        let slides = row * cols..((row + 1) * cols).min(this.slides.len());
-                        h_flex()
-                            .items_start()
-                            .gap(px(GRID_GAP))
-                            .pb(px(GRID_GAP))
-                            .children(slides.map(|ix| this.render_thumb(ix, parts[ix], thumb_w, aspect, window, cx)))
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.grid_scroll)
-        .flex_1()
-        .min_h_0()
-        .p_2()
-        .into_any_element()
-    }
-
-    /// `part`: (n, of) for one slide of a section split over several.
-    fn render_thumb(
-        &self,
-        ix: usize,
-        part: Option<(usize, usize)>,
-        w: f32,
-        aspect: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let is_live = Some(ix) == self.live_ix;
-        let tally = Tally::of(is_live, Some(ix) == self.cue, self.cleared);
-        let small = self.too_small(ix, window, cx);
-        let label = self.slides[ix].label.clone();
-        let inner = size(px(w - 4.), px((w - 4.) / aspect));
-        let slide = render_slide_as(&self.slide_live(ix).unwrap_or_default(), inner, Motion::Still, window, cx);
-        let theme = cx.theme();
-        let hover = theme.muted_foreground;
-        v_flex()
-            .id(("thumb", ix))
-            .role(Role::Button)
-            .aria_label(slide_name(&self.slides[ix], small, tally))
-            .aria_selected(is_live)
-            .w(px(w))
-            .gap_1()
-            .cursor_pointer()
-            .child(
-                div()
-                    .w(px(w))
-                    .h(inner.height + px(4.))
-                    .rounded_md()
-                    .overflow_hidden()
-                    .border_2()
-                    .map(|d| match tally.map(|t| t.color(cx)) {
-                        Some(c) => d.border_color(c),
-                        None => d.border_color(theme.border).hover(|d| d.border_color(hover)),
-                    })
-                    .child(slide),
-            )
-            .child(
-                h_flex()
-                    .h_5()
-                    .gap_1()
-                    .when(!label.is_empty(), |d| d.child(section_pill(&label)))
-                    .when_some(part, |d, (n, of)| {
-                        d.child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n}/{of}")))
-                    })
-                    .child(div().flex_1())
-                    .when(small, |d| d.child(small_text_icon(ix, cx)))
-                    .children(tally.map(|t| t.tag(cx))),
-            )
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus, cx);
-                if !this.locked_out(window, cx) {
-                    this.show(ix, cx);
-                }
-            }))
     }
 
     /// Width / height of the output display, so previews and thumbnails match it. Kept until the displays or
@@ -1785,10 +1563,12 @@ impl Operator {
         let hint = !self.output_open(cx) && self.practice.is_none();
         let live = self.live.read(cx).clone();
         let media_times = self.render_media_times(&live, cx);
-        let preview = self.preview_size(hint as usize * 2 + media_times.is_some() as usize, window, cx);
+        let frame = Frame::of(window);
+        let lines = hint as usize * 2 + media_times.is_some() as usize;
+        let preview = self.preview_size(lines, self.timers_shown(window, cx), window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
-        let (next, _) = next.unwrap_or_else(|| self.nothing_next());
+        let (next, section) = next.unwrap_or_else(|| self.nothing_next());
         // What Go shows next (a cue, a loaded item's first slide, the next item's): its pictures are
         // decoded for the outputs now, so they go up sharp in the first frame.
         self.warm_pictures(&next, cx);
@@ -1798,8 +1578,14 @@ impl Operator {
             self.cue_outputs((!nothing_next).then_some(&next), cx);
         }
         let open = self.output_open(cx);
-        let live_slide = render_slide_as(&live, preview, Motion::Preview, window, cx);
-        let next_slide = render_slide_as(&next, preview, Motion::Next, window, cx);
+        let radius = |slide: &Live, motion: Motion, cx: &mut App| match output::rounds(slide, motion, cx) {
+            true => PREVIEW_RADIUS,
+            false => px(0.),
+        };
+        let live_radius = radius(&live, Motion::Preview, cx);
+        let next_radius = radius(&next, Motion::Next, cx);
+        let live_slide = render_rounded(&live, preview, Motion::Preview, live_radius, window, cx);
+        let next_slide = render_rounded(&next, preview, Motion::Next, next_radius, window, cx);
         // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
         // then finds its lines shaped and its glyphs drawn.
         let after = self.slide_after_next().filter(|a| settled && !self.preview_has_drawn(a));
@@ -1814,15 +1600,14 @@ impl Operator {
         let audio = self.render_audio(cx);
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
-        let border = cx.theme().border;
-        let frame = |el: Div, highlight: Option<Hsla>| {
+        // Square around a video that can't be drawn round.
+        let outlined = |el: Div, radius: Pixels, highlight: Option<Hsla>| {
             div()
-                .w(preview.width + px(4.))
-                .h(preview.height + px(4.))
-                .rounded_md()
-                .overflow_hidden()
-                .border_2()
-                .border_color(highlight.unwrap_or(border))
+                .w(preview.width + px(2. * PREVIEW_LINE))
+                .h(preview.height + px(2. * PREVIEW_LINE))
+                .rounded(if radius > px(0.) { radius + px(PREVIEW_LINE) } else { px(0.) })
+                .border(px(PREVIEW_LINE))
+                .border_color(highlight.unwrap_or(transparent_black()))
                 .child(el)
         };
         let palette = crate::look::palette(cx);
@@ -1845,22 +1630,24 @@ impl Operator {
             &live,
         );
         let next_name = preview_name(t!("NEXT"), nothing_next.then(|| t!("NOTHING NEXT")), &next);
+        let small_line = |line: Div| line.pt(px(PREVIEW_GAP));
+        let [above_live, above_next, under_next, above_transport] = preview_gaps(frame);
         v_flex()
             .w_full()
-            .gap(px(PREVIEW_GAP))
-            .p(px(Frame::of(window).margin))
-            .child(status)
+            .px(px(frame.pad_x()))
+            .py(px(frame.pad_y()))
+            .child(div().pb(px(above_live)).child(status))
             .child(
                 div()
                     .relative()
-                    .child(frame(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
+                    .child(outlined(live_slide, live_radius, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
                     .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
-            .children(media_times)
+            .children(media_times.map(|times| small_line(div()).child(times)))
             .when(hint, |d| {
                 d.child(
-                    div()
+                    small_line(div())
                         .text_xs()
                         .text_color(palette.secondary)
                         .child(if self.output_waiting() {
@@ -1872,29 +1659,50 @@ impl Operator {
             })
             .child(
                 h_flex()
+                    .pt(px(above_next))
+                    .pb(px(under_next))
                     .gap_3()
                     .child(crate::look::parts::heading(t!("Next")).flex_none())
-                    .children(self.next_note().map(|note| service::note_line("next-note", note, cx))),
+                    .map(|d| match self.next_note() {
+                        Some(note) => d.child(div().flex_1().min_w_0().child(service::note_line("next-note", note, cx))),
+                        None => d.child(
+                            div().flex_1().min_w_0().text_sm().text_right().text_color(palette.secondary).truncate()
+                                .child(self.next_name(section)),
+                        ),
+                    }),
             )
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(
                 div()
                     .relative()
                     .child(
-                        frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| palette.primary.into()))
+                        outlined(
+                            next_slide.child(div().absolute().inset_0().rounded(next_radius).bg(black().opacity(0.15))),
+                            next_radius,
+                            self.cue.map(|_| palette.ring.into()),
+                        )
                             .id("next-preview")
                             .role(Role::Image)
                             .aria_label(next_name),
                     )
-                    .children(after.map(|a| frame(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
+                    .children(after.map(|a| outlined(render_text(&a, preview, window), px(0.), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
                         d.child(over_preview(t!("NOTHING NEXT"), cx))
                     })
                     .child(next_shield),
             )
-            .child(self.render_transport(window, cx))
-            .children(audio)
+            .child(div().pt(px(above_transport)).child(self.render_transport(window, cx)))
+            .children(audio.map(|audio| small_line(div()).child(audio)))
+    }
+
+    /// Beside *Next*: the section it is, or the item while nothing of that is on the screen.
+    fn next_name(&self, section: SharedString) -> SharedString {
+        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Item(ix) => self.service[ix].label.clone(),
+            Next::Slide(_) if self.live_ix.is_none() => self.item_title.clone(),
+            Next::Slide(_) => section,
+        }
     }
 
     /// Over a preview, whose video's layer would take the mouse from the window, and with a click the keyboard: clicks,
@@ -1946,18 +1754,20 @@ impl Operator {
             )
     }
 
-    /// A preview's slide, inside its frame's border: as wide as the panel, but never so high that Next would leave the
-    /// window. `lines` of small text come between the two.
-    fn preview_size(&self, lines: usize, window: &Window, cx: &App) -> Size<Pixels> {
+    /// A preview's slide, inside its outline: as wide as the panel, but never so high that Next would leave the
+    /// window. `lines` of small text come between the two; `timers`: the clock and the timers are under them.
+    fn preview_size(&self, lines: usize, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
         let line = |size: f32| (size * k * std::f32::consts::GOLDEN_RATIO).ceil();
         let practice = if self.practice.is_some() { practice::STRIP_H + frame.margin } else { 0. };
-        let timers = if self.timer_readouts().is_some() { frame::timers_h(k) } else { 0. };
+        let (above, below, readouts) = frame::timers_space(frame);
+        let timers = if timers { above + 1. + readouts * k + below } else { 0. };
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
-        let rest = 2. * frame.margin + 2. * line(15.) + 4. * PREVIEW_GAP + frame.transport() + lines as f32 * (line(12.) + PREVIEW_GAP);
-        let (w, h) = (frame.right_w - 2. * frame.margin - 2. - 4., (panel - rest) / 2. - 4.);
+        let rest = 2. * frame.pad_y() + 2. * line(15.) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
+            + lines as f32 * (line(12.) + PREVIEW_GAP);
+        let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let aspect = self.output_aspect(cx);
-        let w = w.min(h * aspect).max(120.).floor();
+        let w = frame.preview_w().min(h * aspect).max(120.).floor();
         size(px(w), px(w / aspect))
     }
 }
@@ -2074,7 +1884,7 @@ impl Render for Operator {
                                         )),
                                 )
                                 .child(resizable_panel().child(
-                                    div().size_full().px(px(PANES_GAP)).child(cached_pane(&self.panes.center, window)),
+                                    div().size_full().pl(px(PANES_GAP)).pr(px(center_right(frame))).child(cached_pane(&self.panes.center, window)),
                                 )),
                         ),
                     )
@@ -2086,15 +1896,17 @@ impl Render for Operator {
                             .flex()
                             .flex_col()
                             .child(div().flex_1().min_h_0().child(cached_pane(&self.panes.preview, window)))
-                            .when(self.timer_readouts().is_some(), |d| {
+                            .when(self.timers_shown(window, cx), |d| {
+                                let (above, below, readouts) = frame::timers_space(frame);
                                 d.child(
                                     div()
                                         .flex_none()
-                                        .h(px(frame::timers_h(f32::from(scaled_px(1., cx)))))
-                                        .p(px(4.))
+                                        .mx(px(frame.pad_x()))
+                                        .pt(px(above))
+                                        .pb(px(below))
                                         .border_t_1()
                                         .border_color(cx.theme().border)
-                                        .child(cached_pane(&self.panes.timers, window)),
+                                        .child(div().h(scaled(readouts)).child(cached_pane(&self.panes.timers, window))),
                                 )
                             }),
                     ),
@@ -2102,7 +1914,7 @@ impl Render for Operator {
             .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
             }))
-            .children(self.render_palette(cx))
+            .children(self.render_palette(window, cx))
     }
 }
 
@@ -2203,7 +2015,7 @@ impl Render for Pane {
                 let pane = div().id("preview-pane").size_full().overflow_y_scroll().track_scroll(&this.preview_scroll);
                 pane.child(this.render_preview(window, cx)).into_any_element()
             }
-            PaneKind::Timers => this.render_timers(cx),
+            PaneKind::Timers => this.render_timers(window, cx),
         })
     }
 }
@@ -2226,19 +2038,17 @@ fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
 }
 
 fn section_pill(label: &SharedString) -> SectionPill {
-    SectionPill { label: label.clone(), strong: false }
+    SectionPill { label: label.clone() }
 }
 
 #[derive(IntoElement)]
 struct SectionPill {
     label: SharedString,
-    /// On a tinted row.
-    strong: bool,
 }
 
 impl RenderOnce for SectionPill {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().text_xs().font_bold().text_color(crate::look::secondary(self.strong, cx)).child(self.label)
+        div().text_xs().font_bold().text_color(crate::look::secondary(false, cx)).child(self.label)
     }
 }
 
@@ -2332,6 +2142,32 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
 const TAB_PAD: f32 = 8.;
 const PANES_GAP: f32 = 8.;
 const PREVIEW_GAP: f32 = 10.;
+const PREVIEW_LINE: f32 = 3.;
+const PREVIEW_RADIUS: Pixels = px(14.);
+
+/// Under the status, over and under *Next*, and over the buttons.
+fn preview_gaps(frame: Frame) -> [f32; 4] {
+    if frame.small() { [8., 12., 8., 10.] } else { [10., 22., 10., 20.] }
+}
+
+/// Between the middle part and the right panel.
+fn center_right(frame: Frame) -> f32 {
+    if frame.small() { PANES_GAP } else { 2. * PANES_GAP }
+}
+
+const HEADER_GAP: f32 = 8.;
+/// List or grid, in their pill.
+const HEADER_CONTROL: f32 = 36.;
+
+/// Of the header over the slides: on its own, or in the one pill of a small window.
+fn header_button(id: &'static str, icon: IconName, word: Option<SharedString>, small: bool) -> Button {
+    let button = Button::new(id).icon(icon);
+    match word {
+        _ if small => button.ghost().w(px(32.)).h(px(28.)).p_0().rounded(px(14.)),
+        Some(word) => parts::pill(button.label(word), false),
+        None => parts::round(button, false),
+    }
+}
 
 /// The library panel's smallest width, with the space beside it.
 fn library_min_w(cx: &App) -> Pixels {
@@ -2379,16 +2215,6 @@ impl Tally {
             Tally::Cleared => tk!("CLEARED"),
             Tally::Cued => tk!("NEXT"),
         }
-    }
-
-    fn color(self, cx: &App) -> Hsla {
-        let palette = crate::look::palette(cx);
-        match self {
-            Tally::Live => palette.live,
-            Tally::Cleared => palette.secondary,
-            Tally::Cued => palette.primary,
-        }
-        .into()
     }
 
     fn tag(self, cx: &App) -> Div {
@@ -2466,15 +2292,10 @@ fn own_theme(theme_id: Option<i64>, themes: &[Arc<Theme>]) -> Option<i64> {
     theme_id.filter(|id| themes.iter().any(|t| t.id == *id))
 }
 
-fn grid_layout(width: f32) -> (usize, f32) {
-    let cols = ((width + GRID_GAP) / (MIN_THUMB + GRID_GAP)).floor().max(1.) as usize;
-    (cols, ((width - GRID_GAP * (cols - 1) as f32) / cols as f32).max(MIN_THUMB / 4.))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, Step, Tally, grid_layout, next_target, preview_name, section_parts,
+        Live, Next, PaneKind, SlideItem, Step, Tally, next_target, preview_name, section_parts,
         shown_of_live, step_target,
     };
     use crate::layers::{Captions, Layers};
@@ -2574,16 +2395,5 @@ mod tests {
         assert_eq!(parts, [Some((1, 2)), Some((2, 2)), Some((1, 2)), Some((2, 2))]);
     }
 
-    #[test]
-    fn grid_fills_the_width() {
-        for width in [120., 200., 407., 408., 600., 1000., 1700.] {
-            let (cols, w) = grid_layout(width);
-            assert!(cols >= 1);
-            assert!(cols == 1 || w >= MIN_THUMB, "{width}: {cols} x {w}");
-            assert!((w * cols as f32 + GRID_GAP * (cols - 1) as f32 - width).abs() < 0.01 || width < MIN_THUMB);
-        }
-        assert_eq!(grid_layout(407.).0, 1);
-        assert_eq!(grid_layout(408.).0, 2);
-        assert_eq!(grid_layout(1000.).0, 4);
-    }
+
 }

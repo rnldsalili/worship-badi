@@ -6,13 +6,14 @@ use super::scripture::Asked;
 use crate::bible::{self, Reference};
 pub(super) use crate::bible::reference_label;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::label::Label;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 
 actions!(operator, [TogglePalette]);
 
 const MAX_HITS: usize = 8;
 const MIN_VERSE_QUERY: usize = 3;
+const PALETTE_RADIUS: f32 = 26.;
+const PALETTE_PAD: f32 = 8.;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
@@ -76,19 +77,79 @@ pub(super) fn excerpt(text: &str, max: usize) -> String {
     }
 }
 
-/// A custom row: the kit's default one doesn't truncate.
-fn palette_row(icon: IconName, main: SharedString, more: SharedString, query: &str) -> CommandItem {
-    let query: SharedString = query.to_string().into();
-    let label = if more.is_empty() { main.clone() } else { format!("{main} · {more}").into() };
-    CommandItem::new().label(label).child(move |_, cx| {
-        let text = Label::new(main.clone()).highlights(query.clone()).flex_1().min_w_0().truncate();
+/// Where `text` has a word of `query`, in order and apart.
+fn found(query: &str, text: &str) -> Vec<Range<usize>> {
+    // Each lowercase character, and where in `text` the one it is of starts and ends.
+    let mut lower = String::new();
+    let mut from = vec![];
+    for (at, c) in text.char_indices() {
+        for l in c.to_lowercase() {
+            lower.push(l);
+            from.extend(std::iter::repeat_n(at..at + c.len_utf8(), l.len_utf8()));
+        }
+    }
+    let query = query.to_lowercase();
+    let mut ranges: Vec<Range<usize>> = query
+        .split_whitespace()
+        .flat_map(|word| lower.match_indices(word).map(|(at, word)| from[at].start..from[at + word.len() - 1].end).collect::<Vec<_>>())
+        .collect();
+    ranges.sort_by_key(|range| range.start);
+    ranges.into_iter().fold(vec![], |mut apart: Vec<Range<usize>>, range| {
+        match apart.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => apart.push(range),
+        }
+        apart
+    })
+}
+
+/// `text` with the words looked for bold and underlined.
+fn lit(text: &SharedString, query: &str) -> StyledText {
+    let style = HighlightStyle {
+        font_weight: Some(FontWeight::EXTRA_BOLD),
+        underline: Some(UnderlineStyle { thickness: px(2.), color: None, wavy: false }),
+        ..Default::default()
+    };
+    StyledText::new(text.clone()).with_highlights(found(query, text).into_iter().map(|range| (range, style)))
+}
+
+/// At a row's right end.
+enum End {
+    /// Other words of what it finds, `"` around those that are a song's or the Bible's.
+    Words(SharedString, bool),
+    Key(&'static str),
+    /// The key of the row's own Action, as it is where the palette has the focus.
+    Binding(Box<dyn Action>, FocusHandle),
+}
+
+fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str) -> CommandItem {
+    let query = query.to_string();
+    let label = match &end {
+        End::Words(more, _) if !more.is_empty() => format!("{main} · {more}").into(),
+        _ => main.clone(),
+    };
+    CommandItem::new().label(label).child(move |window, cx| {
+        let quiet = crate::look::palette(cx).secondary;
         h_flex()
             .flex_1()
             .min_w_0()
-            .gap_2()
-            .items_center()
-            .child(Icon::new(icon).size_4().text_color(cx.theme().muted_foreground))
-            .child(if more.is_empty() { text } else { text.secondary(more.clone()) })
+            .h(scaled(34.))
+            .gap(px(12.))
+            .text_size(scaled(14.5))
+            .font_semibold()
+            .children(icon.clone().map(|icon| Icon::new(icon).size(scaled(17.)).flex_none()))
+            .child(div().min_w_0().max_w(relative(0.7)).flex_none().truncate().child(lit(&main, &query)))
+            .child(div().flex_1().min_w_0().text_right().truncate().map(|d| match &end {
+                End::Words(more, _) if more.is_empty() => d,
+                End::Words(more, quoted) => {
+                    let more = if *quoted { format!("“{more}”").into() } else { more.clone() };
+                    d.text_size(scaled(13.)).font_normal().text_color(quiet).child(lit(&more, &query))
+                }
+                End::Key(key) => d.child(h_flex().justify_end().child(Kbd::label(*key))),
+                End::Binding(action, focus) => {
+                    d.child(h_flex().justify_end().children(Kbd::binding_for_action_in(&**action, focus, window)))
+                }
+            }))
     })
 }
 
@@ -276,12 +337,12 @@ impl Operator {
                 Item::Passage { .. } => IconName::BookOpen,
                 _ => IconName::ListOrdered,
             };
-            (palette_row(icon, e.label.clone(), e.detail.clone(), q), Target::Recent(recent.clone()))
+            (palette_row(Some(icon), e.label.clone(), End::Words(e.detail.clone(), false), q), Target::Recent(recent.clone()))
         });
         groups.push((t!("Recent").into(), recent.collect()));
         let songs = p.songs.iter().map(|(s, line)| {
-            let more = line.clone().unwrap_or_else(|| s.author.clone().into());
-            (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
+            let more = End::Words(line.clone().unwrap_or_else(|| s.author.clone().into()), line.is_some());
+            (palette_row(Some(IconName::Music), s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
         });
         let songs: Vec<_> = songs.collect();
         let (songs, close_songs) = if p.close { (vec![], songs) } else { (songs, vec![]) };
@@ -293,7 +354,7 @@ impl Operator {
         let lit = if let Some((Guess::Words(words), _)) = &p.guessed { words } else { q };
         let passages = p.passages.iter().map(|(label, text, r)| {
             let target = if p.guessed.is_some() { Target::Guess } else { Target::Passage };
-            (palette_row(IconName::BookOpen, label.clone(), text.clone(), lit), target(r.clone()))
+            (palette_row(Some(IconName::BookOpen), label.clone(), End::Words(text.clone(), !text.is_empty()), lit), target(r.clone()))
         });
         let passages: Vec<_> = passages.collect();
         let (passages, guessed) = if p.guessed.is_some() { (vec![], passages) } else { (passages, vec![]) };
@@ -305,7 +366,7 @@ impl Operator {
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
             let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
-            let item = palette_row(IconName::ListOrdered, format!("{n}. {}", e.label).into(), e.detail.clone(), q);
+            let item = palette_row(Some(IconName::ListOrdered), format!("{n}. {}", e.label).into(), End::Words(e.detail.clone(), false), q);
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
@@ -345,17 +406,17 @@ impl Operator {
         let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
         let actions = actions.into_iter().chain(listener::palette_actions());
-        // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
+        // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows name their key.
         // Labels are English keys (from `tk!` here, the shortcuts sheet, the layers and the listener).
         let locale = rust_i18n::locale();
         let actions = actions.filter(|(label, _)| label_matches(q, label, &locale)).map(|(label, action)| match action {
-            Some(action) => (CommandItem::new().label(t!(label)).action(action), Target::Action),
+            Some(action) => {
+                let end = End::Binding(action.boxed_clone(), p.focus.clone());
+                (palette_row(None, t!(label).into(), end, q).action(action), Target::Action)
+            }
             None => {
                 let (key, target) = if label == tk!("Black|screen") { (".", Target::Black) } else { ("L", Target::Logo) };
-                let row = move |_: &mut Window, _: &mut App| {
-                    h_flex().flex_1().items_center().child(t!(label)).child(div().ml_auto().child(Kbd::label(key)))
-                };
-                (CommandItem::new().label(t!(label)).child(row), target)
+                (palette_row(None, t!(label).into(), End::Key(key), q), target)
             }
         });
         groups.push((t!("Actions").into(), actions.collect()));
@@ -377,7 +438,7 @@ impl Operator {
             .unzip()
     }
 
-    pub(super) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_palette(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (groups, targets) = self.palette_groups();
         let replaced = self.palette.as_ref()?.replacing.map(|id| self.ix_of(Some(id)).map_or("".into(), |ix| self.service[ix].label.clone()));
         let palette = self.palette.as_mut()?;
@@ -399,19 +460,27 @@ impl Operator {
             .filterable(false)
             .placeholder(placeholder)
             .max_h(px(420.))
-            .shadow_lg()
+            .bordered(false)
+            .rounded(px(PALETTE_RADIUS - PALETTE_PAD))
             .empty(move |_, _, cx| {
                 div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing.clone())
             })
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
             .on_cancel(move |window, cx| _ = on_cancel.update(cx, |this, cx| this.close_palette(window, cx)));
-        let command = command.when(again, |command| {
-            command.footer(|_, _, cx| {
-                let line = div().px_4().py_2().border_t_1().border_color(cx.theme().border).text_sm();
-                line.text_color(cx.theme().muted_foreground).child(t!("Press Enter again to choose it"))
-            })
+        let command = command.footer(move |_, _, cx| {
+            let hints = [("↑↓", t!("choose")), ("Enter", t!("open")), ("Esc", t!("close"))];
+            let hints = hints.map(|(key, what)| frame::key_hint(key, what, cx));
+            h_flex()
+                .gap(px(20.))
+                .px(px(12.))
+                .py(px(10.))
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .children(hints)
+                .when(again, |d| d.child(div().flex_1().text_right().text_sm().child(t!("Press Enter again to choose it"))))
         });
+        let (colors, small) = (crate::look::palette(cx), Frame::of(window).small());
         Some(deferred(
             div()
                 .absolute()
@@ -419,7 +488,7 @@ impl Operator {
                 .occlude()
                 .flex()
                 .justify_center()
-                .bg(crate::look::palette(cx).shade)
+                .bg(colors.shade)
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
                 .child(
                     div()
@@ -430,9 +499,15 @@ impl Operator {
                                 cx.stop_propagation();
                             }
                         }))
-                        .mt(px(72.))
-                        .w(scaled(600.))
+                        .mt(px(if small { 72. } else { 120. }))
+                        .w(scaled(640.))
                         .h_auto()
+                        .p(px(PALETTE_PAD))
+                        .rounded(px(PALETTE_RADIUS))
+                        .bg(colors.popup)
+                        .border_1()
+                        .border_color(colors.popup_line)
+                        .shadow_xl()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(command),
                 ),
@@ -442,13 +517,26 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reference, excerpt, label_matches, matches, reference_label};
+    use super::{Reference, excerpt, found, label_matches, matches, reference_label};
 
     #[test]
     fn every_word_must_match() {
         assert!(matches("", "Amazing Grace"));
         assert!(matches("grace AMAZ", "Amazing Grace"));
         assert!(!matches("grace love", "Amazing Grace"));
+    }
+
+    #[test]
+    fn the_words_looked_for_are_marked() {
+        let marked = |query: &str, text: &str| found(query, text).into_iter().map(|r| text[r].to_string()).collect::<Vec<_>>();
+        assert_eq!(marked("grace am", "Amazing Grace"), ["Am", "Grace"]);
+        // Overlapping and touching ones are one.
+        assert_eq!(marked("gra race", "Amazing grace"), ["grace"]);
+        assert_eq!(marked("o", "Come, Thou Fount"), ["o", "o", "o"]);
+        assert!(marked("", "Amazing Grace").is_empty() && marked("love", "Amazing Grace").is_empty());
+        // Lowercase is longer here, and shorter there.
+        assert_eq!(marked("i", "İstanbul"), ["İ"]);
+        assert_eq!(marked("x", "ẞx"), ["x"]);
     }
 
     #[test]

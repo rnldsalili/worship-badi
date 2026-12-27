@@ -1036,7 +1036,7 @@ fn until_next_minute() -> Duration {
 
 /// The clock looks at least every 5 s: a timer can fire late after a sleep, and a clock or time-zone change moves
 /// the minute's turn.
-fn wait_for(every: Duration) -> Duration {
+pub(super) fn wait_for(every: Duration) -> Duration {
     match every.as_secs() {
         60 => until_next_minute().min(Duration::from_secs(5)),
         1 => until_next_second(),

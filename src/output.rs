@@ -621,10 +621,10 @@ fn media_change<'a>(
     layers.into_iter().flatten().collect()
 }
 
-fn render_backdrop(theme: Option<&Theme>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
+fn render_backdrop(theme: Option<&Theme>, motion: Motion, radius: Pixels, window: &mut Window, cx: &mut App) -> Div {
     match theme {
-        Some(theme) => render_background(theme, motion, window, cx),
-        None => div().size_full().bg(black()),
+        Some(theme) => render_background(theme, motion, radius, window, cx),
+        None => div().size_full().rounded(radius).bg(black()),
     }
 }
 
@@ -729,11 +729,11 @@ impl OutputView {
             }
             // Media at rest hides the background, fading or not; while it comes or goes, it shows.
             _ if self.prev_media.is_none() && under_media(&self.under, motion, window, cx) => root,
-            None => root.child(layer(render_backdrop(backdrop(&self.under).as_deref(), motion, window, cx))),
+            None => root.child(layer(render_backdrop(backdrop(&self.under).as_deref(), motion, Pixels::ZERO, window, cx))),
             Some((old, _)) => {
-                let new_bg = layer(render_backdrop(backdrop(&self.under).as_deref(), motion, window, cx));
+                let new_bg = layer(render_backdrop(backdrop(&self.under).as_deref(), motion, Pixels::ZERO, window, cx));
                 let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_backdrop(backdrop(old).as_deref(), motion, window, cx));
+                let old_bg = layer(render_backdrop(backdrop(old).as_deref(), motion, Pixels::ZERO, window, cx));
                 if !video(&self.under) {
                     root.child(old_bg).child(new_bg.opacity(fade))
                 } else if !video(old) {
@@ -745,12 +745,12 @@ impl OutputView {
         };
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
-                Sheet::Media(m) => media::render(m, size, motion, window, cx),
+                Sheet::Media(m) => media::render(m, size, motion, Pixels::ZERO, window, cx),
                 Sheet::Backdrop => {
-                    let new = render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, window, cx);
+                    let new = render_backdrop(backdrop(&self.under).as_deref(), Motion::Plane, Pixels::ZERO, window, cx);
                     match self.prev_bg.as_ref().filter(|(old, _)| !video(old)) {
                         Some((old, _)) => {
-                            let old = layer(render_backdrop(backdrop(old).as_deref(), Motion::Plane, window, cx));
+                            let old = layer(render_backdrop(backdrop(old).as_deref(), Motion::Plane, Pixels::ZERO, window, cx));
                             div().size_full().child(old).child(layer(new).opacity(ease_in_out(bg_t)))
                         }
                         None => new,
@@ -813,8 +813,8 @@ impl Render for Part {
                 }
                 let (fade, old) = (ease_in_out(t), this.prev_message.as_ref().and_then(|(old, _)| old.as_ref()));
                 let new = this.shown.layers.message.as_ref();
-                root.children(old.map(|m| layer(layers::render_message(m, size, Duration::ZERO, window, cx)).opacity(1.0 - fade)))
-                    .children(new.map(|m| layer(layers::render_message(m, size, Duration::ZERO, window, cx)).opacity(fade)))
+                root.children(old.map(|m| layer(layers::render_message(m, size, Duration::ZERO, Pixels::ZERO, window, cx)).opacity(1.0 - fade)))
+                    .children(new.map(|m| layer(layers::render_message(m, size, Duration::ZERO, Pixels::ZERO, window, cx)).opacity(fade)))
             }
             PartKind::Captions => {
                 let l = &this.shown.layers;
@@ -999,28 +999,45 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
 }
 
 pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
+    render_rounded(live, size, motion, Pixels::ZERO, window, cx)
+}
+
+/// `render_slide_as` with round corners, for the operator window: GPUI clips to rectangles only, so each layer that
+/// reaches a corner is drawn round.
+pub fn render_rounded(live: &Live, size: Size<Pixels>, motion: Motion, radius: Pixels, window: &mut Window, cx: &mut App) -> Div {
     let slide = div().size_full().relative().overflow_hidden();
     // Only black is built, and its videos play on, as on the output.
     if live.black {
         if motion.plays() {
             keep_videos(live, window, cx);
         }
-        return slide.child(div().absolute().inset_0().bg(black()));
+        return slide.child(div().absolute().inset_0().rounded(radius).bg(black()));
     }
     slide
         .when(!under_media(live, motion, window, cx), |d| {
-            d.child(render_backdrop(backdrop(live).as_deref(), motion, window, cx).absolute().inset_0())
+            d.child(render_backdrop(backdrop(live).as_deref(), motion, radius, window, cx).absolute().inset_0())
         })
-        .children(live.media.as_ref().map(|m| media::render(m, size, motion, window, cx).absolute().inset_0()))
+        .children(live.media.as_ref().map(|m| media::render(m, size, motion, radius, window, cx).absolute().inset_0()))
         .child(render_text(live, size, window).absolute().inset_0())
         .when(!live.test_pattern, |d| {
             let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
-            let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, motion.every(), window, cx));
+            let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, motion.every(), radius, window, cx));
             let captions = live.layers.captions.as_ref().map(|c| {
                 layers::render_captions(c, live.layers.message.as_deref(), size, window, cx)
             });
             d.children(overlay.into_iter().chain(message).chain(captions).map(|l| l.absolute().inset_0()))
         })
+}
+
+/// Whether `render_rounded` can draw all of it round: not every video.
+pub fn rounds(live: &Live, motion: Motion, cx: &mut App) -> bool {
+    let background = backdrop(live).filter(|_| live.media.is_none()).and_then(|theme| match &theme.background {
+        Background::Video(path) => Some((path.clone(), 0)),
+        _ => None,
+    });
+    let media = live.media.as_ref().and_then(|shown| shown.video().map(|(path, take, _)| (path.to_path_buf(), take)));
+    let video = media.or(background).filter(|&(_, take)| !live.black && !motion.still(take));
+    video.is_none_or(|(path, take)| crate::video::rounds(&path, take, cx))
 }
 
 /// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (not eased).
@@ -1033,24 +1050,24 @@ pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, win
         .size_full()
         .relative()
         .overflow_hidden()
-        .child(render_backdrop(backdrop(new).as_deref(), Motion::Full, window, cx).absolute().inset_0())
+        .child(render_backdrop(backdrop(new).as_deref(), Motion::Full, Pixels::ZERO, window, cx).absolute().inset_0())
         .child(render_text_at(old, size, window, leaving).absolute().inset_0())
         .child(render_text_at(new, size, window, Moment::arriving(style, t, held.map(f32::from))).absolute().inset_0())
 }
 
-pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
-    let base = div().size_full().relative().overflow_hidden();
+pub fn render_background(theme: &Theme, motion: Motion, radius: Pixels, window: &mut Window, cx: &mut App) -> Div {
+    let base = div().size_full().relative().overflow_hidden().rounded(radius);
     let media = match &theme.background {
         Background::Color(color) => return base.bg(Hsla::from(rgb(*color))),
-        Background::Image(path) => media::picture_file(path.clone(), ObjectFit::Cover),
-        Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, window, cx),
+        Background::Image(path) => media::picture_file(path.clone(), ObjectFit::Cover, radius),
+        Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, radius, window, cx),
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
-        Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
+        Background::Video(path) => crate::video::video_plane(path, 0, true, ObjectFit::Cover, motion.every(), radius, window, cx),
     };
     let bare = motion == Motion::Under && matches!(theme.background, Background::Video(_));
     base.when(!bare, |d| d.bg(black()))
         .child(div().absolute().inset_0().child(media))
-        .when(theme.dim > 0.0, |d| d.child(div().absolute().inset_0().bg(black().opacity(theme.dim.min(1.0)))))
+        .when(theme.dim > 0.0, |d| d.child(div().absolute().inset_0().rounded(radius).bg(black().opacity(theme.dim.min(1.0)))))
 }
 
 pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
