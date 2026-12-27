@@ -3821,11 +3821,83 @@ def s_long_list(t: Run) -> None:
     verses = '\n\n'.join(f'[Verse {n}]\nLine one of verse {n}\nLine two of verse {n}' for n in range(1, 41))
     (folder / 'Long Song.txt').write_text(f'Long Song\n\n{verses}\n', encoding='utf-8')
     t.do(f'import/{folder}', wait={'songs': 4})
-    t.do('song/Long Song', 'key/right', slides=40, live_ix=0, live_row_shown=True)
-    t.do('last', 'key/left', live_ix=38, live_row_shown=True)
-    t.do('key/right', live_ix=39, live_row_shown=True)
-    t.do('first', 'key/right', live_ix=1, live_row_shown=True)
-    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
+    t.do('song/Long Song', 'key/right', slides=40, live_ix=0)
+    settled = {'slides_moving': False, 'live_row_shown': True}
+    t.do('', wait=settled)
+    t.do('last', 'key/left', live_ix=38, wait=settled)
+    t.do('key/right', live_ix=39, wait=settled)
+    t.do('first', 'key/right', live_ix=1, wait=settled)
+    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, wait=settled)
+
+
+def slide_glide(t: Run, view: str) -> None:
+    app = t.start('songs,window' + (',grid' if view == 'grid' else ''), front=True)
+    folder = app.dir / 'seed' / 'long'
+    folder.mkdir(parents=True, exist_ok=True)
+    for title in ('Long Song', 'Other Song'):
+        verses = '\n\n'.join(f'[Verse {n}]\nLine one of verse {n}\nLine two of verse {n}' for n in range(1, 41))
+        (folder / f'{title}.txt').write_text(f'{title}\n\n{verses}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 5})
+    t.do('output', wait={'outputs_open': 1})
+
+    def rests(ix: int, *lines: str, **shown: object) -> dict:
+        t.do(*lines, live_ix=ix)
+        return t.do('', wait={'slides_moving': False}, slide_frame=ix, **shown)
+
+    shown = {'live_row_shown': True} if view == 'list' else {}
+    t.do('song/Long Song', wait={'slides_moving': False}, slide_frame=0)
+    rests(0, 'key/right', **shown)
+    before = app.state()['glides']
+    rests(1, 'key/right', **shown)
+    app._poll(lambda s: s['key_glide_ms'] is not None and s['key_present_ms'] is not None, 3,
+              lambda s: 'the slide change did not glide, or did not reach the output')
+    state = app.state()
+    t.check(state['glides'] == before + 1, f'{view}: {state["glides"] - before} motions for one slide change')
+    t.check(state['key_present_ms'] < state['key_glide_ms'],
+            f'{view}: the output had its slide {state["key_present_ms"]} ms after the key, the list was in place '
+            f'after {state["key_glide_ms"]} ms')
+    rests(6, *['key/right'] * 5, **shown)
+    rests(4, 'key/right', 'key/left', 'key/left', 'key/left', **shown)
+    rests(39, 'last', **shown)
+    t.do('key/right', wait={'slides_moving': False}, slide_frame=39, live_ix=39)
+    rests(0, 'first', **shown)
+    t.do('last', 'resize/980/600', wait={'slides_moving': False}, slide_frame=39, live_ix=39, **shown)
+    t.do('resize/1280/800', wait={'slides_moving': False}, slide_frame=39, **shown)
+    t.do('clear', wait={'slides_moving': False}, slide_frame=39, cleared=True)
+    t.do('clear', wait={'slides_moving': False}, slide_frame=39, cleared=False)
+    glides = app.state()['glides']
+    t.do('song/Other Song', wait={'slides_moving': False}, slide_frame=0)
+    t.check(app.state()['glides'] == glides, f'{view}: another song slid into place')
+    t.do('song/Long Song', 'reduce_motion/on', wait={'slides_moving': False}, slide_frame=0)
+    rests(0, 'first', **shown)
+    rests(1, 'key/right', **shown)
+    t.check(app.state()['glides'] == glides, f'{view}: something moved with Reduce motion on')
+    t.do('reduce_motion/off')
+
+
+def s_slide_glide_list(t: Run) -> None:
+    """A slide change glides in the list: the output has its slide first; quick presses, a jump, Next at the item's end
+    and a new window size end on the live slide; another song is there at once; *Reduce motion* moves nothing."""
+    slide_glide(t, 'list')
+
+
+def s_slide_glide_grid(t: Run) -> None:
+    """`slide_glide_list` in the grid, where the outline glides."""
+    slide_glide(t, 'grid')
+
+
+def s_library_tab_keys(t: Run) -> None:
+    """With the focus on the library's tabs the arrow keys, Home and End go from tab to tab, and move no slide."""
+    t.start('songs,service')
+    t.do('action/operator::ShowSongs', 'song/Amazing Grace', 'first', live_ix=0)
+    t.do('key/tab', 'key/right', tab='bible', live_ix=0, cleared=False)
+    t.do('key/left', tab='songs')
+    t.do('key/left', tab='media')
+    t.do('key/right', tab='songs')
+    t.do('key/end', tab='media')
+    t.do('key/home', tab='songs', live_ix=0)
+    # Away from the tabs the same keys are the slides'.
+    t.do('song/Amazing Grace', 'key/right', live_ix=1, tab='songs')
 
 
 def s_row_menu(t: Run) -> None:
@@ -4122,8 +4194,8 @@ def s_window_picture(t: Run) -> None:
 
 def s_title_bar(t: Run) -> None:
     """The title bar holds the library's tabs; in the smallest window every control fits in all six languages, with
-    large text and with an audience message, and so does the right panel. The slide header has its words wherever
-    they fit, right after the window got smaller too."""
+    large text and with an audience message, and so does the right panel. The slide header has its words at the
+    usual size and icons alone in the smallest window, right after it got smaller too."""
     app = t.start('service,window', front=True)
     widths = app.state()['font_widths']
     t.check(widths[0] == widths[1] and len(set(widths)) == 4, f'the interface font has not four weights: {widths}')
@@ -4133,7 +4205,7 @@ def s_title_bar(t: Run) -> None:
     t.do('item/1', wait={'slide_header_words': True})
     t.do('resize/980/600')
     time.sleep(QUIET_S)
-    t.do('', slide_header_words=True)
+    t.do('', slide_header_words=False)
     t.do('item/1', 'next', 'key/secondary-j', 'type/Will the owner of a blue car please come to the desk', 'key/enter',
          'key/secondary-shift-t', text=VERSE[0], sermon_timer='running')
     t.do('key/secondary-,', wait={'settings_open': True})

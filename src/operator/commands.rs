@@ -257,7 +257,7 @@ impl Operator {
         state.editor = self.editor.as_ref().map(|_| "song").or(self.item_editor.as_ref().map(|_| "item"));
         (state.cue_ix, state.live_ix) = (self.cue, self.live_ix);
         state.live_row_shown = self.live_ix.and_then(|ix| self.slide_pane.qa_shows(ix));
-        (state.slide_frame, state.slides_moving) = self.slide_pane.qa_frame();
+        (state.slide_frame, state.slides_moving) = if self.slides.is_empty() { (None, false) } else { self.slide_pane.qa_frame() };
         state.live_slide_tag = self.live_ix.and_then(|_| Tally::of(true, false, self.cleared)).map(Tally::name);
         state.live_item_tag = entry(self.live_item).and_then(|_| self.live_item_tally(cx)).map(Tally::name);
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);

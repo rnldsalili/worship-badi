@@ -93,6 +93,12 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),
     row(LIBRARY, &["secondary-3"], tk!("Service tab"), &["ShowService"]),
+    row(
+        LIBRARY,
+        &["left", "right", "home", "end"],
+        tk!("With the focus on the tabs: another tab"),
+        &["PrevTab", "NextTab", "FirstTab", "LastTab"],
+    ),
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
     row(LIBRARY, &["secondary-k"], tk!("Command palette"), &["TogglePalette"]),

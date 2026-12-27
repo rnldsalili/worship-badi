@@ -453,13 +453,14 @@ impl Operator {
         let again = palette.guessed.as_ref().is_some_and(|(_, asked)| asked.again);
         let this = cx.entity().downgrade();
         let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
+        let top = if Frame::of(window).small() { 64. } else { 120. };
         let command = groups
             .into_iter()
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
             .placeholder(placeholder)
-            .max_h(px(420.))
+            .max_h(px(420.).min(window.viewport_size().height - px(top) - scaled_px(130., cx)))
             .bordered(false)
             .rounded(px(PALETTE_RADIUS - PALETTE_PAD))
             .empty(move |_, _, cx| {
@@ -480,7 +481,7 @@ impl Operator {
                 .children(hints)
                 .when(again, |d| d.child(div().flex_1().text_right().text_sm().child(t!("Press Enter again to choose it"))))
         });
-        let (colors, small) = (crate::look::palette(cx), Frame::of(window).small());
+        let colors = crate::look::palette(cx);
         Some(deferred(
             div()
                 .absolute()
@@ -488,6 +489,7 @@ impl Operator {
                 .occlude()
                 .flex()
                 .justify_center()
+                .items_start()
                 .bg(colors.shade)
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
                 .child(
@@ -499,7 +501,7 @@ impl Operator {
                                 cx.stop_propagation();
                             }
                         }))
-                        .mt(px(if small { 72. } else { 120. }))
+                        .mt(px(top))
                         .w(scaled(640.))
                         .h_auto()
                         .p(px(PALETTE_PAD))

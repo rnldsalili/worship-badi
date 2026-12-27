@@ -1434,6 +1434,7 @@ field.
 | ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ← → · Home / End | with the focus on the tabs: another tab |
 | ⇧F10 | the selected row's menu, as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |

@@ -41,6 +41,7 @@
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
+//! | `reduce_motion/<on or off>` | The system's *Reduce motion* setting, as the app sees it from now on |
 //! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
 //! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
@@ -301,6 +302,7 @@ enum Command {
     Quiet(Duration),
     Hear(String),
     SlowSearch(Duration),
+    ReduceMotion(bool),
     /// A place in `download::BIBLES`.
     Download(usize),
     DownloadFrom(String),
@@ -408,6 +410,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "reduce_motion" => Command::ReduceMotion(match arg {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
         "download" => Command::Download(crate::download::BIBLES.iter().position(|bible| bible.name == arg.trim())?),
         "download_from" => {
             arg.trim().strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?.parse::<u16>().ok()?;
@@ -529,6 +536,10 @@ impl Channel {
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::ReduceMotion(on) => {
+                cx.update(|cx| cx.set_reduce_motion(on));
+                true
+            }
             Command::Service(name) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_service(&name, window, cx)))
             }
@@ -1030,6 +1041,7 @@ mod tests {
         let server = "http://127.0.0.1:8123/";
         assert_eq!(parse(&format!("download_from/{server}")), Some(Command::DownloadFrom(server.into())));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
+        assert_eq!(parse("reduce_motion/on"), Some(Command::ReduceMotion(true)));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
         assert_eq!(parse("service/Sunday 1/2"), Some(Command::Service("Sunday 1/2".into())));
         assert_eq!(parse("second_bible/"), Some(Command::SecondBible("".into())));
@@ -1046,7 +1058,7 @@ mod tests {
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
-        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download/", "download/KJV", "download_from/",
+        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/", "download/", "download/KJV", "download_from/",
             "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -1057,7 +1069,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "download/King James Version", "download_from/http://127.0.0.1:1/", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

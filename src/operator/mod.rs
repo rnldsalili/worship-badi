@@ -1189,7 +1189,7 @@ impl Operator {
         let width = |shown: &[(bool, f32)]| shown.iter().filter(|b| b.0).map(|b| b.1 + HEADER_GAP).sum::<f32>();
         let title = line_width(&self.item_title, 30. * k / f32::from(window.rem_size()),
             Font { weight: FontWeight::EXTRA_BOLD, ..font(cx.theme().font_family.clone()) }, window);
-        let room = pane - 48. - title.min(300. * k) - width(&icons);
+        let room = pane - 48. - title.min(360. * k) - width(&icons);
         let words = (0..=labels.len()).rev().find(|&words| {
             !small && width(&labels[..words]) + width(&labels[words..].iter().map(|b| (b.0, round)).collect::<Vec<_>>()) <= room
         });

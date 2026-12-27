@@ -239,12 +239,14 @@ impl Operator {
         let settings = control("settings", IconName::Settings, None, t!("Settings"), frame)
             .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
             .on_click(|_, _, cx| settings::open(Section::General, cx));
-        let caret = Button::new("clear-menu").ghost().dropdown_caret(true).w(px(CARET_W)).h(px(frame.control())).px(px(0.));
+        // Filled, the two stand apart by the width of the focus ring, which the second would cover.
+        let apart = if self.cleared { 3. } else { 0. };
+        let caret = Button::new("clear-menu").ghost().dropdown_caret(true).w(px(CARET_W - apart)).h(px(frame.control())).px(px(0.));
         let caret = caret.rounded(px(frame.control() / 2.)).rounded_l_none();
 
         let pill = |id, cx: &App| pill_group(id, px(frame.pill), cx).gap(px(CONTROL_GAP));
         let live_pill = pill("live-group", cx)
-            .child(h_flex().child(clear).child(self.render_clear_menu(filled_when(caret, self.cleared), cx)))
+            .child(h_flex().gap(px(apart)).child(clear).child(self.render_clear_menu(filled_when(caret, self.cleared), cx)))
             .child(black)
             .child(logo);
         let [display, stage, lock] = [("display", IconName::Monitor), ("stage", IconName::MonitorSpeaker), ("lock", IconName::LockOpen)]

@@ -42,7 +42,7 @@ const THUMB_RADIUS: f32 = 16.;
 const THUMB_GAP: f32 = 15.;
 const THUMB_ROW_GAP: f32 = 18.;
 const CAPTION: f32 = 27.;
-const MIN_THUMB: f32 = 200.;
+const MIN_THUMB: f32 = 190.;
 const SMALL_MIN_THUMB: f32 = 160.;
 
 /// What the rows were laid out for.
@@ -521,15 +521,15 @@ mod tests {
 
     #[test]
     fn grid_fills_the_width() {
-        for width in [120., 200., 414., 415., 600., 1000., 1700.] {
+        for width in [120., 190., 394., 395., 600., 1000., 1700.] {
             let (columns, w) = grid_layout(width, false);
             assert!(columns == 1 || w >= MIN_THUMB, "{width}: {columns} x {w}");
             assert!((w * columns as f32 + THUMB_GAP * (columns - 1) as f32 - width).abs() < 0.01 || width < MIN_THUMB);
         }
-        assert_eq!(grid_layout(414., false).0, 1);
-        assert_eq!(grid_layout(415., false).0, 2);
+        assert_eq!(grid_layout(394., false).0, 1);
+        assert_eq!(grid_layout(395., false).0, 2);
         // The middle part at 1440 by 900, and at 980 by 600.
-        assert_eq!(grid_layout(666., false).0, 3);
+        assert_eq!(grid_layout(626., false).0, 3);
         assert_eq!(grid_layout(350., true).0, 2);
     }
 }
