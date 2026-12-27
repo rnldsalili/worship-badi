@@ -301,6 +301,8 @@ impl Operator {
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
         state.check.clone_from(&self.qa_check);
+        state.right_panel_over = f32::from(self.preview_scroll.max_offset().y);
+        self.qa_look(state, window, cx);
         state.heard = self.qa_heard();
         let inbox = cx.try_global::<crate::inbox::Inbox>();
         state.inbox = inbox.map(|i| i.files.iter().map(|f| f.seen.name.clone()).collect()).unwrap_or_default();

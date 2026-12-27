@@ -196,7 +196,7 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
             })
         },
     );
-    super::page("outputs", t!("Outputs"))
+    super::page("outputs")
         .child(section(
             t!("Outputs"),
             t!(

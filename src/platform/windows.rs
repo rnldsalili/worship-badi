@@ -444,6 +444,8 @@ fn cover(hwnd: HWND) {
     }
 }
 
+pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
+
 pub fn keep_aspect(window: &Window) {
     if let Some(hwnd) = hwnd(window) {
         // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.

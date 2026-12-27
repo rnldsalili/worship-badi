@@ -428,6 +428,7 @@ _version: 2
   pt-BR: "Saída oculta"
   ko: "출력 숨김"
   id: "Output tersembunyi"
+
 "Cleared":
   en: "Cleared"
   fil: "Na-clear"
@@ -2417,13 +2418,6 @@ _version: 2
   pt-BR: "Tela %{n}"
   ko: "디스플레이 %{n}"
   id: "Layar %{n}"
-"Stage":
-  en: "Stage"
-  fil: "Stage"
-  es: "Escenario"
-  pt-BR: "Palco"
-  ko: "무대"
-  id: "Panggung"
 "The text is cleared. Press again or Esc to show it":
   en: "The text is cleared. Press again or Esc to show it"
   fil: "Na-clear ang teksto. Pindutin ulit o Esc para ipakita ito"
@@ -2847,3 +2841,10 @@ _version: 2
   pt-BR: "Layout · %{name}"
   ko: "레이아웃 · %{name}"
   id: "Tata letak · %{name}"
+"Sermon timer":
+  en: "Sermon timer"
+  fil: "Timer ng sermon"
+  es: "Temporizador del sermón"
+  pt-BR: "Cronômetro do sermão"
+  ko: "설교 타이머"
+  id: "Timer khotbah"

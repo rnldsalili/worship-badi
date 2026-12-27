@@ -68,7 +68,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
         Button::new(id).label(label).small().outline().on_click(move |_, window, cx| action(window, cx))
     };
-    super::page("library", t!("Library"))
+    super::page("library")
         .child(section(
             t!("Songs"),
             group(

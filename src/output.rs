@@ -2,7 +2,7 @@ use crate::layers::{self, Layers, Message};
 use crate::media::{self, Shown};
 use crate::theme::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, VAlign};
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -615,11 +615,21 @@ fn render_backdrop(theme: Option<&Theme>, motion: Motion, window: &mut Window, c
     }
 }
 
+/// The room sees this button: plain, whatever the operator's window looks like.
+fn fill_button(cx: &App) -> ButtonCustomVariant {
+    let [fill, text, hover, active] = match gpui_kit::component::ActiveTheme::theme(cx).is_dark() {
+        true => [0xfafafa, 0x171717, 0xf5f5f5, 0xe5e5e5],
+        false => [0x171717, 0xfafafa, 0x262626, 0x0a0a0a],
+    }
+    .map(|colour| rgb(colour).into());
+    ButtonCustomVariant::new(cx).color(fill).foreground(text).hover_foreground(text).hover(hover).active(active)
+}
+
 impl Render for OutputView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drawn = self.draw(window, cx);
         match &self.by_hand {
-            Some(by_hand) => by_hand.decorate(drawn, window),
+            Some(by_hand) => by_hand.decorate(drawn, window, cx),
             None => drawn.into_any_element(),
         }
     }
@@ -836,7 +846,7 @@ impl ByHand {
         Self { to, operator, focus }
     }
 
-    pub fn decorate(&self, drawn: Div, window: &Window) -> AnyElement {
+    pub fn decorate(&self, drawn: Div, window: &Window, cx: &App) -> AnyElement {
         let operator = self.operator;
         let toggle = move |window: &mut Window, cx: &mut App| {
             let filling = !window.is_fullscreen();
@@ -888,7 +898,7 @@ impl ByHand {
                 .child(
                     gpui_kit::component::button::Button::new("fill")
                         .small()
-                        .primary()
+                        .custom(fill_button(cx))
                         .label(t!("Fill screen"))
                         .on_click(move |_, window, cx| toggle(window, cx)),
                 )

@@ -1,0 +1,511 @@
+//! The operator window around its panes: the title bar's controls, the sizes, and what the screen shows in words.
+use super::*;
+use crate::look::parts::{self, PILL_PAD, Tag, pill_group};
+use crate::look;
+use gpui_kit::base::ResizeHandleState;
+use gpui_kit::component::resizable::ResizablePanelGroup;
+
+/// Sizes in points, at any text size: only the words grow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Frame {
+    /// The title bar, with the space under it.
+    pub bar: f32,
+    pub pill: f32,
+    pub margin: f32,
+    pub right_w: f32,
+}
+
+impl Frame {
+    pub(super) fn of(window: &Window) -> Frame {
+        Frame::at(window.viewport_size())
+    }
+
+    fn at(size: Size<Pixels>) -> Frame {
+        let (w, h) = (f32::from(size.width), f32::from(size.height));
+        let right_w = (w * 0.2583).clamp(270., 372.).round();
+        match w < 1100. || h < 700. {
+            true => Frame { bar: 62., pill: 40., margin: 14., right_w },
+            false => Frame { bar: 74., pill: 44., margin: 16., right_w },
+        }
+    }
+
+    /// A control inside a pill.
+    fn control(self) -> f32 {
+        self.pill - 2. * PILL_PAD
+    }
+
+    pub(super) fn window_buttons(self) -> Point<Pixels> {
+        if self.pill < 44. { point(px(17.), px(24.)) } else { WINDOW_BUTTONS }
+    }
+
+    /// Next and Previous.
+    pub(super) fn transport(self) -> f32 {
+        if self.pill < 44. { 46. } else { 60. }
+    }
+
+    /// Beside a control's word.
+    fn pad(self) -> f32 {
+        if self.pill < 44. { 11. } else { 14. }
+    }
+}
+
+/// In a window that opens at its usual size: with the middle of the pills beside them.
+pub const WINDOW_BUTTONS: Point<Pixels> = point(px(22.), px(30.));
+
+/// Between the pills, and between the controls in one.
+const PILL_GAP: f32 = 8.;
+const CONTROL_GAP: f32 = 2.;
+const CARET_W: f32 = 24.;
+
+/// Which words the title bar has room for, from all of them to none. They go in this order: the names of the tabs not
+/// open, most of an audience message, the output button's word, the rest of the message, the open tab's name, and last
+/// Clear, Black and Logo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Words {
+    tabs: bool,
+    message: Message,
+    output: bool,
+    tab: bool,
+    live: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Message {
+    Whole,
+    Short,
+    Icons,
+}
+
+const WORDS: [Words; 7] = {
+    let all = Words { tabs: true, message: Message::Whole, output: true, tab: true, live: true };
+    let tabs = Words { tabs: false, ..all };
+    let short = Words { message: Message::Short, ..tabs };
+    let output = Words { output: false, ..short };
+    let message = Words { message: Message::Icons, ..output };
+    let tab = Words { tab: false, ..message };
+    [all, tabs, short, output, message, tab, Words { live: false, ..tab }]
+};
+
+/// What the title bar's words take, in points.
+struct Measured {
+    tabs: Vec<f32>,
+    open_tab: usize,
+    live: [f32; 3],
+    output: f32,
+    /// The third pill's icons, the output's own included.
+    icons: usize,
+    /// `Message:`, the text and *Hide*.
+    message: Option<[f32; 3]>,
+    /// Left of the first pill and right of the last: the window's own buttons.
+    sides: f32,
+}
+
+impl Measured {
+    fn need(&self, words: Words, frame: Frame, k: f32) -> f32 {
+        let control = frame.control();
+        let button = |word: f32| 2. * frame.pad() + (16. + 8.) * k + word;
+        let pill = |controls: &[f32]| 2. * PILL_PAD + controls.iter().sum::<f32>() + CONTROL_GAP * (controls.len() - 1) as f32;
+        let shown = |on: bool, word: f32| if on { button(word) } else { control };
+        let tabs: Vec<f32> = self.tabs.iter().enumerate()
+            .map(|(ix, &w)| shown(if ix == self.open_tab { words.tab } else { words.tabs }, w)).collect();
+        let [clear, black, logo] = self.live.map(|w| shown(words.live, w));
+        let mut icons = vec![control; self.icons];
+        icons[0] = shown(words.output, self.output);
+        let message = self.message.map_or(0., |[label, text, hide]| PILL_GAP + match words.message {
+            Message::Whole => 2. * PILL_PAD + frame.pad() + 16. * k + 16. + label + text.min(160. * k) + 2. * frame.pad() + hide,
+            Message::Short => 2. * PILL_PAD + frame.pad() + 16. * k + 8. + text.min(80. * k) + 2. * frame.pad() + hide,
+            Message::Icons => 2. * PILL_PAD + frame.pad() + 16. * k + control,
+        });
+        // 6 for the rounding of laid-out text.
+        self.sides + pill(&tabs) + PILL_GAP + message + pill(&[clear + CARET_W, black, logo]) + PILL_GAP + pill(&icons) + 6.
+    }
+}
+
+/// A control in a title bar pill: `word` beside its icon, or only the icon. `name` is what a screen reader says.
+fn control(id: &'static str, icon: IconName, word: Option<SharedString>, name: impl Into<SharedString>, frame: Frame) -> Button {
+    let height = frame.control();
+    Button::new(id)
+        .ghost()
+        .icon(icon)
+        .h(px(height))
+        .rounded(px(height / 2.))
+        .font_semibold()
+        .map(|b| match word {
+            Some(word) => b.px(px(frame.pad())).label(word),
+            None => b.w(px(height)),
+        })
+        .accessibility_label(name)
+}
+
+/// A control that is on is filled, and as wide as when it is off.
+pub(super) fn filled_when(button: Button, on: bool) -> Button {
+    if on { button.primary().toggled(true) } else { button.toggled(false) }
+}
+
+impl Operator {
+    /// Without speech recognition there is no Listen tab; the tabs after it keep their numbers.
+    fn tabs() -> impl Iterator<Item = (usize, &'static str, &'static str, IconName)> {
+        [
+            (0, tk!("Songs"), tk!("Songs|library tab"), IconName::Music),
+            (1, tk!("Bible"), tk!("Bible"), IconName::BookOpen),
+            (2, tk!("Service"), tk!("Service"), IconName::ListOrdered),
+            (listener::TAB, tk!("Listen"), tk!("Listen"), IconName::Ear),
+            (media::TAB, tk!("Media|tab"), tk!("Media|tab"), IconName::Images),
+        ]
+        .into_iter()
+        .filter(|tab| crate::platform::SPEECH || tab.0 != listener::TAB)
+    }
+
+    pub(super) fn render_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let frame = Frame::of(window);
+        let live = self.live.read(cx).clone();
+        let shown = self.output_open(cx) || self.output_waiting();
+        let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
+        let k = f32::from(scaled_px(1., cx));
+        // What the bar really shows, measured in the language showing, says which words fit.
+        let width = |text: &str| text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
+        let measured = Measured {
+            tabs: Self::tabs().map(|(_, _, short, _)| width(&t!(short))).collect(),
+            open_tab: Self::tabs().position(|tab| tab.0 == self.tab).unwrap_or(0),
+            live: [t!("Clear"), t!("Black"), t!("Logo")].map(|word| width(&word)),
+            output: width(&show).max(width(&hide)),
+            icons: 5 + crate::platform::SPEECH as usize + self.has_inbox(cx) as usize,
+            message: self.layers(cx).message.map(|m| [width(&t!("Message:")), width(&m.text), width(&t!("Hide"))]),
+            sides: f32::from(left_side(window, frame)) + frame.margin + window_buttons(),
+        };
+        let room = f32::from(window.viewport_size().width);
+        let words = WORDS.into_iter().find(|&words| measured.need(words, frame, k) <= room).unwrap_or(WORDS[WORDS.len() - 1]);
+
+        let output_label = if shown { hide.clone() } else { show.clone() };
+        let output = control("output", if shown { IconName::MonitorOff } else { IconName::MonitorPlay }, None, output_label.clone(), frame)
+            .when(words.output, |b| {
+                b.w_auto().px(px(frame.pad())).child(steady_label(output_label, [show, hide]))
+            })
+            .when(!shown, |b| b.primary())
+            .tooltip(match self.practice {
+                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
+                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
+        let word = |word: Cow<'static, str>| words.live.then(|| word.into());
+        let clear = filled_when(control("clear", IconName::EyeOff, word(t!("Clear")), t!("Clear"), frame), self.cleared)
+            .rounded_r_none()
+            .tooltip(if self.cleared {
+                t!("The text is cleared. Press again or Esc to show it")
+            } else {
+                t!("Hide the text on the output, keeping your place (Esc)")
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx)));
+        let black = filled_when(control("black", IconName::Square, word(t!("Black")), t!("Black"), frame), live.black)
+            .tooltip(if live.black {
+                t!("The output is black. Press again or . to restore it")
+            } else {
+                t!("Fade everything to black, background included (.)")
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
+        let logo_up = self.logo_up();
+        let logo = filled_when(control("logo", IconName::Image, word(t!("Logo")), t!("Logo"), frame), logo_up)
+            .tooltip(match logo_up {
+                true => t!("The logo is showing. Press again or L to leave it"),
+                false => t!("Show the logo (L)"),
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx)));
+        let settings = control("settings", IconName::Settings, None, t!("Settings"), frame)
+            .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
+            .on_click(|_, _, cx| settings::open(Section::General, cx));
+        let caret = Button::new("clear-menu").ghost().dropdown_caret(true).w(px(CARET_W)).h(px(frame.control())).px(px(0.));
+        let caret = caret.rounded(px(frame.control() / 2.)).rounded_l_none();
+
+        let pill = |id, cx: &App| pill_group(id, px(frame.pill), cx).gap(px(CONTROL_GAP));
+        let live_pill = pill("live-group", cx)
+            .child(h_flex().child(clear).child(self.render_clear_menu(filled_when(caret, self.cleared), cx)))
+            .child(black)
+            .child(logo);
+        let [display, stage, lock] = [("display", IconName::Monitor), ("stage", IconName::MonitorSpeaker), ("lock", IconName::LockOpen)]
+            .map(|(id, icon)| control(id, icon, None, "", frame));
+        let output_pill = pill("output-group", cx)
+            .child(output)
+            .child(self.render_display_menu(display, cx))
+            .child(self.render_stage_menu(stage, cx))
+            .child(self.render_lock(lock, cx))
+            .children(crate::platform::SPEECH.then(|| {
+                self.render_listen_toggle(control("listen", IconName::Mic, None, "", frame), cx)
+            }))
+            .children(self.render_inbox(control("inbox", IconName::Inbox, None, "", frame), cx))
+            .child(settings);
+        h_flex()
+            .size_full()
+            .gap(px(PILL_GAP))
+            .child(self.render_tabs(words, frame, cx))
+            .child(div().flex_1())
+            .children(self.render_message_pill(words.message, frame, cx))
+            .child(live_pill)
+            .child(output_pill.children(crate::qa::on().then(|| {
+                let end = f32::from(window.viewport_size().width) - frame.margin - window_buttons();
+                canvas(move |bounds, _, _| crate::qa::title_bar(f32::from(bounds.right()) - end), |_, _, _, _| {}).absolute().inset_0()
+            })))
+    }
+
+    fn render_tabs(&self, words: Words, frame: Frame, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let selection = look::palette(cx).selection;
+        let tabs: Vec<_> = Self::tabs()
+            .map(|(ix, label, short, icon)| {
+                let open = ix == self.tab;
+                let word = if open { words.tab } else { words.tabs };
+                control(["songs", "bible", "service", "listen", "media"][ix], icon, word.then(|| t!(short).into()), t!(label), frame)
+                    .role(Role::Tab)
+                    .aria_selected(open)
+                    .when(open, |b| b.bg(selection))
+                    // A tooltip that repeats the word beside it says nothing.
+                    .when(!word || t!(label) != t!(short), |b| b.tooltip(t!(label)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.set_tab(ix, window, cx)))
+            })
+            .collect();
+        pill_group("library-tabs", px(frame.pill), cx)
+            .role(Role::TabList)
+            .aria_label(t!("Library"))
+            .gap(px(CONTROL_GAP))
+            .children(tabs)
+    }
+
+    /// An audience message on screen, with *Hide*: as much of it as there is room for, the preview shows it too.
+    fn render_message_pill(&self, words: Message, frame: Frame, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let message = self.layers(cx).message?;
+        let text = |w: f32| div().max_w(scaled(w)).truncate().child(message.text.clone());
+        let hide = match words {
+            Message::Icons => control("hide-message", IconName::Close, None, t!("Hide"), frame),
+            _ => Button::new("hide-message").ghost().h(px(frame.control())).rounded(px(frame.control() / 2.))
+                .px(px(frame.pad())).font_semibold().label(t!("Hide")),
+        };
+        Some(
+            pill_group("message", px(frame.pill), cx)
+                .pl(px(PILL_PAD - 1. + frame.pad()))
+                .text_sm()
+                .font_semibold()
+                .child(Icon::new(IconName::Megaphone).size_4())
+                .map(|d| match words {
+                    Message::Whole => d.child(div().ml_2().flex_none().child(t!("Message:"))).child(text(160.).ml_2()),
+                    Message::Short => d.child(text(80.).ml_2()),
+                    Message::Icons => d,
+                })
+                .child(
+                    hide.tooltip(t!("Hide the audience message"))
+                        .on_click(cx.listener(|this, _, window, cx| this.hide_message(window, cx))),
+                ),
+        )
+    }
+
+    fn has_inbox(&self, cx: &App) -> bool {
+        cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some())
+    }
+
+    /// What the audience sees now, in words, over its preview.
+    pub(super) fn screen_status(&self, cx: &mut App) -> Status {
+        let (open, waiting) = (self.output_open(cx), self.output_waiting());
+        let live = self.live.read(cx);
+        let word = match (open, live.black, self.cleared, live.text.is_empty() && live.media.is_none()) {
+            _ if self.practice.is_some() => tk!("Practice"),
+            _ if waiting => tk!("Projector disconnected"),
+            (false, ..) => tk!("Output hidden"),
+            (true, true, ..) => tk!("Black"),
+            _ if self.logo_up() => tk!("Logo"),
+            (true, false, true, _) => tk!("Cleared"),
+            (true, false, false, true) => tk!("Nothing on screen"),
+            (true, false, false, false) => tk!("On the screen"),
+        };
+        Status { word, no_background: live.layers.hide_background && open && !waiting && !live.black }
+    }
+
+    pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let status = self.screen_status(cx);
+        let palette = look::palette(cx);
+        let dot = match status.word {
+            "On the screen" => palette.live,
+            "Practice" | "Projector disconnected" => palette.warning,
+            _ => palette.secondary,
+        };
+        let label = status.label();
+        let position = match (self.slides.len(), self.live_ix) {
+            (0, _) => "".into(),
+            (count, Some(ix)) => t!("%{n} of %{count}", n = ix + 1, count = count),
+            (count, None) => t!("%{n} of %{count}", n = "–", count = count),
+        };
+        h_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .id("status")
+                    .role(Role::Status)
+                    .aria_label(label.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+                    .child(div().flex_none().size(px(9.)).rounded_full().bg(dot))
+                    .child(parts::heading(t!(status.word)).min_w_0().truncate())
+                    .when(status.no_background, |d| {
+                        d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary))
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .text_color(palette.secondary)
+                    .font_features(TABULAR.clone())
+                    .child(position),
+            )
+    }
+
+    pub(super) fn qa_look(&self, state: &mut crate::qa::State, window: &Window, cx: &mut App) {
+        static WIDTHS: std::sync::OnceLock<[f32; 5]> = std::sync::OnceLock::new();
+        let line = "Hide output 0123456789";
+        let width = |weight| text_width(line, 1., FontWeight(weight), window, cx);
+        state.font_widths = *WIDTHS.get_or_init(|| [400., 500., 600., 700., 800.].map(width));
+        let look = look::look(cx);
+        state.window_background = look.backdrop.key();
+        (state.window_tone, state.window_blur) = (look.tone.key(), look.blur);
+        (state.window_dark, state.window_wash) = (cx.theme().is_dark(), look::wash(cx));
+        state.window_settled = look::settled(cx);
+        state.window_pictures = self.db.window_pictures().unwrap_or_default().into_iter().map(|(_, name)| name).collect();
+        state.status = self.screen_status(cx).label().to_string();
+    }
+
+    /// Under the previews while a stage timer has something to show. Its own view: it draws once a second.
+    pub(super) fn render_timers(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((service, sermon)) = self.timer_readouts() else { return div().into_any_element() };
+        let palette = look::palette(cx);
+        let readout = |name: Cow<'static, str>, time: SharedString| {
+            v_flex()
+                .child(div().text_xs().text_color(palette.secondary).child(name))
+                .child(div().text_size(scaled(20.)).line_height(relative(1.2)).font_bold().font_features(TABULAR.clone()).child(time))
+        };
+        let target = self.sermon_length();
+        Button::new("stage-timers")
+            .ghost()
+            .size_full()
+            .px_3()
+            .rounded(px(14.))
+            .accessibility_label(self.timers_label().unwrap_or_default())
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .children(service.map(|time| readout(t!("Service"), time)))
+                    .children(sermon.map(|time| readout(t!("Sermon timer"), time))),
+            )
+            .tooltip(t!(
+                "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
+                 its target is %{minutes} minutes",
+                keys = key_label("secondary-shift-t"),
+                minutes = target
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
+            .into_any_element()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Status {
+    /// An English key.
+    pub word: &'static str,
+    /// *Clear background* is on where the audience can see it.
+    pub no_background: bool,
+}
+
+impl Status {
+    fn label(self) -> SharedString {
+        match self.no_background {
+            true => format!("{} · {}", t!(self.word), t!("no background")).into(),
+            false => t!(self.word).into(),
+        }
+    }
+}
+
+/// The room the window's own buttons take at the right of the title bar.
+fn window_buttons() -> f32 {
+    if crate::platform::MAC_CONVENTIONS { 0. } else { 3. * 35. }
+}
+
+/// From the window's edge to the title bar's first pill: past the traffic lights, which a full-screen window hides.
+pub(super) fn left_side(window: &Window, frame: Frame) -> Pixels {
+    match crate::platform::MAC_CONVENTIONS && !window.is_fullscreen() {
+        true if frame.pill < 44. => px(87.),
+        true => px(100.),
+        false => px(frame.margin),
+    }
+}
+
+/// Of the timers under the previews, at `k` times the Normal text size.
+pub(super) fn timers_h(k: f32) -> f32 {
+    16. + 46. * k
+}
+
+pub(super) fn title_bar(window: &Window) -> TitleBar {
+    let frame = Frame::of(window);
+    TitleBar::new()
+        .h(px(frame.bar))
+        .pl(left_side(window, frame))
+        .pr(px(if crate::platform::MAC_CONVENTIONS { frame.margin } else { 0. }))
+        .bg(transparent_black())
+        .border_b_0()
+}
+
+/// Nothing between the panes until the pointer is there.
+pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
+    panes.with_handle_appearance(Rc::new(|handle, _, cx| {
+        let grip = (handle.state() != ResizeHandleState::Idle).then(|| {
+            div().absolute().left(px(-1.)).w(px(3.)).h(px(40.)).rounded_full().bg(look::palette(cx).secondary)
+        });
+        Some(div().flex_none().relative().w(px(1.)).h_full().flex().items_center().children(grip).into_any_element())
+    }))
+}
+
+pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {
+    let kind = match tally {
+        Tally::Live => Tag::Live,
+        Tally::Cleared => Tag::Quiet,
+        Tally::Cued => Tag::Strong,
+    };
+    parts::tag(t!(tally.name()), kind, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Frame, Measured, Message, WORDS, Words, px, size};
+
+    fn measured(message: bool) -> Measured {
+        // Words of the longest language, at the Normal text size.
+        let message = message.then_some([70., 400., 60.]);
+        Measured { tabs: vec![70., 45., 60., 75., 50.], open_tab: 3, live: [60., 50., 45.], output: 120., icons: 7, message, sides: 101. }
+    }
+
+    #[test]
+    fn words_leave_the_title_bar_one_by_one() {
+        let frame = Frame::at(size(px(1440.), px(900.)));
+        let needs = WORDS.map(|words| measured(true).need(words, frame, 1.));
+        assert!(needs.windows(2).all(|pair| pair[0] > pair[1]), "{needs:?}");
+        assert_eq!(WORDS[1], Words { tabs: false, ..WORDS[0] });
+        assert_eq!(WORDS[6], Words { tabs: false, message: Message::Icons, output: false, tab: false, live: false });
+    }
+
+    #[test]
+    fn the_smallest_window_has_room_for_the_icons_at_any_text_size() {
+        let frame = Frame::at(size(px(980.), px(600.)));
+        for (message, k) in [(false, 1.), (true, 1.), (false, 1.25), (true, 1.25)] {
+            let sides = Measured { sides: 14. + 14. + 105., ..measured(message) };
+            for measured in [measured(message), sides] {
+                assert!(measured.need(WORDS[6], frame, k) <= 980., "{message} {k}: {}", measured.need(WORDS[6], frame, k));
+            }
+        }
+        assert!(measured(false).need(WORDS[5], frame, 1.) <= 980.);
+    }
+
+    #[test]
+    fn a_small_window_gets_smaller_bars_and_a_narrower_right_panel() {
+        let at = |w: f32, h: f32| Frame::at(size(px(w), px(h)));
+        assert_eq!(at(1440., 900.), Frame { bar: 74., pill: 44., margin: 16., right_w: 372. });
+        assert_eq!(at(980., 600.), Frame { bar: 62., pill: 40., margin: 14., right_w: 270. });
+        assert_eq!(at(2560., 1400.).right_w, 372.);
+    }
+}

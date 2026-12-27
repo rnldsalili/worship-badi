@@ -341,13 +341,13 @@ impl Operator {
     fn tick_timers(&mut self, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
         if controls.running() {
-            // Replaced rather than kept, so only one runs; it ends once no timer runs. Only the toolbar shows the
+            // Replaced rather than kept, so only one runs; it ends once no timer runs. Only the timers' pane shows the
             // seconds: the stage display ticks itself, and phones count from the start time.
             controls.tick = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(until_next_second()).await;
                     let running = this.update(cx, |this, cx| {
-                        this.redraw([Some(&this.panes.toolbar)], cx);
+                        this.redraw([Some(&this.panes.timers)], cx);
                         this.stage_controls.running()
                     });
                     if !matches!(running, Ok(true)) {
@@ -529,34 +529,23 @@ impl Operator {
 
     /// The text of the toolbar's readout of running stage timers, None while there is none. `short`: the times
     /// without their names (service first), for narrow windows.
-    pub(super) fn timers_label(&self, short: bool) -> Option<String> {
+    /// The service's time and the sermon's: None with neither.
+    pub(super) fn timer_readouts(&self) -> Option<(Option<SharedString>, Option<SharedString>)> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
-        let parts = [
-            service.map(|t| if short { t.to_string() } else { t!("Service %{time}", time = t).into_owned() }),
-            sermon.map(|(t, _)| if short { t.to_string() } else { t!("Sermon %{time}", time = t).into_owned() }),
-        ];
-        let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        (!label.is_empty()).then_some(label)
+        (service.is_some() || sermon.is_some()).then(|| (service, sermon.map(|(time, _)| time)))
     }
 
-    pub(super) fn render_stage_timers(&self, short: bool, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        self.timers_label(short).map(|label| {
-            let target = self.stage_controls.sermon_minutes;
-            Button::new("stage-timers")
-                .small()
-                .ghost()
-                .icon(IconName::Timer)
-                .label(label)
-                // Tabular digits: the readout doesn't jitter as the seconds tick.
-                .font_features(TABULAR.clone())
-                .tooltip(t!(
-                    "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
-                     its target is %{minutes} minutes",
-                    keys = key_label("secondary-shift-t"),
-                    minutes = target
-                ))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
-        })
+    pub(super) fn timers_label(&self) -> Option<String> {
+        let (service, sermon) = self.timer_readouts()?;
+        let parts = [
+            service.map(|time| t!("Service %{time}", time = time).into_owned()),
+            sermon.map(|time| t!("Sermon %{time}", time = time).into_owned()),
+        ];
+        Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+    }
+
+    pub(super) fn sermon_length(&self) -> u32 {
+        self.stage_controls.sermon_minutes
     }
 }
 
@@ -719,7 +708,7 @@ impl Operator {
     /// The toolbar's stage display menu: off, or any display but the audience output's. Its label stays
     /// "Stage" (highlighted while on) so it keeps its width; the state is in its tooltip and spoken name.
     /// `short`: only its icon.
-    pub(super) fn render_stage_menu(&mut self, short: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_stage_menu(&mut self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let displays = cx.displays();
         let (screens, output_on) = self.screens(&displays, cx);
         let primary = crate::platform::primary_display(cx).map(|d| d.id());
@@ -733,11 +722,7 @@ impl Operator {
         let keys = key_label("secondary-shift-m");
         let tip = t!("Stage display for the band: display, layout, timers and message (%{keys})", keys = keys);
         let entity = cx.entity().downgrade();
-        Button::new("stage")
-            .small()
-            .ghost()
-            .icon(IconName::MonitorSpeaker)
-            .when(!short, |b| b.label(t!("Stage")))
+        button
             .selected(chosen.is_some())
             .accessibility_label(state.clone())
             .tooltip(format!("{state}\n{tip}"))
@@ -1257,7 +1242,7 @@ impl Render for StageView {
         };
         let drawn = page.children(captions);
         match &self.by_hand {
-            Some(by_hand) => by_hand.decorate(drawn, window),
+            Some(by_hand) => by_hand.decorate(drawn, window, cx),
             None => drawn.into_any_element(),
         }
     }

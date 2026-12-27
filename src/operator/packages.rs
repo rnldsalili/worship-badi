@@ -167,7 +167,7 @@ impl Operator {
         }
     }
 
-    pub(super) fn render_inbox(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_inbox(&self, button: Button, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let inbox = cx.try_global::<inbox::Inbox>()?;
         inbox.dir.as_ref()?;
         let files = inbox.files.clone();
@@ -177,10 +177,7 @@ impl Operator {
             n => t!("Inbox, %{count} new files", count = n),
         };
         let entity = cx.entity().downgrade();
-        let button = Button::new("inbox")
-            .small()
-            .ghost()
-            .icon(IconName::Inbox)
+        let button = button
             .accessibility_label(spoken)
             .tooltip(t!("New service packages, songs and Bibles in the inbox folder"))
             .dropdown_menu(move |menu, window, cx| {
@@ -206,6 +203,6 @@ impl Operator {
                 let menu = if files.is_empty() { menu.label(t!("Nothing new")) } else { menu.separator() };
                 menu.item(PopupMenuItem::new(t!("Check inbox")).on_click(|_, _, cx| inbox::check(cx)))
             });
-        Some(Badge::new().count(inbox.files.len()).child(button))
+        Some(Badge::new().count(inbox.files.len()).color(cx.theme().primary).child(button))
     }
 }

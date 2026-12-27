@@ -199,7 +199,7 @@ impl Operator {
         let (theme_select, lines_select) = (select("item-theme", themes), select("item-lines", lines));
         let translation_select = select("item-translation", translation);
 
-        let pane = window.viewport_size().width - px(PREVIEW_W) - self.library_w(cx);
+        let pane = self.center_w(window, cx);
         let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
@@ -276,11 +276,10 @@ impl Operator {
                     }),
             )
             .children(slides.into_iter().zip(renders).map(|(s, render)| {
-                let (kind, _) = section_kind(&s.label);
                 v_flex()
                     .items_start()
                     .gap_1()
-                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label, kind)))
+                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label)))
                     .child(
                         div()
                             .w(card.width + px(2.))

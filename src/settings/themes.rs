@@ -41,7 +41,7 @@ const SAMPLES: [&str; 3] = [tk!("Song"), tk!("Bible"), tk!("Two languages")];
 
 fn fonts(cx: &App) -> Vec<SharedString> {
     let mut fonts = cx.text_system().all_font_names();
-    fonts.retain(|f| !f.starts_with('.'));
+    fonts.retain(|f| !f.starts_with('.') && f != crate::look::FONT);
     fonts.sort_by_key(|f| f.to_lowercase());
     fonts.dedup();
     std::iter::once(t!(SYSTEM_FONT).into()).chain(fonts.into_iter().map(SharedString::from)).collect()

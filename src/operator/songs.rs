@@ -1466,11 +1466,10 @@ impl Operator {
                     .child(p.clone())
             }))
             .children(slides.iter().zip(renders).map(|(s, render)| {
-                let (kind, _) = section_kind(&s.label);
                 v_flex()
                     .items_start()
                     .gap_1()
-                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label, kind)))
+                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label)))
                     .child(
                         div()
                             .w(card.width + px(2.))

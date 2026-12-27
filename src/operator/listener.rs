@@ -419,13 +419,10 @@ impl Operator {
         text.into()
     }
 
-    /// `short`: only its icon.
-    pub(super) fn render_listen_toggle(&self, short: bool, cx: &mut Context<Self>) -> Button {
+    pub(super) fn render_listen_toggle(&self, button: Button, cx: &mut Context<Self>) -> Button {
         let (listening, language) = (self.listener.speech.is_some(), &self.listener.language);
-        filled(Button::new("listen").small().icon(IconName::Mic), listening, rgb(LIVE_RED).into(), white(), cx)
-            .when(!short, |b| b.label(t!("Listen")))
+        filled_when(button, listening)
             .accessibility_label(if listening { t!("Listening. Stop listening") } else { t!("Listen") })
-            .toggled(listening)
             .tooltip(if listening {
                 t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language)
             } else {

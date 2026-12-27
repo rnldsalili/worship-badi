@@ -1,4 +1,5 @@
 //! Changes are saved to the library first, then shared through `Prefs` for the operator to redraw.
+mod background;
 mod captions;
 mod duplicates;
 mod library;
@@ -12,14 +13,14 @@ use crate::db::Db;
 use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
+use crate::look;
+use crate::look::parts::{panel, segmented};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::sidebar::{Sidebar, SidebarMenu, SidebarMenuItem};
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, Theme as UiTheme, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -44,10 +45,31 @@ pub enum Section {
     Themes(Option<i64>),
 }
 
+impl Section {
+    fn title(self) -> Cow<'static, str> {
+        match self {
+            Section::General => t!("General"),
+            Section::Outputs => t!("Outputs"),
+            Section::Listener => t!("Sermon Listener"),
+            Section::Library => t!("Library"),
+            Section::Remote => t!("Remote"),
+            Section::Themes(_) => t!("Themes"),
+        }
+    }
+}
+
 const MAX_LINES: usize = 20;
 
+const MARGIN: f32 = 14.;
+const TITLE_H: f32 = 56.;
+
+/// Of the window, for the list of pages and the space around it.
 fn sidebar_w(cx: &App) -> Pixels {
-    px(40.) + scaled_px(140., cx)
+    nav_w(cx) + px(2. * MARGIN)
+}
+
+fn nav_w(cx: &App) -> Pixels {
+    px(56.) + scaled_px(140., cx)
 }
 
 enum Open {
@@ -79,6 +101,7 @@ enum Unsaved {
     Theme(i64),
     Overlay,
     Captions,
+    Look,
 }
 
 /// Held back so a drag is one commit, not one per mouse move. Written when the drag ends, pauses for `HOLD_PAUSE`,
@@ -113,7 +136,7 @@ fn write_held(cx: &mut App) -> anyhow::Result<()> {
     }
     let unsaved = std::mem::take(&mut cx.global_mut::<Held>().unsaved);
     let (db, prefs) = library(cx);
-    let (failed, result) = write_unsaved(&db, prefs.read(cx), unsaved);
+    let (failed, result) = write_unsaved(&db, prefs.read(cx), look::look(cx), unsaved);
     let held = cx.global_mut::<Held>();
     for what in failed {
         if !held.unsaved.contains(&what) {
@@ -123,7 +146,7 @@ fn write_held(cx: &mut App) -> anyhow::Result<()> {
     result
 }
 
-fn write_unsaved(db: &Db, p: &Prefs, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, anyhow::Result<()>) {
+fn write_unsaved(db: &Db, p: &Prefs, look: look::Look, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, anyhow::Result<()>) {
     let mut result = Ok(());
     let mut failed = Vec::new();
     for what in unsaved {
@@ -132,6 +155,7 @@ fn write_unsaved(db: &Db, p: &Prefs, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, an
             Unsaved::Theme(id) => p.themes.iter().find(|t| t.id == id).map_or(Ok(()), |t| db.save_theme(t).map(drop)),
             Unsaved::Overlay => db.set_setting("overlay", &p.overlay.to_setting()),
             Unsaved::Captions => db.set_setting("captions", &serde_json::to_string(&p.captions).unwrap_or_default()),
+            Unsaved::Look => look.save(db),
         };
         if let Err(e) = written {
             failed.push(what);
@@ -146,6 +170,13 @@ pub fn window(cx: &App) -> Option<AnyWindowHandle> {
         Some(Open::Shown(handle, _)) => Some(handle),
         _ => None,
     }
+}
+
+pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
+    let Some(Open::Shown(handle, view)) = cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) else { return false };
+    let view = view.clone();
+    let set = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.qa_general(row, value, window, cx)));
+    matches!(set, Ok(Ok(Some(()))))
 }
 
 pub fn open(section: Section, cx: &mut App) {
@@ -168,12 +199,16 @@ pub fn open(section: Section, cx: &mut App) {
     cx.set_global(SettingsWindow(Some(Open::Opening(section))));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(680.)), cx))),
-        titlebar: Some(TitlebarOptions { title: Some(t!("Settings").into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions {
+            title: Some(t!("Settings").into()),
+            traffic_light_position: Some(point(px(20.), px(18.))),
+            ..TitleBar::title_bar_options()
+        }),
         window_min_size: Some(size(px(820.), px(560.))),
         app_id: Some(crate::APP_ID.into()),
         // Not for a driven app kept behind its user's windows: Windows gives the keyboard to a new window that asks.
         focus: !crate::qa::behind(),
-        ..Default::default()
+        ..TitleBar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         // A second `open` while this one was pending only changes the section.
@@ -233,24 +268,42 @@ impl Appearance {
     }
 }
 
-pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
-    let forced = match Appearance::load(cx) {
+fn is_dark(appearance: Appearance, cx: &App) -> bool {
+    match appearance {
+        Appearance::Dark => true,
+        Appearance::Light => false,
+        // The app's appearance, not a window's: a window takes a moment to drop a cleared override.
+        Appearance::System => matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+    }
+}
+
+/// The native chrome (title bars, traffic lights) follows the app, not the kit theme; None follows the system.
+fn set_chrome(appearance: Appearance, cx: &mut App) {
+    cx.set_window_appearance(match appearance {
         Appearance::Dark => Some(WindowAppearance::Dark),
         Appearance::Light => Some(WindowAppearance::Light),
         Appearance::System => None,
-    };
-    // The native chrome (title bars, traffic lights) follows the app, not the kit theme; None follows macOS.
-    cx.set_window_appearance(forced);
-    // The app's appearance, not a window's: a window takes a moment to drop a cleared override.
-    UiTheme::change(forced.unwrap_or_else(|| cx.window_appearance()), window, cx);
+    });
+}
+
+pub fn init_look(cx: &mut App) {
+    let appearance = Appearance::load(cx);
+    set_chrome(appearance, cx);
+    look::init(is_dark(appearance, cx), cx);
+}
+
+fn apply_appearance(cx: &mut App) {
+    let appearance = Appearance::load(cx);
+    set_chrome(appearance, cx);
+    look::change(is_dark(appearance, cx), look::look(cx), cx);
 }
 
 /// Attach it to a window that lives as long as the app.
 pub fn follow_system_appearance(window: &Window) {
     window
-        .observe_window_appearance(|window, cx| {
+        .observe_window_appearance(|_, cx| {
             if Appearance::load(cx) == Appearance::System {
-                UiTheme::sync_system_appearance(Some(window), cx);
+                look::change(is_dark(Appearance::System, cx), look::look(cx), cx);
             }
         })
         .detach();
@@ -353,6 +406,7 @@ pub struct SettingsView {
     themes: Option<Entity<ThemesPage>>,
     overlay: Option<Entity<overlay::OverlayGroup>>,
     captions: Option<Entity<captions::CaptionsGroup>>,
+    background: Option<background::Background>,
     /// Read once, not at every render: only this window changes these settings.
     appearance: Appearance,
     text_size: TextSize,
@@ -430,6 +484,7 @@ impl SettingsView {
             remote_port,
             themes: None,
             overlay: None,
+            background: None,
             captions: None,
             appearance: Appearance::load(cx),
             text_size: TextSize::load(cx),
@@ -456,6 +511,7 @@ impl SettingsView {
             Section::Listener if self.captions.is_none() => {
                 self.captions = Some(cx.new(|cx| captions::CaptionsGroup::new(window, cx)));
             }
+            Section::General if self.background.is_none() => self.background = Some(background::Background::new(window, cx)),
             _ => {}
         }
         cx.notify();
@@ -486,7 +542,7 @@ impl SettingsView {
     fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
             self.appearance = appearance;
-            apply_appearance(Some(window), cx);
+            apply_appearance(cx);
         }
         cx.notify();
     }
@@ -504,6 +560,25 @@ impl SettingsView {
             self.ui_language = code.to_string();
             i18n::apply(cx);
         }
+    }
+
+    fn qa_general(&mut self, row: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<()> {
+        match row {
+            "appearance" => {
+                let appearance = Appearance::ALL.into_iter().find(|a| a.key() == value)?;
+                self.set_appearance(appearance, window, cx);
+            }
+            "text_size" => {
+                let text_size = TextSize::ALL.into_iter().find(|s| s.key() == value)?;
+                self.set_text_size(text_size, window, cx);
+            }
+            "language" => {
+                let code = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == value)?;
+                self.set_language(code, window, cx);
+            }
+            _ => return self.qa_background(row, value, window, cx),
+        }
+        Some(())
     }
 
     /// Each language named in itself, so anyone can find their own.
@@ -627,49 +702,54 @@ impl SettingsView {
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let appearance = self.appearance;
         let language = self.render_language_picker(cx);
-        let tabs = TabBar::new("appearance")
-            .segmented()
-            .small()
-            .selected_index(Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0))
-            .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
-            .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
+        let tabs = segmented(
+            "appearance",
+            &Appearance::ALL.map(Appearance::label),
+            Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0),
+            cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)),
+            cx,
+        );
         let text_size = self.text_size;
-        let sizes = TabBar::new("text-size")
-            .segmented()
-            .small()
-            .selected_index(TextSize::ALL.iter().position(|s| *s == text_size).unwrap_or(0))
-            .children(TextSize::ALL.map(|s| Tab::new().label(s.label())))
-            .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_text_size(TextSize::ALL[*ix], window, cx)));
-        page("general", t!("General"))
-            .child(section(
-                t!("Interface"),
-                group(
-                    [
-                        setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
-                            .into_any_element(),
-                        setting_row(
-                            t!("Text size"),
-                            t!("For Worship Badi's own windows. The output, the stage display and print stay the same."),
-                            h_flex().child(sizes),
-                            cx,
-                        )
+        let sizes = segmented(
+            "text-size",
+            &TextSize::ALL.map(TextSize::label),
+            TextSize::ALL.iter().position(|s| *s == text_size).unwrap_or(0),
+            cx.listener(|this, ix: &usize, window, cx| this.set_text_size(TextSize::ALL[*ix], window, cx)),
+            cx,
+        );
+        let background = self.background.as_ref().map(|b| b.rows(cx)).into_iter().flatten();
+        page("general")
+            .child(group(
+                std::iter::once(
+                    setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
                         .into_any_element(),
-                        setting_row(
-                            t!("Language"),
-                            if crate::platform::MAC_CONVENTIONS {
-                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
-                                    and save panels follow the Mac's language.")
-                            } else {
-                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
-                                    and save panels follow the system's language.")
-                            },
-                            language,
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
-                    cx,
-                ),
+                )
+                .chain(background),
+                cx,
+            ))
+            .child(group(
+                [
+                    setting_row(
+                        t!("Text size"),
+                        t!("For Worship Badi's own windows. The output, the stage display and print stay the same."),
+                        sizes,
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        t!("Language"),
+                        if crate::platform::MAC_CONVENTIONS {
+                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                and save panels follow the Mac's language.")
+                        } else {
+                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                and save panels follow the system's language.")
+                        },
+                        language,
+                        cx,
+                    )
+                    .into_any_element(),
+                ],
                 cx,
             ))
             .child(section(
@@ -719,7 +799,7 @@ impl SettingsView {
 
     fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
         let (listener_language, listener_input) = (self.render_listener_language(cx), self.render_listener_input(cx));
-        page("listener", t!("Sermon Listener"))
+        page("listener")
             .child(section(
                 t!("Recognition"),
                 group(
@@ -775,31 +855,37 @@ impl Focusable for SettingsView {
 
 impl SettingsView {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let page = self.page;
-        let item = |label: Cow<'static, str>, icon: IconName, section: Section| {
-            SidebarMenuItem::new(label)
-                .icon(icon)
-                .active(page == section)
+        let sections = [
+            Some((IconName::Settings, Section::General)),
+            Some((IconName::Monitor, Section::Outputs)),
+            crate::platform::SPEECH.then_some((IconName::Mic, Section::Listener)),
+            Some((IconName::Folder, Section::Library)),
+            Some((IconName::MonitorSmartphone, Section::Remote)),
+            Some((IconName::Palette, Section::Themes(None))),
+        ];
+        let items = sections.into_iter().flatten().map(|(icon, section)| {
+            let open = self.page == section;
+            Button::new(("settings-nav", icon as usize))
+                .ghost()
+                .w_full()
+                .h(px(36.))
+                .px(px(13.))
+                .rounded(px(13.))
+                .role(Role::Tab)
+                .aria_selected(open)
+                .accessibility_label(section.title())
+                .when(open, |b| b.bg(look::palette(cx).selection))
+                .child(
+                    h_flex().w_full().gap(px(12.)).child(Icon::new(icon).size_4()).child(div().font_semibold().child(section.title())),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
-        };
-        Sidebar::new("settings-nav")
-            .collapsible(false)
-            .w(sidebar_w(cx))
-            .child(
-                // `SidebarMenu::children` replaces the items, so one list, the Listener only where speech works.
-                SidebarMenu::new().children(
-                    [
-                        Some(item(t!("General"), IconName::Settings, Section::General)),
-                        Some(item(t!("Outputs"), IconName::Monitor, Section::Outputs)),
-                        crate::platform::SPEECH.then(|| item(t!("Sermon Listener"), IconName::Mic, Section::Listener)),
-                        Some(item(t!("Library"), IconName::Folder, Section::Library)),
-                        Some(item(t!("Remote"), IconName::MonitorSmartphone, Section::Remote)),
-                        Some(item(t!("Themes"), IconName::Palette, Section::Themes(None))),
-                    ]
-                    .into_iter()
-                    .flatten(),
-                ),
-            )
+        });
+        v_flex()
+            .id("settings-nav")
+            .role(Role::TabList)
+            .aria_label(t!("Settings"))
+            .gap(px(3.))
+            .children(items.collect::<Vec<_>>())
             .into_any_element()
     }
 }
@@ -814,20 +900,44 @@ impl Render for SettingsView {
             Section::Remote => remote::render(&self.remote_port, cx),
             Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
-        h_flex()
+        v_flex()
             .key_context("Settings")
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &CloseSettings, window, _| window.remove_window()))
             .size_full()
-            .bg(cx.theme().background)
+            .relative()
             .text_color(cx.theme().foreground)
-            .child(self.render_sidebar(cx))
-            .child(div().flex_1().min_w_0().h_full().child(page))
+            .child(look::backdrop(cx))
+            .child(
+                TitleBar::new()
+                    .h(px(TITLE_H))
+                    .pl(sidebar_w(cx) + px(6.))
+                    .bg(transparent_black())
+                    .border_b_0()
+                    .child(div().text_size(scaled(24.)).font_extrabold().child(self.page.title())),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .child(
+                        panel(cx)
+                            .flex_none()
+                            .w(nav_w(cx))
+                            .h_full()
+                            .mx(px(MARGIN))
+                            .p(px(10.))
+                            .child(self.render_sidebar(cx)),
+                    )
+                    .child(div().flex_1().min_w_0().h_full().child(page)),
+            )
+            .pb(px(MARGIN))
     }
 }
 
-fn page(id: &'static str, title: impl Into<SharedString>) -> Stateful<Div> {
-    v_flex().id(id).size_full().overflow_y_scroll().p(px(24.)).gap_5().child(div().text_xl().font_semibold().child(title.into()))
+fn page(id: &'static str) -> Stateful<Div> {
+    v_flex().id(id).size_full().overflow_y_scroll().pr(px(MARGIN + 2.)).pb(px(2.)).gap(px(MARGIN))
 }
 
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> Div {
@@ -838,32 +948,33 @@ fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> 
 pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let border = cx.theme().border;
     v_flex()
-        .rounded_lg()
+        .rounded(px(20.))
         .border_1()
         .border_color(border)
-        .bg(cx.theme().secondary.opacity(0.4))
+        .bg(look::palette(cx).panel)
         .children(rows.into_iter().enumerate().map(|(i, row)| div().when(i > 0, |d| d.border_t_1().border_color(border)).child(row)))
 }
 
 fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
-        .px_4()
-        .py_3()
-        .gap_4()
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(div().text_sm().child(title.into()))
-                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help.into())),
-        )
+        .px_5()
+        .py(px(14.))
+        .gap_5()
+        .child(row_title(title, help, cx).flex_1())
         .child(control)
+}
+
+fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: &App) -> Div {
+    v_flex()
+        .min_w_0()
+        .gap_0p5()
+        .child(div().text_sm().font_bold().child(title.into()))
+        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help.into()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Appearance, TextSize, Unsaved, parse_lines, scaled, write_unsaved};
+    use super::{Appearance, TextSize, Unsaved, look, parse_lines, scaled, write_unsaved};
     use crate::db::Db;
     use crate::library::Prefs;
     use gpui_kit::px;
@@ -875,13 +986,13 @@ mod tests {
         let mut p = Prefs::load(&db)?;
         let id = p.themes[0].id;
         std::sync::Arc::make_mut(&mut p.themes[0]).name = "Dragged".into();
-        let (failed, result) = write_unsaved(&db, &p, vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Overlay]);
+        let (failed, result) = write_unsaved(&db, &p, look::Look::default(), vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Overlay]);
         assert!(failed.is_empty() && result.is_ok());
         assert_eq!(Prefs::load(&db)?.themes.iter().find(|t| t.id == id).map(|t| t.name.as_str()), Some("Dragged"));
 
         // A connection that can't write: every item fails and is given back, the deleted theme still skipped.
         let read_only = Db::open_read_only(&path)?;
-        let (failed, result) = write_unsaved(&read_only, &p, vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Captions]);
+        let (failed, result) = write_unsaved(&read_only, &p, look::Look::default(), vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Captions]);
         assert!(failed == [Unsaved::Theme(id), Unsaved::Captions] && result.is_err());
         drop((read_only, db));
         for end in ["", "-wal", "-shm"] {

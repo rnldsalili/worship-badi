@@ -780,6 +780,8 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
 
 pub fn cover_screen(_window: &Window) {}
 
+pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
+
 /// Neither Wayland nor GPUI's X11 windows take an aspect ratio; the capture window resizes freely.
 pub fn keep_aspect(_window: &Window) {}
 

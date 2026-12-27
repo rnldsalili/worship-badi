@@ -227,7 +227,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         div().w(scaled(120.)).child(Input::new(port).small()),
         cx,
     );
-    page("remote", t!("Remote"))
+    page("remote")
         .child(section(t!("Phones and screens"), group(rows, cx), cx))
         .when(!words.is_empty(), |d| d.child(section(t!("Words on other devices"), group(words, cx), cx)))
         .child(section(t!("Advanced"), group([port_row.into_any_element()], cx), cx))

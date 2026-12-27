@@ -251,28 +251,11 @@ impl Operator {
         .detach();
     }
 
-    /// The toolbar's Logo button and output lock, filled while on. `short`: the lock shows only its icon;
-    /// `short_logo`: the logo too.
-    pub(super) fn render_live_controls(&self, short: bool, short_logo: bool, cx: &mut Context<Self>) -> (Button, Button) {
-        let (logo, locked) = (self.logo_up(), self.output_locked);
-        let theme = cx.theme();
-        let button = Button::new("logo")
-            .small()
-            .icon(IconName::Image)
-            .when(!short_logo, |b| b.label(t!("Logo")))
-            .accessibility_label(t!("Logo"));
-        let logo = filled(button, logo, theme.info, black(), cx)
-            .toggled(logo)
-            .tooltip(match logo {
-                true => t!("The logo is showing. Press again or L to leave it"),
-                false => t!("Show the logo (L)"),
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx)));
-        let icon = if locked { IconName::Lock } else { IconName::LockOpen };
-        let lock = filled(Button::new("lock").small().icon(icon), locked, theme.danger, black(), cx)
-            .when(!short, |b| b.label(t!("Lock")))
+    pub(super) fn render_lock(&self, button: Button, cx: &mut Context<Self>) -> Button {
+        let locked = self.output_locked;
+        filled_when(button, locked)
+            .icon(if locked { IconName::Lock } else { IconName::LockOpen })
             .accessibility_label(t!("Lock"))
-            .toggled(locked)
             .tooltip(if locked {
                 t!("Unlock the output (%{keys})", keys = key_label("secondary-l"))
             } else {
@@ -281,8 +264,7 @@ impl Operator {
                     keys = key_label("secondary-l")
                 )
             })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)));
-        (logo, lock)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)))
     }
 
     pub(super) fn display_tools(menu: PopupMenu, entity: &WeakEntity<Self>) -> PopupMenu {
@@ -313,15 +295,17 @@ struct DisplayBadge {
 
 impl Render for DisplayBadge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The room sees it: plain, whatever the operator's window looks like.
+        let dark = cx.theme().is_dark();
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
             .gap_2()
             .border_2()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
+            .border_color(rgb(if dark { 0x262626 } else { 0xe5e5e5 }))
+            .bg(rgb(if dark { 0x0a0a0a } else { 0xffffff }))
+            .text_color(rgb(if dark { 0xfafafa } else { 0x0a0a0a }))
             .child(div().text_size(px(96.)).line_height(relative(1.)).font_bold().child(self.number.to_string()))
             .child(div().text_lg().child(self.label.clone()))
             .when(!self.outputs.is_empty(), |d| d.child(div().text_lg().font_semibold().child(self.outputs.clone())))

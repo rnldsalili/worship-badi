@@ -3,14 +3,6 @@ _version: 2
 # The Settings window (src/settings/).
 # Machine-written translations: native speakers should review them (docs/translating.md).
 
-"Interface":
-  en: "Interface"
-  fil: "Interface"
-  es: "Interfaz"
-  pt-BR: "Interface"
-  ko: "인터페이스"
-  id: "Antarmuka"
-
 "Appearance":
   en: "Appearance"
   fil: "Hitsura"
@@ -26,6 +18,158 @@ _version: 2
   pt-BR: "Como ficam as janelas do Worship Badi. Os slides usam o próprio tema."
   ko: "Worship Badi 창의 모양입니다. 슬라이드는 각자의 테마를 따릅니다."
   id: "Tampilan jendela Worship Badi sendiri. Slide memakai temanya masing-masing."
+
+"Window background":
+  en: "Window background"
+  fil: "Background ng window"
+  es: "Fondo de las ventanas"
+  pt-BR: "Fundo das janelas"
+  ko: "창 배경"
+  id: "Latar belakang jendela"
+
+"For Worship Badi's own windows. The audience never sees it.":
+  en: "For Worship Badi's own windows. The audience never sees it."
+  fil: "Para sa sariling mga window ng Worship Badi. Hindi ito nakikita ng mga tao."
+  es: "Para las ventanas de Worship Badi. El público nunca lo ve."
+  pt-BR: "Para as janelas do Worship Badi. O público nunca o vê."
+  ko: "Worship Badi 창에만 쓰입니다. 회중에게는 보이지 않습니다."
+  id: "Untuk jendela Worship Badi sendiri. Jemaat tidak pernah melihatnya."
+
+"Add picture…":
+  en: "Add picture…"
+  fil: "Magdagdag ng larawan…"
+  es: "Añadir imagen…"
+  pt-BR: "Adicionar imagem…"
+  ko: "그림 추가…"
+  id: "Tambah gambar…"
+
+"Tone":
+  en: "Tone"
+  fil: "Tono"
+  es: "Tono"
+  pt-BR: "Tom"
+  ko: "색조"
+  id: "Nada warna"
+
+"How strong the colours and the contrast are.":
+  en: "How strong the colours and the contrast are."
+  fil: "Kung gaano katindi ang mga kulay at contrast."
+  es: "La intensidad de los colores y del contraste."
+  pt-BR: "A intensidade das cores e do contraste."
+  ko: "색과 대비의 세기입니다."
+  id: "Seberapa kuat warna dan kontrasnya."
+
+"Soft":
+  en: "Soft"
+  fil: "Malambot"
+  es: "Suave"
+  pt-BR: "Suave"
+  ko: "부드럽게"
+  id: "Lembut"
+
+"Muted":
+  en: "Muted"
+  fil: "Tahimik"
+  es: "Apagado"
+  pt-BR: "Discreto"
+  ko: "차분하게"
+  id: "Redup"
+
+"Neutral":
+  en: "Neutral"
+  fil: "Neutral"
+  es: "Neutro"
+  pt-BR: "Neutro"
+  ko: "무채색"
+  id: "Netral"
+
+"A softer picture is easier to read over.":
+  en: "A softer picture is easier to read over."
+  fil: "Mas madaling magbasa sa ibabaw ng mas malabong larawan."
+  es: "Sobre una imagen más suave se lee mejor."
+  pt-BR: "É mais fácil ler sobre uma imagem mais suave."
+  ko: "그림이 흐릴수록 글자를 읽기 쉽습니다."
+  id: "Gambar yang lebih buram lebih mudah dibaca di atasnya."
+
+"Remove %{name}":
+  en: "Remove %{name}"
+  fil: "Alisin ang %{name}"
+  es: "Quitar %{name}"
+  pt-BR: "Remover %{name}"
+  ko: "%{name} 제거"
+  id: "Hapus %{name}"
+
+"%{file} is not a picture Worship Badi can read.":
+  en: "%{file} is not a picture Worship Badi can read."
+  fil: "Hindi mabasa ng Worship Badi ang %{file} bilang larawan."
+  es: "%{file} no es una imagen que Worship Badi pueda leer."
+  pt-BR: "%{file} não é uma imagem que o Worship Badi consiga ler."
+  ko: "%{file}은(는) Worship Badi가 읽을 수 있는 그림이 아닙니다."
+  id: "%{file} bukan gambar yang dapat dibaca Worship Badi."
+
+"Indigo":
+  en: "Indigo"
+  fil: "Indigo"
+  es: "Índigo"
+  pt-BR: "Índigo"
+  ko: "인디고"
+  id: "Nila"
+
+"Dusk":
+  en: "Dusk"
+  fil: "Takipsilim"
+  es: "Atardecer"
+  pt-BR: "Entardecer"
+  ko: "해 질 녘"
+  id: "Senja"
+
+"Mist":
+  en: "Mist"
+  fil: "Hamog"
+  es: "Niebla"
+  pt-BR: "Névoa"
+  ko: "안개"
+  id: "Kabut"
+
+"Sea":
+  en: "Sea"
+  fil: "Dagat"
+  es: "Mar"
+  pt-BR: "Mar"
+  ko: "바다"
+  id: "Laut"
+
+"Night":
+  en: "Night"
+  fil: "Gabi"
+  es: "Noche"
+  pt-BR: "Noite"
+  ko: "밤"
+  id: "Malam"
+
+"Rose":
+  en: "Rose"
+  fil: "Rosas"
+  es: "Rosa"
+  pt-BR: "Rosa"
+  ko: "장미"
+  id: "Mawar"
+
+"Ember":
+  en: "Ember"
+  fil: "Baga"
+  es: "Brasa"
+  pt-BR: "Brasa"
+  ko: "불씨"
+  id: "Bara"
+
+"Graphite":
+  en: "Graphite"
+  fil: "Grapayt"
+  es: "Grafito"
+  pt-BR: "Grafite"
+  ko: "흑연"
+  id: "Grafit"
 
 "For Worship Badi's own windows. The output, the stage display and print stay the same.":
   en: "For Worship Badi's own windows. The output, the stage display and print stay the same."

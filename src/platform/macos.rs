@@ -323,6 +323,11 @@ pub fn cover_screen(window: &Window) {
     });
 }
 
+/// The traffic lights: the left one's top left corner, from the window's.
+pub fn place_window_buttons(window: &Window, at: Point<Pixels>) {
+    window.set_traffic_light_position(at);
+}
+
 pub fn keep_aspect(window: &Window) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));

@@ -21,6 +21,7 @@ mod inbox;
 mod layers;
 mod library;
 mod listener;
+mod look;
 mod media;
 mod operator;
 mod output;
@@ -133,7 +134,7 @@ fn main() -> anyhow::Result<()> {
         gpui_kit::init(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
-        settings::apply_appearance(None, cx);
+        settings::init_look(cx);
         settings::apply_text_size(cx);
         // Not at the top right, the kit's place for them: the LIVE preview is there.
         gpui_kit::component::Theme::global_mut(cx).notification.placement = gpui_kit::Anchor::BottomCenter;
@@ -152,7 +153,11 @@ fn main() -> anyhow::Result<()> {
         use gpui_kit::component::TitleBar;
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..TitleBar::title_bar_options() }),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Worship Badi".into()),
+                traffic_light_position: Some(operator::WINDOW_BUTTONS),
+                ..TitleBar::title_bar_options()
+            }),
             window_min_size: Some(size(px(980.), px(600.))),
             app_id: Some(APP_ID.into()),
             // A driven app kept behind must not ask for the keyboard: Windows gives it to a new window that does.
@@ -163,6 +168,7 @@ fn main() -> anyhow::Result<()> {
             settings::follow_system_appearance(window);
             cx.set_global(library::OperatorWindow(window.window_handle()));
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
+            look::first_picture(cx);
             inbox::start(window.window_handle(), operator.downgrade(), cx);
             // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
             if qa.is_none() {

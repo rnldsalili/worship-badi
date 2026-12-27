@@ -13,6 +13,9 @@ pub(super) struct Practice {
     listening: bool,
 }
 
+/// Its height, at any text size.
+pub(super) const STRIP_H: f32 = 40.;
+
 impl Operator {
     pub(super) fn toggle_practice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.practice.is_some() {
@@ -94,27 +97,36 @@ impl Operator {
         cx.notify();
     }
 
-    pub(super) fn render_practice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_practice(&self, margin: f32, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         self.practice.as_ref()?;
         let keys = key_label("secondary-shift-o");
+        let palette = crate::look::palette(cx);
         Some(
             h_flex()
                 .id("practice")
                 .role(Role::Status)
                 .aria_label(t!("PRACTICE · The audience sees nothing"))
                 .flex_none()
-                .h_8()
-                .px_3()
+                .h(px(STRIP_H))
+                .mx(px(margin))
+                .mb(px(margin))
+                .pl(px(18.))
+                .pr(px(5.))
                 .gap_3()
-                .bg(cx.theme().warning)
-                .text_color(black())
+                .rounded(px(STRIP_H / 2.))
+                .bg(palette.primary)
+                .text_color(palette.primary_text)
                 .text_sm()
                 .child(div().flex_none().font_bold().child(t!("PRACTICE · The audience sees nothing")))
                 .child(
                     div().flex_1().min_w_0().truncate().child(t!("%{keys} ends practice and shows an empty output.", keys = keys)),
                 )
                 .child(
-                    filled(Button::new("end-practice").xsmall(), true, black(), white(), cx)
+                    Button::new("end-practice")
+                        .h(px(STRIP_H - 10.))
+                        .rounded(px(STRIP_H / 2. - 5.))
+                        .border_0()
+                        .bg(palette.popup)
                         .label(t!("End practice"))
                         .tooltip(t!("End practice and keep the output hidden"))
                         .on_click(cx.listener(|this, _, window, cx| this.end_practice(window, cx))),

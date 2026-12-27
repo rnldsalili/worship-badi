@@ -3,6 +3,7 @@ mod chord_chart;
 mod commands;
 mod controls;
 mod download;
+mod frame;
 mod intel_mac;
 mod listener;
 mod media;
@@ -36,6 +37,7 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
+use crate::look::parts::panel;
 use crate::output::{self, Live, Motion, plain_text, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
@@ -45,7 +47,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
 use gpui_kit::base::{Root, RootPlugin};
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
@@ -60,6 +62,8 @@ use gpui_kit::component::{
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+pub use frame::WINDOW_BUTTONS;
+use frame::{Frame, filled_when};
 use place::{Built, Loaded};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -271,12 +275,8 @@ fn press_focused(window: &mut Window, cx: &mut App) {
 /// Tabular digits: a readout doesn't jitter as its numbers change.
 static TABULAR: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
 
-// Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
-const LIVE_RED: u32 = 0xdc2626;
-const CUE_GREEN: u32 = 0x15803d;
 /// Thumbnails are at least this wide (px), and this far apart.
 const MIN_THUMB: f32 = 200.;
-const PREVIEW_W: f32 = 346.;
 const GRID_GAP: f32 = 8.;
 
 #[derive(Clone, PartialEq)]
@@ -406,6 +406,8 @@ pub struct Operator {
     menu_slide: Option<usize>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
     pane_sizes: Entity<ResizableState>,
+    /// Where macOS shows them now.
+    window_buttons: Point<Pixels>,
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
@@ -541,6 +543,7 @@ impl Operator {
             library: pane(PaneKind::Library),
             center: pane(PaneKind::Center),
             preview: pane(PaneKind::Preview),
+            timers: pane(PaneKind::Timers),
         };
 
         let mut this = Self {
@@ -629,6 +632,7 @@ impl Operator {
             row_menu: row_menu::RowMenu::new(cx),
             menu_slide: None,
             pane_sizes: cx.new(|_| ResizableState::default()),
+            window_buttons: WINDOW_BUTTONS,
             panes,
             aspect: Cell::default(),
             preview_live: None,
@@ -1060,9 +1064,7 @@ impl Operator {
         })
     }
 
-    fn render_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.output_open(cx);
-        let waiting = self.output_waiting();
+    fn render_display_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let target = self.output_target(cx);
         let window_first = self.prefs.read(cx).outputs.first().is_some_and(|o| o.target == outputs::Target::Window);
         let by_hand = !crate::platform::places_windows(cx);
@@ -1076,78 +1078,8 @@ impl Operator {
             None if window_first => (t!("Window").into(), t!("Window, for screen capture").into_owned()),
             None => (t!("No display").into(), t!("No display").into_owned()),
         };
-        let display_labels =
-            [t!("Display %{n}", n = displays.len().max(1)).into(), t!("Window").into(), t!("No display").into()];
         let entity = cx.entity().downgrade();
-        let live = self.live.read(cx).clone();
-        let shown = open || waiting;
-        let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
-        let output_label = if shown { hide.clone() } else { show.clone() };
-        // Labels give way to icons, lowest priority first, so the row never clips: Lock and Listen, then Stage
-        // and the display menu (a message shortens), then the output button (the message and the timers lose
-        // their words). Clear, Black and Logo keep theirs, except with larger text when a message or a timer leaves
-        // them no room: an icon there beats the status and Settings off the window's edge. A step is taken only when
-        // what the row really shows, measured in the language showing, doesn't fit. Fixed parts (pt): traffic lights
-        // 80, an icon button 24 (a label adds 10 and its text), a separator and its gaps 17, the status group's gaps,
-        // padding 8, and 12 for the rounding of laid-out text. All but the traffic lights and that 12 grow with the
-        // text size, `k`.
-        let k = f32::from(scaled_px(1., cx));
-        let label = |text: &str| 10. * k + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
-        let widest = |texts: &[SharedString]| texts.iter().map(|t| label(t)).fold(0., f32::max);
-        let small = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
-        let lock_listen = label(&t!("Lock")) + if crate::platform::SPEECH { label(&t!("Listen")) } else { 0. };
-        let stage_display = label(&t!("Stage")) + widest(&display_labels);
-        let output_words = widest(&[show.clone(), hide.clone()]);
-        let message = self.layers(cx).message.map(|m| {
-            // Pill: padding 8, icon 12, gaps, then "Message:", the text (at most 160, or 80) and Hide (or its icon, 20).
-            let (text, hide) = (small(&m.text, FontWeight::NORMAL), 8. * k + small(&t!("Hide"), FontWeight::NORMAL));
-            let full = 32. * k + small(&t!("Message:"), FontWeight::MEDIUM) + text.min(160. * k) + hide;
-            [full, full, 28. * k + text.min(80. * k) + hide, 44. * k]
-        });
-        // Status badge at its widest: padding 16, border 2, dot 8, two gaps 12, the no-background icon 12.
-        let badge_slot = 50. * k + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
-        // The readout with its words: an icon button with a label, in the digits it is drawn in.
-        let [timers, timers_short] = [false, true].map(|short| self.timers_label(short).map_or(0., |text| {
-            let font = Font { features: TABULAR.clone(), ..font(cx.theme().font_family.clone()) };
-            42. * k + line_width(&text, 0.875, font, window)
-        }));
-        let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
-        let listen_icon = if crate::platform::SPEECH { 24. } else { 0. };
-        let parts = 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + 8. + 24. + 8.
-            + if inbox { 32. } else { 0. };
-        let fixed = 12. + 80. + parts * k + badge_slot
-            + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"));
-        let need = |step: usize| {
-            fixed
-                + if step < 3 { timers } else { timers_short }
-                + message.map_or(0., |m| m[step] + 4. * k)
-                + if step < 1 { lock_listen } else { 0. }
-                + if step < 2 { stage_display } else { 0. }
-                + if step < 3 { output_words } else { 0. }
-        };
-        let width = f32::from(window.viewport_size().width);
-        let step = (0..3).find(|&step| need(step) <= width).unwrap_or(3);
-        let (short_1, short_2, short_3) = (step >= 1, step >= 2, step >= 3);
-        let short_4 = large_text(cx) && short_3 && need(3) > width;
-        let border = cx.theme().border;
-        let separator = || div().w(px(1.)).h_4().mx_1().bg(border);
-
-        let output = Button::new("output")
-            .small()
-            .icon(if shown { IconName::MonitorOff } else { IconName::MonitorPlay })
-            .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
-            .accessibility_label(output_label)
-            .when(!shown, |b| b.primary())
-            .tooltip(match self.practice {
-                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
-                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
-        let display = Button::new("display")
-            .small()
-            .ghost()
-            .icon(IconName::Monitor)
-            .when(!short_2, |b| b.child(steady_label(target_label.clone(), display_labels)))
+        button
             .accessibility_label(target_label)
             .tooltip(format!(
                 "{target_full}\n{}{}",
@@ -1179,101 +1111,10 @@ impl Operator {
                 Self::display_tools(menu, &entity).separator().item(
                     PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
                 )
-            });
-        let clear = Button::new("clear")
-            .small()
-            .icon(IconName::EyeOff)
-            .when(!short_4, |b| b.label(t!("Clear")))
-            .accessibility_label(t!("Clear"));
-        let clear = filled(clear, self.cleared, cx.theme().warning, black(), cx)
-            .toggled(self.cleared)
-            .rounded_r_none()
-            .tooltip(if self.cleared {
-                t!("The text is cleared. Press again or Esc to show it")
-            } else {
-                t!("Hide the text on the output, keeping your place (Esc)")
             })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx)));
-        let black_button = Button::new("black")
-            .small()
-            .icon(IconName::Square)
-            .when(!short_4, |b| b.label(t!("Black")))
-            .accessibility_label(t!("Black"));
-        let black_button = filled(black_button, live.black, cx.theme().foreground, cx.theme().background, cx)
-            .toggled(live.black)
-            .tooltip(if live.black {
-                t!("The output is black. Press again or . to restore it")
-            } else {
-                t!("Fade everything to black, background included (.)")
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
-        let (logo, lock) = self.render_live_controls(short_1, short_4, cx);
-        let (stage, clear_menu) = (self.render_stage_menu(short_2, cx), self.render_clear_menu(cx));
-        let listen = crate::platform::SPEECH.then(|| self.render_listen_toggle(short_1, cx));
-        let pill = self.render_message_pill(short_2, short_3, cx);
-        let (timers, inbox_menu) = (self.render_stage_timers(short_3, cx), self.render_inbox(cx));
-        let badge = status_badge(
-            self.practice.is_some(),
-            open,
-            waiting,
-            self.cleared,
-            live.black,
-            live.text.is_empty() && live.media.is_none(),
-            self.logo_up(),
-            live.layers.hide_background,
-            badge_slot,
-            cx,
-        );
-
-        h_flex()
-            .flex_1()
-            .gap_1()
-            .pr_2()
-            .child(toolbar_group("output-group").child(output).child(display).child(stage))
-            .child(separator())
-            .child(
-                toolbar_group("panic-group")
-                    .child(h_flex().child(clear).child(clear_menu))
-                    .child(black_button)
-                    .child(logo),
-            )
-            .child(separator())
-            // The message pill comes and goes last, so nothing moves when it does.
-            .child(toolbar_group("aux-group").child(lock).children(listen).children(pill))
-            .child(div().flex_1())
-            .child(
-                toolbar_group("status-group")
-                    .gap_2()
-                    .children(timers)
-                    .children(inbox_menu)
-                    .child(badge)
-                    .child(
-                        Button::new("settings")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Settings)
-                            .accessibility_label(t!("Settings"))
-                            .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
-                            .on_click(|_, _, cx| settings::open(Section::General, cx)),
-                    ),
-            )
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Without speech recognition there is no Listen tab: tabs after it sit one place left, keeping their indices.
-        let skip = |tab: usize| !crate::platform::SPEECH && tab > listener::TAB;
-        let tabs = TabBar::new("library-tabs")
-            .segmented()
-            .large()
-            .selected_index(self.tab - skip(self.tab) as usize)
-            .child(library_tab(tk!("Songs"), tk!("Songs|library tab"), IconName::Music, cx))
-            .child(library_tab(tk!("Bible"), tk!("Bible"), IconName::BookOpen, cx))
-            .child(library_tab(tk!("Service"), tk!("Service"), IconName::ListOrdered, cx))
-            .children(crate::platform::SPEECH.then(|| library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear, cx)))
-            .child(library_tab(tk!("Media|tab"), tk!("Media|tab"), IconName::Images, cx))
-            .on_click(cx.listener(move |this, &ix: &usize, window, cx| {
-                this.set_tab(ix + skip(ix + 1) as usize, window, cx)
-            }));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
@@ -1283,10 +1124,9 @@ impl Operator {
         };
         v_flex()
             .size_full()
-            .bg(cx.theme().sidebar)
+            .pt(px(TAB_PAD))
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
             .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
-            .child(div().p(px(TAB_PAD)).child(tabs))
             .child(body)
     }
 
@@ -1307,6 +1147,11 @@ impl Operator {
     fn library_w(&self, cx: &App) -> Pixels {
         let width = self.pane_sizes.read(cx).sizes().first().copied().unwrap_or(px(300.));
         if large_text(cx) { width.max(library_min_w(cx)) } else { width }
+    }
+
+    fn center_w(&self, window: &Window, cx: &App) -> Pixels {
+        let frame = Frame::of(window);
+        window.viewport_size().width - self.library_w(cx) - px(2. * frame.margin + frame.right_w + 2. * PANES_GAP + 1.)
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1337,7 +1182,7 @@ impl Operator {
             (self.song.is_some() || edit_item.is_some(), 24. * k + label(&t!("Edit"))),
             (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24. * k),
         ];
-        let pane = f32::from(window.viewport_size().width - self.library_w(cx)) - PREVIEW_W;
+        let pane = f32::from(self.center_w(window, cx));
         let need = 144. * k + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8. * k).sum::<f32>();
         let compact = pane < need;
         let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
@@ -1727,9 +1572,8 @@ impl Operator {
         let theme = cx.theme();
         let is_live = Some(ix) == self.live_ix;
         let is_cue = Some(ix) == self.cue;
-        let (kind, _) = section_kind(&slide.label);
         let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
-        let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label, kind));
+        let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label));
         let tally = Tally::of(is_live, is_cue, self.cleared);
         let tag = tally.map(|t| t.tag(cx));
         // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
@@ -1754,7 +1598,7 @@ impl Operator {
             .border_color(theme.border)
             .map(|d| match tally.map(|t| t.color(cx)) {
                 Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
-                None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
+                None => d.hover(|d| d.bg(theme.list_hover)),
             })
             .child(gutter.w(scaled(76.)).flex_none().items_start())
             .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
@@ -1859,7 +1703,7 @@ impl Operator {
                 h_flex()
                     .h_5()
                     .gap_1()
-                    .when(!label.is_empty(), |d| d.child(section_pill(&label, section_kind(&label).0)))
+                    .when(!label.is_empty(), |d| d.child(section_pill(&label)))
                     .when_some(part, |d, (n, of)| {
                         d.child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n}/{of}")))
                     })
@@ -1927,10 +1771,9 @@ impl Operator {
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        /// Of the small text, at any size: GPUI's own at Normal's 12 pt.
-        const LINE: Pixels = px(12. * std::f32::consts::GOLDEN_RATIO);
-        // Inside the frame's border: fitted at the frame's own size, a full row would wrap again.
-        let preview = size(px(316.), px(316. / self.output_aspect(cx)));
+        // In practice the strip under the title bar says it.
+        let hint = !self.output_open(cx) && self.practice.is_none();
+        let preview = self.preview_size(hint, window, cx);
         let live = self.live.read(cx).clone();
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1959,6 +1802,8 @@ impl Operator {
         }
         let (media_times, audio) = (self.render_media_times(&live, cx), self.render_audio(cx));
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
+        let status = self.render_status(cx);
+        let border = cx.theme().border;
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(preview.width + px(4.))
@@ -1966,72 +1811,47 @@ impl Operator {
                 .rounded_md()
                 .overflow_hidden()
                 .border_2()
-                .border_color(highlight.unwrap_or(cx.theme().border))
+                .border_color(highlight.unwrap_or(border))
                 .child(el)
         };
-        let heading = |label: &'static str| {
-            div().text_xs().line_height(LINE).font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
-        };
-        let live_red: Hsla = rgb(LIVE_RED).into();
-        let practice = self.practice.as_ref().map(|_| cx.theme().warning);
-        let live_border = on_air(open, &live).then_some(live_red).or(practice);
-        // Black text on the solid warning and info colours, as in `filled`.
+        let palette = crate::look::palette(cx);
+        let live_border = on_air(open, &live).then_some(palette.live.into());
         let overlay = if live.black {
-            Some((t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
+            Some(t!("BLACK · . to restore"))
         } else if let Some(text) = self.override_text() {
-            Some((text, cx.theme().info, black()))
+            Some(text)
         } else {
-            let cleared = match (self.cleared, live.layers.hide_background) {
+            match (self.cleared, live.layers.hide_background) {
                 (true, true) => Some(t!("TEXT AND BACKGROUND CLEARED")),
                 (true, false) => Some(t!("CLEARED · Esc to show")),
                 (false, true) => Some(t!("BACKGROUND CLEARED")),
                 (false, false) => None,
-            };
-            cleared.map(|text| (text, cx.theme().warning, black()))
+            }
         };
         let live_name = preview_name(
-            if practice.is_some() { t!("PRACTICE") } else { t!("LIVE") },
-            overlay.as_ref().map(|o| o.0.clone()),
+            if self.practice.is_some() { t!("PRACTICE") } else { t!("LIVE") },
+            overlay.clone(),
             &live,
         );
         let next_name = preview_name(t!("NEXT"), nothing_next.then(|| t!("NOTHING NEXT")), &next);
-        // Two previews and the buttons fill the smallest window: with large text only the words grow here, not the space,
-        // and the line under LIVE, which the toolbar's status says too, stays out when it would push Next off the window
-        // (an output less wide than 16:9). 177: the toolbar, the headings, Next's row and the space between.
-        let hint = !large_text(cx)
-            || window.viewport_size().height >= px(177.) + (preview.height + px(4.)) * 2. + LINE * 2. + px(8.);
         v_flex()
             .w_full()
-            .gap(px(8.))
-            .p(px(12.))
-            .child(match live_border {
-                Some(amber) if practice.is_some() => h_flex()
-                    .gap_1p5()
-                    .child(div().size_2().rounded_full().bg(amber))
-                    .child(heading(tk!("PRACTICE")).text_color(cx.theme().foreground)),
-                Some(red) => h_flex()
-                    .gap_1p5()
-                    .child(div().size_2().rounded_full().bg(red))
-                    .child(heading(tk!("LIVE")).text_color(red)),
-                None => h_flex().child(heading(tk!("LIVE"))),
-            })
+            .gap(px(PREVIEW_GAP))
+            .p(px(Frame::of(window).margin))
+            .child(status)
             .child(
                 div()
                     .relative()
                     .child(frame(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
-                    .when_some(overlay, |d, (text, bg, fg)| {
-                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(tag(text, bg, fg)))
-                    })
+                    .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
             .children(media_times)
-            // In practice the strip under the title bar says it.
-            .when(hint && !open && practice.is_none(), |d| {
+            .when(hint, |d| {
                 d.child(
                     div()
                         .text_xs()
-                        .line_height(LINE)
-                        .text_color(cx.theme().muted_foreground)
+                        .text_color(palette.secondary)
                         .child(if self.output_waiting() {
                             t!("Waiting for the projector. The output comes back black when it reconnects.")
                         } else {
@@ -2039,16 +1859,18 @@ impl Operator {
                         }),
                 )
             })
-            // The note beside it, not under: this column is full in the smallest window.
-            .child(h_flex().pt(px(8.)).gap_3().child(heading(tk!("NEXT")).flex_none()).children(
-                self.next_note().map(|note| service::note_line("next-note", note, cx)),
-            ))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(crate::look::parts::heading(t!("Next")).flex_none())
+                    .children(self.next_note().map(|note| service::note_line("next-note", note, cx))),
+            )
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(
                 div()
                     .relative()
                     .child(
-                        frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into()))
+                        frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| palette.primary.into()))
                             .id("next-preview")
                             .role(Role::Image)
                             .aria_label(next_name),
@@ -2056,12 +1878,11 @@ impl Operator {
                     .children(after.map(|a| frame(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
-                        let note = tag(t!("NOTHING NEXT"), cx.theme().secondary, cx.theme().secondary_foreground);
-                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(note))
+                        d.child(over_preview(t!("NOTHING NEXT"), cx))
                     })
                     .child(next_shield),
             )
-            .child(self.render_transport(cx))
+            .child(self.render_transport(window, cx))
             .children(audio)
     }
 
@@ -2082,21 +1903,19 @@ impl Operator {
     }
 
     /// Through `step`, like the keys, so the output lock and the service run-through apply.
-    fn render_transport(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_transport(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.slides.is_empty();
-        let position = match (self.slides.len(), self.live_ix) {
-            (0, _) => String::new(),
-            (n, Some(ix)) => format!("{} / {n}", ix + 1),
-            (n, None) => format!("– / {n}"),
-        };
-        // Larger text needs the arrows' room for the words: Indonesian's push the position out of the pane.
-        let arrows = !large_text(cx);
+        let height = Frame::of(window).transport();
         h_flex()
-            .gap_2()
+            .gap(px(10.))
             .child(
                 Button::new("prev-slide")
-                    .when(arrows, |b| b.icon(IconName::ChevronLeft))
-                    .label(t!("Previous"))
+                    .w(px(height))
+                    .h(px(height))
+                    .rounded(px(height / 2.))
+                    .border_0()
+                    .icon(Icon::new(IconName::ArrowLeft).size_5())
+                    .accessibility_label(t!("Previous"))
                     .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
@@ -2105,27 +1924,49 @@ impl Operator {
                 Button::new("next-slide")
                     .primary()
                     .flex_1()
-                    .label(t!("Next"))
-                    .when(arrows, |b| b.child(Icon::new(IconName::ChevronRight)))
+                    .h(px(height))
+                    .rounded(px(height / 2.))
+                    .accessibility_label(t!("Next"))
+                    .child(div().text_base().font_extrabold().child(t!("Next")))
+                    .child(Icon::new(IconName::ArrowRight).size_5())
                     .disabled(empty)
                     .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(1, window, cx))),
             )
-            .child(
-                div()
-                    .min_w_12()
-                    .text_right()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .font_features(TABULAR.clone())
-                    .child(position),
-            )
     }
+
+    /// A preview's slide, inside its frame's border: as wide as the panel, but never so high that Next would leave the
+    /// window.
+    fn preview_size(&self, hint: bool, window: &Window, cx: &App) -> Size<Pixels> {
+        let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
+        let line = |size: f32| (size * k * std::f32::consts::GOLDEN_RATIO).ceil();
+        let practice = if self.practice.is_some() { practice::STRIP_H + frame.margin } else { 0. };
+        let timers = if self.timer_readouts().is_some() { frame::timers_h(k) } else { 0. };
+        let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
+        let hint = if hint { 2. * line(12.) + PREVIEW_GAP } else { 0. };
+        let rest = 2. * frame.margin + 2. * line(15.) + 4. * PREVIEW_GAP + frame.transport() + hint;
+        let (w, h) = (frame.right_w - 2. * frame.margin - 2. - 4., (panel - rest) / 2. - 4.);
+        let aspect = self.output_aspect(cx);
+        let w = w.min(h * aspect).max(120.).floor();
+        size(px(w), px(w / aspect))
+    }
+}
+
+/// Words over a preview, readable on any slide.
+fn over_preview(words: Cow<'static, str>, cx: &App) -> Div {
+    let words = crate::look::parts::tag(words, crate::look::parts::Tag::Strong, cx);
+    div().absolute().inset_0().flex().items_center().justify_center().child(words)
 }
 
 impl Render for Operator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::qa::render("operator", cx);
+        let frame = Frame::of(window);
+        let Frame { margin, right_w, .. } = frame;
+        if self.window_buttons != frame.window_buttons() {
+            self.window_buttons = frame.window_buttons();
+            crate::platform::place_window_buttons(window, self.window_buttons);
+        }
         v_flex()
             .size_full()
             .track_focus(&self.focus)
@@ -2192,42 +2033,59 @@ impl Render for Operator {
             .map(|d| Self::control_actions(d, cx))
             .map(|d| Self::layer_actions(d, cx))
             .map(|d| Self::listener_actions(d, cx))
-            .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .child(crate::look::backdrop(cx))
             // The title bar stays outside the cache: a reused view doesn't replay the window-control
             // areas (drag, minimize, close) it sets on Windows.
             .child(
-                TitleBar::new()
+                frame::title_bar(window)
                     // The kit's own × (Linux), which would close the window without asking.
                     .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
                     .child(cached_pane(&self.panes.toolbar, window)),
             )
-            .children(self.render_practice(cx))
+            .children(self.render_practice(margin, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
+                    .px(px(margin))
+                    .pb(px(margin))
                     .child(
                         div().flex_1().min_w_0().h_full().child(
-                            h_resizable("panes")
+                            frame::panes_handle(h_resizable("panes"))
                                 .with_state(&self.pane_sizes)
                                 .child(
                                     resizable_panel()
-                                        .size(library_min_w(cx) + px(30.))
+                                        .size(library_min_w(cx) + px(34.))
                                         .size_range(library_min_w(cx)..px(480.))
-                                        .child(cached_pane(&self.panes.library, window)),
+                                        .child(div().size_full().pr(px(PANES_GAP)).child(
+                                            panel(cx).size_full().child(cached_pane(&self.panes.library, window)),
+                                        )),
                                 )
-                                .child(resizable_panel().child(cached_pane(&self.panes.center, window))),
+                                .child(resizable_panel().child(
+                                    div().size_full().px(px(PANES_GAP)).child(cached_pane(&self.panes.center, window)),
+                                )),
                         ),
                     )
                     .child(
-                        div()
-                            .w(px(PREVIEW_W))
+                        panel(cx)
+                            .w(px(right_w))
                             .flex_none()
                             .h_full()
-                            .border_l_1()
-                            .border_color(cx.theme().border)
-                            .child(cached_pane(&self.panes.preview, window)),
+                            .flex()
+                            .flex_col()
+                            .child(div().flex_1().min_h_0().child(cached_pane(&self.panes.preview, window)))
+                            .when(self.timer_readouts().is_some(), |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .h(px(frame::timers_h(f32::from(scaled_px(1., cx)))))
+                                        .p(px(4.))
+                                        .border_t_1()
+                                        .border_color(cx.theme().border)
+                                        .child(cached_pane(&self.panes.timers, window)),
+                                )
+                            }),
                     ),
             )
             .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
@@ -2243,6 +2101,7 @@ enum PaneKind {
     Library,
     Center,
     Preview,
+    Timers,
 }
 
 /// Past a transition's length before anything is laid out ahead (`Operator::look_ahead`): an output starts its
@@ -2256,6 +2115,7 @@ struct Panes {
     library: Entity<Pane>,
     center: Entity<Pane>,
     preview: Entity<Pane>,
+    timers: Entity<Pane>,
 }
 
 /// A part of the operator window in a view of its own, drawn by the operator's render function for
@@ -2319,7 +2179,7 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.kind;
-        crate::qa::render(["toolbar", "library", "center", "preview"][kind as usize], cx);
+        crate::qa::render(["toolbar", "library", "center", "preview", "timers"][kind as usize], cx);
         let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
         // Each pane sits in a box laid out like the one it filled before it had a view: the title
         // bar's row, a resizable panel.
@@ -2332,6 +2192,7 @@ impl Render for Pane {
                 let pane = div().id("preview-pane").size_full().overflow_y_scroll().track_scroll(&this.preview_scroll);
                 pane.child(this.render_preview(window, cx)).into_any_element()
             }
+            PaneKind::Timers => this.render_timers(cx),
         })
     }
 }
@@ -2353,39 +2214,16 @@ fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// A section's tint (Tailwind 400) and its light-mode text shade (800, 4.5:1 on the tint).
-fn section_colors(kind: SectionKind) -> (u32, u32) {
-    match kind {
-        SectionKind::Verse => (0x60a5fa, 0x1e40af),
-        SectionKind::Chorus => (0xfbbf24, 0x92400e),
-        SectionKind::PreChorus => (0x2dd4bf, 0x115e59),
-        SectionKind::Bridge => (0xa78bfa, 0x5b21b6),
-        SectionKind::Tag => (0xf472b6, 0x9d174d),
-        SectionKind::Intro | SectionKind::Ending => (0x94a3b8, 0x334155),
-        SectionKind::Other => (0xa1a1aa, 0x3f3f46),
-    }
+fn section_pill(label: &SharedString) -> SectionPill {
+    SectionPill(label.clone())
 }
 
-fn section_pill(label: &SharedString, kind: SectionKind) -> SectionPill {
-    SectionPill(label.clone(), kind)
-}
-
-/// An element rather than a Div so it can read the light/dark mode without callers passing `cx`.
 #[derive(IntoElement)]
-struct SectionPill(SharedString, SectionKind);
+struct SectionPill(SharedString);
 
 impl RenderOnce for SectionPill {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (tint, dark_text) = section_colors(self.1);
-        let tint: Hsla = rgb(tint).into();
-        div()
-            .px_1p5()
-            .rounded_sm()
-            .text_xs()
-            .font_medium()
-            .bg(tint.opacity(0.16))
-            .text_color(if cx.theme().is_dark() { tint } else { rgb(dark_text).into() })
-            .child(self.0)
+        div().text_xs().font_bold().text_color(crate::look::palette(cx).secondary).child(self.0)
     }
 }
 
@@ -2476,37 +2314,15 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
         .tooltip(tip)
 }
 
-/// Equal segments, so no tab moves when another is picked. Children, not a label: Tab centres them. Each label fits
-/// `library_min_w` in every language (a tab is 47 pt at Normal; "Escuchar", the longest, is 45 pt). The kit's tab is
-/// 28 pt high at any text size, so only the label grows, into the gap under the icon.
-fn library_tab(label: &'static str, short: &'static str, icon: IconName, cx: &App) -> Tab {
-    let line = scaled_px(12., cx);
-    Tab::new()
-        .flex_1()
-        .aria_label(t!(label))
-        // Only where the tab shows a shorter word: a tooltip repeating the label under it says nothing.
-        .when(t!(label) != t!(short), |tab| {
-            tab.tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx))
-        })
-        // Absolute: the tab's 16 pt side padding would leave the label 15 pt.
-        .child(
-            v_flex()
-                .absolute()
-                .inset_0()
-                .items_center()
-                .justify_center()
-                .gap((px(14.) - line).max(px(0.)))
-                .child(Icon::new(icon).size(px(14.)))
-                .child(div().text_size(scaled(10.)).line_height(line).child(t!(short))),
-        )
-}
-
 const TAB_PAD: f32 = 8.;
+/// Between a panel and the slides.
+const PANES_GAP: f32 = 8.;
+/// Between the parts of the right panel.
+const PREVIEW_GAP: f32 = 10.;
 
-/// The library's smallest width, 270 pt at the Normal text size: what `library_tab`'s five labels need, with the
-/// panel's padding, the bar's (4 a side) and four gaps of 2.
+/// The library panel's smallest width, with the space beside it.
 fn library_min_w(cx: &App) -> Pixels {
-    px(2. * TAB_PAD + 2. * 4. + 4. * 2.) + scaled_px(238., cx)
+    px(PANES_GAP) + scaled_px(256., cx)
 }
 
 /// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. A list reset and not drawn
@@ -2553,15 +2369,17 @@ impl Tally {
     }
 
     fn color(self, cx: &App) -> Hsla {
+        let palette = crate::look::palette(cx);
         match self {
-            Tally::Live => rgb(LIVE_RED).into(),
-            Tally::Cleared => cx.theme().warning,
-            Tally::Cued => rgb(CUE_GREEN).into(),
+            Tally::Live => palette.live,
+            Tally::Cleared => palette.secondary,
+            Tally::Cued => palette.primary,
         }
+        .into()
     }
 
     fn tag(self, cx: &App) -> Div {
-        tag(t!(self.name()), self.color(cx), if self == Tally::Cleared { black() } else { white() })
+        frame::tally_tag(self, cx)
     }
 }
 
@@ -2602,71 +2420,6 @@ fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
         .child(text.into())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn status_badge(
-    practice: bool,
-    open: bool,
-    waiting: bool,
-    cleared: bool,
-    black: bool,
-    empty: bool,
-    logo: bool,
-    no_bg: bool,
-    slot: f32,
-    cx: &App,
-) -> impl IntoElement {
-    let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
-        _ if practice => (cx.theme().warning, tk!("Practice")),
-        _ if waiting => (cx.theme().warning, tk!("Projector disconnected")),
-        (false, ..) => (cx.theme().muted_foreground, tk!("Output hidden")),
-        (true, true, ..) => (gpui_kit::black(), tk!("Black")),
-        _ if logo => (cx.theme().info, tk!("Logo")),
-        (true, false, true, _) => (cx.theme().warning, tk!("Cleared")),
-        (true, false, false, true) => (cx.theme().muted_foreground, tk!("Nothing on screen")),
-        (true, false, false, false) => (rgb(LIVE_RED).into(), tk!("Live")),
-    };
-    // Clear background shows on top of the rest, while the audience can see it: an icon after the text.
-    let no_bg = no_bg && open && !waiting && !black;
-    let label: SharedString = match no_bg {
-        true => format!("{} · {}", t!(text), t!("no background")).into(),
-        false => t!(text).into(),
-    };
-    let pill = h_flex()
-        .id("status-badge")
-        .gap_1p5()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        // A border too: the Black state's tint doesn't show on a dark title bar.
-        .border_1()
-        .border_color(color.opacity(0.4).blend(cx.theme().border))
-        .bg(color.opacity(0.15))
-        .text_xs()
-        .font_medium()
-        .text_color(cx.theme().foreground)
-        .role(Role::Status)
-        .aria_label(label.clone())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
-        .child(t!(text))
-        .when(no_bg, |d| d.child(Icon::new(IconName::ImageOff).xsmall().text_color(cx.theme().warning)));
-    // The pill hugs its text, right-aligned in a slot as wide as its widest state, so nothing beside it moves.
-    h_flex().justify_end().min_w(px(slot.ceil())).child(pill)
-}
-
-fn status_states() -> [&'static str; 8] {
-    [
-        tk!("Practice"),
-        tk!("Projector disconnected"),
-        tk!("Output hidden"),
-        tk!("Black"),
-        tk!("Logo"),
-        tk!("Cleared"),
-        tk!("Nothing on screen"),
-        tk!("Live"),
-    ]
-}
-
 /// In points, `size` in rems. Measure with this, never by drawing a control twice: with a screen reader on, a debug
 /// build panics.
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
@@ -2676,29 +2429,6 @@ fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &A
 fn line_width(text: &str, size: f32, font: Font, window: &Window) -> f32 {
     let run = TextRun { len: text.len(), font, color: black(), background_color: None, underline: None, strikethrough: None };
     f32::from(window.text_system().shape_line(text.to_string().into(), window.rem_size() * size, &[run], None).width)
-}
-
-/// A run of toolbar controls. Their clicks stop here, so a quick second press never reaches the title
-/// bar's double-click (zoom); the gaps between groups still move and zoom the window. A press a control took
-/// (a Button prevents the default) stops here too: on Windows the title bar is the system's caption, and a
-/// press that reaches it starts the system's window move, which swallows the release and with it the click. So a
-/// clickable element here that isn't a kit Button must prevent the default on its press.
-fn toolbar_group(id: &'static str) -> Stateful<Div> {
-    h_flex().id(id).gap_1().on_click(|_, _, cx| cx.stop_propagation()).on_mouse_down(MouseButton::Left, |_, window, cx| {
-        if window.default_prevented() {
-            cx.stop_propagation();
-        }
-    })
-}
-
-/// A toolbar toggle's look: ghost while off, filled while on, so its label and width never change. The kit's
-/// `*_foreground` colours are for tints; on the solid warning, info and danger fills black text reads best
-/// (4.9:1 or more in both appearances).
-fn filled(button: Button, on: bool, fill: Hsla, text: Hsla, cx: &App) -> Button {
-    match on {
-        true => button.custom(ButtonCustomVariant::new(cx).color(fill).foreground(text).active(fill)).selected(true),
-        false => button.ghost(),
-    }
 }
 
 /// `shown`, as wide as the widest of `all`, so a control keeps its width when its text changes.

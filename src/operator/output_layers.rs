@@ -130,12 +130,10 @@ impl Operator {
         field.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    pub(super) fn render_clear_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_clear_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (cleared, l) = (self.cleared, self.layers(cx));
         let focus = self.focus.clone();
-        filled(Button::new("clear-menu").small().dropdown_caret(true), cleared, cx.theme().warning, black(), cx)
-            .w_5()
-            .rounded_l_none()
+        button
             .accessibility_label(t!("Clear and layers"))
             .tooltip(t!(
                 "Clear the background, message or overlay, or everything (%{keys})",
@@ -154,40 +152,6 @@ impl Operator {
                     .separator()
                     .item(item(tk!("Messages…"), Box::new(OpenMessages)))
             })
-    }
-
-    /// The toolbar's pill while a message is on screen, with Hide. In narrow windows less of the message
-    /// shows (`short`), or none of it and Hide is an icon (`bare`): the LIVE preview shows it too.
-    pub(super) fn render_message_pill(
-        &self,
-        short: bool,
-        bare: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let message = self.layers(cx).message?;
-        let text = div().max_w(scaled(if short { 80. } else { 160. })).truncate().font_normal().child(message.text.clone());
-        let theme = cx.theme();
-        Some(
-            h_flex()
-                .gap_1()
-                .pl_2()
-                .rounded_full()
-                .bg(theme.info.opacity(0.15))
-                .text_xs()
-                .font_medium()
-                .child(Icon::new(IconName::Megaphone).xsmall().text_color(theme.info))
-                .when(!short, |d| d.child(t!("Message:")))
-                .when(!bare, |d| d.child(text))
-                .child(
-                    Button::new("hide-message")
-                        .xsmall()
-                        .ghost()
-                        .map(|b| if bare { b.icon(IconName::Close) } else { b.label(t!("Hide")) })
-                        .accessibility_label(t!("Hide"))
-                        .tooltip(t!("Hide the audience message"))
-                        .on_click(cx.listener(|this, _, window, cx| this.hide_message(window, cx))),
-                ),
-        )
     }
 }
 
