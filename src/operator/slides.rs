@@ -60,6 +60,8 @@ struct Laid {
 #[derive(Default)]
 pub(super) struct Slides {
     glide: Glide,
+    /// Draws the first frame that moves.
+    hold: Option<Task<()>>,
     scroll: ScrollHandle,
     rows: Rows,
     laid: Option<Laid>,
@@ -156,10 +158,19 @@ impl Operator {
         if !pane.glide.travels() {
             pane.too_small.clear();
         }
-        pane.glide.step(Instant::now());
-        crate::qa::glide(pane.glide.moving(), pane.glide.travels());
-        if pane.glide.moving() {
-            window.request_animation_frame();
+        let now = Instant::now();
+        pane.glide.step(now);
+        pane.hold = pane.glide.held(now).map(|left| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(left).await;
+                _ = this.update(cx, |this, cx| this.redraw([Some(&this.panes.center)], cx));
+            })
+        });
+        if pane.hold.is_none() {
+            crate::qa::glide(pane.glide.moving(), pane.glide.travels());
+            if pane.glide.moving() {
+                window.request_animation_frame();
+            }
         }
 
         let tops = pane.rows.tops(&pane.glide.pose);
