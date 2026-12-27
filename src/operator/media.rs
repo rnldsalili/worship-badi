@@ -919,6 +919,9 @@ impl Operator {
     pub(super) fn qa_media(&self, state: &mut crate::qa::State, cx: &App) {
         let live = self.live.read(cx);
         state.video_volume = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| self.clip_of(path).volume);
+        if let crate::theme::Background::Video(path) = &live.theme.background {
+            state.background_at = crate::video::progress(path, 0, cx).map(|(at, _)| (at * 10.).round() / 10.);
+        }
         state.media_details = self.bin.files.iter().map(detail).collect();
         state.media_times = self.media_times(cx).join(" · ");
         if let Some(audio) = &self.bin.audio {
