@@ -1,22 +1,22 @@
-use super::{large_text, library, report, scaled, scaled_px, sidebar_w};
-use crate::operator::ask;
+use super::{CONTROL, MARGIN, about, group, icon_button, large_text, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w};
 use crate::library::Prefs;
-use crate::look::parts::small_segments;
+use crate::look::parts::{Tag, chip, panel, pill, segmented, tag, title};
+use crate::operator::ask;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tab::Tab;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -25,7 +25,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const LIST_W: f32 = 212.;
-const PAD: f32 = 20.;
 const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
 const LABEL_W: f32 = 132.;
 /// The font list's entry for an empty `font_family`: the system UI font.
@@ -33,8 +32,8 @@ const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
 
 fn preview_size(viewport: Size<Pixels>, cx: &App) -> Size<Pixels> {
-    let wide = f32::from(viewport.width - sidebar_w(cx)) - LIST_W - 2. * PAD;
-    let w = wide.min((f32::from(viewport.height) - 380.) * 16. / 9.).max(240.).floor();
+    let wide = f32::from(viewport.width - sidebar_w(cx)) - LIST_W - 2. * MARGIN - 2.;
+    let w = wide.min(f32::from(viewport.height - scaled_px(390., cx)) * 16. / 9.).max(200.).floor();
     size(px(w), px((w * 9. / 16.).floor()))
 }
 
@@ -583,12 +582,14 @@ impl ThemesPage {
         let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let commit = commit.clone();
-            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
+            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).child(super::field(&input, 330., cx).w_full()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("rename").primary().label(t!("Rename")).on_click(move |_, window, cx| commit(window, cx))),
+                    .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(
+                        pill(Button::new("rename"), true).primary().label(t!("Rename")).on_click(move |_, window, cx| commit(window, cx)),
+                    ),
             )
         });
         field.update(cx, |s, cx| s.focus(window, cx));
@@ -704,12 +705,10 @@ impl ThemesPage {
         &self.sliders.iter().find(|(k, _)| *k == knob).expect("a slider per knob").1
     }
 
-    fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme, cx: &App) -> AnyElement {
+    fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme) -> AnyElement {
         let label = label.into();
-        let value = div().w(scaled(52.)).text_xs().text_right().font_features(tabular_digits()).child(knob.format(knob.get(t)));
-        let slider = Slider::new(self.slider(knob)).accessibility_label(label.clone());
-        row(label, h_flex().gap_3().child(div().flex_1().child(slider)).child(value), cx)
-            .into_any_element()
+        let slider = super::slider(self.slider(knob), label.clone(), knob.format(knob.get(t)));
+        row(label, slider.w_full()).into_any_element()
     }
 
     fn picker(&self, paint: Paint) -> &Entity<ColorPickerState> {
@@ -719,6 +718,7 @@ impl ThemesPage {
     fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let prefs = library(cx).1.read(cx).clone();
         let theme = cx.theme();
+        let chosen = crate::look::palette(cx).selection;
         let cards = prefs.themes.iter().filter_map(|t| {
             let thumb = self.thumbs.iter().find(|(id, _)| *id == t.id)?.1.clone();
             let id = t.id;
@@ -729,13 +729,10 @@ impl ThemesPage {
                     .role(Role::Button)
                     .aria_label(t.name.clone())
                     .aria_selected(selected)
-                    .p_1p5()
+                    .p(px(8.))
                     .gap_1p5()
-                    .rounded_lg()
-                    // Selected like the operator's lists: a border too, `list_active` alone is faint in light.
-                    .border_1()
-                    .border_color(if selected { theme.list_active_border } else { theme.transparent })
-                    .when(selected, |d| d.bg(theme.list_active))
+                    .rounded(px(14.))
+                    .when(selected, |d| d.bg(chosen))
                     .when(!selected, |d| d.hover(|d| d.bg(theme.list_hover)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| this.select(Some(id), window, cx)))
@@ -743,7 +740,6 @@ impl ThemesPage {
                         div()
                             .w(THUMB.width)
                             .h(THUMB.height)
-                            .rounded_md()
                             .overflow_hidden()
                             .border_1()
                             .border_color(theme.border)
@@ -755,32 +751,27 @@ impl ThemesPage {
                             .px_0p5()
                             // Larger badges go under the name when they would leave it no room.
                             .when(large_text(cx), |d| d.flex_wrap())
-                            .child(div().flex_1().min_w(if large_text(cx) { px(72.) } else { px(0.) }).text_sm().truncate().child(t.name.clone()))
-                            .when(prefs.song_theme == Some(id), |d| d.child(badge(t!("Songs"), cx)))
-                            .when(prefs.bible_theme == Some(id), |d| d.child(badge(t!("Bible"), cx))),
+                            .child(div().flex_1().min_w(if large_text(cx) { px(72.) } else { px(0.) }).text_sm().font_semibold().truncate().child(t.name.clone()))
+                            .when(prefs.song_theme == Some(id), |d| d.child(tag(t!("Songs"), Tag::Quiet, cx)))
+                            .when(prefs.bible_theme == Some(id), |d| d.child(tag(t!("Bible"), Tag::Quiet, cx))),
                     ),
             )
         });
         let this = cx.entity().downgrade();
-        v_flex()
+        panel(cx)
+            .flex()
+            .flex_col()
             .w(px(LIST_W))
             .h_full()
             .flex_shrink_0()
-            .border_r_1()
-            .border_color(theme.border)
             .child(
-                h_flex()
-                    .px_4()
-                    .pt_4()
-                    .pb_2()
-                    .justify_between()
-                    .child(div().font_semibold().child(t!("Themes")))
+                div()
+                    .p(px(10.))
                     .child(
-                        Button::new("new-theme")
+                        pill(Button::new("new-theme"), true)
+                            .w_full()
                             .icon(IconName::Plus)
                             .label(t!("New"))
-                            .small()
-                            .ghost()
                             .dropdown_caret(true)
                             .dropdown_menu(move |menu, _, _| {
                                 let starts: [(_, _, fn() -> Theme); 2] = [
@@ -797,7 +788,7 @@ impl ThemesPage {
                             }),
                     ),
             )
-            .child(v_flex().id("theme-cards").flex_1().min_h_0().overflow_y_scroll().px_2().pb_3().gap_1().children(cards))
+            .child(v_flex().id("theme-cards").flex_1().min_h_0().overflow_y_scroll().px(px(9.)).pb(px(10.)).gap_1().children(cards))
             .into_any_element()
     }
 
@@ -812,9 +803,10 @@ impl ThemesPage {
             let tip = SharedString::from(tip);
             h_flex()
                 .id(key)
-                .h(scaled(24.))
+                .h(scaled(28.))
                 .gap_1()
                 .text_sm()
+                .font_semibold()
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(IconName::Check).small())
                 .child(label)
@@ -822,10 +814,8 @@ impl ThemesPage {
                 .into_any_element()
         };
         let use_for = |key: &'static str, label: Cow<'static, str>, cx: &mut Context<Self>| {
-            Button::new(key)
+            pill(Button::new(key), true)
                 .label(label)
-                .small()
-                .outline()
                 .on_click(cx.listener(move |this, _, window, cx| this.use_for(key, id, window, cx)))
                 .into_any_element()
         };
@@ -839,28 +829,38 @@ impl ThemesPage {
         } else {
             use_for("bible_theme", t!("Use for Bible"), cx)
         };
+        let this = cx.entity().downgrade();
+        let shown = self.sample;
+        let sample = picker("sample")
+            .label(t!(SAMPLES[shown]))
+            .tooltip(t!("What the preview shows"))
+            .accessibility_label(t!("What the preview shows"))
+            .dropdown_menu(move |menu, _, _| {
+                SAMPLES.iter().enumerate().fold(menu, |menu, (ix, &name)| {
+                    let this = this.clone();
+                    menu.item(PopupMenuItem::new(t!(name)).checked(ix == shown).on_click(move |_, _, cx| {
+                        _ = this.update(cx, |this, cx| this.show_sample(ix, cx));
+                    }))
+                })
+            });
         v_flex()
-            .gap_2()
+            .gap_1()
             .child(
                 h_flex()
                     .gap_1()
-                    .child(div().flex_1().min_w_0().text_lg().font_semibold().truncate().child(t.name.clone()))
+                    .child(title(t.name.clone(), None, true, cx))
                     .child(
-                        Button::new("rename")
-                            .accessibility_label(t!("Rename"))
-                            .icon(IconName::Pencil)
-                            .small()
-                            .ghost()
-                            .tooltip(t!("Rename"))
+                        icon_button("revert", IconName::Undo, t!("Revert"))
+                            .disabled(!changed)
+                            .tooltip(t!("Restore the theme as it was when you selected it"))
+                            .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
+                    )
+                    .child(
+                        icon_button("rename", IconName::Pencil, t!("Rename"))
                             .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
                     )
                     .child(
-                        Button::new("duplicate")
-                            .accessibility_label(t!("Duplicate"))
-                            .icon(IconName::Copy)
-                            .small()
-                            .ghost()
-                            .tooltip(t!("Duplicate"))
+                        icon_button("duplicate", IconName::Copy, t!("Duplicate"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let Some(t) = this.theme(cx) else { return };
                                 let copy = Theme { id: 0, name: t!("%{name} copy", name = t.name).into(), ..(*t).clone() };
@@ -868,11 +868,8 @@ impl ThemesPage {
                             })),
                     )
                     .child(
-                        Button::new("delete")
-                            .accessibility_label(t!("Delete"))
-                            .icon(IconName::Trash)
-                            .small()
-                            .ghost()
+                        icon_button("delete", IconName::Trash, t!("Delete"))
+                            .custom(quiet_danger(cx))
                             .disabled(last)
                             .tooltip(if last { t!("The last theme can't be deleted") } else { t!("Delete") })
                             .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
@@ -880,40 +877,40 @@ impl ThemesPage {
             )
             .child(
                 h_flex()
-                    .when(large_text(cx), |d| d.flex_wrap())
-                    .gap_2()
+                    .flex_wrap()
+                    .gap_x_2()
                     .child(songs)
                     .child(bible)
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("revert")
-                            .icon(IconName::Undo)
-                            .label(t!("Revert"))
-                            .small()
-                            .ghost()
-                            .disabled(!changed)
-                            .tooltip(t!("Restore the theme as it was when you selected it"))
-                            .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
-                    ),
+                    .child(h_flex().flex_grow(1.).justify_end().child(sample)),
             )
             .into_any_element()
     }
 
-    fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let slider = |knob: Knob, label: Cow<'static, str>, cx: &App| self.slider_row(knob, label, t, cx);
-        let color = |paint: Paint, label: Cow<'static, str>, cx: &App| {
-            row(label.clone(), ColorPicker::new(self.picker(paint)).small().accessibility_label(label), cx).into_any_element()
+    fn show_sample(&mut self, sample: usize, cx: &mut Context<Self>) {
+        self.sample = sample;
+        let selected = self.selected;
+        self.preview.update(cx, |p, cx| p.show(selected, sample, cx));
+        cx.notify();
+    }
+
+    fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
+        let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t);
+        let color = |paint: Paint, label: Cow<'static, str>| {
+            let picker = ColorPicker::new(self.picker(paint)).with_size(px(26.)).accessibility_label(label.clone());
+            row(label, picker).into_any_element()
         };
         match self.tab {
-            0 => vec![
+            0 => vec![vec![
                 row(
                     t!("Font"),
                     Select::new(&self.font)
-                        .small()
+                        .h(scaled(CONTROL))
+                        .rounded(px(13.))
+                        .border_0()
+                        .bg(crate::look::palette(cx).raised)
                         .accessibility_label(t!("Font"))
                         .search_placeholder(t!("Search fonts"))
                         .placeholder(t.font_family.clone()),
-                    cx,
                 )
                 .into_any_element(),
                 row(
@@ -924,75 +921,65 @@ impl ThemesPage {
                         .child(style_toggle("bold", t!("Bold"), t.bold, |t, on| t.bold = on, cx))
                         .child(style_toggle("italic", t!("Italic"), t.italic, |t, on| t.italic = on, cx))
                         .child(style_toggle("caps", t!("ALL CAPS"), t.uppercase, |t, on| t.uppercase = on, cx)),
-                    cx,
                 )
                 .into_any_element(),
-                color(Paint::Text, t!("Colour"), cx),
-                slider(Knob::TextSize, t!("Largest size"), cx),
-                note(
+                color(Paint::Text, t!("Colour")),
+                slider(Knob::TextSize, t!("Largest size")),
+                noted(
+                    switch_row("one-size", t!("One size per song"), t.one_size, |t, on| t.one_size = on, cx),
                     t!("Text shrinks below the largest size when its lines are long or many. One size per song keeps a \
                         song's slides all at the smallest size any of them needs."),
                     cx,
-                )
-                .into_any_element(),
-                switch_row("one-size", t!("One size per song"), t.one_size, |t, on| t.one_size = on, cx),
-                slider(Knob::LineSpacing, t!("Line spacing"), cx),
-                note(
+                ),
+                slider(Knob::LineSpacing, t!("Line spacing")),
+            ],
+            vec![
+                about(
                     t!("A song's translation or a passage's second translation, under each line: see the Two languages sample."),
                     cx,
-                )
-                .into_any_element(),
-                color(Paint::Secondary, t!("Translation colour"), cx),
-                slider(Knob::SecondarySize, t!("Translation size"), cx),
+                ),
+                color(Paint::Secondary, t!("Translation colour")),
+                slider(Knob::SecondarySize, t!("Translation size")),
                 row(
                     t!("Translation style"),
                     style_toggle("secondary-italic", t!("Italic"), t.secondary_italic, |t, on| t.secondary_italic = on, cx),
-                    cx,
                 )
                 .into_any_element(),
-            ],
-            1 => vec![
-                row(t!("Position"), self.render_position_picker(t, cx), cx).into_any_element(),
-                slider(Knob::MarginX, t!("Side margins"), cx),
-                slider(Knob::MarginY, t!("Top & bottom"), cx),
-            ],
+            ]],
+            1 => vec![vec![
+                row(t!("Position"), self.render_position_picker(t, cx)).into_any_element(),
+                slider(Knob::MarginX, t!("Side margins")),
+                slider(Knob::MarginY, t!("Top & bottom")),
+            ]],
             2 => {
-                let mut rows = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
+                let mut shadow = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
                     t.shadow = on.then(Shadow::default)
                 }, cx)];
                 if t.shadow.is_some() {
-                    rows.extend([
-                        color(Paint::Shadow, t!("Shadow colour"), cx),
-                        slider(Knob::ShadowOpacity, t!("Opacity"), cx),
-                        slider(Knob::ShadowOffset, t!("Offset"), cx),
-                        slider(Knob::ShadowBlur, t!("Blur"), cx),
+                    shadow.extend([
+                        color(Paint::Shadow, t!("Shadow colour")),
+                        slider(Knob::ShadowOpacity, t!("Opacity")),
+                        slider(Knob::ShadowOffset, t!("Offset")),
+                        slider(Knob::ShadowBlur, t!("Blur")),
                     ]);
                 }
-                rows.push(switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
+                let mut outline = vec![switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
                     t.outline = on.then(Outline::default)
-                }, cx));
+                }, cx)];
                 if t.outline.is_some() {
-                    rows.extend([color(Paint::Outline, t!("Outline colour"), cx), slider(Knob::OutlineWidth, t!("Width"), cx)]);
+                    outline.extend([color(Paint::Outline, t!("Outline colour")), slider(Knob::OutlineWidth, t!("Width"))]);
                 }
                 let style = t.transition_style;
-                rows.push(
-                    note(
-                        t!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing \
-                            moves: every style crossfades."),
-                        cx,
-                    )
-                    .into_any_element(),
-                );
-                let preview = Button::new("preview-transition")
+                let preview = pill(Button::new("preview-transition"), true)
                     .label(t!("Preview"))
-                    .small()
-                    .outline()
                     .tooltip(t!("Play the transition on the preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.preview.update(cx, |p, cx| p.play(cx))));
-                rows.push(
+                let mut change = vec![noted(
                     row(
                         t!("Transition"),
                         h_flex()
+                            .flex_wrap()
+                            .justify_end()
                             .gap_2()
                             .child(
                                 choice(
@@ -1005,48 +992,47 @@ impl ThemesPage {
                                 ),
                             )
                             .child(preview),
-                        cx,
                     )
                     .into_any_element(),
-                );
+                    t!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing \
+                        moves: every style crossfades."),
+                    cx,
+                )];
                 // Cut has no length.
                 if style != TransitionStyle::Cut {
-                    rows.push(slider(Knob::Transition, t!("Length"), cx));
+                    change.push(slider(Knob::Transition, t!("Length")));
                 }
-                rows
+                vec![shadow, outline, change]
             }
-            3 => vec![
-                note(t!("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen."), cx)
-                    .into_any_element(),
+            3 => vec![vec![
+                about(t!("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen."), cx),
                 row(
                     t!("Position"),
-                    content_width(choice(
+                    choice(
                         "caption-position",
                         t!("Position"),
                         CAPTION_POSITIONS.iter().position(|(p, _)| *p == t.caption_position).unwrap_or(0),
                         CAPTION_POSITIONS.map(|(_, label)| label).to_vec(),
                         |t, ix| t.caption_position = CAPTION_POSITIONS[ix].0,
                         cx,
-                    )),
-                    cx,
+                    ),
                 )
                 .into_any_element(),
                 row(
                     t!("Alignment"),
-                    content_width(choice(
+                    choice(
                         "caption-align",
                         t!("Alignment"),
                         CAPTION_ALIGNS.iter().position(|(a, _)| *a == t.caption_align).unwrap_or(0),
                         CAPTION_ALIGNS.map(|(_, label)| label).to_vec(),
                         |t, ix| t.caption_align = CAPTION_ALIGNS[ix].0,
                         cx,
-                    )),
-                    cx,
+                    ),
                 )
                 .into_any_element(),
-                color(Paint::Caption, t!("Colour"), cx),
-                slider(Knob::CaptionSize, t!("Size"), cx),
-            ],
+                color(Paint::Caption, t!("Colour")),
+                slider(Knob::CaptionSize, t!("Size")),
+            ]],
             _ => {
                 let media = Media::of(&t.background);
                 let kind = match media {
@@ -1055,48 +1041,43 @@ impl ThemesPage {
                     Some((Media::Video, _)) => 2,
                 };
                 let plays = crate::platform::video_plays();
-                let video_tab = Tab::new().label(t!("Video")).disabled(!plays);
+                let video_tab = Tab::new().h(px(28.)).rounded(px(10.)).font_semibold().label(t!("Video")).disabled(!plays);
                 let video_tab = video_tab.when(!plays, |tab| {
                     let tip = crate::platform::video_missing().unwrap_or_else(|| t!("Videos can't play on this system yet.").into());
                     let tip = SharedString::from(tip);
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 });
-                let tabs = small_segments(TabBar::new("background-kind"), cx)
-                    .small()
-                    .selected_index(kind)
-                    .child(Tab::new().label(t!("Colour")))
-                    .child(Tab::new().label(t!("Image")))
-                    .child(video_tab)
-                    .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
-                let mut rows = vec![row(t!("Background"), content_width(tabs), cx).into_any_element()];
-                let file_row = |name: String, button: Button, cx: &mut Context<Self>| {
+                let pick = cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx));
+                let tabs = segmented("background-kind", &[t!("Colour"), t!("Image")], kind, pick, cx).child(video_tab);
+                let mut rows = vec![row(t!("Background"), tabs).into_any_element()];
+                let file_row = |name: String, button: Button| {
                     row(
                         t!("File"),
                         h_flex()
+                            .min_w_0()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
-                            .child(button.small().outline()),
-                        cx,
+                            .child(div().min_w_0().text_sm().truncate().child(name))
+                            .child(pill(button, true)),
                     )
                     .into_any_element()
                 };
                 match media {
                     _ if let Some(name) = self.copying.clone() => {
                         let button = Button::new("choose-media").label(t!("Copying…")).loading(true).disabled(true);
-                        rows.push(file_row(name, button, cx));
+                        rows.push(file_row(name, button));
                     }
-                    None => rows.push(color(Paint::Fill, t!("Colour"), cx)),
+                    None => rows.push(color(Paint::Fill, t!("Colour"))),
                     Some((kind, path)) => {
                         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                         let name = if path.exists() { name } else { t!("%{name} (missing)", name = name).into_owned() };
                         let button = Button::new("choose-media")
                             .label(t!("Choose…"))
                             .on_click(cx.listener(move |this, _, window, cx| this.choose_media(kind, window, cx)));
-                        rows.push(file_row(name, button, cx));
-                        rows.push(slider(Knob::Dim, t!("Dim"), cx));
+                        rows.push(file_row(name, button));
+                        rows.push(slider(Knob::Dim, t!("Dim")));
                     }
                 }
-                rows
+                vec![rows]
             }
         }
     }
@@ -1125,11 +1106,10 @@ impl ThemesPage {
                 }))
         });
         div()
-            .p_1()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .w(px(26. * 3. + 4. * 2. + 8. + 2.))
+            .p(px(6.))
+            .rounded(px(13.))
+            .bg(theme.secondary)
+            .w(px(26. * 3. + 4. * 2. + 12.))
             .flex()
             .flex_wrap()
             .gap_1()
@@ -1145,34 +1125,29 @@ impl Render for ThemesPage {
             return h_flex().size_full().child(list).into_any_element();
         };
         let preview = preview_size(window.viewport_size(), cx);
-        let theme = cx.theme().clone();
-        let sample_tabs = small_segments(TabBar::new("sample"), cx)
-            .xsmall()
-            .selected_index(self.sample)
-            .children(SAMPLES.map(|label| Tab::new().label(t!(label))))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.sample = *ix;
-                let (selected, sample) = (this.selected, this.sample);
-                this.preview.update(cx, |p, cx| p.show(selected, sample, cx));
-                cx.notify();
-            }));
-        let tabs = TabBar::new("theme-tabs")
-            .underline()
-            // With larger text the smaller tabs: five of them fit in every language.
-            .with_size(if large_text(cx) { gpui_kit::component::Size::XSmall } else { gpui_kit::component::Size::Small })
-            .selected_index(self.tab)
-            .children(TABS.map(|label| Tab::new().label(t!(label))))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.tab = *ix;
-                cx.notify();
-            }));
+        let border = cx.theme().border;
+        // Not the kit's `TabBar`: it is one line, so in the smallest window the last tabs are out of sight.
+        let tabs = h_flex().id("theme-tabs").role(Role::TabList).flex_wrap().gap(px(2.)).children(TABS.into_iter().enumerate().map(|(ix, label)| {
+            let open = self.tab == ix;
+            Button::new(("theme-tab", ix))
+                .map(|b| if open { b.primary() } else { b.ghost() })
+                .h(scaled(30.))
+                .px(scaled(11.))
+                .rounded(px(20.))
+                .font_semibold()
+                .role(Role::Tab)
+                .aria_selected(open)
+                .label(t!(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.tab = ix;
+                    cx.notify();
+                }))
+        }));
         let editor = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .px(px(PAD))
-            .pt_4()
-            .gap_3()
+            .gap(px(10.))
             .child(self.render_header(cx))
             .child(
                 div()
@@ -1180,35 +1155,22 @@ impl Render for ThemesPage {
                     .w(preview.width)
                     .h(preview.height)
                     .flex_shrink_0()
-                    .rounded_md()
                     .overflow_hidden()
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(border)
                     .child(self.preview.clone().cached(StyleRefinement::default().size_full())),
             )
-            // The sample switch sits beside the tabs, not on the preview, so it hides nothing.
-            // Below the tabs, right-aligned, when both don't fit on one line. The tab bar hugs its tabs, so its rule
-            // ends with the last one and not at a stub short of the switch.
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap_x_3()
-                    .gap_y_2()
-                    .child(h_flex().flex_grow(1.).when(large_text(cx), |d| d.max_w_full()).child(tabs))
-                    .child(sample_tabs),
-            )
+            .child(tabs)
             .child(
                 v_flex()
                     .id("theme-controls")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .pb_4()
-                    .gap_1()
-                    .children(self.render_controls(&t, cx)),
+                    .gap(px(MARGIN))
+                    .children(self.render_controls(&t, cx).into_iter().map(|rows| group(rows, cx))),
             );
-        h_flex().size_full().child(list).child(editor).into_any_element()
+        h_flex().size_full().pr(px(MARGIN + 2.)).gap(px(MARGIN)).child(list).child(editor).into_any_element()
     }
 }
 
@@ -1230,35 +1192,24 @@ fn share(theme: Arc<Theme>, cx: &mut App) {
     });
 }
 
-fn row(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+fn row(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     h_flex()
-        .min_h(scaled(34.))
+        .min_h(scaled(48.))
+        .px_5()
+        .py_1p5()
         .gap_3()
-        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(label.into()))
-        .child(div().flex_1().min_w_0().child(control))
+        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().font_semibold().child(label.into()))
+        .child(h_flex().flex_1().min_w_0().justify_end().child(control))
+}
+
+fn noted(row: AnyElement, note: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let note = div().px_5().pb_3().text_xs().text_color(cx.theme().muted_foreground).child(note.into());
+    v_flex().child(row).child(note).into_any_element()
 }
 
 /// Digits of one width, so a value doesn't jiggle as its slider moves.
 pub(super) fn tabular_digits() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-}
-
-fn content_width(control: impl IntoElement) -> Div {
-    h_flex().child(control)
-}
-
-fn note(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().py_1().text_xs().text_color(cx.theme().muted_foreground).child(text.into())
-}
-
-fn badge(label: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .px_1p5()
-        .rounded_sm()
-        .text_xs()
-        .bg(cx.theme().secondary)
-        .text_color(cx.theme().secondary_foreground)
-        .child(label.into())
 }
 
 /// Narrower than a segmented control, so it fits the editor at the window's smallest in every language.
@@ -1271,11 +1222,8 @@ fn choice(
     cx: &mut Context<ThemesPage>,
 ) -> impl IntoElement + use<> {
     let this = cx.entity().downgrade();
-    Button::new(id)
-        .small()
-        .outline()
+    picker(id)
         .label(t!(options[selected]))
-        .dropdown_caret(true)
         .accessibility_label(label)
         .dropdown_menu(move |menu, _, _| {
             options.iter().enumerate().fold(menu, |menu, (ix, &name)| {
@@ -1294,11 +1242,9 @@ fn style_toggle(
     set: fn(&mut Theme, bool),
     cx: &mut Context<ThemesPage>,
 ) -> Button {
-    Button::new(id)
+    chip(Button::new(id), on)
         .label(label)
-        .small()
-        .outline()
-        .selected(on)
+        .toggled(on)
         .on_click(cx.listener(move |this, _, window, cx| this.edit(window, cx, |t| set(t, !on))))
 }
 
@@ -1314,7 +1260,7 @@ fn switch_row(
         .checked(on)
         .accessibility_label(label.clone())
         .on_click(cx.listener(move |this, on: &bool, window, cx| this.toggle(window, cx, |t| set(t, *on))));
-    row(label, switch, cx).into_any_element()
+    row(label, switch).into_any_element()
 }
 
 #[cfg(test)]

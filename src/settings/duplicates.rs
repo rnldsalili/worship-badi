@@ -1,4 +1,5 @@
 use super::{library, report};
+use crate::look::parts::{Tag, pill, tag};
 use crate::db::{Db, MergeReport, Song};
 use crate::duplicates::{self, Group};
 use crate::library::MergedSongs;
@@ -6,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use anyhow::Context as _;
@@ -22,7 +23,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
     // Inside the Settings window even at its smallest.
     let width = (window.viewport_size().width - px(64.)).min(px(860.));
     window.open_dialog(cx, move |dialog, _, _| {
-        let done = Button::new("duplicates-done").label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx));
+        let done = pill(Button::new("duplicates-done"), true).label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx));
         dialog.title(t!("Duplicate songs")).w(width).child(panel.clone()).footer(h_flex().justify_end().child(done))
     });
 }
@@ -184,8 +185,8 @@ impl Panel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().text_sm().font_medium().truncate().child(song.title.clone()))
-                            .when(keep, |d| d.child(div().text_xs().text_color(theme.success).child(t!("Keep")))),
+                            .child(div().text_sm().font_bold().truncate().child(song.title.clone()))
+                            .when(keep, |d| d.child(tag(t!("Keep"), Tag::Strong, cx))),
                     )
                     .when(!details.is_empty(), |d| {
                         d.child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
@@ -222,8 +223,8 @@ impl Panel {
                     .min_w_0()
                     .max_h(px(260.))
                     .overflow_y_scroll()
-                    .p_2()
-                    .rounded_md()
+                    .p_3()
+                    .rounded(px(14.))
                     .bg(theme.secondary)
                     .child(div().text_xs().font_semibold().pb_1().child(song.title.clone()))
                     .child(div().text_xs().whitespace_normal().child(song.lyrics.clone()))
@@ -234,24 +235,23 @@ impl Panel {
                 let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
                 v_flex()
                     .gap_2()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme.warning.opacity(0.12))
+                    .p_3()
+                    .rounded(px(14.))
+                    .bg(theme.warning.opacity(0.1))
                     .child(div().text_xs().child(summary(&title, preview, false)))
                     .child(
                         h_flex()
                             .gap_2()
                             .justify_end()
-                            .child(Button::new(("cancel", ix)).label(t!("Cancel")).small().outline().on_click(cx.listener(
+                            .child(pill(Button::new(("cancel", ix)), true).label(t!("Cancel")).on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.cards[ix].preview = None;
                                     cx.notify();
                                 },
                             )))
                             .child(
-                                Button::new(("merge", ix))
+                                pill(Button::new(("merge", ix)), true)
                                     .label(t!("Merge"))
-                                    .small()
                                     .with_variant(ButtonVariant::Danger)
                                     .on_click(cx.listener(move |this, _, window, cx| this.merge(ix, window, cx))),
                             ),
@@ -262,9 +262,8 @@ impl Panel {
                     .gap_2()
                     .justify_end()
                     .child(
-                        Button::new(("compare", ix))
+                        pill(Button::new(("compare", ix)), true)
                             .label(if card.compare { t!("Hide lyrics") } else { t!("Compare lyrics") })
-                            .small()
                             .ghost()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.cards[ix].compare ^= true;
@@ -272,16 +271,13 @@ impl Panel {
                             })),
                     )
                     .child(
-                        Button::new(("not-duplicates", ix))
+                        pill(Button::new(("not-duplicates", ix)), true)
                             .label(t!("Not duplicates"))
-                            .small()
-                            .outline()
                             .on_click(cx.listener(move |this, _, window, cx| this.not_duplicates(ix, window, cx))),
                     )
                     .child(
-                        Button::new(("merge-preview", ix))
+                        pill(Button::new(("merge-preview", ix)), true)
                             .label(t!("Merge…"))
-                            .small()
                             .primary()
                             .disabled(card.merged().is_empty())
                             .on_click(cx.listener(move |this, _, window, cx| this.preview(ix, window, cx))),
@@ -291,8 +287,8 @@ impl Panel {
         v_flex()
             .id(("duplicate-group", ix))
             .gap_1()
-            .p_3()
-            .rounded_lg()
+            .p_4()
+            .rounded(px(18.))
             .border_1()
             .border_color(theme.border)
             .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child(header))

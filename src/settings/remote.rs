@@ -1,13 +1,14 @@
-use super::{group, library, page, report, section, setting_row, scaled};
+use super::{field, group, library, page, report, section, setting_row};
+use crate::look::parts::{heading, pill};
 use crate::operator::ask;
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
 use crate::remote::{self, Status};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -181,17 +182,15 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             (None, Some((ip, port))) => format!("http://{} · {}", remote::typed(&ip, port), devices_text(&status)).into(),
             (None, None) => t!("This computer isn't on a network. Connect it to the Wi-Fi first.").into(),
         };
-        let show = Button::new("remote-connect")
-            .small()
-            .outline()
+        let show = pill(Button::new("remote-connect"), true)
             .label(t!("Show how to connect…"))
             .on_click(|_, window, cx| open_connect_dialog(window, cx));
         rows.push(setting_row(t!("Connect a phone or screen"), help, show, cx).into_any_element());
         let pin = library(cx).1.read(cx).remote_pin.clone();
         let control = h_flex()
             .gap_3()
-            .child(div().text_2xl().font_bold().child(remote::grouped(&pin)))
-            .child(Button::new("remote-new-pin").small().outline().label(t!("New PIN")).on_click(|_, window, cx| new_pin(window, cx)));
+            .child(div().text_2xl().font_extrabold().child(remote::grouped(&pin)))
+            .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN")).on_click(|_, window, cx| new_pin(window, cx)));
         let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
                        every phone out.");
         rows.push(setting_row(t!("PIN for phones"), help, control, cx).into_any_element());
@@ -206,7 +205,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             let other = format!("http://{}/stream", remote::typed(&ip, port));
             help = format!("{help} {}", t!("On another computer, use %{address}.", address = other));
         }
-        let copy = Button::new("remote-stream-copy").small().outline().label(t!("Copy")).on_click(move |_, window, cx| {
+        let copy = pill(Button::new("remote-stream-copy"), true).label(t!("Copy")).on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(here.clone()));
             window.push_notification(Notification::success(t!("Address copied")), cx);
         });
@@ -224,7 +223,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         t!("Port"),
         t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
             need the new address."),
-        div().w(scaled(120.)).child(Input::new(port).small()),
+        field(port, 120., cx),
         cx,
     );
     page("remote")
@@ -247,9 +246,8 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                 .child(t!("Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web \
                            browser, on the same Wi-Fi as this computer. Nothing goes to the internet."))
                 .child(
-                    Button::new("remote-turn-on")
+                    pill(Button::new("remote-turn-on"), false)
                         .primary()
-                        .large()
                         .label(t!("Turn on"))
                         .on_click(|_, window, cx| set_on(true, window, cx)),
                 );
@@ -274,10 +272,10 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         .min_w_0()
                         .gap_2()
                         .p_4()
-                        .rounded_lg()
+                        .rounded(px(18.))
                         .border_1()
                         .border_color(cx.theme().border)
-                        .child(div().text_lg().font_semibold().child(title))
+                        .child(heading(title))
                 };
                 let small = |text: SharedString| div().text_sm().text_color(muted).child(text);
                 let phone = card(t!("Phone remote").into())
@@ -285,7 +283,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                     .child(qr(&remote::remote_qr(&ip, port, &pin), 185.))
                     .child(div().text_sm().child(t!("Scan the code with the phone's camera: it signs in by itself.")))
                     .child(small(t!("or open %{address} and type the PIN", address = format!("{typed}/remote")).into()))
-                    .child(div().text_3xl().font_bold().child(remote::grouped(&pin)));
+                    .child(div().text_3xl().font_extrabold().child(remote::grouped(&pin)));
                 let stage = card(t!("Stage screen").into())
                     .child(qr(&remote::stage_qr(&ip, port), 168.))
                     .child(div().text_sm().child(t!("Scan the code, or on the screen's browser, type:")))
@@ -298,9 +296,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         .child(div().text_sm().child(t!("Scan the code to read the words along, without a PIN.")))
                         .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
                         .child(
-                            Button::new("remote-words-code")
-                                .small()
-                                .outline()
+                            pill(Button::new("remote-words-code"), true)
                                 .label(t!("Add to the media bin"))
                                 .tooltip(t!("Add the code to the media bin"))
                                 .on_click(move |_, window, cx| add_code(&code, window, cx)),
@@ -326,13 +322,12 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
             .gap_2()
             .justify_end()
             .child(
-                Button::new("remote-turn-off")
-                    .outline()
+                pill(Button::new("remote-turn-off"), true)
                     .label(t!("Turn off"))
                     .on_click(|_, window, cx| set_on(false, window, cx)),
             )
             .child(
-                Button::new("remote-done").primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx)),
+                pill(Button::new("remote-done"), true).primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx)),
             );
         dialog.on_ok(|_, _, _| true).child(body).footer(footer)
     });

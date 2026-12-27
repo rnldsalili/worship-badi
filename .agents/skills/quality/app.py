@@ -3963,6 +3963,27 @@ def s_settings_window(t: Run) -> None:
     t.do('window/settings', 'action/settings::CloseSettings', wait={'settings_open': False})
 
 
+def s_settings_pages(t: Run) -> None:
+    """A click in Settings' list opens each page, *Add output* adds one, and in the smallest window no page's name is cut
+    off in any language, with large text too."""
+    t.start()
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
+    t.do('window/settings', 'resize/960/680')
+    for page in reversed(pages):
+        t.do(row[page], settings_page=page)
+    t.do(row['outputs'], 'resize/960/680', settings_page='outputs', outputs=1)
+    t.do('click/left/875/83', outputs=2)
+    for text_size in ('normal', 'large'):
+        for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
+            t.step = f'{language}, {text_size} text'
+            t.do(f'general/text_size/{text_size}', f'general/language/{language}', 'resize/820/560', settings_names_over=0)
+            t.do(row['themes'], settings_page='themes')
+            t.do(row['outputs'], settings_page='outputs')
+    t.do('key/secondary-w', wait={'settings_open': False}, settings_page=None)
+
+
 def s_palette(t: Run) -> None:
     """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
     t.start('songs')

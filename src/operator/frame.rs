@@ -359,6 +359,9 @@ impl Operator {
         let line = "Hide output 0123456789";
         let width = |weight| text_width(line, 1., FontWeight(weight), window, cx);
         state.font_widths = *WIDTHS.get_or_init(|| [400., 500., 600., 700., 800.].map(width));
+        if let Some((page, over)) = crate::settings::qa_pages(window, cx) {
+            (state.settings_page, state.settings_names_over) = (Some(page), over);
+        }
         let look = look::look(cx);
         state.window_background = look.backdrop.key();
         (state.window_tone, state.window_blur) = (look.tone.key(), look.blur);

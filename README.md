@@ -1377,8 +1377,8 @@ Bibles that arrive without asking. See [Inbox](#inbox).
 
 ### Song usage
 
-Each song shown on the output is noted once per day. *Export…* under *Settings → Library → Song
-usage* saves a CSV file for your CCLI report:
+Each song shown on the output is noted once per day. *Export…* beside *Settings → Library → Song
+usage report* saves a CSV file for your CCLI report:
 
 - Pick the days, from and to. It starts with this year; *Last year* is one click.
 - *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
