@@ -2163,7 +2163,7 @@ def s_bible_suggestion(t: Run) -> None:
     t.do('key/secondary-2', 'type/Jhon 3:17', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:17"', **here)
     # Two Enters in a row, as by habit: the second is no answer.
     t.do('key/enter', 'key/enter', bible_suggestion='John 3:17', bible_hint='↵  Did you mean John 3:17?', **here)
-    # Enter held down: it opens nothing however long, also when the press began after the suggestion came up.
+    # Enter held down: it opens nothing however long.
     t.do('type/x', 'key/backspace', 'hold/enter', bible_suggestion='John 3:17', **here)
     time.sleep(0.8)
     t.do('hold/enter', 'hold/enter', bible_suggestion='John 3:17', **here)
@@ -2185,6 +2185,8 @@ def s_bible_suggestion(t: Run) -> None:
     t.do('key/enter', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
     t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', palette_again=False, **waits)
     time.sleep(0.8)
+    # An Enter that asks for nothing is no first one.
+    t.do('key/shift-enter', palette_again=False, **waits)
     t.do('hold/enter', 'hold/enter', palette_again=True, **waits)
     t.do('type/6', palette_guess=None, item_title='Doxology')
     t.do('key/backspace', palette_again=False, **waits)

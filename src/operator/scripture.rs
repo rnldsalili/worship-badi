@@ -46,6 +46,12 @@ impl Asked {
         self.again |= !takes;
         takes
     }
+
+    /// The same where nothing has asked for this Enter yet: the first one only asks, whatever key was let go before it.
+    pub fn second_enter(&mut self) -> bool {
+        let asked = std::mem::replace(&mut self.again, true);
+        self.enter() && asked
+    }
 }
 
 /// The passage a misspelled book name must mean, shown in the Bible tab for its text and opened only when asked for.
@@ -1148,6 +1154,14 @@ mod tests {
         assert!(!asked.enter());
         asked.let_go();
         assert!(asked.enter());
+
+        // The first of two asks, also when a key let go before it had armed it.
+        let mut asked = Asked::now();
+        up_for(&mut asked, 700);
+        asked.let_go();
+        assert!(!asked.second_enter() && asked.again);
+        asked.let_go();
+        assert!(asked.second_enter());
     }
 
     #[test]

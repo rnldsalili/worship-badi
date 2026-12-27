@@ -558,12 +558,12 @@ impl Channel {
         }
     }
 
-    /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
-    /// dialog's field, a search's rows): a window covered by another app's gets no frames of its own.
     fn press(&mut self, key: Keystroke, cx: &mut AsyncApp) -> bool {
         cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok())
     }
 
+    /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
+    /// dialog's field, a search's rows): a window covered by another app's gets no frames of its own.
     fn draw(&mut self, cx: &mut AsyncApp) {
         cx.update(|cx| _ = self.key_window(cx).update(cx, |_, window, cx| window.draw(cx).clear(cx)));
     }

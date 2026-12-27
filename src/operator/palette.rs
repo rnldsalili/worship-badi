@@ -221,7 +221,7 @@ impl Operator {
         }
         cx.notify();
         // None: the row is still drawn, but another text is typed.
-        !p.guessed.as_mut().is_some_and(|(_, asked)| asked.enter())
+        !p.guessed.as_mut().is_some_and(|(_, asked)| asked.second_enter())
     }
 
     /// The first passage guessed for the text in ⌘K, and whether its Enter is asked for again.
@@ -292,7 +292,8 @@ impl Operator {
         };
         let lit = if let Some((Guess::Words(words), _)) = &p.guessed { words } else { q };
         let passages = p.passages.iter().map(|(label, text, r)| {
-            (palette_row(IconName::BookOpen, label.clone(), text.clone(), lit), if p.guessed.is_some() { Target::Guess(r.clone()) } else { Target::Passage(r.clone()) })
+            let target = if p.guessed.is_some() { Target::Guess } else { Target::Passage };
+            (palette_row(IconName::BookOpen, label.clone(), text.clone(), lit), target(r.clone()))
         });
         let passages: Vec<_> = passages.collect();
         let (passages, guessed) = if p.guessed.is_some() { (vec![], passages) } else { (passages, vec![]) };
