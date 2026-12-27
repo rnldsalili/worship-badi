@@ -747,6 +747,15 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             }
             same
         });
+    } else {
+        // An `e` that runs over the verses after it is a mistake: they keep their own numbers.
+        for i in 1..verses.len() {
+            let next = (verses[i].book, verses[i].chapter, verses[i].verse);
+            let verse = &mut verses[i - 1];
+            if (verse.book, verse.chapter) == (next.0, next.1) && verse.verse < next.2 {
+                verse.last = verse.last.min(next.2 - 1);
+            }
+        }
     }
 
     if verses.is_empty() {
@@ -1143,6 +1152,9 @@ mod tests {
         assert_eq!((b.name.as_str(), b.copyright.as_str()), ("Joined", "© 2020 Somebody, CC BY-SA 4.0"));
         assert_eq!(b.verses.iter().map(|v| (v.verse, v.last)).collect::<Vec<_>>(), [(16, 17), (18, 18), (19, 19)]);
         assert_eq!(b.verses[0].text, "Sixteen and seventeen");
+
+        let over = parse_bible(xml.replace("e=\"17\"", "e=\"4294967295\"").as_bytes(), "").unwrap();
+        assert_eq!(over.verses.iter().map(|v| (v.verse, v.last)).collect::<Vec<_>>(), [(16, 17), (18, 18), (19, 19)]);
 
         let long = xml.replace("CC BY-SA 4.0", &"é".repeat(2 * MAX_RIGHTS));
         assert_eq!(parse_bible(long.as_bytes(), "").unwrap().copyright.chars().count(), MAX_RIGHTS);
