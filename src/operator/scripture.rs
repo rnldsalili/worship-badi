@@ -19,9 +19,34 @@ pub(super) struct AddedBible {
     verses: usize,
 }
 
-/// Enter opens a suggestion only this long after it came up, and after the last Enter: two quick presses, or a key held
-/// down, are no answer to it.
+/// Enter takes a guess only this long after it came up: two quick presses are no answer to it.
 const TIME_TO_READ: Duration = Duration::from_millis(600);
+
+/// When Enter may take what was guessed for the text typed; a click may at once.
+pub(super) struct Asked {
+    since: Instant,
+    /// Enter was let go since it came up, or since the last press. X11 marks no press as a held key's repeat.
+    let_go: bool,
+    /// An Enter came too soon: the next one is asked for.
+    pub again: bool,
+}
+
+impl Asked {
+    pub fn now() -> Asked {
+        Asked { since: Instant::now(), let_go: false, again: false }
+    }
+
+    pub fn let_go(&mut self) {
+        self.let_go = true;
+    }
+
+    /// Whether this Enter takes it.
+    pub fn enter(&mut self) -> bool {
+        let takes = std::mem::take(&mut self.let_go) && self.since.elapsed() >= TIME_TO_READ;
+        self.again |= !takes;
+        takes
+    }
+}
 
 /// The passage a misspelled book name must mean, shown in the Bible tab for its text and opened only when asked for.
 pub(super) struct Suggestion {
@@ -29,8 +54,7 @@ pub(super) struct Suggestion {
     reference: Reference,
     pub label: String,
     words: String,
-    /// When it came up, or Enter was pressed too soon.
-    since: Instant,
+    pub asked: Asked,
 }
 
 pub(super) struct Chapter {
@@ -287,7 +311,7 @@ impl Operator {
         }
         self.close_search = None;
         if let Some(suggestion) = &mut self.suggestion {
-            if std::mem::replace(&mut suggestion.since, Instant::now()).elapsed() >= TIME_TO_READ {
+            if suggestion.asked.enter() {
                 self.open_suggestion(window, cx);
             }
             return;
@@ -302,7 +326,7 @@ impl Operator {
             label: bible::reference_label(self.book_name(r.book), &r),
             words: self.opening_words(bible, &r).unwrap_or_default(),
             reference: r,
-            since: Instant::now(),
+            asked: Asked::now(),
         });
         self.refresh_hint(cx);
         let nothing = hits.is_empty() && self.suggestion.is_none();
@@ -339,6 +363,11 @@ impl Operator {
                 }),
             }
         }, cx);
+    }
+
+    pub(super) fn enter_let_go(&mut self) {
+        let guess = self.palette.as_mut().and_then(|p| p.guessed.as_mut()).map(|(_, asked)| asked);
+        self.suggestion.as_mut().map(|s| &mut s.asked).into_iter().chain(guess).for_each(Asked::let_go);
     }
 
     fn open_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1059,7 +1088,7 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chapter, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, opening_words, superscript};
+    use super::{Asked, Chapter, Duration, Instant, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, opening_words, superscript};
 
     fn verses(lens: &[usize]) -> Vec<Verse> {
         words(lens, "a")
@@ -1089,6 +1118,23 @@ mod tests {
             .enumerate()
             .map(|(i, &n)| Verse { book: 43, chapter: 3, verse: i as u32 + 1, last: i as u32 + 1, text: format!("{word} ").repeat(n / 2).trim().into() })
             .collect()
+    }
+
+    #[test]
+    fn a_guess_is_taken_by_an_enter_of_its_own() {
+        let mut asked = Asked::now();
+        let up_for = |asked: &mut Asked, ms| asked.since = Instant::now().checked_sub(Duration::from_millis(ms)).unwrap();
+        // The press it came up with, held down however long.
+        up_for(&mut asked, 5000);
+        assert!(!asked.enter() && !asked.enter() && asked.again);
+        // Let go, but pressed again before it could be read; and that press held until it could.
+        up_for(&mut asked, 300);
+        asked.let_go();
+        assert!(!asked.enter());
+        up_for(&mut asked, 700);
+        assert!(!asked.enter());
+        asked.let_go();
+        assert!(asked.enter());
     }
 
     #[test]

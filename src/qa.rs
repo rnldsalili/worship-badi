@@ -24,6 +24,7 @@
 //! | `next`, `black`, `song/Amazing Grace`, `bible/jn 3:16`, `item/2`… | Every `worshipbadi://` command, spelled as the URL after `worshipbadi://` and read by the same parser (`command_url`), so `%`, `?` and `#` in a title must be percent-encoded |
 //! | `quit` | Quits the app (exit code 0) at once; `action/app::Quit` asks first, as ⌘Q does, while an output is open or an edit isn't saved |
 //! | `key/<keystrokes>` | Presses keys in the key window: `key/secondary-k`, `key/escape`, `key/shift-escape`, `key/cmd-,`. GPUI's spelling; `secondary-` is ⌘ on macOS and Ctrl elsewhere; several separated by spaces are pressed in turn |
+//! | `hold/<keystroke>` | As `key/`, but the key stays down: another `hold/` of it is the key repeating (as X11 sends it, not marked as a repeat), and `key/` lets it go |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
@@ -73,7 +74,7 @@
 //! command only starts shows later: a window opening (`outputs_open`, `stage_open`, `settings_open`),
 //! an import (`songs`), a fade's frames. Wait for the field itself.
 //!
-//! After a `key/`, `type/`, `action/` or `video_times/` line the app draws the key window before it counts the line: keys go to
+//! After a `key/`, `hold/`, `type/`, `action/` or `video_times/` line the app draws the key window before it counts the line: keys go to
 //! what the frame drawn last holds, and a covered window gets no frames of its own, so without this the first
 //! key of the next line would miss the dialog this line opened.
 //!
@@ -100,6 +101,7 @@
 //! | `verse_hits`, `verse_hits_for` | How many verses the Bible tab lists; the words they were found by when no verse has the ones typed (*Closest matches for*), else null |
 //! | `bible_hint` | The line under the Bible tab's search box: what Enter does with what is typed |
 //! | `bible_suggestion` | The passage the Bible tab offers for a misspelled book name (*Did you mean*), as its row names it; null for none |
+//! | `palette_guess`, `palette_again` | The first passage ⌘K guessed for a misspelled book or words; whether an Enter came too soon, so *Press Enter again* shows. Both null for no guess |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
@@ -206,7 +208,7 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Action(_) | Command::VideoTimes(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::VideoTimes(_));
                                 let done = channel.run(command, cx);
                                 if keys {
                                     channel.draw(cx);
@@ -269,6 +271,7 @@ enum Command {
     Url(UrlCommand),
     Quit,
     Keys(Vec<Keystroke>),
+    Hold(Keystroke),
     Click(MouseButton, Point<Pixels>),
     Action(String),
     Import(PathBuf),
@@ -338,6 +341,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
+        "hold" => Command::Hold(Keystroke::parse_with_os(&given(arg.trim())?, os).ok()?),
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "click" => {
             let mut parts = arg.trim().splitn(3, '/');
@@ -431,10 +435,14 @@ impl Channel {
             }
             // A turn of the app for each key, as between a typist's: what the last one set off has run.
             Command::Keys(keys) => keys.into_iter().all(|key| {
-                cx.update(|cx| {
-                    self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok()
-                })
+                let up = PlatformInput::KeyUp(KeyUpEvent { keystroke: key.clone() });
+                self.press(key, cx) && {
+                    // The window may be gone with the press.
+                    _ = cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(up, cx)));
+                    true
+                }
             }),
+            Command::Hold(key) => self.press(key, cx),
             Command::Click(button, position) => {
                 let modifiers = Modifiers::default();
                 let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
@@ -543,6 +551,10 @@ impl Channel {
 
     /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
     /// dialog's field, a search's rows): a window covered by another app's gets no frames of its own.
+    fn press(&mut self, key: Keystroke, cx: &mut AsyncApp) -> bool {
+        cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok())
+    }
+
     fn draw(&mut self, cx: &mut AsyncApp) {
         cx.update(|cx| _ = self.key_window(cx).update(cx, |_, window, cx| window.draw(cx).clear(cx)));
     }
@@ -654,6 +666,8 @@ pub struct State {
     pub verse_hits_for: Option<String>,
     pub bible_hint: String,
     pub bible_suggestion: Option<String>,
+    pub palette_guess: Option<String>,
+    pub palette_again: Option<bool>,
     pub text: String,
     pub second_text: Option<String>,
     pub caption: String,
@@ -899,6 +913,7 @@ mod tests {
         let keys = |keys: &[&'static str]| Some(Command::Keys(keys.iter().map(|k| Keystroke::parse(k).unwrap()).collect()));
         // `secondary-` is the system's own: ⌘ on a Mac, Ctrl elsewhere.
         assert_eq!(parse("key/secondary-k"), keys(&["cmd-k"]));
+        assert_eq!(parse("hold/enter"), Some(Command::Hold(Keystroke::parse("enter").unwrap())));
         assert_eq!(super::parse("key/secondary-k", OperatingSystem::Linux), keys(&["ctrl-k"]));
         assert_eq!(parse("key/escape shift-escape"), keys(&["escape", "shift-escape"]));
         // The first slash ends the name: the rest is the key, the text or the path.
@@ -995,7 +1010,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",

@@ -1783,8 +1783,9 @@ impl Db {
         Ok(words.stamp.capacity() + words.text.capacity() + words.words.capacity() * size_of::<(u32, u32)>())
     }
 
-    /// Not on the main thread. For a search that found nothing: `query` with each word this Bible doesn't have replaced by the nearest it has
-    /// that is in a verse with the rest, and what that finds. One word of more than two that nothing is near is left out.
+    /// Not on the main thread. For a search that found nothing: `query` with each word this Bible doesn't have replaced
+    /// by the nearest it has that is in a verse with the rest, and what that finds. One word of more than two that
+    /// nothing is near is left out.
     pub fn close_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Option<(String, Vec<Verse>)>> {
         let Some((low, high)) = verse_rowids(bible) else { return Ok(None) };
         let mut stmt = self

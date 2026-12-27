@@ -2142,6 +2142,14 @@ _version: 2
   ko: "이것을 찾으셨나요"
   id: "Mungkin maksud Anda"
 
+"Press Enter again to choose it":
+  en: "Press Enter again to choose it"
+  fil: "Pindutin ulit ang Enter para piliin ito"
+  es: "Pulsa Enter otra vez para elegirlo"
+  pt-BR: "Pressione Enter de novo para escolher"
+  ko: "선택하려면 Enter를 한 번 더 누르세요"
+  id: "Tekan Enter sekali lagi untuk memilihnya"
+
 "Did you mean %{reference}?":
   en: "Did you mean %{reference}?"
   fil: "%{reference} ba ang ibig mong sabihin?"

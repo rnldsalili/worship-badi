@@ -2148,6 +2148,10 @@ def s_bible_suggestion(t: Run) -> None:
     t.do('key/secondary-2', 'type/Jhon 3:17', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:17"', **here)
     # Two Enters in a row, as by habit: the second is no answer.
     t.do('key/enter', 'key/enter', bible_suggestion='John 3:17', bible_hint='↵  Did you mean John 3:17?', **here)
+    # Enter held down: it opens nothing however long, also when the press began after the suggestion came up.
+    t.do('type/x', 'key/backspace', 'hold/enter', bible_suggestion='John 3:17', **here)
+    time.sleep(0.8)
+    t.do('hold/enter', 'hold/enter', bible_suggestion='John 3:17', **here)
     t.do('type/8', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:178"', **here)
     t.do('key/enter', bible_suggestion=None, verse_hits=0, **here)
     t.do('key/backspace', 'key/enter', bible_suggestion='John 3:17', **here)
@@ -2158,8 +2162,22 @@ def s_bible_suggestion(t: Run) -> None:
     # What this Bible doesn't have, an everyday word with a number, and no number.
     for typed in ('Jhon 4', 'Jhon 3:99', 'dark 3', 'Jhon'):
         t.do('key/secondary-2', f'type/{typed}', 'key/enter', bible_suggestion=None, item_title='John 3', cue_ix=0)
-    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', item_title='Doxology')
-    t.do('key/enter', item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    # The palette: two fast Enters, or one held down, open nothing; the row stays, and a later Enter takes it.
+    waits = {'palette_guess': 'John 3:17', 'item_title': 'Doxology'}
+    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', palette_again=False, **waits)
+    t.do('key/enter', 'key/enter', palette_again=True, **waits)
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', palette_again=False, **waits)
+    time.sleep(0.8)
+    t.do('hold/enter', 'hold/enter', palette_again=True, **waits)
+    t.do('type/6', palette_guess=None, item_title='Doxology')
+    t.do('key/backspace', palette_again=False, **waits)
+    # A click takes it at once.
+    t.do('click/left/640/170', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None)
+    # One letter wrong and no verse: the chapter waits for a second Enter too.
+    t.do('song/Doxology', 'key/secondary-k', 'type/johm 3', 'key/enter', palette_guess='John 3', palette_again=True, item_title='Doxology')
+    t.do('key/escape', 'key/escape', palette_guess=None)
     t.expected_log = ['"Jhon 3:16" isn\'t a reference']
     t.do('song/Doxology', 'bible/Jhon 3:16', item_title='Doxology')
     address = remote_address(t)
@@ -2191,10 +2209,14 @@ def s_bible_close_words(t: Run) -> None:
     time.sleep(1.2)
     t.expect(verse_hits=0, verse_hits_for=None)
 
-    # The palette: Enter is for the rows of the text as typed, so it opens nothing until the closest verses are there.
-    t.do('slow_search/0', 'song/Doxology', 'key/secondary-k', 'type/shephard')
-    time.sleep(0.5)
-    t.do('key/enter', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    # The palette: Enter opens nothing before the closest verses are there, as they come, or twice in a row.
+    waits = {'palette_guess': 'Psalms 23:1', 'item_title': 'Doxology'}
+    t.do('slow_search/600', 'song/Doxology', 'key/secondary-k', 'type/shephard', 'hold/enter', palette_guess=None, item_title='Doxology')
+    t.do(wait={'palette_guess': 'Psalms 23:1'}, item_title='Doxology')
+    t.do('hold/enter', palette_again=True, **waits)
+    t.do('key/enter', 'key/enter', palette_again=True, **waits)
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
     # An answer for "shephard" that comes once "shephard zebra" is typed adds no row; exact rows are there at once.
     t.do('song/Doxology', 'slow_search/800', 'key/secondary-k', 'type/shephard', 'type/ zebra')
     time.sleep(1.8)
@@ -2202,8 +2224,9 @@ def s_bible_close_words(t: Run) -> None:
     t.do('key/secondary-k', 'type/shepherd', 'key/enter', item_title='Psalms 23', cue_ix=0)
     seed_bible(app, 'Second', [(19, 'Psalms', 24, {1: 'A saviour and a shepherd'})])
     t.expect(bible='Second')
-    t.do('song/Doxology', 'slow_search/1500', 'key/secondary-k', 'type/savior', 'key/enter', item_title='Doxology')
-    time.sleep(2)
+    t.do('song/Doxology', 'key/secondary-k', 'type/savior', wait={'palette_guess': 'Psalms 24:1'})
+    t.do('key/enter', palette_again=True, item_title='Doxology')
+    time.sleep(0.8)
     t.do('key/enter', item_title='Psalms 24', cue_ix=0, live_ix=None, text=VERSE[0])
 
     # Replaced by one with other words, then removed.
@@ -4051,6 +4074,12 @@ def s_replace_item(t: Run) -> None:
     t.do('replace/3', 'type/John 3:99', 'key/enter', service_items=3, text='Third')
     t.do('replace/3', 'type/John 3:16', 'key/enter', service_items=4, item=2, text='Third')
     t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'the service is {rows()}')
+    # A misspelled book waits for a second Enter, as the service is saved at once.
+    t.do('replace/4', 'type/Jhon 3:17', 'key/enter', 'key/enter', palette_guess='John 3:17', palette_again=True, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'two fast Enters left {rows()}')
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, service_items=4, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), ('John 3:17', '', None)], f'the service is {rows()}')
 
 
 def s_package_import(t: Run) -> None:
