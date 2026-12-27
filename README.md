@@ -335,9 +335,9 @@ translation has no such verse. ⌘K shows them too. In a list, each part starts 
 *Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
 of verse 16.
 
-A misspelled book (`Jhon 3:16`, `Phillipians 4:13`) loads nothing. The tab asks *Did you mean* and names
-the passage. Press Enter once more or click it to load it. ⌘K shows it under the same words, and there
-too the first Enter only asks for a second one.
+A misspelled book (`Jhon 3:16`, `Phillipians 4:13`) loads nothing. The tab asks *Did you mean* and
+names the passage. Press Enter once more or click it to load it. ⌘K shows it under the same words,
+and there too the first Enter only asks for a second one.
 
 Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
