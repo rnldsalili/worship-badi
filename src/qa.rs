@@ -132,6 +132,7 @@
 //! | `slide_header_words` | The buttons over the slides were drawn last with their words, not as icons alone |
 //! | `library_over` | How many points one part of a row in the library panel (or of a question it opened) lies over the next, or past the row's end, at most since the panel drew last |
 //! | `typing_lines` | How many lines of an editor's text field show, as it was drawn last with the focus: 0 when the caret's own doesn't |
+//! | `editor_scrolled` | How many points down that editor was scrolled then |
 //! | `window_background`, `window_tone`, `window_blur`, `window_pictures` | What Settings → General has for the app's own windows, by its settings values (an own picture is `own:<id>`), and the names of the own pictures |
 //! | `window_dark`, `window_wash`, `window_settled` | What those windows are drawn with now: dark or light, how much of the picture the wash covers (0 to 1), and whether it is what was chosen, not one before it |
 //! | `font_widths` | How wide a line is in the interface's font at the weights 400, 500, 600, 700 and 800, in points: the last four differ when each is drawn in its own |
@@ -684,7 +685,7 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, glide, glides, live_drawn, text_size, stage_song, title_bar_over, slide_header_words, settings, typing_lines, library_over }) = probe else { return };
+            let Some(Probe { pacing, renders, press, glide, glides, live_drawn, text_size, stage_song, title_bar_over, slide_header_words, settings, typing_lines, editor_scrolled, library_over }) = probe else { return };
             // At a scale of 125% a sum of layout positions is a hair off.
             let tenths = |points: f32| (points * 10.).round() / 10.;
             (state.settings_track, state.settings_label_over, state.settings_card_over) =
@@ -694,6 +695,7 @@ impl Channel {
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
             state.typing_lines = *typing_lines;
+            state.editor_scrolled = *editor_scrolled;
             state.library_over = *library_over;
             state.slide_header_words = *slide_header_words;
             state.output_renders = pacing.renders;
@@ -801,6 +803,7 @@ pub struct State {
     pub title_bar_over: f32,
     pub slide_header_words: bool,
     pub typing_lines: usize,
+    pub editor_scrolled: f32,
     pub library_over: f32,
     pub right_panel_over: f32,
     pub window_background: String,
@@ -932,6 +935,7 @@ struct Probe {
     slide_header_words: bool,
     settings: SettingsFit,
     typing_lines: usize,
+    editor_scrolled: f32,
     library_over: f32,
 }
 
@@ -1036,9 +1040,10 @@ pub fn library(over: Option<f32>) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.library_over = over.map_or(0., |over| over.max(p.library_over))));
 }
 
-/// From an editor's text field with the focus: how many of its lines show, 0 when the caret's doesn't.
-pub fn typing(lines: usize) {
-    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.typing_lines = lines));
+/// From an editor's text field with the focus: how many of its lines show, 0 when the caret's doesn't, and how far down
+/// the editor is scrolled.
+pub fn typing(lines: usize, scrolled: f32) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| (p.typing_lines, p.editor_scrolled) = (lines, scrolled)));
 }
 
 pub fn stage_song(lit: Option<&str>) {
@@ -1225,7 +1230,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",

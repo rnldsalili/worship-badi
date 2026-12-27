@@ -4404,7 +4404,7 @@ def s_list_keeps_its_row(t: Run) -> None:
 
 def s_typing_in_view(t: Run) -> None:
     """In the smallest window with large text, the line being typed shows with at least five lines of its field: the
-    lyrics and a custom slide's text, at their last line and their first. In front."""
+    lyrics and a custom slide's text, at their last line and their first. The song's editor opens at its top. In front."""
     t.start('service,window', front=True)
     t.do('key/secondary-,', wait={'settings_open': True})
     t.do('general/text_size/large', 'resize/980/600')
@@ -4422,7 +4422,10 @@ def s_typing_in_view(t: Run) -> None:
     for language in ('en', 'fil'):
         t.do(f'general/language/{language}')
         t.do('edit/1', editor='song')
+        time.sleep(0.3)
+        t.expect(editor_scrolled=0)
         typing(f'{language}: lyrics')
+        t.check(t.app.state()['editor_scrolled'] > 0, 'the form fits: this says nothing')
         t.do('key/secondary-s', editor=None)
         t.do('edit/2', *TO_SLIDE_TEXT, editor='item')
         typing(f"{language}: a custom slide's text")

@@ -1266,6 +1266,7 @@ impl Operator {
                     }
                 }))
                 .on_any_mouse_down(|_, window, _| window.prevent_default())
+                .pr(px(if Frame::of(window).small() { 10. } else { 0. }))
                 .child(editor)
                 .into_any_element();
         }

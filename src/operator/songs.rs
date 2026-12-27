@@ -1609,12 +1609,15 @@ impl FormView {
             let (field, line, seen) = (caret.input_bounds(), caret.line_height(), view.scroll.bounds());
             let at = caret.cursor_bounds();
             let shown = field.intersect(&seen);
-            crate::qa::typing(match at.top() >= shown.top() - px(1.) && at.bottom() <= shown.bottom() + px(1.) {
+            let lines_shown = match at.top() >= shown.top() - px(1.) && at.bottom() <= shown.bottom() + px(1.) {
                 true => ((shown.size.height + px(1.)) / line) as usize,
                 false => 0,
-            });
+            };
+            crate::qa::typing(lines_shown, -f32::from(view.scroll.offset().y));
             let now = (at.origin - field.origin, seen.size.height);
-            if view.caret.replace(Some(now)) == Some(now) {
+            // An editor opens at its top, unless the caret is further down.
+            let first = view.caret.replace(Some(now));
+            if first == Some(now) || first.is_none() && now.0.y < line {
                 return;
             }
             let lines = line * 5.;
