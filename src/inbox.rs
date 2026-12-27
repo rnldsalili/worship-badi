@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-/// The most files remembered that are no longer in the folder.
-const KEEP_SEEN: usize = 500;
+/// The most files remembered that aren't in the folder: they may be back, when it is only half synced.
+const KEEP_SEEN: usize = 5000;
 const EVERY: Duration = Duration::from_secs(120);
 /// A file is read once it stayed as it is for this long, not while it is being written.
 const SETTLE: Duration = Duration::from_secs(1);
@@ -651,8 +651,9 @@ fn refresh(cx: &mut App) {
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
     use super::{
-        Arrivals, Found, Inbox, KEEP_SEEN, Kind, LEFT, Names, Outcome, QUICK, RETRY, SETTLE, SETTLE_LONG, Seen, TRIES, cut_short, import_file, is_auto,
-        leave_waiting, load_files, remembered, scan, set_auto, set_folder, songs, still_imports,
+        Arrivals, Found, Inbox, KEEP_SEEN, Kind, LEFT, Look, Names, Outcome, QUICK, RETRY, SEEN, SETTLE, SETTLE_LONG, Seen,
+        TRIES, add_files, cut_short, import_file, is_auto, leave_waiting, load_files, remembered, scan, set_auto, set_folder,
+        songs, still_imports,
     };
     use crate::db::Db;
     use crate::package::TempDir;
@@ -673,8 +674,8 @@ mod tests {
     fn remembers_what_is_there_and_the_latest_of_the_rest() {
         let file = |n: u64| found("a.txt", n, n).seen;
         let there = HashSet::from([file(0), file(3)]);
-        let mut seen = vec![];
-        for n in 0..KEEP_SEEN as u64 + 5 {
+        let mut seen: Vec<Seen> = (0..KEEP_SEEN as u64).map(file).collect();
+        for n in KEEP_SEEN as u64..KEEP_SEEN as u64 + 5 {
             seen = remembered(seen, &[file(n)], &there);
         }
         assert_eq!(seen.len(), KEEP_SEEN + 2);
@@ -937,5 +938,31 @@ mod tests {
             std::fs::write(&file, utf16).unwrap();
             assert_eq!(cut_short(&file).unwrap(), cut, "UTF-16 {}", &text[..20]);
         }
+    }
+
+    #[test]
+    fn a_half_synced_folder_forgets_nothing() {
+        let db = Db::open_in_memory().unwrap();
+        let mut inbox = Inbox::default();
+        let look = |inbox: &mut Inbox, files: &[Found]| {
+            let look = Look { there: files.iter().map(|f| f.seen.clone()).collect(), fresh: files.to_vec() };
+            inbox.take_look(&db, Ok(look), Instant::now()).unwrap()
+        };
+        let files: Vec<Found> = (0..3000).map(|n| found(&format!("{n}.xml"), 1, n)).collect();
+        let (imported, left) = files.split_at(2000);
+        let seen = |files: &[Found]| files.iter().map(|f| f.seen.clone()).collect::<Vec<_>>();
+        set_auto(&db, true).unwrap();
+        look(&mut inbox, left);
+        look(&mut inbox, &files);
+        add_files(&db, SEEN, &seen(imported), &inbox.there).unwrap();
+        // It is back with one new file, which is imported, and one that waits.
+        let new = [found("new.xml", 1, 9999), found("other.xml", 1, 9998)];
+        look(&mut inbox, &[]);
+        look(&mut inbox, &new);
+        add_files(&db, SEEN, &seen(&new[..1]), &inbox.there).unwrap();
+        add_files(&db, LEFT, &seen(&new[1..]), &inbox.there).unwrap();
+        inbox.arrivals = Arrivals::default();
+        look(&mut inbox, &files);
+        assert_eq!((inbox.arrivals.ready.len(), inbox.files.len()), (0, left.len()), "none comes by itself again");
     }
 }
