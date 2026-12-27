@@ -1719,6 +1719,11 @@ def s_photo_returns(t: Run) -> None:
         t.eventually(lambda: max(abs(a - b) for a, b in zip(behind(), red)) < 40, 'the picture that is back is not behind the words')
 
 
+def click_tab(mac: int, other: int) -> str:
+    """A click on a tab in the title bar: on macOS they start past the traffic lights, and *Listen* is there too."""
+    return f'click/left/{mac if sys.platform == "darwin" else other}/37'
+
+
 def s_media_returns(t: Run) -> None:
     """The media list's thumbnails, a PDF's page and the corner overlay, their files missing as the app starts, show once
     the files are there and something draws them again (`media.rs`, `Failure`). Drawn on macOS and Windows only; the log
@@ -1746,7 +1751,7 @@ def s_media_returns(t: Run) -> None:
                 'PDF page': near(middle, green), 'overlay': corner > 185}
 
     t.do('overlay', 'item/2', 'next', live_item=2, overlay=True)
-    t.do('click/left/535/37', tab='media')  # no key opens it
+    t.do(click_tab(535, 353), tab='media')  # no key opens it
     t.do('output', wait={'outputs_open': 1})
     for _ in range(2):
         time.sleep(3.5)  # they may be tried again
@@ -3747,7 +3752,7 @@ def s_keys_after_a_dialog(t: Run) -> None:
     t.do('item/1', 'next', live_ix=0)
     menu = ['key/secondary-3', 'key/shift-f10']
     # The menu on the service's name, from its end up: Set start time, New service from a list.
-    button = ['quiet/300', 'key/secondary-3', 'click/left/120/103']
+    button = ['quiet/300', 'key/secondary-3', 'click/left/130/103']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
                   [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
                   *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
@@ -3857,10 +3862,10 @@ def s_service_date_and_start(t: Run) -> None:
             db.close()
 
     # Both are in the menu on the service's name, from its end up.
-    t.do('key/secondary-3', 'click/left/120/103', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do('key/secondary-3', 'click/left/130/103', *['key/up'] * 7, 'key/enter', 'quiet/300')
     t.do('key/1', 'key/1', 'key/enter')
     t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
-    t.do('click/left/120/103', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do('click/left/130/103', *['key/up'] * 8, 'key/enter', 'quiet/300')
     t.do('key/right', 'key/enter')
     tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
     t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
@@ -4122,8 +4127,8 @@ def s_title_bar(t: Run) -> None:
     app = t.start('service,window', front=True)
     widths = app.state()['font_widths']
     t.check(widths[0] == widths[1] and len(set(widths)) == 4, f'the interface font has not four weights: {widths}')
-    t.do('resize/1440/900', 'click/left/250/37', tab='bible')
-    t.do('click/left/160/37', tab='songs')
+    t.do('resize/1440/900', click_tab(250, 158), tab='bible')
+    t.do(click_tab(160, 67), tab='songs')
     t.do('output', wait={'outputs_open': 1})
     t.do('item/1', wait={'slide_header_words': True})
     t.do('resize/980/600')

@@ -53,6 +53,8 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 }
 
 pub const MAC_CONVENTIONS: bool = false;
+/// The look draws minimise, maximise and close as this system does; elsewhere the system or the kit draws them.
+pub const DRAWS_WINDOW_BUTTONS: bool = true;
 
 pub const BY_HAND: bool = false;
 

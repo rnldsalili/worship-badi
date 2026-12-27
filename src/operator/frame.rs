@@ -229,6 +229,10 @@ impl Operator {
             .child(settings);
         h_flex()
             .size_full()
+            // The kit's own buttons come after the bar, ours lie over it.
+            .when(!crate::platform::MAC_CONVENTIONS, |bar| {
+                bar.pr(px(frame.margin + if crate::platform::DRAWS_WINDOW_BUTTONS { window_buttons() } else { 0. }))
+            })
             .gap(px(PILL_GAP))
             .child(self.render_tabs(words, frame, cx))
             .child(div().flex_1())
@@ -416,7 +420,11 @@ impl Status {
 
 /// The room the window's own buttons take at the right of the title bar.
 fn window_buttons() -> f32 {
-    if crate::platform::MAC_CONVENTIONS { 0. } else { 3. * 35. }
+    match crate::platform::MAC_CONVENTIONS {
+        true => 0.,
+        false if crate::platform::DRAWS_WINDOW_BUTTONS => parts::WINDOW_BUTTONS_W,
+        false => 3. * f32::from(gpui_kit::component::TITLE_BAR_HEIGHT),
+    }
 }
 
 /// From the window's edge to the title bar's first pill: past the traffic lights, which a full-screen window hides.
@@ -435,12 +443,10 @@ pub(super) fn timers_h(k: f32) -> f32 {
 
 pub(super) fn title_bar(window: &Window) -> TitleBar {
     let frame = Frame::of(window);
-    TitleBar::new()
+    parts::title_bar()
         .h(px(frame.bar))
         .pl(left_side(window, frame))
         .pr(px(if crate::platform::MAC_CONVENTIONS { frame.margin } else { 0. }))
-        .bg(transparent_black())
-        .border_b_0()
 }
 
 pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
@@ -484,7 +490,7 @@ mod tests {
     fn the_smallest_window_has_room_for_the_icons_at_any_text_size() {
         let frame = Frame::at(size(px(980.), px(600.)));
         for (message, k) in [(false, 1.), (true, 1.), (false, 1.25), (true, 1.25)] {
-            let sides = Measured { sides: 14. + 14. + 105., ..measured(message) };
+            let sides = Measured { sides: 14. + 14. + 138., ..measured(message) };
             for measured in [measured(message), sides] {
                 assert!(measured.need(WORDS[6], frame, k) <= 980., "{message} {k}: {}", measured.need(WORDS[6], frame, k));
             }
