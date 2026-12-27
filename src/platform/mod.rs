@@ -78,8 +78,9 @@ pub fn translated() -> bool {
     false
 }
 
-/// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread before the Wayland display drops.
-#[cfg(not(target_os = "linux"))]
+/// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread before the Wayland display drops; Windows' own ends the
+/// process when the session is ending.
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn finish_quit() {}
 
 /// Windows' own skips what its libraries do as a process ends.

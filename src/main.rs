@@ -140,8 +140,9 @@ fn main() -> anyhow::Result<()> {
         operator::bind_keys(cx);
         settings::init(cx);
         bind_quit(cx);
-        // Runs after GPUI clears its windows and before the Wayland display drops. `finish_quit` blocks past
-        // GPUI's 200 ms SHUTDOWN_TIMEOUT on Linux, so other `on_app_quit` handlers must be ready on first poll.
+        // Runs after GPUI clears its windows and before the Wayland display drops. `finish_quit` may block past GPUI's
+        // 200 ms SHUTDOWN_TIMEOUT (Linux) or end the process (Windows), so other `on_app_quit` handlers must do their
+        // work before they return their future.
         cx.on_app_quit(|_| async { platform::finish_quit() }).detach();
         i18n::apply(cx);
         // Where the player is loaded at run time (Linux's GStreamer, which may first scan its plugins for

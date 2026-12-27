@@ -26,12 +26,12 @@ use windows::Win32::System::Pipes::{
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation, SystemTimeToFileTime,
     SystemTimeToTzSpecificLocalTimeEx,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GetSystemMetrics, InSendMessage, SM_SHUTTINGDOWN};
 use windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
 
 /// Off for good: Windows' speech recognizer needs online mode, and the app sends nothing anywhere.
@@ -216,9 +216,19 @@ pub fn microphones() -> Vec<String> {
     vec![]
 }
 
-/// Ends the process at once, as a success. A normal exit may never finish once Windows.Data.Pdf has drawn a page: it
-/// creates a Direct3D device while the process unloads it, and Intel's driver hangs there. Nothing runs after this, so
-/// everything must be saved.
+/// At a sign-out, a shutdown or an update, GPUI calls `exit` as soon as its quit handlers are done (`WM_ENDSESSION`), and
+/// `main` never gets to `end_process`. An update shows only in that the app quits while it answers another process's
+/// message.
+pub fn finish_quit() {
+    // SAFETY: both only ask, about this thread and the session.
+    if unsafe { InSendMessage().as_bool() || GetSystemMetrics(SM_SHUTTINGDOWN) != 0 } {
+        end_process();
+    }
+}
+
+/// Ends the process at once, as a success. A normal exit may never finish once Windows.Data.Pdf has drawn a page: while
+/// it is being unloaded that library creates a Direct3D device, and Intel's driver hangs there. Nothing runs after this,
+/// so everything must be saved.
 pub fn end_process() {
     // SAFETY: the pseudo-handle of this process, which needs no closing.
     if let Err(e) = unsafe { TerminateProcess(GetCurrentProcess(), 0) } {
