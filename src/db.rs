@@ -3724,6 +3724,27 @@ mod tests {
     }
 
     #[test]
+    fn a_library_from_before_takes_window_pictures_and_keeps_its_songs() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-window-pictures")?;
+        for version in 1..SCHEMA_VERSION {
+            let path = dir.join(format!("v{version}.db"));
+            let old = Db::open_at_version(&path, version)?;
+            old.add_songs_v1(&[song("Kept", "kept words")])?;
+            old.set_setting("appearance", "light")?;
+            drop(old);
+            let db = Db::open(&path)?;
+            assert_eq!((db.search_songs("")?.len(), db.setting("appearance")?.as_deref()), (1, Some("light")), "from {version}");
+            assert_eq!(db.window_pictures()?, []);
+            let (hills, field) = (db.add_window_picture("Hills", b"hills")?, db.add_window_picture("Field", b"field")?);
+            db.delete_window_picture(field)?;
+            assert_eq!(db.window_pictures()?, [(hills, "Hills".to_string())]);
+            assert_eq!((db.window_picture(hills)?, db.window_picture(field)?), (Some(b"hills".to_vec()), None));
+            assert!(db.add_window_picture("Next", b"next")? > field, "an id came back");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn media_items_store_only_the_options_they_change() {
         let custom = |advance| Item::Custom { title: "Hi".into(), text: "Hi".into(), theme_id: None, advance };
         let stored = |item| serde_json::to_string(&ServiceItem::new(item)).unwrap();

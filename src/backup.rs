@@ -899,6 +899,8 @@ mod tests {
         db.save_song(&Song { title: "Oceans".into(), lyrics: "You call me".into(), ..Song::default() })?;
         fs::write(base.join("sunrise.jpg"), b"pixels")?;
         crate::db::import_media(&db.media_dir(), &base.join("sunrise.jpg"))?;
+        let own = db.add_window_picture("Hills", b"a window's picture")?;
+        db.set_setting("window_background", &format!("own:{own}"))?;
         let backup = base.join("backup.zip");
         Snapshot::take(&db)?.write_zip(&backup)?;
         assert!(backup.is_file() && !partial_name(&backup).exists());
@@ -913,6 +915,8 @@ mod tests {
         // The copy is a complete database on its own, not missing what was in the live -wal.
         let staged = Db::open(&other.join("restore-staged/library.db"))?;
         assert_eq!(staged.search_songs("")?.len(), 1);
+        assert_eq!(staged.window_picture(own)?.as_deref(), Some(&b"a window's picture"[..]));
+        assert_eq!(staged.setting("window_background")?, Some(format!("own:{own}")));
         // Windows won't delete a file that is open.
         drop((db, staged));
         Ok(())
