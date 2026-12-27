@@ -131,7 +131,7 @@
 //! | `inbox` | The files the Inbox menu offers, by name, newest first: without those about to be imported by themselves |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
-//! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over` | The tab of the theme editor (0 to 4) while Settings shows the themes, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, and how far something is past the edge of its card |
+//! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over`, `settings_question_below` | The tab of the theme editor (0 to 4) while Settings shows the themes, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, how far something is past the edge of its card, and how far the question before a merge of duplicate songs reaches below what the dialog shows (null without one) |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
@@ -629,6 +629,7 @@ impl Channel {
         PROBE.with_borrow(|probe| {
             let Some(Probe { pacing, renders, press, text_size, stage_song, title_bar_over, slide_header_words, settings }) = probe else { return };
             (state.settings_track, state.settings_label_over, state.settings_card_over) = (settings.track, settings.label_over, settings.card_over);
+            state.settings_question_below = settings.question_below;
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
@@ -753,6 +754,7 @@ pub struct State {
     pub settings_track: Option<f32>,
     pub settings_label_over: f32,
     pub settings_card_over: f32,
+    pub settings_question_below: Option<f32>,
     pub output_themes: Vec<String>,
     pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
@@ -836,6 +838,7 @@ pub struct SettingsFit {
     pub track: Option<f32>,
     pub label_over: f32,
     pub card_over: f32,
+    pub question_below: Option<f32>,
 }
 
 thread_local! {
@@ -1093,7 +1096,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",

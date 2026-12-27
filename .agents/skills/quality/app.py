@@ -4028,6 +4028,34 @@ def s_settings_fit(t: Run) -> None:
     t.check(not wrong, '; '.join(wrong))
 
 
+def s_duplicate_songs(t: Run) -> None:
+    """Duplicate songs in the smallest window with large text, in every language: Merge… brings the whole question into
+    view, and only its answer merges."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'duplicates'
+    folder.mkdir(parents=True, exist_ok=True)
+    for title in ('Be Thou My Vision', 'Be Thou my Vision!'):
+        (folder / f'{title}.txt').write_text(
+            f'{title}\n\nVerse 1\nBe Thou my vision, O Lord of my heart\nNaught be all else to me, save that Thou art\n\n'
+            'Verse 2\nThou my best thought, by day or by night\nWaking or sleeping, Thy presence my light\n', encoding='utf-8')
+    count = len(SONGS) + 2
+    t.do(f'import/{folder}', wait={'songs': count})
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    t.do('window/settings', 'resize/960/680', f'click/left/100/{201 if sys.platform == "darwin" else 162}', settings_page='library')
+    for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
+        t.step = language
+        t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
+        t.do('click/left/900/330')
+        time.sleep(0.5)  # the songs are read off the window's thread
+        t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_question_below=None)
+        t.do(*['key/tab'] * 7, 'key/enter')
+        t.do('resize/830/560', 'resize/820/560', settings_question_below=0, songs=count)
+        if language != 'en':
+            t.do('key/escape')
+            time.sleep(0.5)  # a dialog fading out still takes the clicks
+    t.do('click/left/711/432', wait={'songs': count - 1})
+
+
 def s_palette(t: Run) -> None:
     """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
     t.start('songs')
