@@ -10,6 +10,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
+use songs::Names;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -106,26 +107,48 @@ fn is_bible(path: &Path, seen: &Seen) -> bool {
 
 /// XML whose first element isn't closed at its end: the readers of songs and Bibles take what there is.
 fn cut_short(path: &Path) -> Result<bool> {
-    let bytes = std::fs::read(path)?;
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    const PART: u64 = 1 << 16;
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = vec![];
+    file.by_ref().take(PART).read_to_end(&mut bytes)?;
     if bytes.starts_with(b"PK") || bytes.starts_with(&[0x1f, 0x8b]) {
         return Ok(false);
     }
-    let text = songfile::decode(&bytes);
-    let mut rest = text.trim();
-    if !rest.starts_with('<') {
+    let head = songfile::decode(&bytes);
+    if !head.trim_start().starts_with('<') {
         return Ok(extension(path) == "xml");
     }
-    while let Some((before, _)) = rest.strip_suffix("-->").and_then(|rest| rest.rsplit_once("<!--")) {
-        rest = before.trim_end();
+    let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+    if !utf16 && file.metadata()?.len() > 2 * PART {
+        let mut tail = vec![];
+        file.seek(SeekFrom::End(-(PART as i64)))?;
+        file.by_ref().take(PART).read_to_end(&mut tail)?;
+        if is_closed(&head, &songfile::decode(&tail)) {
+            return Ok(false);
+        }
+        file.seek(SeekFrom::Start(PART))?;
     }
-    let Some((_, last)) = rest.strip_suffix('>').and_then(|rest| rest.rsplit_once("</")) else { return Ok(true) };
-    let mut reader = quick_xml::Reader::from_str(&text);
+    // Also for a comment longer than a part, at either end.
+    file.read_to_end(&mut bytes)?;
+    let text = songfile::decode(&bytes);
+    Ok(!is_closed(&text, &text))
+}
+
+/// Whether the first element of `head` is closed by the last of `tail`.
+fn is_closed(head: &str, tail: &str) -> bool {
+    let mut tail = tail.trim();
+    while let Some((before, _)) = tail.strip_suffix("-->").and_then(|tail| tail.rsplit_once("<!--")) {
+        tail = before.trim_end();
+    }
+    let Some((_, last)) = tail.strip_suffix('>').and_then(|tail| tail.rsplit_once("</")) else { return false };
+    let mut reader = quick_xml::Reader::from_str(head);
     loop {
-        match reader.read_event()? {
+        match reader.read_event() {
             // Some files close tags in a different case than they open them.
-            quick_xml::events::Event::Start(root) => return Ok(!root.name().as_ref().eq_ignore_ascii_case(last.trim())),
-            quick_xml::events::Event::Eof => return Ok(true),
-            _ => {}
+            Ok(quick_xml::events::Event::Start(root)) => return root.name().as_ref().eq_ignore_ascii_case(last.trim()),
+            Ok(quick_xml::events::Event::Eof) | Err(_) => return false,
+            Ok(_) => {}
         }
     }
 }
@@ -289,6 +312,7 @@ pub struct Inbox {
     pub dir: Option<PathBuf>,
     pub files: Vec<Found>,
     there: HashSet<Seen>,
+    names: Names,
     arrivals: Arrivals,
     checking: bool,
     /// Asked to check while a check was running.
@@ -303,6 +327,37 @@ pub struct Inbox {
 }
 
 impl Global for Inbox {}
+
+impl Inbox {
+    fn watch(&mut self, dir: Option<PathBuf>) {
+        if self.dir != dir {
+            (self.dir, self.names) = (dir, Names::default());
+        }
+    }
+
+    /// Returns the files to import by themselves.
+    fn take_look(&mut self, db: &Db, look: Result<Look>, now: Instant) -> Result<Vec<Found>> {
+        let look = look.inspect_err(|_| {
+            // Its files may be back with the folder: no other look is due, and none of them has left.
+            (self.arrivals.next, self.names) = (None, Names::default());
+            self.files.clear();
+        })?;
+        self.names.look(look.there.iter().map(|f| f.name.clone()).collect());
+        self.there = look.there;
+        // One may have been imported or dismissed while the folder was read.
+        let seen: HashSet<Seen> = load_files(db, SEEN).into_iter().collect();
+        let files: Vec<Found> = look.fresh.into_iter().filter(|f| !seen.contains(&f.seen)).collect();
+        _ = leave_waiting(db, &files, &self.there).inspect_err(|e| log::error!("inbox: {e:#}"));
+        if auto(db) != Auto::On {
+            (self.arrivals, self.files) = (Arrivals::default(), files);
+            return Ok(vec![]);
+        }
+        let left = load_files(db, LEFT).into_iter().collect();
+        let (import, shown) = self.arrivals.sort(files, &left, now);
+        self.files = shown;
+        Ok(import)
+    }
+}
 
 pub fn start(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut App) {
     let inbox = cx.default_global::<Inbox>();
@@ -323,7 +378,7 @@ pub fn start(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut A
 pub fn check(cx: &mut App) {
     let dir = folder(&cx.global::<Library>().db);
     let inbox = cx.default_global::<Inbox>();
-    inbox.dir.clone_from(&dir);
+    inbox.watch(dir.clone());
     let Some(dir) = dir else {
         inbox.files.clear();
         return refresh(cx);
@@ -370,30 +425,17 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
         inbox.again = true;
         return vec![];
     }
-    let mut import = vec![];
-    match look {
-        Ok(look) => {
-            inbox.there = look.there;
-            // One may have been imported or dismissed while the folder was read.
-            let seen: HashSet<Seen> = load_files(&db, SEEN).into_iter().collect();
-            let files: Vec<Found> = look.fresh.into_iter().filter(|f| !seen.contains(&f.seen)).collect();
-            _ = leave_waiting(&db, &files, &inbox.there).inspect_err(|e| log::error!("inbox: {e:#}"));
-            if auto(&db) == Auto::On {
-                let left = load_files(&db, LEFT).into_iter().collect();
-                (import, inbox.files) = inbox.arrivals.sort(files, &left, Instant::now());
-            } else {
-                (inbox.arrivals, inbox.files) = (Arrivals::default(), files);
-            }
-        }
+    let import = match inbox.take_look(&db, look, Instant::now()) {
+        Ok(import) => import,
         Err(e) => {
-            inbox.files.clear();
             if !std::mem::replace(&mut inbox.warned, true) {
                 log::error!("inbox: {e:#}");
                 let message = t!("%{error}. Check the inbox folder in Settings → Library.", error = format!("{e:#}"));
                 notify(Notification::warning(message.into_owned()), cx);
             }
+            vec![]
         }
-    }
+    };
     refresh(cx);
     import
 }
@@ -419,13 +461,19 @@ enum Outcome {
 }
 
 /// Off the main thread, through a connection of its own.
-fn import_file(library: &Path, file: &Found, names: &HashSet<String>, editing: Option<i64>) -> Result<Outcome> {
+fn import_file(library: &Path, file: &Found, names: &Names, editing: Option<i64>) -> Result<Outcome> {
     let whole = || Seen::of(&file.path).as_ref() == Some(&file.seen);
     if file.kind == Kind::Bible {
         let bible = match bible::read_bible(&file.path) {
-            Ok(_) if !whole() => return Ok(Outcome::Later),
-            Ok(_) if cut_short(&file.path)? => return Ok(Outcome::Unreadable),
-            Ok(bible) => bible,
+            Ok(bible) => {
+                // Before `whole`: the rest may have come since it was read.
+                let cut = cut_short(&file.path)?;
+                match whole() {
+                    false => return Ok(Outcome::Later),
+                    true if cut => return Ok(Outcome::Unreadable),
+                    true => bible,
+                }
+            }
             Err(e) => {
                 log::error!("inbox: can't import {}: {e:#}", file.path.display());
                 return Ok(Outcome::Unreadable);
@@ -442,10 +490,11 @@ fn import_file(library: &Path, file: &Found, names: &HashSet<String>, editing: O
         });
     }
     let (songs, failed) = songfile::read_all(std::slice::from_ref(&file.path));
+    let unreadable = songs.is_empty() || !failed.is_empty() || cut_short(&file.path)?;
     if !whole() {
         return Ok(Outcome::Later);
     }
-    if songs.is_empty() || !failed.is_empty() || cut_short(&file.path)? {
+    if unreadable {
         return Ok(Outcome::Unreadable);
     }
     Ok(songs::take(&Db::open(library)?, &file.seen.name, names, &songs, editing)?.map_or(Outcome::Later, Outcome::Songs))
@@ -460,9 +509,8 @@ struct News {
 /// One file after the other: a Bible takes some memory while it is read.
 async fn import(dir: &Path, files: Vec<Found>, cx: &mut AsyncApp) {
     let Some(library) = cx.update(|cx| cx.global::<Library>().db.file()) else { return };
-    // `there` stays as it is until the next look, which waits for this.
-    let names = cx.update(|cx| cx.global::<Inbox>().there.iter().map(|f| f.name.clone()).collect::<HashSet<String>>());
-    let names = Arc::new(names);
+    // They stay as they are until the next look, which waits for this.
+    let names = Arc::new(cx.update(|cx| cx.global::<Inbox>().names.clone()));
     let mut news = News::default();
     for file in files {
         let editing = cx.update(|cx| {
@@ -480,10 +528,12 @@ async fn import(dir: &Path, files: Vec<Found>, cx: &mut AsyncApp) {
         cx.update(|cx| imported(&file, done, &mut news, cx));
     }
     cx.update(|cx| tell(news, cx));
-    if cx.update(|cx| cx.global::<Inbox>().arrivals.ready.is_empty() && still_imports(&cx.global::<Library>().db, dir)) {
-        let forgot = cx.background_spawn(async move { songs::forget_gone(&Db::open(&library)?, &names) }).await;
-        _ = forgot.inspect_err(|e| log::error!("inbox: {e:#}"));
-    }
+    cx.update(|cx| {
+        let inbox = cx.global_mut::<Inbox>();
+        if inbox.arrivals.ready.is_empty() {
+            inbox.names.settled();
+        }
+    });
 }
 
 fn imported(file: &Found, done: Result<Outcome>, news: &mut News, cx: &mut App) {
@@ -601,7 +651,7 @@ fn refresh(cx: &mut App) {
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
     use super::{
-        Arrivals, Found, KEEP_SEEN, Kind, LEFT, Outcome, QUICK, RETRY, SETTLE, SETTLE_LONG, Seen, TRIES, import_file, is_auto,
+        Arrivals, Found, Inbox, KEEP_SEEN, Kind, LEFT, Names, Outcome, QUICK, RETRY, SETTLE, SETTLE_LONG, Seen, TRIES, cut_short, import_file, is_auto,
         leave_waiting, load_files, remembered, scan, set_auto, set_folder, songs, still_imports,
     };
     use crate::db::Db;
@@ -769,7 +819,7 @@ mod tests {
 
     fn import(library: &Path, path: PathBuf, kind: Kind) -> Outcome {
         let file = Found { seen: Seen::of(&path).unwrap(), path, kind };
-        import_file(library, &file, &HashSet::from([file.seen.name.clone()]), None).unwrap()
+        import_file(library, &file, &Names::default(), None).unwrap()
     }
 
     #[test]
@@ -785,7 +835,7 @@ mod tests {
         }
         std::fs::write(&file, BIBLE.replace("QAV", "New")).unwrap();
         let before = Found { path: file.clone(), seen: Seen { size: 1, ..Seen::of(&file).unwrap() }, kind: Kind::Bible };
-        assert_eq!(import_file(&library, &before, &HashSet::new(), None).unwrap(), Outcome::Later);
+        assert_eq!(import_file(&library, &before, &Names::default(), None).unwrap(), Outcome::Later);
         std::fs::write(&file, &BIBLE[..BIBLE.len() / 2]).unwrap();
         assert_eq!(import(&library, file.clone(), Kind::Bible), Outcome::Unreadable);
         let db = Db::open(&library).unwrap();
@@ -802,7 +852,7 @@ mod tests {
         let song = crate::db::Song { title: "Grace".into(), lyrics: "Amazing grace".into(), ..Default::default() };
         std::fs::write(&file, crate::songfile::to_openlyrics(&song)).unwrap();
         let before = Found { path: file.clone(), seen: Seen { size: 1, ..Seen::of(&file).unwrap() }, kind: Kind::Song };
-        assert_eq!(import_file(&library, &before, &HashSet::new(), None).unwrap(), Outcome::Later);
+        assert_eq!(import_file(&library, &before, &Names::default(), None).unwrap(), Outcome::Later);
         let came = songs::Came { added: vec!["Grace".into()], ..Default::default() };
         assert_eq!(import(&library, file, Kind::Song), Outcome::Songs(came));
     }
@@ -825,6 +875,67 @@ mod tests {
             }
             std::fs::write(&file, whole).unwrap();
             assert!(matches!(import(&library, file, kind), Outcome::Songs(_) | Outcome::Bible(..)));
+        }
+    }
+
+    #[test]
+    fn a_look_that_fails_leaves_no_other_due() {
+        let (db, dir) = (Db::open_in_memory().unwrap(), TempDir::new("inbox-gone").unwrap());
+        let folder = dir.join("inbox");
+        let (mut inbox, now) = (Inbox::default(), Instant::now());
+        let look = |inbox: &mut Inbox, now| inbox.take_look(&db, scan(&folder, &HashSet::new()), now);
+        std::fs::create_dir(&folder).unwrap();
+        set_auto(&db, true).unwrap();
+        look(&mut inbox, now).unwrap();
+        std::fs::write(folder.join("Slow.txt"), "Slow\n\nA line").unwrap();
+        assert!(look(&mut inbox, now).unwrap().is_empty() && inbox.arrivals.next == Some(now + SETTLE_LONG));
+        std::fs::rename(&folder, dir.join("away")).unwrap();
+        assert!(look(&mut inbox, now + SETTLE_LONG).is_err());
+        assert_eq!((inbox.arrivals.next, inbox.files.len()), (None, 0));
+        std::fs::rename(dir.join("away"), &folder).unwrap();
+        assert_eq!(names(&look(&mut inbox, now + SETTLE_LONG * 2).unwrap()), ["Slow.txt"]);
+    }
+
+    #[test]
+    fn no_file_has_left_a_folder_that_was_away_or_isnt_the_one() {
+        let (db, dir) = (Db::open_in_memory().unwrap(), TempDir::new("inbox-left").unwrap());
+        let mut inbox = Inbox::default();
+        inbox.watch(Some(dir.to_path_buf()));
+        for (between, gone) in [("nothing", true), ("the same folder", true), ("no folder", false), ("another folder", false)] {
+            for name in ["Ana.xml", "Ben.xml"] {
+                std::fs::write(dir.join(name), "x").unwrap();
+            }
+            inbox.take_look(&db, scan(&dir, &HashSet::new()), Instant::now()).unwrap();
+            std::fs::remove_file(dir.join("Ana.xml")).unwrap();
+            match between {
+                "the same folder" => inbox.watch(Some(dir.to_path_buf())),
+                "no folder" => _ = inbox.take_look(&db, scan(&dir.join("no"), &HashSet::new()), Instant::now()).unwrap_err(),
+                "another folder" => inbox.watch(Some(dir.join("other"))),
+                _ => {}
+            }
+            inbox.take_look(&db, scan(&dir, &HashSet::new()), Instant::now()).unwrap();
+            assert_eq!((inbox.names.has_left("Ana.xml"), inbox.names.has_left("Ben.xml")), (gone, false), "{between}");
+        }
+    }
+
+    #[test]
+    fn a_long_file_is_known_to_be_whole_by_its_ends() {
+        let dir = TempDir::new("inbox-long").unwrap();
+        let (file, verse) = (dir.join("a.xml"), "<verse name=\"v1\">ñ</verse>".repeat(10_000));
+        let comment = format!("<!-- {} -->", "long ".repeat(20_000));
+        for (text, cut) in [
+            (format!("<song>{verse}</song>\n"), false),
+            (format!("<song>{verse}"), true),
+            (format!("{comment}<song>{verse}</song>{comment}"), false),
+            (format!("{comment}<song>{verse}{comment}"), true),
+            (format!("{verse:.20}"), true),
+            ("words ".repeat(40_000), true),
+        ] {
+            std::fs::write(&file, &text).unwrap();
+            assert_eq!(cut_short(&file).unwrap(), cut, "{}", &text[..20]);
+            let utf16: Vec<u8> = [0xfeffu16].into_iter().chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+            std::fs::write(&file, utf16).unwrap();
+            assert_eq!(cut_short(&file).unwrap(), cut, "UTF-16 {}", &text[..20]);
         }
     }
 }

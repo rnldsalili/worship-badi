@@ -12,10 +12,42 @@ const KEEP_BROUGHT: usize = 3000;
 struct Brought {
     /// The song here.
     id: i64,
-    /// Its file's name; empty once that has left the folder.
+    /// Its file's name.
     file: String,
     /// What the file said, as `print`s of the `fields`.
     prints: Vec<u32>,
+}
+
+/// The names of the folder's files. One that is missing has only left when it was seen here before, in this run: the
+/// drive may not have been there, or a sync app may not have brought it yet.
+#[derive(Clone, Default)]
+pub struct Names {
+    there: HashSet<String>,
+    /// Left as those not yet imported came: one of these may be it, under another name.
+    left: HashSet<String>,
+    gone: HashSet<String>,
+}
+
+impl Names {
+    /// A look found the files `there`. None at all is as if the folder couldn't be read: a drive's empty place.
+    pub fn look(&mut self, there: HashSet<String>) {
+        if there.is_empty() {
+            return *self = Names::default();
+        }
+        self.left.extend(std::mem::take(&mut self.there));
+        self.left.retain(|name| !there.contains(name) && !self.gone.contains(name));
+        self.gone.retain(|name| !there.contains(name));
+        self.there = there;
+    }
+
+    /// All that came are imported.
+    pub fn settled(&mut self) {
+        self.gone.extend(self.left.drain());
+    }
+
+    pub fn has_left(&self, name: &str) -> bool {
+        self.left.contains(name) || self.gone.contains(name)
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -70,8 +102,8 @@ fn record(brought: &mut Vec<Brought>, id: i64, file: &str, mine: Option<&Song>, 
 }
 
 /// Only its own file changes a song, or any once that has left the folder.
-fn may_change(brought: &Brought, file: &str, names: &HashSet<String>) -> bool {
-    brought.file == file || !names.contains(&brought.file)
+fn may_change(brought: &Brought, file: &str, names: &Names) -> bool {
+    brought.file == file || names.has_left(&brought.file)
 }
 
 /// `song` brings nothing that `mine` doesn't have.
@@ -86,18 +118,19 @@ fn untouched(brought: &Brought, mine: &Song, song: &Song) -> bool {
     each.all(|(ix, (mine, theirs))| theirs.is_empty() || mine == theirs || brought.prints.get(ix) == Some(&print(mine)))
 }
 
-/// The one of `ids` whose words are most like those of `song`, whatever its title is; None if none are alike.
-fn likeliest(db: &Db, ids: &[i64], song: &Song) -> Result<Option<i64>> {
-    let mut here = Here::new(std::slice::from_ref(song));
-    for mine in db.songs(ids)?.into_values() {
+/// Those of `ids` whose words are like those of `song`, whatever their titles are.
+fn alike(db: &Db, ids: &[i64], song: &Song) -> Result<Vec<i64>> {
+    let alike = |mine: &Song| {
+        let mut here = Here::new(std::slice::from_ref(song));
         here.add(mine.id, &song.title, &mine.ccli, &mine.lyrics);
-    }
-    Ok(here.other_words(song).map(|(id, _)| id))
+        here.other_words(song).is_some()
+    };
+    Ok(db.songs(ids)?.into_values().filter(alike).map(|mine| mine.id).collect())
 }
 
-/// Puts the songs of the file named `file` into the library, all or none. `names`: the files in the folder now. None, with
-/// nothing done: song `editing` would get other words under the operator's hands.
-pub fn take(db: &Db, file: &str, names: &HashSet<String>, songs: &[Song], editing: Option<i64>) -> Result<Option<Came>> {
+/// Puts the songs of the file named `file` into the library, all or none. None, with nothing done:
+/// song `editing` would get other words under the operator's hands.
+pub fn take(db: &Db, file: &str, names: &Names, songs: &[Song], editing: Option<i64>) -> Result<Option<Came>> {
     db.in_transaction(|| {
         let mut brought = load(db);
         let (new, other) = db.sort_songs(songs)?;
@@ -107,15 +140,22 @@ pub fn take(db: &Db, file: &str, names: &HashSet<String>, songs: &[Song], editin
             let new = new.iter().any(|n| std::ptr::eq(*n, song));
             let here = keys.get(&song_key(&song.title, &song.lyrics)).copied();
             // By its file, under whatever title: the one it was sent as before, or one that left as this one came.
-            let sent_as = |gone: bool| {
-                let was = |b: &&Brought| if gone { !b.file.is_empty() && !names.contains(&b.file) } else { b.file == file };
+            let sent_as = |left: bool| {
+                let was = |b: &&Brought| if left { names.left.contains(&b.file) } else { b.file == file };
                 let ids: Vec<i64> = brought.iter().filter(was).map(|b| b.id).collect();
-                if songs.len() == 1 && !ids.is_empty() { likeliest(db, &ids, song) } else { Ok(None) }
+                if songs.len() == 1 && !ids.is_empty() { alike(db, &ids, song) } else { Ok(vec![]) }
             };
             let by_title = || other.iter().find(|o| o.song == *song).map(|o| o.id);
-            let mut id = sent_as(false)?.or(here).or_else(by_title);
+            let mut sent = sent_as(false)?;
+            let mut id = sent.first().copied().or(here).or_else(by_title);
             if id.is_none() && new {
-                id = sent_as(true)?;
+                sent = sent_as(true)?;
+                id = sent.first().copied();
+            }
+            if sent.len() > 1 {
+                // It may be meant for any of them, such as one that was deleted, sent again and then restored.
+                came.left |= here.is_none();
+                continue;
             }
             let Some(id) = id else {
                 if new {
@@ -183,19 +223,6 @@ pub fn note(db: &Db, file: &str, songs: &[Song]) -> Result<()> {
     })
 }
 
-/// Files that left the folder: only one that comes as they go may be theirs under another name.
-pub fn forget_gone(db: &Db, names: &HashSet<String>) -> Result<()> {
-    let gone = |b: &Brought| !b.file.is_empty() && !names.contains(&b.file);
-    if !load(db).iter().any(gone) {
-        return Ok(());
-    }
-    db.in_transaction(|| {
-        let mut brought = load(db);
-        brought.iter_mut().filter(|b| gone(b)).for_each(|b| b.file.clear());
-        save(db, &brought)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,11 +234,16 @@ mod tests {
         Song { title: title.into(), lyrics: lyrics.into(), ..Song::default() }
     }
 
+    fn names(there: &[&str], left: &[&str]) -> Names {
+        let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
+        Names { there: set(there), left: set(left), gone: HashSet::new() }
+    }
+
+    /// Any other file that brought a song was seen leaving as this one came.
     fn send(db: &Db, file: &str, there: &[&str], song: &Song) -> Result<Came> {
-        let names = there.iter().map(|n| n.to_string()).collect();
-        let came = take(db, file, &names, std::slice::from_ref(song), None)?.context("in the editor")?;
-        forget_gone(db, &names)?;
-        Ok(came)
+        let brought = load(db);
+        let left: Vec<&str> = brought.iter().map(|b| b.file.as_str()).filter(|f| !there.contains(f)).collect();
+        take(db, file, &names(there, &left), std::slice::from_ref(song), None)?.context("in the editor")
     }
 
     fn only(db: &Db) -> Result<Song> {
@@ -312,8 +344,10 @@ mod tests {
         send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?;
         assert_eq!(send(&db, "b.xml", &["a.xml", "b.xml"], &song("Lantern (Live)", WORDS))?.added, ["Lantern (Live)"]);
         // Its file is gone since an earlier check.
-        send(&db, "b.xml", &["b.xml"], &song("Lantern (Live)", WORDS))?;
-        assert_eq!(send(&db, "c.xml", &["b.xml", "c.xml"], &song("Lantern (Acoustic)", WORDS))?.added.len(), 1);
+        let mut gone = names(&["b.xml", "c.xml"], &["a.xml"]);
+        gone.settled();
+        let acoustic = [song("Lantern (Acoustic)", WORDS)];
+        assert_eq!(take(&db, "c.xml", &gone, &acoustic, None)?.map(|c| c.added.len()), Some(1));
         // The file's name used again for another song.
         assert_eq!(send(&db, "b.xml", &["b.xml"], &song("Lantern (Live)", "Quite another song with its own words"))?.added.len(), 1);
         assert_eq!(db.search_songs("")?.len(), 4);
@@ -323,7 +357,7 @@ mod tests {
     #[test]
     fn a_song_open_in_the_editor_waits() -> Result<()> {
         let db = Db::open_in_memory()?;
-        let names = HashSet::from(["a.xml".to_string()]);
+        let names = names(&["a.xml"], &[]);
         send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?;
         let (id, fixed) = (only(&db)?.id, song("Lantern", &WORDS.replace("weary", "tired")));
         assert_eq!(take(&db, "a.xml", &names, std::slice::from_ref(&fixed), Some(id))?, None);
@@ -394,12 +428,66 @@ mod tests {
         words.sort();
         assert_eq!(words, [fixed.lyrics, WORDS.to_string()]);
         // Two versions in one file: the corrected one doesn't go over the other.
-        let (db, names) = (Db::open_in_memory()?, HashSet::from(["a.json".to_string()]));
+        let (db, names) = (Db::open_in_memory()?, names(&["a.json"], &[]));
         let mut both = [song("Lantern", WORDS), song("Lantern", &WORDS.replace("weary", "tired"))];
         assert_eq!(take(&db, "a.json", &names, &both, None)?.map(|c| c.added.len()), Some(2));
         both[0].lyrics = WORDS.replace("weary", "lonely");
         assert!(take(&db, "a.json", &names, &both, None)?.is_some_and(|c| c.changed.len() < 2));
         assert!(db.search_songs("")?.iter().any(|s| s.lyrics == both[1].lyrics), "the second version is gone");
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_file_seen_in_the_folder_can_leave_it() -> Result<()> {
+        let look = |names: &mut Names, there: &[&str]| names.look(there.iter().map(|n| n.to_string()).collect());
+        let db = Db::open_in_memory()?;
+        send(&db, "ana.xml", &["ana.xml"], &song("Lantern", WORDS))?;
+        let bens = [song("Lantern", &WORDS.replace("weary", "tired"))];
+        let mut names = Names::default();
+        let waits = |names: &Names| Ok::<_, anyhow::Error>(take(&db, "ben.xml", names, &bens, None)?.is_some_and(|came| came.left));
+        // After a start: the folder isn't there, then empty, then half synced.
+        assert!(waits(&names)?);
+        look(&mut names, &[]);
+        look(&mut names, &["ben.xml"]);
+        names.settled();
+        assert!(waits(&names)?);
+        // Seen, but then the drive went: its empty place, and half of the files as it is back.
+        look(&mut names, &["ana.xml", "ben.xml"]);
+        look(&mut names, &[]);
+        look(&mut names, &["ben.xml"]);
+        assert!(waits(&names)?);
+        // Gone, and back.
+        for there in [&["ana.xml", "ben.xml"][..], &["ben.xml"], &["ana.xml", "ben.xml"]] {
+            look(&mut names, there);
+            names.settled();
+        }
+        assert!(waits(&names)? && only(&db)?.lyrics == WORDS);
+        look(&mut names, &["ben.xml"]);
+        assert!(names.left.contains("ana.xml"));
+        names.settled();
+        look(&mut names, &["ben.xml"]);
+        assert!(names.left.is_empty());
+        assert_eq!(take(&db, "ben.xml", &names, &bens, None)?.map(|came| came.changed.len()), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_with_two_songs_like_it_waits() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let there = ["a.xml"];
+        send(&db, "a.xml", &there, &song("Lantern", WORDS))?;
+        let first = only(&db)?;
+        db.delete_song(first.id)?;
+        send(&db, "a.xml", &there, &song("Lantern", &WORDS.replace("weary", "tired")))?;
+        let mut brought = load(&db);
+        let again = db.add_song(&first)?;
+        brought[0].id = again;
+        save(&db, &brought)?;
+        let before: Vec<String> = db.search_songs("")?.into_iter().map(|s| s.lyrics).collect();
+        assert_eq!((before.len(), brought.len()), (2, 2));
+        assert!(send(&db, "a.xml", &there, &song("Lantern", &WORDS.replace("weary", "lonely")))?.left);
+        assert_eq!(send(&db, "a.xml", &there, &song("Lantern", WORDS))?, Came::default());
+        assert_eq!(db.search_songs("")?.into_iter().map(|s| s.lyrics).collect::<Vec<_>>(), before);
         Ok(())
     }
 }

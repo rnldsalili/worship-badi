@@ -2916,6 +2916,46 @@ def s_inbox_auto_own(t: Run) -> None:
     t.check('second line' in words('Slow') and '|' not in words('Slow'), f'the text file came as {words("Slow")!r}')
 
 
+def s_inbox_auto_away(t: Run) -> None:
+    """The inbox folder is missing at the start, as on a drive that isn't plugged in, then empty, then half synced: the file
+    that brought a song hasn't left it, so another file with its title waits. A file seen leaving gives its song
+    up, to one with its title or a new one."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    inbox, away = t.app.dir / 'inbox', t.app.dir / 'away'
+    words = lambda: query(t.app.library, "SELECT group_concat(lyrics, '|') FROM songs")  # noqa: E731
+    ana, ben, cid = (f'[Verse 1]\nLantern in the window burning low\nLight the road for every {who} soul' for who in ('weary', 'tired', 'lonely'))
+    drop_in(t.app, 'Lantern (Ana).xml', openlyrics('Lantern', ana))
+    t.do('inbox', wait={'songs': 1})
+    t.app.stop()
+    inbox.rename(away)
+    t.expected_log = ["can't open the inbox folder"]
+    t.app.launch()
+    t.do('inbox', 'quiet/2000', 'quiet/0', inbox=[], songs=1)
+    inbox.mkdir()
+    t.do('inbox', 'quiet/500', 'quiet/0', inbox=[])
+    drop_in(t.app, 'Lantern (Ben).xml', openlyrics('Lantern', ben))
+    t.do('inbox')
+    offers(t, 'Lantern (Ben).xml')
+    for file in away.iterdir():
+        os.replace(file, inbox / file.name)
+    drop_in(t.app, 'Lantern (Cid).xml', openlyrics('Lantern', cid))
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Lantern (Ben).xml', 'Lantern (Cid).xml')
+    t.check(words() == ana, f'another file changed the song: {words()}')
+    (inbox / 'Lantern (Ana).xml').unlink()
+    t.do('inbox', 'quiet/500', 'quiet/0')
+    drop_in(t.app, 'Lantern (Dan).xml', openlyrics('Lantern', cid))
+    t.do('inbox')
+    t.eventually(lambda: words() == cid, 'the song never followed the file that took over')
+    # As Worship Badi Tools corrects a title: a file of the new name, then the old one goes.
+    drop_in(t.app, 'Lamp.xml', openlyrics('Lamp', cid))
+    (inbox / 'Lantern (Dan).xml').unlink()
+    t.do('inbox')
+    title = lambda: query(t.app.library, "SELECT group_concat(title, '|') FROM songs")  # noqa: E731
+    t.eventually(lambda: title() == 'Lamp', 'the song never got its new title')
+
+
 def s_inbox_auto_stops(t: Run) -> None:
     """Turned off, or given another folder, while many files come in: the rest wait."""
     t.start('auto_inbox')
