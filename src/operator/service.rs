@@ -1448,7 +1448,7 @@ impl Operator {
                     this.finish_rename(false, window, cx);
                     window.focus(&this.focus, cx);
                 }))
-                .child(parts::field(&self.service_name, window, cx).h(scaled(34.)))
+                .child(Styled::h(parts::field(&self.service_name, window, cx), scaled(34.)))
                 .into_any_element()
         } else {
             v_flex()
@@ -1901,19 +1901,29 @@ impl Operator {
             input(&ed.note)
         });
         let form = if countdown {
-            let mode = parts::segmented(
-                "countdown-mode",
-                &[t!("For|countdown length"), t!("Until")],
-                usize::from(ed.until),
-                cx.listener(|this, ix: &usize, _, cx| {
-                    if let Some(ed) = &mut this.item_editor {
-                        ed.until = *ix == 1;
-                    }
-                    cx.notify();
-                }),
-                cx,
-            )
-            .h(scaled(42.));
+            // Two buttons, not the kit's tabs: their arrow keys are the slides'.
+            let choice = |id: &'static str, label: SharedString, until: bool| {
+                parts::chip(Button::new(id), ed.until == until)
+                    .when(ed.until != until, |b| b.ghost())
+                    .h(scaled(34.))
+                    .text_size(scaled(13.))
+                    .label(label)
+                    .toggled(ed.until == until)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(ed) = &mut this.item_editor {
+                            ed.until = until;
+                        }
+                        cx.notify();
+                    }))
+            };
+            let mode = h_flex()
+                .h(scaled(42.))
+                .px(px(4.))
+                .gap_1()
+                .rounded(px(21.))
+                .bg(crate::look::palette(cx).raised)
+                .child(choice("for", t!("For|countdown length").into(), false))
+                .child(choice("until", t!("Until").into(), true));
             let length = if ed.until {
                 // Typing in it must not move slides: the slide keys are off inside an `Input` context.
                 let field = div().key_context("Input").child(TimeField::new(&ed.time).h(scaled(42.)).rounded(px(14.)));
