@@ -7,6 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::Radio;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Disableable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,7 +25,12 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
     let width = (window.viewport_size().width - px(64.)).min(px(860.));
     window.open_dialog(cx, move |dialog, _, _| {
         let done = pill(Button::new("duplicates-done"), true).label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx));
-        dialog.title(t!("Duplicate songs")).w(width).child(panel.clone()).footer(h_flex().justify_end().child(done))
+        let panel = panel.clone();
+        dialog
+            .title(t!("Duplicate songs"))
+            .w(width)
+            .content(move |content, _, _| content.overflow_hidden().child(panel.clone()))
+            .footer(h_flex().justify_end().child(done))
     });
 }
 
@@ -51,6 +57,8 @@ struct Panel {
     uses: HashMap<i64, i64>,
     services: HashMap<i64, Vec<String>>,
     cards: Vec<Card>,
+    /// The card whose question about the merge is brought into view.
+    reveal: Option<usize>,
 }
 
 impl Panel {
@@ -71,7 +79,7 @@ impl Panel {
                 preview: None,
             })
             .collect();
-        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
+        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards, reveal: None })
     }
 
     /// Reads the library again through a connection of its own, off this thread: the outputs share it.
@@ -120,6 +128,7 @@ impl Panel {
         let card = &self.cards[ix];
         let preview = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx);
         self.cards[ix].preview = preview;
+        self.reveal = Some(ix);
         cx.notify();
     }
 
@@ -210,7 +219,7 @@ impl Panel {
             })
     }
 
-    fn render_card(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_card(&self, ix: usize, scroll: &ScrollHandle, reveal: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
         let card = &self.cards[ix];
         let header = format!("{} · {}", t!("%{percent}% likely", percent = card.group.confidence), card.group.reason);
@@ -233,7 +242,7 @@ impl Panel {
         let actions = match &card.preview {
             Some(preview) => {
                 let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
-                v_flex()
+                let question = v_flex()
                     .gap_2()
                     .p_3()
                     .rounded(px(14.))
@@ -255,7 +264,16 @@ impl Panel {
                                     .with_variant(ButtonVariant::Danger)
                                     .on_click(cx.listener(move |this, _, window, cx| this.merge(ix, window, cx))),
                             ),
-                    )
+                    );
+                let scroll = scroll.clone();
+                v_flex().child(question).on_children_prepainted(move |question, window, cx| {
+                    let below = question[0].bottom() - scroll.bounds().bottom();
+                    crate::qa::settings_fit(|fit| fit.question_below = Some(f32::from(below).max(0.)));
+                    if reveal && below > px(0.) {
+                        scroll.set_offset(scroll.offset() - point(px(0.), below));
+                        window.defer(cx, |window, _| window.refresh());
+                    }
+                })
             }
             None => v_flex().child(
                 h_flex()
@@ -299,7 +317,9 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scroll = window.use_keyed_state("duplicate-groups-scroll", cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        let reveal = self.reveal.take();
         let muted = cx.theme().muted_foreground;
         let intro = match self.cards.len() {
             0 if self.loading => t!("Looking for duplicates…"),
@@ -310,18 +330,20 @@ impl Render for Panel {
         };
         let help = t!("Pick the song to keep. Merging moves the others' service items, song usage and named \
                        arrangements to it, fills its empty details from them, then deletes them.");
-        v_flex()
+        let content = v_flex()
+            .flex_none()
             .gap_3()
             .child(div().text_sm().child(intro))
             .when(!self.cards.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(help)))
-            .child(
-                v_flex()
-                    .id("duplicate-groups")
-                    .max_h(px(560.))
-                    .overflow_y_scroll()
-                    .gap_3()
-                    .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, cx))),
-            )
+            .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, &scroll, reveal == Some(ix), cx)));
+        v_flex()
+            .relative()
+            .flex_1()
+            .overflow_hidden()
+            // The scrollbar is in the dialog's margin, not over the cards.
+            .mr(px(-12.))
+            .child(v_flex().id("duplicate-groups").size_full().overflow_y_scroll().track_scroll(&scroll).pr(px(12.)).child(content))
+            .vertical_scrollbar(&scroll)
     }
 }
 

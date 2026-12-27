@@ -55,7 +55,7 @@ One term per idea per language.
 | black (screen) | itim | negro | preto | 검은 화면 (colour: 검정) | hitam |
 | clear | i-clear | limpiar | limpar | 지우기 | bersihkan |
 | captions (live speech) | caption | subtítulos | legendas | 자막 | subtitel |
-| Sermon Listener | Tagapakinig ng Sermon | Oyente del sermón | Ouvinte do sermão | 설교 리스너 | Pendengar Khotbah |
+| Sermon Listener | Tagapakinig ng Sermon (its page in Settings: Tagapakinig) | Oyente del sermón | Ouvinte do sermão | 설교 리스너 | Pendengar Khotbah |
 | library | library | biblioteca | biblioteca | 라이브러리 | pustaka |
 | delete / remove | i-delete / alisin | eliminar / quitar | apagar / remover | 삭제 / 제거 | hapus / hapus |
 | audience | mga tao | público | público | 회중 | jemaat |

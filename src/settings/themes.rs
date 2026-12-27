@@ -1,10 +1,11 @@
-use super::{CONTROL, MARGIN, about, group, icon_button, large_text, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w};
+use super::{CONTROL, MARGIN, about, group, icon_button, large_text, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
-use crate::look::parts::{Tag, chip, panel, pill, segmented, tag, title};
+use crate::look::parts::{Tag, chip, panel, pill, tag, title};
 use crate::operator::ask;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -14,12 +15,13 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::Tab;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -27,6 +29,9 @@ use std::time::Instant;
 const LIST_W: f32 = 212.;
 const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
 const LABEL_W: f32 = 132.;
+const FONT_W: f32 = 150.;
+/// Room for the longest names, whatever the field has.
+const FONT_LIST_W: f32 = 280.;
 /// The font list's entry for an empty `font_family`: the system UI font.
 const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
@@ -393,7 +398,7 @@ pub struct ThemesPage {
     selected: Option<i64>,
     original: Option<Theme>,
     sample: usize,
-    tab: usize,
+    pub(super) tab: usize,
     preview: Entity<SlidePreview>,
     thumbs: Vec<(i64, Entity<SlidePreview>)>,
     font: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -705,10 +710,10 @@ impl ThemesPage {
         &self.sliders.iter().find(|(k, _)| *k == knob).expect("a slider per knob").1
     }
 
-    fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme) -> AnyElement {
+    fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme, least: Pixels) -> AnyElement {
         let label = label.into();
         let slider = super::slider(self.slider(knob), label.clone(), knob.format(knob.get(t)));
-        row(label, slider.w_full()).into_any_element()
+        filled_row(label, least, slider.w_full()).into_any_element()
     }
 
     fn picker(&self, paint: Paint) -> &Entity<ColorPickerState> {
@@ -894,16 +899,19 @@ impl ThemesPage {
     }
 
     fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
-        let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t);
+        let least = slider_least(cx);
+        let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t, least);
         let color = |paint: Paint, label: Cow<'static, str>| {
             let picker = ColorPicker::new(self.picker(paint)).with_size(px(26.)).accessibility_label(label.clone());
             row(label, picker).into_any_element()
         };
         match self.tab {
             0 => vec![vec![
-                row(
+                filled_row(
                     t!("Font"),
+                    scaled_px(FONT_W, cx),
                     Select::new(&self.font)
+                        .menu_width(scaled(FONT_LIST_W))
                         .h(scaled(CONTROL))
                         .rounded(px(13.))
                         .border_0()
@@ -916,7 +924,7 @@ impl ThemesPage {
                 row(
                     t!("Style"),
                     h_flex()
-                        .when(large_text(cx), |d| d.flex_wrap())
+                        .flex_wrap()
                         .gap_1()
                         .child(style_toggle("bold", t!("Bold"), t.bold, |t, on| t.bold = on, cx))
                         .child(style_toggle("italic", t!("Italic"), t.italic, |t, on| t.italic = on, cx))
@@ -1041,23 +1049,34 @@ impl ThemesPage {
                     Some((Media::Video, _)) => 2,
                 };
                 let plays = crate::platform::video_plays();
-                let video_tab = Tab::new().h(px(28.)).rounded(px(10.)).font_semibold().label(t!("Video")).disabled(!plays);
-                let video_tab = video_tab.when(!plays, |tab| {
-                    let tip = crate::platform::video_missing().unwrap_or_else(|| t!("Videos can't play on this system yet.").into());
-                    let tip = SharedString::from(tip);
-                    tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                let kinds = [t!("Colour"), t!("Image"), t!("Video")].into_iter().enumerate().map(|(ix, label)| {
+                    let missing = ix == 2 && !plays;
+                    let tab = wrapping_tab(("background-kind", ix), label.into(), (ix, 3), kind == ix, px(10.), cx).disabled(missing);
+                    if missing {
+                        let tip = crate::platform::video_missing().unwrap_or_else(|| t!("Videos can't play on this system yet.").into());
+                        let tip = SharedString::from(tip);
+                        return tab.opacity(0.5).tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
+                    }
+                    tab.on_click(cx.listener(move |this, _, window, cx| this.set_background_kind(ix, window, cx)))
                 });
-                let pick = cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx));
-                let tabs = segmented("background-kind", &[t!("Colour"), t!("Image")], kind, pick, cx).child(video_tab);
+                let kinds = kinds.collect::<Vec<_>>();
+                let tabs = Tabs::new("background-kind")
+                    .flex()
+                    .flex_wrap()
+                    .p(px(3.))
+                    .rounded(px(13.))
+                    .bg(crate::look::palette(cx).raised)
+                    .children(kinds);
                 let mut rows = vec![row(t!("Background"), tabs).into_any_element()];
                 let file_row = |name: String, button: Button| {
                     row(
                         t!("File"),
                         h_flex()
-                            .min_w_0()
+                            .flex_wrap()
                             .gap_2()
-                            .child(div().min_w_0().text_sm().truncate().child(name))
-                            .child(pill(button, true)),
+                            // All of it, on more lines if need be: "(missing)" is its end.
+                            .child(div().max_w_full().text_sm().child(name))
+                            .child(pill(button, true).flex_none()),
                     )
                     .into_any_element()
                 };
@@ -1112,7 +1131,7 @@ impl ThemesPage {
             .w(px(26. * 3. + 4. * 2. + 12.))
             .flex()
             .flex_wrap()
-            .gap_1()
+            .gap(px(4.))
             .children(cells)
             .into_any_element()
     }
@@ -1126,23 +1145,15 @@ impl Render for ThemesPage {
         };
         let preview = preview_size(window.viewport_size(), cx);
         let border = cx.theme().border;
-        // Not the kit's `TabBar`: it is one line, so in the smallest window the last tabs are out of sight.
-        let tabs = h_flex().id("theme-tabs").role(Role::TabList).flex_wrap().gap(px(2.)).children(TABS.into_iter().enumerate().map(|(ix, label)| {
-            let open = self.tab == ix;
-            Button::new(("theme-tab", ix))
-                .map(|b| if open { b.primary() } else { b.ghost() })
-                .h(scaled(30.))
-                .px(scaled(11.))
-                .rounded(px(20.))
-                .font_semibold()
-                .role(Role::Tab)
-                .aria_selected(open)
-                .label(t!(label))
-                .on_click(cx.listener(move |this, _, _, cx| {
+        let tabs = TABS.into_iter().enumerate().map(|(ix, label)| {
+            wrapping_tab(("theme-tab", ix), t!(label).into(), (ix, TABS.len()), self.tab == ix, px(20.), cx).on_click(cx.listener(
+                move |this, _, _, cx| {
                     this.tab = ix;
                     cx.notify();
-                }))
-        }));
+                },
+            ))
+        });
+        let tabs = Tabs::new("theme-tabs").flex().flex_wrap().gap(px(2.)).children(tabs.collect::<Vec<_>>());
         let editor = v_flex()
             .flex_1()
             .min_w_0()
@@ -1174,6 +1185,31 @@ impl Render for ThemesPage {
     }
 }
 
+/// For a `Tabs` that wraps. The kit's `TabBar` is one line: in the smallest window its last tabs are out of sight.
+fn wrapping_tab(
+    id: (&'static str, usize),
+    label: SharedString,
+    (ix, of): (usize, usize),
+    open: bool,
+    radius: Pixels,
+    cx: &App,
+) -> Tab {
+    let (theme, hover) = (cx.theme(), crate::look::palette(cx).hover);
+    let ring = BoxShadow { color: theme.ring, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.), inset: true };
+    Tab::new(id)
+        .selected(open)
+        .set_position(ix + 1, of)
+        .accessibility_label(label.clone())
+        .h(scaled(29.))
+        .px(px(11.))
+        .rounded(radius)
+        .text_sm()
+        .font_semibold()
+        .map(|tab| if open { tab.bg(theme.primary).text_color(theme.primary_foreground) } else { tab.hover(|tab| tab.bg(hover)) })
+        .focus_visible(|tab| tab.shadow(vec![ring]))
+        .child(label)
+}
+
 /// New when its id is 0.
 fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
     let id = report(library(cx).0.save_theme(&theme), window, cx)?;
@@ -1193,13 +1229,29 @@ fn share(theme: Arc<Theme>, cx: &mut App) {
 }
 
 fn row(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
-    h_flex()
-        .min_h(scaled(48.))
-        .px_5()
-        .py_1p5()
-        .gap_3()
-        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().font_semibold().child(label.into()))
-        .child(h_flex().flex_1().min_w_0().justify_end().child(control))
+    named(label, |name| name, div().max_w_full().min_w_0(), control)
+}
+
+/// A row whose control takes all the room beside its name, which is as wide in each, or below it when that is less
+/// than `least`.
+fn filled_row(label: impl Into<SharedString>, least: Pixels, control: impl IntoElement) -> Div {
+    named(label, |name| name.min_w(px(LABEL_W)), div().flex_grow(1.).flex_basis(least).min_w_0(), control)
+}
+
+fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, control: impl IntoElement) -> Div {
+    let words = Rc::new(Cell::new(Bounds::default()));
+    let drawn = words.clone();
+    let name = name(div().flex_none().max_w_full().text_sm().font_semibold())
+        .on_children_prepainted(move |words, _, _| drawn.set(words[0]))
+        .child(label.into());
+    let place = place.on_children_prepainted(move |control, _, _| {
+        let over = words.get().intersect(&control[0]);
+        if over.size.height > px(0.) {
+            crate::qa::settings_fit(|fit| fit.label_over = fit.label_over.max(f32::from(over.size.width)));
+        }
+    });
+    let row = h_flex().flex_wrap().justify_between().min_h(scaled(48.)).px_5().py_1p5().gap_x_3().gap_y_1p5();
+    super::in_card(row.child(name).child(place.child(control)))
 }
 
 fn noted(row: AnyElement, note: impl Into<SharedString>, cx: &App) -> AnyElement {

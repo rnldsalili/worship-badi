@@ -1,4 +1,4 @@
-use super::{group, icon_button, library, over_group, picker, quiet_danger, report, row_title, scaled, scaled_px};
+use super::{group, in_card, icon_button, library, over_group, picker, quiet_danger, report, row_title, scaled, scaled_px};
 use crate::look::parts::{Tag, pill, tag};
 use crate::operator::{ask, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
@@ -21,9 +21,22 @@ const TARGET_WIDE: f32 = 260.;
 const NAME_MIN_W: f32 = 96.;
 const LOOK_W: f32 = 140.;
 const ACTIONS_W: f32 = 60.;
+const ROW_PAD: f32 = 20.;
+const GAP: f32 = 12.;
 
 fn target_cell() -> Div {
-    div().w(px(TARGET_WIDE)).min_w(px(TARGET_W))
+    div().w(px(TARGET_WIDE)).min_w(scaled(TARGET_W))
+}
+
+/// An output's name, menus and buttons fit beside each other; else its menus go below its name.
+fn in_columns(window: &Window, cx: &App) -> bool {
+    let words = scaled_px(TARGET_W + LOOK_W + ACTIONS_W, cx);
+    let need = words + px(2. * ROW_PAD + SWITCH_W + NAME_MIN_W + 4. * GAP + 2.);
+    need <= window.viewport_size().width - super::sidebar_w(cx) - px(super::MARGIN + 2.)
+}
+
+fn column_name(text: Cow<'static, str>, cx: &App) -> Div {
+    div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text)
 }
 const LOOK_LABEL_W: f32 = 112.;
 
@@ -138,7 +151,8 @@ fn key_name(chroma: u32) -> String {
     KEY_COLOURS.iter().find(|(c, _)| *c == chroma).map_or(format!("#{chroma:06X}"), |&(_, name)| t!(name).into_owned())
 }
 
-pub fn render(cx: &mut App) -> Stateful<Div> {
+pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
+    let columns = in_columns(window, cx);
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
     let primary = crate::platform::primary_display(cx).map(|d| d.id());
@@ -151,7 +165,7 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
     let section = |title: Option<Cow<'static, str>>, help: Cow<'static, str>, add: AnyElement, body: Div| {
         v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body)
     };
-    let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, cx));
+    let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, columns, cx));
     let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|_, window, cx| {
         edit_outputs(window, cx, |list| {
             let name = t!("Output %{n}", n = list.len() + 1).into_owned();
@@ -198,7 +212,7 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
                 ))
             },
             add_output.into_any_element(),
-            group(std::iter::once(output_header(cx)).chain(output_rows), cx),
+            group(columns.then(|| output_header(cx)).into_iter().chain(output_rows), cx),
         ))
         .child(section(
             Some(t!("Looks")),
@@ -209,7 +223,14 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
         ))
 }
 
-fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks: &[Look], cx: &App) -> AnyElement {
+fn output_row(
+    i: usize,
+    o: &Output,
+    displays: &[(Option<String>, String)],
+    looks: &[Look],
+    columns: bool,
+    cx: &App,
+) -> AnyElement {
     let (window_label, any_label) = (t!("Window, for screen capture").into_owned(), t!("Any free display").into_owned());
     let target_label = match &o.target {
         Target::Window => window_label.clone(),
@@ -242,7 +263,7 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
     let chosen = outputs::find(looks, &o.look).name.clone();
     let look = picker(("output-look", i))
         .label(outputs::look_label(&chosen).into_owned())
-        .w(px(LOOK_W))
+        .w_full()
         .tooltip(t!("Look"))
         .accessibility_label(t!("Look"))
         .dropdown_menu(move |menu: PopupMenu, _, _| {
@@ -256,60 +277,61 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
             })
         });
     let name = o.name.clone();
-    h_flex()
-        // Fixed, so larger text leaves the columns their room.
-        .px(px(20.))
-        .py(px(12.))
-        .gap(px(12.))
-        .child(
-            div().w(px(SWITCH_W)).child(
-                Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
-                    move |on: &bool, window, cx| {
-                        let on = *on;
-                        edit_outputs(window, cx, move |list| list[i].enabled = on);
-                    },
-                ),
-            ),
-        )
-        .child(div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(o.name.clone()))
-        .child(target_cell().child(target))
-        .child(look)
-        .child(
-            h_flex()
-                .w(scaled(ACTIONS_W))
-                .gap_1()
-                .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
-                    // The dialog is modal: the list can't change under it.
-                    ask_name(t!("Rename output").into(), &name, window, cx, move |name, window, cx| {
-                        edit_outputs(window, cx, move |list| list[i].name = name);
-                        true
-                    })
-                }))
-                // The first output is the audience's; it can be turned off but not removed.
-                .when(i > 0, |d| {
-                    d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |_, window, cx| {
-                        edit_outputs(window, cx, |list| {
-                            if i < list.len() {
-                                list.remove(i);
-                            }
-                        })
-                    }))
-                }),
-        )
-        .into_any_element()
+    let on = div().flex_none().w(px(SWITCH_W)).child(
+        Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
+            move |on: &bool, window, cx| {
+                let on = *on;
+                edit_outputs(window, cx, move |list| list[i].enabled = on);
+            },
+        ),
+    );
+    let title = div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(o.name.clone());
+    let actions = h_flex()
+        .flex_none()
+        .w(scaled(ACTIONS_W))
+        .gap_1()
+        .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
+            // The dialog is modal: the list can't change under it.
+            ask_name(t!("Rename output").into(), &name, window, cx, move |name, window, cx| {
+                edit_outputs(window, cx, move |list| list[i].name = name);
+                true
+            })
+        }))
+        // The first output is the audience's; it can be turned off but not removed.
+        .when(i > 0, |d| {
+            d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |_, window, cx| {
+                edit_outputs(window, cx, |list| {
+                    if i < list.len() {
+                        list.remove(i);
+                    }
+                })
+            }))
+        });
+    let line = h_flex().gap(px(GAP)).child(on).child(title);
+    // Fixed, so larger text leaves the columns their room.
+    let (x, y) = (px(ROW_PAD), px(12.));
+    if columns {
+        let look = div().flex_none().w(scaled(LOOK_W)).child(look);
+        return in_card(line.px(x).py(y).child(target_cell().child(target)).child(look).child(actions)).into_any_element();
+    }
+    let below = |name: Cow<'static, str>, menu: AnyElement| v_flex().flex_1().min_w_0().gap_1().child(column_name(name, cx)).child(menu);
+    let menus = h_flex()
+        .gap(px(GAP))
+        .child(below(t!("Where it shows"), target.into_any_element()))
+        .child(below(t!("Look"), look.into_any_element()));
+    v_flex().px(x).py(y).gap(px(10.)).child(in_card(line.child(actions))).child(in_card(menus)).into_any_element()
 }
 
 fn output_header(cx: &App) -> AnyElement {
-    let heading = |text: Cow<'static, str>| div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text);
     h_flex()
-        .px(px(20.))
+        .px(px(ROW_PAD))
         .py_2()
-        .gap(px(12.))
-        .child(div().w(px(SWITCH_W)))
-        .child(div().flex_1().min_w(px(NAME_MIN_W)).child(heading(t!("Name"))))
-        .child(target_cell().child(heading(t!("Where it shows"))))
-        .child(div().w(px(LOOK_W)).child(heading(t!("Look"))))
-        .child(div().w(scaled(ACTIONS_W)))
+        .gap(px(GAP))
+        .child(div().flex_none().w(px(SWITCH_W)))
+        .child(column_name(t!("Name"), cx).flex_1().min_w(px(NAME_MIN_W)))
+        .child(target_cell().child(column_name(t!("Where it shows"), cx)))
+        .child(div().flex_none().w(scaled(LOOK_W)).child(column_name(t!("Look"), cx)))
+        .child(div().flex_none().w(scaled(ACTIONS_W)))
         .into_any_element()
 }
 

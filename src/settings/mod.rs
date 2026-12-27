@@ -194,9 +194,11 @@ fn view(cx: &App) -> Option<Entity<SettingsView>> {
     }
 }
 
-/// The page open, and by how many points the longest name in the list of pages is cut off.
-pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, f32)> {
-    let page = match view(cx)?.read(cx).page {
+/// The page open, the theme editor's tab, and by how many points the longest name in the list of pages is cut off.
+pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, Option<usize>, f32)> {
+    let view = view(cx)?.read(cx);
+    let tab = view.themes.as_ref().filter(|_| matches!(view.page, Section::Themes(_))).map(|themes| themes.read(cx).tab);
+    let page = match view.page {
         Section::General => "general",
         Section::Outputs => "outputs",
         Section::Listener => "listener",
@@ -211,7 +213,7 @@ pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, f32)> {
         window.text_system().shape_line(name.into(), cx.theme().font_size * 0.875, &[run], None).width
     });
     let over = widest.fold(px(0.), Pixels::max) - (nav_w(cx) - px(2. * (10. + 13.) + 16. + 12. + 2.));
-    Some((page, f32::from(over).max(0.)))
+    Some((page, tab, f32::from(over).max(0.)))
 }
 
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
@@ -804,7 +806,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn render_outputs(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_outputs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let logo_picker = self.render_logo_picker(cx);
         let logo = group(
             [setting_row(
@@ -817,7 +819,7 @@ impl SettingsView {
             .into_any_element()],
             cx,
         );
-        outputs::render(cx)
+        outputs::render(window, cx)
             .child(section(t!("Logo"), logo, cx))
             .child(section(t!("Overlay"), div().children(self.overlay.clone()), cx))
             .into_any_element()
@@ -893,9 +895,10 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::qa::settings_fit(|fit| *fit = Default::default());
         let page = match self.page {
             Section::General => self.render_general(cx),
-            Section::Outputs => self.render_outputs(cx),
+            Section::Outputs => self.render_outputs(window, cx),
             Section::Listener => self.render_listener(cx),
             Section::Library => library::render(&self.backup_keep, cx),
             Section::Remote => remote::render(&self.remote_port, cx),
@@ -988,11 +991,35 @@ fn quiet_danger(cx: &App) -> ButtonCustomVariant {
     ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
 }
 
+fn note_track(track: &[Bounds<Pixels>]) {
+    let width = track.iter().map(|b| f32::from(b.size.width)).fold(f32::MAX, f32::min);
+    crate::qa::settings_fit(|fit| fit.track = Some(fit.track.map_or(width, |least| least.min(width))));
+}
+
+/// `row`, which tells the QA channel how far one of its children is past its ends.
+fn in_card(row: Div) -> Div {
+    if !crate::qa::on() {
+        return row;
+    }
+    // The last child, as large as the row.
+    let whole = canvas(|_, _, _| {}, |_, _, _, _| {}).absolute().inset_0();
+    row.relative().child(whole).on_children_prepainted(|bounds, _, _| {
+        let Some((row, children)) = bounds.split_last() else { return };
+        let over = children.iter().map(|b| (b.right() - row.right()).max(row.left() - b.left())).fold(px(0.), Pixels::max);
+        crate::qa::settings_fit(|fit| fit.card_over = fit.card_over.max(f32::from(over)));
+    })
+}
+
+/// A track long enough to aim at, and the value beside it.
+fn slider_least(cx: &App) -> Pixels {
+    px(76. + 12.) + scaled_px(54., cx)
+}
+
 fn slider(state: &Entity<SliderState>, label: impl Into<SharedString>, value: String) -> Div {
     h_flex()
         .w(scaled(260.))
         .gap_3()
-        .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
+        .child(div().flex_1().on_children_prepainted(|track, _, _| note_track(&track)).child(Slider::new(state).accessibility_label(label)))
         .child(
             div().w(scaled(54.)).whitespace_nowrap().text_sm().font_semibold().text_right().font_features(themes::tabular_digits()).child(value),
         )
@@ -1009,12 +1036,16 @@ pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div
 }
 
 fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
-    h_flex()
-        .px_5()
-        .py(px(14.))
-        .gap_5()
-        .child(row_title(title, help, cx).flex_1())
-        .child(control)
+    in_card(
+        h_flex()
+            .flex_wrap()
+            .px_5()
+            .py(px(14.))
+            .gap_x_5()
+            .gap_y_2()
+            .child(row_title(title, help, cx).flex_1().min_w(scaled(180.)))
+            .child(control),
+    )
 }
 
 fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: &App) -> Div {
