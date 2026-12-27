@@ -3904,7 +3904,7 @@ def s_row_menu(t: Run) -> None:
     t.start('songs,service')
     t.do('action/operator::ShowSongs', songs=4, item_title='')
     # "⋯" of the second song, there once the pointer is on its row.
-    t.do('click/left/278/211', item_title='', service_items=4)
+    t.do('click/left/259/211', item_title='', service_items=4)
     t.do('key/down', 'key/enter', item_title='', service_items=5)
     t.do('click/left/100/157', item_title='Amazing Grace')
     t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
@@ -5535,12 +5535,13 @@ def s_second_bible_waits(t: Run) -> None:
 
 def s_nowhere_to_go(t: Run) -> None:
     """Next on the last slide with nothing after it, and Previous on the first, leave the slide on screen as it is (a
-    video in it plays on). Esc twice brings back the words also with another item loaded in between."""
-    t.start('logo,service')
-    before = t.do('song/Amazing Grace', 'last', 'quiet/50', live_ix=2, text=VERSE[2])
+    video in it plays on). Esc twice brings back the words also with another item loaded in between. In front: a covered
+    window draws no slide change to its end."""
+    t.start('logo,service', front=True)
+    before = t.do('song/Amazing Grace', 'last', live_ix=2, text=VERSE[2], wait={'slides_moving': False, 'slide_frame': 2})
     after = t.do('next', live_ix=2, text=VERSE[2])
     t.check(counted(before, after)['center'] == 0, 'Next at the end showed the slide again')
-    before = t.do('first', 'quiet/50', live_ix=0)
+    before = t.do('first', live_ix=0, wait={'slides_moving': False, 'slide_frame': 0})
     t.check(counted(before, t.do('previous', live_ix=0))['center'] == 0, 'Previous at the start showed the slide again')
     t.do('logo', logo=True, text='')
     t.do('previous', logo=False, live_ix=0, text=VERSE[0])
