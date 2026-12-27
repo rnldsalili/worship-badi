@@ -913,7 +913,7 @@ impl Render for SettingsView {
             true => px(92.),
             false => px(MARGIN + 6.),
         };
-        let right = if crate::platform::DRAWS_WINDOW_BUTTONS { look::parts::WINDOW_BUTTONS_W } else { 0. } + MARGIN;
+        let own_buttons = crate::platform::DRAWS_WINDOW_BUTTONS;
         v_flex()
             .key_context("Settings")
             .track_focus(&self.focus)
@@ -926,9 +926,11 @@ impl Render for SettingsView {
                 look::parts::title_bar()
                     .h(px(TITLE_H))
                     .pl(left)
-                    .pr(px(right))
+                    .pr(px(if own_buttons { 0. } else { MARGIN }))
                     .when(!whole, |bar| bar.child(page_title(self.page.title())))
                     .children(in_bar)
+                    // The room for our own buttons: a padding of the bar would move them with it.
+                    .children(own_buttons.then(|| div().flex_none().w(px(look::parts::WINDOW_BUTTONS_W + MARGIN))))
                     .children(look::parts::window_buttons(window, cx)),
             )
             .child(
