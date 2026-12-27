@@ -155,6 +155,30 @@ _version: 2
   ko: "복원"
   id: "Pulihkan"
 
+"Minimize":
+  en: "Minimize"
+  fil: "Paliitin"
+  es: "Minimizar"
+  pt-BR: "Minimizar"
+  ko: "최소화"
+  id: "Kecilkan"
+
+"Maximize":
+  en: "Maximize"
+  fil: "Palakihin"
+  es: "Maximizar"
+  pt-BR: "Maximizar"
+  ko: "최대화"
+  id: "Besarkan"
+
+"Close":
+  en: "Close"
+  fil: "Isara"
+  es: "Cerrar"
+  pt-BR: "Fechar"
+  ko: "닫기"
+  id: "Tutup"
+
 "Preview":
   en: "Preview"
   fil: "I-preview"

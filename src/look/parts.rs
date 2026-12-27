@@ -1,6 +1,6 @@
 use super::palette;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{StyledExt, h_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, StyledExt, TitleBar, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -32,6 +32,53 @@ pub fn pill_group(id: &'static str, height: Pixels, cx: &App) -> Stateful<Div> {
                 cx.stop_propagation();
             }
         })
+}
+
+/// The app's own windows' title bar: see-through, its height the caller's. `window_buttons` go in it.
+pub fn title_bar() -> TitleBar {
+    TitleBar::new().window_controls(!crate::platform::DRAWS_WINDOW_BUTTONS).bg(transparent_black()).border_b_0()
+}
+
+/// In points, as Windows' own.
+const WINDOW_BUTTON: Size<f32> = Size { width: 46., height: 32. };
+pub const WINDOW_BUTTONS_W: f32 = 3. * WINDOW_BUTTON.width;
+
+/// Minimise, maximise and close where Windows has them. The system takes their clicks and shows its snap layouts.
+pub fn window_buttons(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
+    if !crate::platform::DRAWS_WINDOW_BUTTONS {
+        return None;
+    }
+    let p = palette(cx);
+    let (red, white) = (rgb(0xc42b1c), rgb(0xffffff));
+    let icons = if window.is_window_active() { p.text } else { Rgba { a: 0.45, ..p.text } };
+    let (size, name) = match window.is_maximized() {
+        true => (IconName::WindowRestore, t!("Restore")),
+        false => (IconName::WindowMaximize, t!("Maximize")),
+    };
+    let buttons = [
+        (WindowControlArea::Min, "minimize", IconName::WindowMinimize, t!("Minimize"), p.raised, p.hover, p.text),
+        (WindowControlArea::Max, "maximize", size, name, p.raised, p.hover, p.text),
+        (WindowControlArea::Close, "close", IconName::WindowClose, t!("Close"), red, Rgba { a: 0.9, ..red }, white),
+    ];
+    let buttons = buttons.map(|(area, id, icon, name, hover, pressed, over)| {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(SharedString::from(name))
+            .w(px(WINDOW_BUTTON.width))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(icons)
+            .hover(|style| style.bg(hover).text_color(over))
+            .active(|style| style.bg(pressed).text_color(over))
+            // Without it the title bar's drag area, which these lie in, is found first.
+            .occlude()
+            .window_control_area(area)
+            .child(Icon::new(icon).small())
+    });
+    Some(div().absolute().top_0().right_0().h(px(WINDOW_BUTTON.height)).flex().children(buttons))
 }
 
 /// From a `pill_group`'s edge to its first control, its border included.

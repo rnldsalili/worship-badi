@@ -2050,7 +2050,8 @@ impl Render for Operator {
                 frame::title_bar(window)
                     // The kit's own × (Linux), which would close the window without asking.
                     .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
-                    .child(cached_pane(&self.panes.toolbar, window)),
+                    .child(cached_pane(&self.panes.toolbar, window))
+                    .children(crate::look::parts::window_buttons(window, cx)),
             )
             .children(self.render_practice(margin, cx))
             .child(

@@ -891,7 +891,7 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
             Section::General => self.render_general(cx),
             Section::Outputs => self.render_outputs(cx),
@@ -909,12 +909,11 @@ impl Render for SettingsView {
             .text_color(cx.theme().foreground)
             .child(look::backdrop(cx))
             .child(
-                TitleBar::new()
+                look::parts::title_bar()
                     .h(px(TITLE_H))
                     .pl(sidebar_w(cx) + px(6.))
-                    .bg(transparent_black())
-                    .border_b_0()
-                    .child(div().text_size(scaled(24.)).font_extrabold().child(self.page.title())),
+                    .child(div().text_size(scaled(24.)).font_extrabold().child(self.page.title()))
+                    .children(look::parts::window_buttons(window, cx)),
             )
             .child(
                 h_flex()
