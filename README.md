@@ -603,17 +603,39 @@ on screen. A notice says what was added. Opening the same file again adds the se
 
 ### Inbox
 
-The inbox watches a shared folder, so services and songs sent to you show up in the app.
+The inbox watches a shared folder, so services, songs and Bibles sent to you show up in the app.
 
 1. Choose a folder in *Settings → Library → Inbox folder*. Use one shared with iCloud Drive,
    Dropbox or Syncthing.
-2. New service packages and song files in it appear in the *Inbox* menu in the toolbar, with a
+2. New service packages, song files and Bibles in it appear in the *Inbox* menu in the toolbar, with a
    count. Files in folders inside it are not looked at.
 3. Import or dismiss each one. It is not offered again.
 
-The folder is checked at launch, every 2 minutes, and with *Check inbox*. Worship Badi never
-deletes, moves or changes anything in that folder. If the folder is missing you get one warning
-and the app carries on.
+The folder is checked at launch, every 2 minutes, with *Check inbox* and with the link
+[`worshipbadi://inbox`](#command-urls). Worship Badi never deletes, moves or changes anything in that
+folder. If the folder is missing you get one warning and the app carries on.
+
+#### Import new files by themselves
+
+Turn on *Settings → Library → Import new files by themselves*, and songs and Bibles that arrive from then on
+are added without a click. A short notice names them. It is safe during a service: no question opens, your
+tab, search and typing stay as they are, and nothing on the screen changes.
+
+| What arrives | What happens |
+| --- | --- |
+| A new song | It is added. |
+| A song the Inbox brought before, with corrected words, title or details | Yours is updated, as with [*Use the new words*](#import-songs): it stays in its services, and words on the screen wait for the next slide. If you changed the song here, or the update needs you to check its order, translation or chords, the file waits in the *Inbox* menu instead. While the song is open in the editor, it waits until you close that. |
+| A song you have with other words that didn't come from the Inbox | It waits in the *Inbox* menu. |
+| A Bible with a new name | It is added. The translation you use stays, unless you had none. |
+| A Bible with the name of one you have | It waits in the *Inbox* menu, because importing it replaces yours. If both are the same, nothing happens. |
+| Service packages, Word and PowerPoint files | They always wait in the *Inbox* menu. |
+
+Files already waiting when you turn it on, or when you choose another folder, stay in the menu. A file that can't be
+read is tried three times, then waits there too. A song or Bible you delete doesn't come back unless its file is sent
+again.
+
+A corrected title renames the song when the file keeps its name, or when the old file leaves the folder as the new one
+arrives. Otherwise the file is added as another song.
 
 ### Drag and drop
 
@@ -1311,8 +1333,9 @@ version 0.2.1 or earlier for this copy: those versions would put your background
 
 #### Inbox folder
 
-*Inbox folder* (off until you choose one) watches a shared folder for service packages and song
-files. *Turn off* stops it. See [Inbox](#inbox).
+*Inbox folder* (off until you choose one) watches a shared folder for service packages, songs and
+Bibles. *Turn off* stops it. *Import new files by themselves* (off until you turn it on) adds the songs and
+Bibles that arrive without asking. See [Inbox](#inbox).
 
 ### Song usage
 
@@ -1404,6 +1427,7 @@ drive it.
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |
 | `worshipbadi://bible/John%203:16` | load a passage in the Bible tab's translation, cued |
+| `worshipbadi://inbox` | check the [Inbox](#inbox) folder now. On a Mac, `open -g worshipbadi://inbox` does it without bringing a running Worship Badi to the front; if it isn't running, it opens in front |
 
 Case and a trailing `/` don't matter. Spaces are written `%20`. A link the app doesn't
 understand is noted in `errors.log` and does nothing.
