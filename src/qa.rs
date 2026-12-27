@@ -53,6 +53,7 @@
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `intel_notice/<launch or ok>` | What a launch does when the Intel version runs on a Mac with Apple silicon: the notice, if it is time for it; or *OK* on it |
+//! | `general/<appearance, backdrop, tone, blur, text_size, language, add or remove>/<value>` | That row of Settings → General, by its settings value: `general/appearance/light`, `general/backdrop/dusk`, `general/tone/muted`, `general/blur/40`; *Add picture…* with this file: `general/add//home/me/Hills.jpg`; the remove button of the own picture of that name: `general/remove/Hills`. Bad while Settings isn't open or never showed General |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
 //! `quit`, `add_passages`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
@@ -121,6 +122,11 @@
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `audio_slider` | The middle of the audio's position slider as drawn last, for `click`: `[x, y]`; null with no audio |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
+//! | `status` | What the right panel says of the output, in the language showing: `On the screen`, `Black`, `Output hidden`…, with ` · no background` while *Clear background* shows |
+//! | `title_bar_over`, `right_panel_over` | How many points the title bar's controls, or the right panel's contents, are larger than their place, as drawn last: 0 when all of it shows |
+//! | `window_background`, `window_tone`, `window_blur`, `window_pictures` | What Settings → General has for the app's own windows, by its settings values (an own picture is `own:<id>`), and the names of the own pictures |
+//! | `window_dark`, `window_wash`, `window_settled` | What those windows are drawn with now: dark or light, how much of the picture the wash covers (0 to 1), and whether it is what was chosen, not one before it |
+//! | `font_widths` | How wide a line is in the interface's font at the weights 400, 500, 600, 700 and 800, in points: the last four differ when each is drawn in its own |
 //! | `inbox` | The files the Inbox menu offers, by name, newest first: without those about to be imported by themselves |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
@@ -132,7 +138,7 @@
 //! | `check` | The lines of the last *Check service…*, the room's first; null until one was opened |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
-//! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display) and `stage_slides` (its words), and `remote_feed` (the local-network feed's refresh, run or not) |
+//! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center`, `preview` and `timers`, `stage` (the stage display) and `stage_slides` (its words), and `remote_feed` (the local-network feed's refresh, run or not) |
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
@@ -307,6 +313,7 @@ enum Command {
     AddPassages,
     CheckService,
     AutoBackup,
+    General(String, String),
     /// Its button, else what a launch does.
     IntelNotice(bool),
 }
@@ -372,6 +379,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             "add" => false,
             _ => return None,
         }),
+        "general" => {
+            let (what, value) = arg.split_once('/')?;
+            let known = ["appearance", "backdrop", "tone", "blur", "text_size", "language", "add", "remove"].contains(&what);
+            Command::General(known.then(|| what.into())?, given(value)?)
+        }
         "intel_notice" => Command::IntelNotice(match arg.trim() {
             "ok" => true,
             "launch" => false,
@@ -487,6 +499,7 @@ impl Channel {
                 }
                 open
             }
+            Command::General(what, value) => cx.update(|cx| crate::settings::qa_general(&what, &value, cx)),
             Command::Resize(size) => {
                 let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, _| window.resize(size)).is_ok());
                 self.draw(cx);
@@ -611,9 +624,10 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, text_size, stage_song }) = probe else { return };
+            let Some(Probe { pacing, renders, press, text_size, stage_song, title_bar_over }) = probe else { return };
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
+            state.title_bar_over = *title_bar_over;
             state.output_renders = pacing.renders;
             state.transition_frames = pacing.frames;
             state.transition_ms = ms(pacing.last.duration_since(pacing.first));
@@ -710,6 +724,17 @@ pub struct State {
     pub overlay: bool,
     pub hide_background: bool,
     pub captions: bool,
+    pub status: String,
+    pub title_bar_over: f32,
+    pub right_panel_over: f32,
+    pub window_background: String,
+    pub window_tone: &'static str,
+    pub window_blur: u8,
+    pub window_pictures: Vec<String>,
+    pub window_dark: bool,
+    pub window_wash: f32,
+    pub window_settled: bool,
+    pub font_widths: [f32; 5],
     pub inbox: Vec<String>,
     pub heard: Vec<String>,
     pub outputs: usize,
@@ -789,6 +814,7 @@ struct Probe {
     /// A share of the output's height here.
     text_size: Option<f32>,
     stage_song: Option<String>,
+    title_bar_over: f32,
 }
 
 thread_local! {
@@ -846,6 +872,11 @@ pub fn frame(animating: bool, cx: &mut App) {
 /// From an output's draw of the live slide: its text's size, as a share of the output's height.
 pub fn text_size(share: f32) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.text_size = Some(share)));
+}
+
+/// `over`: past the title bar's end, in points.
+pub fn title_bar(over: f32) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.title_bar_over = over.max(0.)));
 }
 
 pub fn stage_song(lit: Option<&str>) {
@@ -970,7 +1001,7 @@ mod tests {
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download/", "download/KJV", "download_from/",
-            "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+            "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -980,7 +1011,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -1027,7 +1058,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",

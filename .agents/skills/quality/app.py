@@ -5675,7 +5675,7 @@ IDLE_CPU_LIMIT = 5.0
 IDLE_DRAW_LIMIT = 3
 VIDEO_S, TIMER_S = 10.0, 3.0
 # The views `renders` counts (src/qa.rs), and the output's draws.
-VIEWS = ('operator', 'toolbar', 'library', 'center', 'preview', 'stage', 'output', 'remote_feed')
+VIEWS = ('operator', 'toolbar', 'library', 'center', 'preview', 'timers', 'stage', 'output', 'remote_feed')
 
 
 def percentile(values: list[float], p: float) -> float:
