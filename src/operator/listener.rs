@@ -590,7 +590,7 @@ impl Operator {
                             .child(div().text_xs().italic().truncate().text_color(quiet).child(format!("“{snippet}”")))
                             // One click selects, a double click loads: a click never shows anything.
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                window.focus(&this.focus, cx);
+                                this.focus_list(window, cx);
                                 this.listener.selected = Some(id);
                                 if event.click_count() > 1 {
                                     this.load_heard(Some(id), window, cx);

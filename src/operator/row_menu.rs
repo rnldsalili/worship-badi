@@ -5,29 +5,36 @@ use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 pub(super) type RowKey = (&'static str, u64);
 
 /// Beside a row's own space at its end: what the row says gives way to the button.
-const ROOM: f32 = 22.;
+pub(super) const ROOM: f32 = 22.;
 
 pub(super) struct RowMenu {
     hovered: Option<RowKey>,
     /// Its row keeps "⋯" while the pointer is on the menu, which goes with its button.
     open: Option<RowKey>,
+    /// A row's right-click menu.
+    menu: Option<EntityId>,
     selected: FocusHandle,
 }
 
 impl RowMenu {
     pub fn new(cx: &mut App) -> Self {
-        Self { hovered: None, open: None, selected: cx.focus_handle() }
+        Self { hovered: None, open: None, menu: None, selected: cx.focus_handle() }
     }
 
     /// Another tab shows: no row is left to say that the pointer is no longer on it.
     pub fn leave(&mut self) {
-        (self.hovered, self.open) = (None, None);
+        (self.hovered, self.open, self.menu) = (None, None, None);
     }
 }
 
 impl Operator {
     pub(super) fn has_dots(&self, key: RowKey, selected: bool) -> bool {
         selected || self.row_menu.hovered == Some(key) || self.row_menu.open == Some(key)
+    }
+
+    /// Rows then have no tooltip: it would cover the menu.
+    pub(super) fn row_menu_open(&self) -> bool {
+        self.row_menu.open.is_some() || self.row_menu.menu.is_some()
     }
 
     pub(super) fn with_menu(
@@ -56,6 +63,18 @@ impl Operator {
                 });
             h_flex().absolute().top_0().right(px(6.)).h_full().child(button)
         });
+        let this = cx.entity().downgrade();
+        let menu = move |popup: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+            let id = cx.entity_id();
+            _ = this.update(cx, |this, cx| this.set_open_menu(Some(id), cx));
+            let (closed, gone, itself) = (this.clone(), this.clone(), cx.entity());
+            cx.subscribe(&itself, move |_, _, _: &DismissEvent, cx| {
+                _ = closed.update(cx, |this, cx| this.menu_closed(id, cx));
+            })
+            .detach();
+            cx.on_release(move |_, cx| _ = gone.update(cx, |this, cx| this.menu_closed(id, cx))).detach();
+            menu(popup, window, cx)
+        };
         row.relative()
             .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD) + scaled_px(ROOM, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -69,6 +88,18 @@ impl Operator {
             .children(dots)
             .context_menu(menu)
             .into_any_element()
+    }
+
+    fn set_open_menu(&mut self, menu: Option<EntityId>, cx: &mut Context<Self>) {
+        self.row_menu.menu = menu;
+        self.redraw([Some(&self.panes.library)], cx);
+    }
+
+    /// Not when another row's menu has taken its place.
+    fn menu_closed(&mut self, menu: EntityId, cx: &mut Context<Self>) {
+        if self.row_menu.menu == Some(menu) {
+            self.set_open_menu(None, cx);
+        }
     }
 
     /// Only a drawn row has the focus handle, so the selected row's menu opens only while it is in view.

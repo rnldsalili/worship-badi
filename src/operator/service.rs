@@ -77,6 +77,8 @@ pub(super) struct ServiceRows {
     starts: Vec<String>,
     lengths: Vec<String>,
     themes: Vec<Arc<Theme>>,
+    /// Rows whose title another row has too, about something else.
+    alike: Vec<bool>,
     small: bool,
 }
 
@@ -119,9 +121,15 @@ pub(super) struct ItemEditor {
     /// A new custom slide of a sermon's notes: saving it offers the passages they name.
     pub(super) notes: bool,
     narrow: Rc<Cell<bool>>,
+    pub(super) view: songs::FormView,
 }
 
 impl ItemEditor {
+    pub(super) fn focus_first(&self, window: &mut Window, cx: &mut App) {
+        let field = if self.song.is_some() { &self.note } else { &self.title };
+        field.update(cx, |s, cx| s.focus(window, cx));
+    }
+
     fn value(&self, cx: &App) -> Item {
         let title = self.title.read(cx).value().to_string();
         match self.original {
@@ -361,7 +369,7 @@ impl Operator {
         match event {
             InputEvent::PressEnter { .. } => {
                 self.finish_rename(true, window, cx);
-                window.focus(&self.focus, cx);
+                self.focus_list(window, cx);
             }
             InputEvent::Blur => self.finish_rename(true, window, cx),
             _ => {}
@@ -436,15 +444,21 @@ impl Operator {
                 false
             };
             dialog.title(t!("Service start time")).w(scaled_px(340., cx)).on_ok(enter).child(field).footer(
-                h_flex()
+                watched(h_flex())
+                    .w_full()
+                    .flex_wrap()
+                    .justify_end()
                     .gap_2()
-                    .child(Button::new("no-start").ghost().label(t!("No start time")).on_click(move |_, window, cx| {
+                    .child(Button::new("no-start").mr_auto().ghost().label(t!("No start time")).on_click(move |_, window, cx| {
                         _ = clear.update(cx, |this, cx| this.set_start(id, None, window, cx));
                         window.close_dialog(cx);
                     }))
-                    .child(div().flex_1())
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                            .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
+                    ),
             )
         });
         field.update(cx, |t, cx| t.focus(window, cx));
@@ -1209,6 +1223,7 @@ impl Operator {
                 theme_id,
                 advance: media::advances(&item),
                 narrow: Rc::default(),
+                view: songs::FormView::default(),
                 note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
                 original_note: note,
                 // Notes from a file count as typed: leaving them asks.
@@ -1220,10 +1235,9 @@ impl Operator {
             this.preview_follows(&editor.minutes, cx);
             // A time field has no cursor to blink.
             cx.observe(&editor.time, |this, _, cx| this.redraw([Some(&this.panes.center)], cx)).detach();
-            let field = if editor.song.is_some() { &editor.note } else { &editor.title };
             match line {
                 Some(line) => editor.text.update(cx, |s, cx| s.set_cursor_position(Position::new(line as u32, 0), window, cx)),
-                None => field.update(cx, |s, cx| s.focus(window, cx)),
+                None => editor.focus_first(window, cx),
             }
             this.editor = None;
             this.item_editor = Some(editor);
@@ -1342,18 +1356,24 @@ impl Operator {
     pub(super) fn render_service(&mut self, small: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.service_id.is_none() {
             let actions = vec![
-                Button::new("first-service")
-                    .icon(IconName::Plus)
-                    .label(t!("New service"))
-                    .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
-                Button::new("list-first-service")
-                    .icon(IconName::ListOrdered)
-                    .label(t!("New service from a list…"))
-                    .on_click(cx.listener(|this, _, window, cx| this.new_from_list(window, cx))),
-                Button::new("import-first-service")
-                    .icon(IconName::FileUp)
-                    .label(t!("Import service…"))
-                    .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
+                (
+                    Button::new("first-service")
+                        .icon(IconName::Plus)
+                        .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
+                    t!("New service").into(),
+                ),
+                (
+                    Button::new("list-first-service")
+                        .icon(IconName::ListOrdered)
+                        .on_click(cx.listener(|this, _, window, cx| this.new_from_list(window, cx))),
+                    t!("New service from a list…").into(),
+                ),
+                (
+                    Button::new("import-first-service")
+                        .icon(IconName::FileUp)
+                        .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
+                    t!("Import service…").into(),
+                ),
             ];
             let body = t!("Plan the songs, readings and notices ahead.");
             return v_flex().flex_1().child(super::songs::library_empty(IconName::ListOrdered, t!("No services yet"), body, actions, cx));
@@ -1446,7 +1466,7 @@ impl Operator {
                 // Esc puts the old name back (the field passes Esc on).
                 .on_action(cx.listener(|this, _: &Escape, window, cx| {
                     this.finish_rename(false, window, cx);
-                    window.focus(&this.focus, cx);
+                    this.focus_list(window, cx);
                 }))
                 .child(Styled::h(parts::field(&self.service_name, window, cx), scaled(34.)))
                 .into_any_element()
@@ -1487,9 +1507,18 @@ impl Operator {
             1 => t!("1 item"),
             n => t!("%{count} items", count = n),
         };
-        let run = date.into_iter().chain([run_label(start, lengths.iter().flatten().sum()), items.into()]).filter(|s| !s.is_empty());
-        let run = run.collect::<Vec<_>>().join(" · ");
         let pace = self.service_pace();
+        let total: u32 = lengths.iter().flatten().sum();
+        let (times, total) = match start.filter(|_| total > 0) {
+            Some(start) => (format!("{}–{}", time_label(start), time_label(start + total)), t!("%{n} min", n = total).into()),
+            None => (run_label(start, total), String::new()),
+        };
+        let run = {
+            let width = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
+            let pace = pace.map_or(0., |behind| width(&pace_label(behind), FontWeight::SEMIBOLD) + 8.);
+            let parts = [(1, times), (2, total), (0, date.unwrap_or_default()), (3, items.into())];
+            run_line(&parts, self.row_room(false, cx) - pace, |line| width(line, FontWeight::NORMAL) + 1.)
+        };
         let shared = ServiceRows {
             selected,
             live: self.live_item_tally(cx),
@@ -1502,6 +1531,7 @@ impl Operator {
             starts: (0..rows).map(|ix| timing_label(starts.as_ref().map(|s| s[ix]), None)).collect(),
             lengths: lengths.iter().map(|&length| timing_label(None, length)).collect(),
             themes: self.prefs.read(cx).themes.clone(),
+            alike: alike(&self.service),
             small,
         };
         if std::mem::replace(&mut self.service_rows_small, small) != small {
@@ -1530,8 +1560,9 @@ impl Operator {
                     .child(add),
             )
             .child(
-                h_flex()
+                watched(h_flex())
                     .id("service-run")
+                    .flex_wrap()
                     .px(px(LIST_PAD + ROW_PAD))
                     .pb_1()
                     .gap_2()
@@ -1540,7 +1571,7 @@ impl Operator {
                     .cursor_pointer()
                     .tooltip(|window, cx| Tooltip::new(t!("Planned times. Click to set the start time").into_owned()).build(window, cx))
                     .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
-                    .child(div().flex_1().min_w_0().truncate().child(run))
+                    .child(div().flex_grow(1.).flex_shrink_0().max_w_full().truncate().child(run))
                     .when_some(pace, |d, behind| {
                         let color = if behind > 0 { theme.warning } else { theme.muted_foreground };
                         d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
@@ -1560,7 +1591,7 @@ impl Operator {
                     .into_any_element()
             } else {
                 let shared = Rc::new(shared);
-                let rows = cx.processor(move |this, ix, _, cx| this.render_service_row(ix, &shared, cx));
+                let rows = cx.processor(move |this, ix, window, cx| this.render_service_row(ix, &shared, window, cx));
                 v_flex()
                     .id("service-list")
                     .role(Role::List)
@@ -1600,7 +1631,7 @@ impl Operator {
         }
     }
 
-    fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, cx: &mut Context<Self>) -> AnyElement {
+    fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = self.service.get(ix) else { return div().into_any_element() };
         let (rows, entity, theme) = (self.service.len(), cx.entity().downgrade(), cx.theme());
         let id = e.id;
@@ -1731,13 +1762,48 @@ impl Operator {
         let key = ("service-item", id as u64);
         let quiet = crate::look::secondary(is_sel, cx);
         let small = shared.small;
-        let row = super::songs::list_row(h_flex().id(key), is_sel, cx)
+        let time = if start.is_empty() { length } else { start }.clone();
+        let title_size = if small { 13. } else { 14. };
+        let title_weight = if done || !e.available { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
+        let other = (shared.alike[ix] && !header).then(|| e.detail.clone());
+        let tag = match (tally, is_loaded, is_next) {
+            (Some(tally), ..) => Some((t!(tally.name()), tally.tag(cx))),
+            (_, true, _) => Some((t!("LOADED"), parts::tag(t!("LOADED"), parts::Tag::Strong, cx))),
+            (.., true) => Some((t!("UP NEXT"), parts::tag(t!("UP NEXT"), parts::Tag::Quiet, cx))),
+            _ => None,
+        };
+        let text = (tag.is_none() && !e.available).then(|| e.detail.clone());
+        let gap = if small { 10. } else { 12. };
+        let width = |text: &str, size: f32, weight| {
+            if text.is_empty() { 0. } else { text_width(text, size / 16., weight, window, cx) + gap }
+        };
+        let plain = |text: &str| width(text, 12., FontWeight::NORMAL);
+        let (mut shown, mut other_w) = (Beside { text: 0., time: tally.is_none() && !time.is_empty(), note: true }, 0.);
+        if other.is_some() || tally.is_none() && (tag.is_some() || text.is_some()) {
+            const LEAST: f32 = 44.;
+            let icon = |shown: bool| if shown { 16. + gap } else { 0. };
+            let (tag_word, mark) = (tag.as_ref().map_or("", |tag| &*tag.0), if small { 15. } else { 17. });
+            let tag = if tag_word.is_empty() { 0. } else { width(tag_word, 10.5, FontWeight::BOLD) + 14. };
+            let fixed = mark * f32::from(scaled_px(1., cx)) + gap + icon(problem.is_some()) + tag;
+            let title = text_width(&e.label, title_size / 16., title_weight, window, cx) + 1.;
+            let room = self.row_room(self.has_dots(key, is_sel), cx) - fixed - title;
+            let (time, note) = (plain(&time), icon(note.is_some()));
+            let whole = other.as_ref().map_or(0., |other| plain(other));
+            if tally.is_none() && (tag > 0. || text.is_some()) {
+                let text = text.as_ref().map_or(0., |text| plain(text));
+                shown = beside_title(room - whole.min(LEAST), text, time, note, is_next);
+            }
+            let beside = shown.text + if shown.time { time } else { 0. } + if shown.note { note } else { 0. };
+            other_w = whole.min((room - beside).max(LEAST)) - gap;
+        }
+        let quietly = |text: SharedString| div().flex_none().text_xs().text_color(quiet).child(text);
+        let row = super::songs::list_row(watched(h_flex()).id(key), is_sel, cx)
             .role(Role::ListItem)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
             .aria_label(label.join(", "))
             .aria_selected(is_sel)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .when(!self.row_menu_open(), |d| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
             .map(|d| match header {
                 true => d
                     .py(px(if small { 2. } else { 4. }))
@@ -1745,10 +1811,11 @@ impl Operator {
                     .text_xs()
                     .text_color(quiet)
                     .child(div().min_w_0().font_bold().truncate().child(e.label.clone()))
-                    .children(note),
+                    .children(note)
+                    .when(!time.is_empty(), |d| d.child(quietly(time.into()).ml_auto())),
                 false => d
                     .h(scaled(if small { 38. } else { 49. }))
-                    .gap(px(if small { 10. } else { 12. }))
+                    .gap(px(gap))
                     .child(
                         Icon::new(icon)
                             .size(scaled(if small { 15. } else { 17. }))
@@ -1756,35 +1823,31 @@ impl Operator {
                             .when(done || !e.available, |icon| icon.text_color(quiet)),
                     )
                     .child(
-                        div()
+                        h_flex()
                             .flex_1()
                             .min_w_0()
-                            .text_size(scaled(if small { 13. } else { 14. }))
-                            .truncate()
-                            .map(|d| match done || !e.available {
-                                true => d.font_medium().text_color(quiet),
-                                false => d.font_semibold(),
-                            })
-                            .child(e.label.clone()),
+                            .gap(px(gap))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(scaled(title_size))
+                                    .font_weight(title_weight)
+                                    .when(done || !e.available, |d| d.text_color(quiet))
+                                    .truncate()
+                                    .child(e.label.clone()),
+                            )
+                            .children(other.map(|other| quietly(other).w(px(other_w)).truncate())),
                     )
-                    .children(note.map(|note| note.text_color(quiet)))
+                    .children(note.filter(|_| shown.note).map(|note| note.text_color(quiet)))
                     .children(problem.is_some().then(|| Icon::new(IconName::CircleAlert).small().flex_none().text_color(theme.warning)))
-                    .map(|d| match (tally, is_loaded, is_next) {
-                        (Some(tally), ..) => d.child(tally.tag(cx).flex_none()),
-                        (_, true, _) => d.child(parts::tag(t!("LOADED"), parts::Tag::Strong, cx)),
-                        (.., true) => d.child(parts::tag(t!("UP NEXT"), parts::Tag::Quiet, cx)),
-                        _ if !e.available => {
-                            d.child(div().max_w(relative(0.45)).text_xs().text_color(quiet).truncate().child(e.detail.clone()))
-                        }
-                        _ => d.child(
-                            div().flex_none().text_xs().text_color(quiet).child(if start.is_empty() { length } else { start }.clone()),
-                        ),
-                    }),
+                    .children(tag.map(|tag| tag.1))
+                    .children(text.filter(|_| shown.text > 0.).map(|text| quietly(text).max_w(px(shown.text - gap)).truncate()))
+                    .when(shown.time, |d| d.child(quietly(time.into()))),
             })
             // One click selects, a double click loads (renames a header): a click
             // never changes what the next press shows.
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                window.focus(&this.focus, cx);
+                this.focus_list(window, cx);
                 this.service_sel = Some(id);
                 if event.click_count() > 1 && header {
                     this.rename_header(id, window, cx);
@@ -1909,9 +1972,13 @@ impl Operator {
                     .text_size(scaled(13.))
                     .label(label)
                     .toggled(ed.until == until)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(ed) = &mut this.item_editor {
                             ed.until = until;
+                            match until {
+                                true => ed.time.update(cx, |s, cx| s.focus(window, cx)),
+                                false => ed.minutes.update(cx, |s, cx| s.focus(window, cx)),
+                            }
                         }
                         cx.notify();
                     }))
@@ -1937,8 +2004,6 @@ impl Operator {
                 false => t!("The clock starts when you show the slide, and stops at 0:00."),
             };
             v_flex()
-                .flex_1()
-                .min_w_0()
                 .gap_3()
                 .child(labeled(tk!("Caption|countdown"), "", input(&ed.title)))
                 .child(
@@ -1956,8 +2021,6 @@ impl Operator {
                 .child(note)
         } else {
             v_flex()
-                .flex_1()
-                .min_w_0()
                 .gap_3()
                 .child(labeled(tk!("Name"), tk!("Only shown in the service list"), input(&ed.title)))
                 .child(
@@ -1972,7 +2035,6 @@ impl Operator {
                 .child(
                     v_flex()
                         .flex_1()
-                        .min_h(scaled(120.))
                         .gap_1()
                         .child(
                             h_flex()
@@ -1988,14 +2050,14 @@ impl Operator {
                                 ),
                         )
                         .when(large, |d| d.child(hint()))
-                        .child(div().flex_1().min_h_0().child(parts::text_area(&ed.text, window, cx).h_full())),
+                        .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, window, cx).h_full(), songs::TYPING_H).flex_1()),
                 )
         };
 
         let preview = renders.into_iter().map(|render| (SharedString::default(), render));
         let preview = preview_column("item-preview", card, preview, &[], cx);
         let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
-        let body = editor_body("item-body", narrow.get(), small, form, preview);
+        let body = editor_body("item-body", narrow.get(), small, &ed.view, form, preview);
         let header = editor_header(heading, None, small, None, error.is_none(), cx);
         let measure = canvas(
             move |bounds, window, _| {
@@ -2010,6 +2072,47 @@ impl Operator {
         .size_full();
         div().size_full().relative().child(measure).child(v_flex().size_full().child(header).child(body))
     }
+}
+
+/// What a service row has room for beside its title.
+#[derive(Debug, PartialEq)]
+struct Beside {
+    /// As wide as what is wrong with the item may be; 0 leaves it out.
+    text: f32,
+    time: bool,
+    note: bool,
+}
+
+/// `room`: what the whole title leaves, less than nothing when it is cut off. The first to go is what is wrong with the
+/// item, then the time, then the note's icon; the time of what comes `next` always shows.
+fn beside_title(room: f32, text: f32, time: f32, note: f32, next: bool) -> Beside {
+    const WORTH_READING: f32 = 50.;
+    let left = room - time - note;
+    Beside {
+        text: if left >= text.min(WORTH_READING) { text.min(left) } else { 0. },
+        time: time > 0. && (next || left >= 0.),
+        note: room - note - if next { time } else { 0. } >= 0.,
+    }
+}
+
+/// For each entry, whether another one has its title and is about something else: a passage in two Bibles, two songs
+/// of one name.
+fn alike(entries: &[Entry]) -> Vec<bool> {
+    let mut about: HashMap<&SharedString, HashSet<&SharedString>> = HashMap::new();
+    for e in entries.iter().filter(|e| e.item.is_presentable()) {
+        about.entry(&e.label).or_default().insert(&e.detail);
+    }
+    entries.iter().map(|e| about.get(&e.label).is_some_and(|about| about.len() > 1)).collect()
+}
+
+/// As many of `parts`, each with its place in the line, as fit in `room`: the last of them goes first, the first never.
+fn run_line(parts: &[(usize, String)], room: f32, width: impl Fn(&str) -> f32) -> String {
+    let line = |n: usize| {
+        let mut shown: Vec<_> = parts[..n].iter().filter(|part| !part.1.is_empty()).collect();
+        shown.sort_by_key(|part| part.0);
+        shown.into_iter().map(|part| part.1.as_str()).collect::<Vec<_>>().join(" · ")
+    };
+    (1..=parts.len()).rev().map(line).find(|line| width(line) <= room).unwrap_or_else(|| line(1))
 }
 
 pub(super) fn note_line(id: &'static str, note: SharedString, cx: &App) -> impl IntoElement + use<> {
@@ -2388,7 +2491,7 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
+        Beside, Entry, Item, added_message, alike, beside_title, run_line, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
@@ -2470,6 +2573,50 @@ mod tests {
         assert_eq!(step_index(Some(1), -1, &list), None);
         assert_eq!(step_index(Some(4), 1, &list), None);
         assert_eq!(step_index(None, 1, &[false, false]), None);
+    }
+
+    #[test]
+    fn a_rows_title_keeps_its_room() {
+        let beside = |text, time, note| Beside { text, time, note };
+        assert_eq!(beside_title(200., 60., 50., 0., false), beside(60., true, true));
+        assert_eq!(beside_title(105., 80., 50., 0., false), beside(55., true, true));
+        // What is wrong goes, then the time, then the note's icon.
+        assert_eq!(beside_title(80., 80., 50., 26., false), beside(0., true, true));
+        assert_eq!(beside_title(60., 80., 50., 26., false), beside(0., false, true));
+        assert_eq!(beside_title(10., 80., 50., 26., false), beside(0., false, false));
+        assert_eq!(beside_title(-90., 0., 50., 26., true), beside(0., true, false));
+        assert_eq!(beside_title(60., 0., 50., 26., true), beside(0., true, false));
+        assert_eq!(beside_title(80., 0., 0., 26., true), beside(0., false, true));
+    }
+
+    #[test]
+    fn the_line_under_the_services_name_keeps_the_times_to_the_last() {
+        let parts = [(1, "9:55–11:00".to_string()), (2, "65 min".into()), (0, "Sun".into()), (3, "9 items".into())];
+        let line = |room| run_line(&parts, room, |line| line.chars().count() as f32);
+        assert_eq!(line(99.), "Sun · 9:55–11:00 · 65 min · 9 items");
+        assert_eq!(line(30.), "Sun · 9:55–11:00 · 65 min");
+        assert_eq!(line(20.), "9:55–11:00 · 65 min");
+        assert_eq!(line(12.), "9:55–11:00");
+        assert_eq!(line(3.), "9:55–11:00");
+    }
+
+    #[test]
+    fn titles_alike_only_about_different_things() {
+        let entry = |label: &'static str, detail: &'static str| Entry {
+            id: 1,
+            item: Item::song(1, label.into()),
+            label: label.into(),
+            detail: detail.into(),
+            available: true,
+            note: "".into(),
+            arrangements: vec![],
+            translated: false,
+            planned_minutes: None,
+            band_note: "".into(),
+            stage_layout: None,
+        };
+        let entries = [entry("Holy", "Heber"), entry("Grace", "Newton"), entry("Holy", "Smith"), entry("Grace", "Newton")];
+        assert_eq!(alike(&entries), [true, false, true, false]);
     }
 
     #[test]
