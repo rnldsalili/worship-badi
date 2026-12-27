@@ -257,7 +257,7 @@ impl Operator {
         let red = crate::look::palette(cx).live_tag;
         button
             .toggled(locked)
-            .when(locked, |b| b.custom(ButtonCustomVariant::new(cx).color(red.into()).foreground(white()).hover(red.into()).active(red.into()).hover_foreground(white())))
+            .when(locked, |b| b.bg(red).custom(ButtonCustomVariant::new(cx).color(red.into()).foreground(white()).hover(red.into()).active(red.into()).hover_foreground(white())))
             .icon(if locked { IconName::Lock } else { IconName::LockOpen })
             .accessibility_label(t!("Lock"))
             .tooltip(if locked {
