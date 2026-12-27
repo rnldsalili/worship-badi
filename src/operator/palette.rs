@@ -22,6 +22,8 @@ pub(super) struct Palette {
     songs: Vec<(SongHead, Option<SharedString>)>,
     /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
     close: bool,
+    /// The one passage is what a misspelled book name must mean: under a heading of its own, last.
+    suggested: bool,
     /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     recent: Vec<(place::Recent, service::Entry)>,
@@ -103,6 +105,7 @@ impl Operator {
             query: String::new(),
             songs: vec![],
             close: false,
+            suggested: false,
             passages: vec![],
             recent,
             replacing,
@@ -128,15 +131,16 @@ impl Operator {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
-        let passages = match self.bibles.get(self.bible_ix) {
+        let passage = |bible: i64, r: Reference| {
+            let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
+            // Its first words, or why Enter won't find it.
+            let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
+            (reference_label(book, &r).into(), words.into(), r)
+        };
+        let mut passages = match self.bibles.get(self.bible_ix) {
             Some(_) if query.is_empty() => vec![],
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
-                Some(r) => {
-                    let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    // Its first words, or why Enter won't find it.
-                    let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
-                    vec![(reference_label(book, &r).into(), words.into(), r)]
-                }
+                Some(r) => vec![passage(bible, r)],
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {
                     let hits = self.db.search_verses(bible, query, MAX_HITS).inspect_err(|e| log::error!("{e:#}"));
@@ -153,7 +157,12 @@ impl Operator {
             },
             None => vec![],
         };
-        let close = songs.is_empty() && passages.is_empty() && !query.is_empty();
+        let nothing = songs.is_empty() && passages.is_empty();
+        if nothing && let Some(&(bible, _)) = self.bibles.get(self.bible_ix) {
+            passages.extend(self.suggested(query).map(|r| passage(bible, r)));
+        }
+        let suggested = nothing && !passages.is_empty();
+        let close = nothing && !suggested && !query.is_empty();
         if close {
             songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         }
@@ -165,6 +174,7 @@ impl Operator {
             p.query = query.to_string();
             p.songs = songs;
             p.close = close;
+            p.suggested = suggested;
             p.passages = passages;
         }
         cx.notify();
@@ -233,7 +243,9 @@ impl Operator {
         let passages = p.passages.iter().map(|(label, text, r)| {
             (palette_row(IconName::BookOpen, label.clone(), text.clone(), q), Target::Passage(r.clone()))
         });
-        groups.push((bible, passages.collect()));
+        let passages: Vec<_> = passages.collect();
+        let (passages, suggested) = if p.suggested { (vec![], passages) } else { (passages, vec![]) };
+        groups.push((bible, passages));
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
             let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
@@ -291,6 +303,7 @@ impl Operator {
             }
         });
         groups.push((t!("Actions").into(), actions.collect()));
+        groups.push((t!("Did you mean").into(), suggested));
         groups.push((t!("Closest matches").into(), close_songs));
 
         if p.replacing.is_some() {
