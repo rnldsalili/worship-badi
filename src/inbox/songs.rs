@@ -29,7 +29,8 @@ pub struct Came {
 
 enum Step {
     Add,
-    Change(i64),
+    /// The song here.
+    Change(Box<Song>),
     /// Here as the file has it.
     Same(i64),
 }
@@ -58,14 +59,19 @@ fn save(db: &Db, brought: &[Brought]) -> Result<()> {
     db.set_setting("inbox_brought", &serde_json::to_string(brought)?)
 }
 
-fn record(brought: &mut Vec<Brought>, id: i64, file: &str, song: &Song) {
+/// Only for a song that the file added or changed; `mine`: as it was before. A field that stayed is as much the file's as
+/// it was.
+fn record(brought: &mut Vec<Brought>, id: i64, file: &str, mine: Option<&Song>, song: &Song) {
     let before = brought.iter().position(|b| b.id == id).map(|ix| brought.remove(ix).prints).unwrap_or_default();
-    let mut prints = fields(song).map(|theirs| print(&theirs));
-    for (print, before) in prints.iter_mut().zip(before).filter(|(print, _)| **print == 0) {
-        // It kept what an earlier file said.
-        *print = before;
-    }
-    brought.push(Brought { id, file: file.into(), prints: prints.into() });
+    let (mine, theirs) = (mine.map(fields), fields(song));
+    let stayed = |ix: usize| theirs[ix].is_empty() || mine.as_ref().is_some_and(|mine| mine[ix] == theirs[ix]);
+    let print = |ix: usize| if stayed(ix) { before.get(ix).copied().unwrap_or(0) } else { print(&theirs[ix]) };
+    brought.push(Brought { id, file: file.into(), prints: (0..theirs.len()).map(print).collect() });
+}
+
+/// Only its own file changes a song, or any once that has left the folder.
+fn may_change(brought: &Brought, file: &str, names: &HashSet<String>) -> bool {
+    brought.file == file || !names.contains(&brought.file)
 }
 
 /// `song` brings nothing that `mine` doesn't have.
@@ -121,45 +127,56 @@ pub fn take(db: &Db, file: &str, names: &HashSet<String>, songs: &[Song], editin
             let asks = OtherWords::new(&mine, song);
             if same(&mine, song) {
                 steps.push((Step::Same(id), song));
-            } else if brought.iter().any(|b| b.id == id && untouched(b, &mine, song))
+            } else if here.is_some_and(|here| here != id) {
+                // It would become a double of the song that has these words.
+                came.left = true;
+            } else if brought.iter().any(|b| b.id == id && may_change(b, file, names) && untouched(b, &mine, song))
                 && !(asks.loses_chords || asks.check_order || asks.check_translation)
             {
                 if editing == Some(id) {
                     return Ok(None);
                 }
-                steps.push((Step::Change(id), song));
+                steps.push((Step::Change(Box::new(mine)), song));
             } else {
                 came.left |= here.is_none();
             }
         }
         for (step, song) in steps {
-            let id = match step {
+            match step {
                 Step::Add => {
                     came.added.push(song.title.clone());
-                    db.add_song(song)?
+                    record(&mut brought, db.add_song(song)?, file, None, song);
                 }
-                Step::Change(id) => {
-                    db.change_words(id, song)?;
-                    came.changed.push((id, song.title.clone()));
-                    id
+                Step::Change(mine) => {
+                    db.change_words(mine.id, song)?;
+                    came.changed.push((mine.id, song.title.clone()));
+                    record(&mut brought, mine.id, file, Some(&mine), song);
                 }
-                Step::Same(id) => id,
-            };
-            record(&mut brought, id, file, song);
+                Step::Same(id) => {
+                    if let Some(b) = brought.iter_mut().find(|b| b.id == id && may_change(b, file, names)) {
+                        b.file = file.into();
+                    }
+                }
+            }
         }
         save(db, &brought)?;
         Ok(Some(came))
     })
 }
 
-/// After the operator imported the file named `file`: those of its songs that are here with its words.
+/// Those of `songs` that aren't here with these words: what an import may add or change.
+pub fn not_here(db: &Db, songs: &[Song]) -> Result<Vec<Song>> {
+    let keys = db.song_keys()?;
+    Ok(songs.iter().filter(|s| !keys.contains_key(&song_key(&s.title, &s.lyrics))).cloned().collect())
+}
+
+/// After the operator imported the file named `file`: those of `songs`, which weren't here before, that now are.
 pub fn note(db: &Db, file: &str, songs: &[Song]) -> Result<()> {
     db.in_transaction(|| {
         let (mut brought, keys) = (load(db), db.song_keys()?);
         for song in songs {
-            let Some(&id) = keys.get(&song_key(&song.title, &song.lyrics)) else { continue };
-            if db.song(id)?.is_some_and(|mine| same(&mine, song)) {
-                record(&mut brought, id, file, song);
+            if let Some(&id) = keys.get(&song_key(&song.title, &song.lyrics)) {
+                record(&mut brought, id, file, None, song);
             }
         }
         save(db, &brought)
@@ -259,10 +276,15 @@ mod tests {
         let fixed = song("Lantern", &WORDS.replace("weary", "tired"));
         assert_eq!(send(&db, "a.xml", &["a.xml"], &fixed)?, Came { left: true, ..Came::default() });
         // The operator's answer to the question, *Use the new words*, then a second correction.
+        let came = not_here(&db, std::slice::from_ref(&fixed))?;
         let (_, other) = db.add_songs(std::slice::from_ref(&fixed))?;
         db.add_other_words(&other, crate::db::Words::New)?;
-        note(&db, "a.xml", &[fixed])?;
+        note(&db, "a.xml", &came)?;
         assert_eq!(send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?.changed.len(), 1);
+        // *Import* for a file with a song that is here already.
+        db.save_song(&song("Doxology", "Praise God from whom all blessings flow"))?;
+        let twice = song("Doxology", "Praise God from whom all blessings flow");
+        assert_eq!(not_here(&db, std::slice::from_ref(&twice))?, []);
         Ok(())
     }
 
@@ -316,6 +338,68 @@ mod tests {
         send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?;
         db.delete_song(only(&db)?.id)?;
         assert_eq!(send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?.added.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn words_typed_here_are_never_the_inboxs() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.save_song(&song("Lantern", WORDS))?;
+        let fixed = song("Lantern", &WORDS.replace("weary", "tired"));
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?, Came::default());
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &fixed)?, Came { left: true, ..Came::default() });
+        assert_eq!(only(&db)?.lyrics, WORDS);
+        // Nor when a song it brought was changed here to what its file says later, or got a writer here first.
+        let db = Db::open_in_memory()?;
+        send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?;
+        db.save_song(&Song { author: "J. Doe".into(), ..only(&db)? })?;
+        let credited = Song { author: "J. Doe".into(), ..fixed.clone() };
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &credited)?.changed.len(), 1);
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &Song { author: "Jane Doe".into(), ..credited.clone() })?, Came::default());
+        assert_eq!(only(&db)?.author, "J. Doe");
+        db.save_song(&Song { lyrics: WORDS.into(), ..only(&db)? })?;
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &Song { lyrics: WORDS.into(), ..credited })?, Came::default());
+        assert!(send(&db, "a.xml", &["a.xml"], &fixed)?.left);
+        assert_eq!(only(&db)?.lyrics, WORDS);
+        Ok(())
+    }
+
+    #[test]
+    fn two_files_with_one_title_dont_replace_each_other() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let (ana, ben, both) = ("Grace (Ana).xml", "Grace (Ben).xml", ["Grace (Ana).xml", "Grace (Ben).xml"]);
+        let bens = song("Lantern", &WORDS.replace("weary", "tired"));
+        send(&db, ana, &[ana], &song("Lantern", WORDS))?;
+        assert_eq!(send(&db, ben, &both, &bens)?, Came { left: true, ..Came::default() });
+        assert_eq!(only(&db)?.lyrics, WORDS);
+        // A copy that says the same doesn't become its file.
+        assert_eq!(send(&db, ben, &both, &song("Lantern", WORDS))?, Came::default());
+        assert!(send(&db, ben, &both, &bens)?.left);
+        assert_eq!(send(&db, ana, &both, &song("Lantern", &WORDS.replace("weary", "tireless")))?.changed.len(), 1);
+        // Once the first is gone, the other is the song's file.
+        assert_eq!(send(&db, ben, &[ben], &bens)?.changed.len(), 1);
+        assert_eq!(only(&db)?.lyrics, bens.lyrics);
+        assert_eq!(send(&db, ben, &[ben], &song("Lanterns", &bens.lyrics))?.changed.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_correction_never_makes_a_double() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let fixed = song("Lantern", &WORDS.replace("weary", "tired"));
+        send(&db, "a.xml", &["a.xml"], &song("Lantern", WORDS))?;
+        db.save_song(&fixed)?;
+        assert_eq!(send(&db, "a.xml", &["a.xml"], &fixed)?, Came { left: true, ..Came::default() });
+        let mut words: Vec<String> = db.search_songs("")?.into_iter().map(|s| s.lyrics).collect();
+        words.sort();
+        assert_eq!(words, [fixed.lyrics, WORDS.to_string()]);
+        // Two versions in one file: the corrected one doesn't go over the other.
+        let (db, names) = (Db::open_in_memory()?, HashSet::from(["a.json".to_string()]));
+        let mut both = [song("Lantern", WORDS), song("Lantern", &WORDS.replace("weary", "tired"))];
+        assert_eq!(take(&db, "a.json", &names, &both, None)?.map(|c| c.added.len()), Some(2));
+        both[0].lyrics = WORDS.replace("weary", "lonely");
+        assert!(take(&db, "a.json", &names, &both, None)?.is_some_and(|c| c.changed.len() < 2));
+        assert!(db.search_songs("")?.iter().any(|s| s.lyrics == both[1].lyrics), "the second version is gone");
         Ok(())
     }
 }

@@ -586,15 +586,21 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
         // Read and written off this thread, through a connection of its own: the outputs draw on this one.
         let library_file = file.clone();
         let noted = from_inbox.is_some();
-        let (added, count, failed, found) = cx
+        let (added, count, failed) = cx
             .background_spawn(async move {
                 let (found, failed) = songfile::read_all(&paths);
-                let file = file.context("the library isn't a file");
-                (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed, if noted { found } else { vec![] })
+                let add = || {
+                    let db = Db::open(&file.context("the library isn't a file")?)?;
+                    let not_here = if noted { crate::inbox::songs::not_here(&db, &found)? } else { vec![] };
+                    Ok((db.add_songs(&found)?, not_here))
+                };
+                (add(), found.len(), failed)
             })
             .await;
+        let mut brought = vec![];
         let imported = match added {
-            Ok((added, other)) => {
+            Ok(((added, other), not_here)) => {
+                brought = not_here;
                 cx.update(|cx| wrote_songs(vec![], cx));
                 let done = Imported { added, duplicates: count - added - other.len(), ..Imported::default() };
                 add_other_words(done, other, library_file, &mut handle, cx).await
@@ -605,7 +611,7 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
         let settled = failed.is_empty() && matches!(&imported, Ok((_, true)));
         if let Some(file) = from_inbox.filter(|_| settled) {
             let remembered = cx.update(|cx| {
-                crate::inbox::note_songs(&file, found, cx);
+                crate::inbox::note_songs(&file, brought, cx);
                 crate::inbox::remember(&file, cx)
             });
             _ = handle.update(cx, |_, window, cx| report(remembered, window, cx));

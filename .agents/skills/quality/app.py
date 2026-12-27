@@ -576,7 +576,8 @@ class App:
         self.marks = {}
 
     def settings(self, **values: str) -> None:
-        """Writes rows of the `settings` table. Only while the app is not running: it reads them at launch."""
+        """Writes rows of the `settings` table. Only while the app is not running: it reads them at launch, but for the
+        inbox's, which it reads whenever it looks."""
         db = sqlite3.connect(self.library)
         with db:
             db.executemany('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', list(values.items()))
@@ -2834,19 +2835,24 @@ def s_inbox_link(t: Run) -> None:
 
 
 def s_inbox_auto(t: Run) -> None:
-    """With the switch on, a song that arrives is in the library by itself while a slide is live: the output isn't drawn
-    again, and the tab, the search and the keyboard stay. What was there before, a service and a broken file wait."""
+    """With the switch on, a song that arrives is in the library by itself while a slide is live: the output shows the
+    same slide with no fade, and the tab, the search and the keyboard stay. What was there before, a service and a broken
+    file wait."""
     t.start('service,window,auto_inbox')
     offers(t, 'Waiting.txt')
     on_air = dict(live_ix=1, live_item=1, text=VERSE[1], outputs_open=1, dialog=False, editor=None, service_items=4, tab='songs')
     t.do('output', wait={'outputs_open': 1})
     t.do('item/1', 'next', 'next', 'key/secondary-1', 'key/secondary-f', 'type/Newc', wait={'songs': 0}, **on_air)
-    drawn = t.app.send('quiet/1500', 'quiet/0')['output_renders']
+    # The output may be drawn once more, as it was: any notice in the operator window redraws every window.
+    before = t.app.send('quiet/1500', 'quiet/0')
+    on_air |= {key: before[key] for key in ('output_texts', 'output_themes', 'theme_name', 'media', 'text_size')}
     drop_in(t.app, 'Newcomer.xml', openlyrics('Newcomer', '[Verse 1]\nA new song'))
     t.do('inbox', wait={'songs': 1}, **on_air)
     offers(t, 'Waiting.txt')
     state = t.do('quiet/600', 'quiet/0', songs=1, **on_air)
-    t.check(state['output_renders'] == drawn, f'the output drew {state["output_renders"] - drawn} times for an import')
+    # A fade begins the list anew; one draw may end the run of a fade that a covered output never finished.
+    gaps, now = before['transition_gaps_ms'], state['transition_gaps_ms']
+    t.check(now[:len(gaps)] == gaps and len(now) <= len(gaps) + 1, f'the output faded for an import: {gaps}, then {now}')
     t.do('type/zzzz', wait={'songs': 0}, **on_air)
     t.do('key/secondary-a', 'key/backspace', wait={'songs': 3}, **on_air)
     t.expected_log = ['Broken.xml']
@@ -2869,23 +2875,90 @@ def s_inbox_auto(t: Run) -> None:
     offers(t, 'Waiting.txt', 'Broken.xml', 'Sunday.wbservice')
 
 
+def s_inbox_auto_own(t: Run) -> None:
+    """The operator's own songs are never changed by a file, also not after one with the same words came or was imported
+    with a click; nor does a second file with a song's title replace the first one's. A text file that pauses while it is
+    written comes in whole, once."""
+    t.start('songs,auto_inbox')
+    offers(t, 'Waiting.txt')
+
+    def words(title: str) -> str:
+        return query(t.app.library, f"SELECT group_concat(lyrics, '|') FROM songs WHERE title = '{title}'")
+
+    def send(title: str, lyrics: str, name: str = '') -> None:
+        drop_in(t.app, f'{name or title}.xml', openlyrics(title, lyrics))
+        t.do('inbox', 'quiet/2000', 'quiet/0', dialog=False)
+
+    typed = {title: words(title) for title in ('Amazing Grace', 'Doxology')}
+    send('Amazing Grace', SONGS['Amazing Grace'])
+    offers(t, 'Waiting.txt')
+    send('Amazing Grace', SONGS['Amazing Grace'].replace('taught', 'showed'))
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.app.settings(inbox_auto='off')
+    send('Doxology', SONGS['Doxology'])
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml')
+    t.do('inbox/Doxology.xml', wait={'inbox': ['Amazing Grace.xml', 'Waiting.txt']}, songs=3)
+    t.app.settings(inbox_auto='on')
+    send('Doxology', SONGS['Doxology'].replace('blessings', 'mercies'))
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml')
+    t.check({title: words(title) for title in typed} == typed, "the operator's own words are gone")
+
+    slow = t.app.dir / 'inbox' / 'Slow.txt'
+    slow.write_text('Slow\n\nThe first line\n', encoding='utf-8')
+    ana, ben = (f'[Verse 1]\nLantern in the window burning low\nLight the road for every {who} soul' for who in ('weary', 'tired'))
+    send('Lantern', ana, 'Lantern (Ana)')
+    t.eventually(lambda: words('Lantern'), 'the first song never came')
+    slow.write_text('Slow\n\nThe first line\nThe second line\n', encoding='utf-8')
+    send('Lantern', ben, 'Lantern (Ben)')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml', 'Doxology.xml', 'Lantern (Ben).xml')
+    t.check('weary' in words('Lantern') and 'tired' not in words('Lantern'), f'another file changed the song: {words("Lantern")}')
+    t.eventually(lambda: words('Slow'), 'the text file never came', timeout=20)
+    t.check('second line' in words('Slow') and '|' not in words('Slow'), f'the text file came as {words("Slow")!r}')
+
+
+def s_inbox_auto_stops(t: Run) -> None:
+    """Turned off, or given another folder, while many files come in: the rest wait."""
+    t.start('auto_inbox')
+    offers(t, 'Waiting.txt')
+    (t.app.dir / 'other').mkdir()
+    count = lambda: query(t.app.library, 'SELECT count(*) FROM songs')  # noqa: E731
+    for key, value in (('inbox_auto', 'off'), ('inbox_dir', str(t.app.dir / 'other'))):
+        before = count()
+        for n in range(400):
+            drop_in(t.app, f'{key} {n}.xml', openlyrics(f'{key} {n}', f'[Verse 1]\nSong {n} of {key}'))
+        t.do('inbox')
+        t.eventually(lambda: count() > before + 3, 'the songs never came')
+        t.app.settings(**{key: value})
+        then = count()
+        t.do('quiet/1500', 'quiet/0')
+        t.check(count() <= then + 1 < before + 400, f'{count() - then} songs came after {key} changed, {then - before} before')
+        t.app.settings(inbox_auto='new')
+        t.do('inbox', 'quiet/500', 'quiet/0')
+
+
 def s_inbox_auto_words(t: Run) -> None:
-    """A song sent again with corrected words changes by itself, live and in its service, and the words on screen stay
-    until the next slide; not while it is open in the editor, and not once the operator has changed it."""
+    """A song sent again with corrected words changes by itself, live and in its service, once its words are the
+    Inbox's. The words on screen stay until the next slide. Not while it is open in the editor, and not once the operator
+    has changed it."""
     t.start('service,auto_inbox')
     offers(t, 'Waiting.txt')
     on_air = dict(item=1, songs=2, live_ix=1, live_item=1, dialog=False)
 
-    def send(old: str = '', new: str = '') -> None:
-        drop_in(t.app, 'Amazing Grace.xml', openlyrics('Amazing Grace', SONGS['Amazing Grace'].replace(old, new) if old else SONGS['Amazing Grace']))
+    def send(old: str, new: str) -> None:
+        drop_in(t.app, 'Amazing Grace.xml', openlyrics('Amazing Grace', SONGS['Amazing Grace'].replace(old, new)))
 
     def words() -> str:
         return query(t.app.library, "SELECT lyrics FROM songs WHERE title = 'Amazing Grace'")
 
-    t.do('item/1', 'next', 'next', **on_air, text=VERSE[1])
-    send()
-    t.do('inbox', 'quiet/2500', 'quiet/0', **on_air, text=VERSE[1])
+    # The operator takes the file's words once: from then on they are the Inbox's.
+    send('dangers', 'perils')
+    t.do('inbox')
+    offers(t, 'Waiting.txt', 'Amazing Grace.xml')
+    t.do('inbox/Amazing Grace.xml', wait={'dialog': True})
+    t.do('key/enter', dialog=False)
+    t.eventually(lambda: 'perils' in words(), 'the answer changed nothing')
     offers(t, 'Waiting.txt')
+    t.do('item/1', 'next', 'next', **on_air, text=VERSE[1])
     send('taught', 'TAUGHT')
     t.do('inbox')
     t.eventually(lambda: 'TAUGHT' in words(), 'the corrected words never came')

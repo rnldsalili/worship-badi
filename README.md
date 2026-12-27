@@ -624,11 +624,17 @@ tab, search and typing stay as they are, and nothing on the screen changes.
 | What arrives | What happens |
 | --- | --- |
 | A new song | It is added. |
-| A song the Inbox brought before, with corrected words, title or details | Yours is updated, as with [*Use the new words*](#import-songs): it stays in its services, and words on the screen wait for the next slide. If you changed the song here, or the update needs you to check its order, translation or chords, the file waits in the *Inbox* menu instead. While the song is open in the editor, it waits until you close that. |
-| A song you have with other words that didn't come from the Inbox | It waits in the *Inbox* menu. |
+| The file of a song the Inbox brought before, with corrected words, title or details | Yours is updated, as with [*Use the new words*](#import-songs): it stays in its services, and words on the screen wait for the next slide. While the song is open in the editor, the file waits until you close that. |
+| Other words for a song you wrote or changed here, or an update that needs you to check its order, translation or chords | It waits in the *Inbox* menu. |
+| Another file with other words for the same song, such as a sync app's "conflicted copy" | It waits in the *Inbox* menu, unless the song's first file has left the folder. |
+| A correction that would make a song the same as another one you have | It waits in the *Inbox* menu. |
+| A song you have with the same words, where only capitals or details such as the copyright differ | Nothing happens: yours stays as it is, and the file isn't offered. If the Inbox brought the song and you didn't change those here, it is updated. |
 | A Bible with a new name | It is added. The translation you use stays, unless you had none. |
 | A Bible with the name of one you have | It waits in the *Inbox* menu, because importing it replaces yours. If both are the same, nothing happens. |
 | Service packages, Word and PowerPoint files | They always wait in the *Inbox* menu. |
+
+A file is added about a second after it arrives. Plain text, ChordPro and other files that don't show whether they are
+complete take 10 seconds, in case the rest is still being written.
 
 Files already waiting when you turn it on, or when you choose another folder, stay in the menu. A file that can't be
 read is tried three times, then waits there too. A song or Bible you delete doesn't come back unless its file is sent
@@ -1427,7 +1433,7 @@ drive it.
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |
 | `worshipbadi://bible/John%203:16` | load a passage in the Bible tab's translation, cued |
-| `worshipbadi://inbox` | check the [Inbox](#inbox) folder now. On a Mac, `open -g worshipbadi://inbox` does it without bringing a running Worship Badi to the front; if it isn't running, it opens in front |
+| `worshipbadi://inbox` | check the [Inbox](#inbox) folder now. On a Mac, `open -g worshipbadi://inbox` does it without bringing a running Worship Badi to the front; if it isn't running, it opens in front. The link never brings the app forward by itself, but a browser that opens it may |
 
 Case and a trailing `/` don't matter. Spaces are written `%20`. A link the app doesn't
 understand is noted in `errors.log` and does nothing.

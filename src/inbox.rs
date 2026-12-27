@@ -1,5 +1,5 @@
 //! Files in the inbox folder are only read: never deleted, moved or changed.
-mod songs;
+pub mod songs;
 
 use crate::db::{Db, Song};
 use crate::library::Library;
@@ -12,14 +12,16 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// The most files remembered that are no longer in the folder.
 const KEEP_SEEN: usize = 500;
 const EVERY: Duration = Duration::from_secs(120);
-/// A file that stayed as it is for this long is whole, not still being written.
+/// A file is read once it stayed as it is for this long, not while it is being written.
 const SETTLE: Duration = Duration::from_secs(1);
+/// The same for a file that doesn't show whether it is whole, such as plain text.
+const SETTLE_LONG: Duration = Duration::from_secs(10);
 /// The most changes of one file that are followed this closely.
 const QUICK: u32 = 10;
 /// Reads of a file that can't be read, at least `RETRY` apart, before it is the operator's.
@@ -64,6 +66,11 @@ impl Found {
     fn comes_by_itself(&self) -> bool {
         self.kind != Kind::Package && !["docx", "pptx"].contains(&extension(&self.path).as_str())
     }
+
+    /// `import_file` refuses XML that is `cut_short`, and a zip or gz shows it by itself.
+    fn settle(&self) -> Duration {
+        if self.kind == Kind::Bible || extension(&self.path) == "xml" { SETTLE } else { SETTLE_LONG }
+    }
 }
 
 #[derive(Default)]
@@ -97,6 +104,32 @@ fn is_bible(path: &Path, seen: &Seen) -> bool {
     found
 }
 
+/// XML whose first element isn't closed at its end: the readers of songs and Bibles take what there is.
+fn cut_short(path: &Path) -> Result<bool> {
+    let bytes = std::fs::read(path)?;
+    if bytes.starts_with(b"PK") || bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(false);
+    }
+    let text = songfile::decode(&bytes);
+    let mut rest = text.trim();
+    if !rest.starts_with('<') {
+        return Ok(extension(path) == "xml");
+    }
+    while let Some((before, _)) = rest.strip_suffix("-->").and_then(|rest| rest.rsplit_once("<!--")) {
+        rest = before.trim_end();
+    }
+    let Some((_, last)) = rest.strip_suffix('>').and_then(|rest| rest.rsplit_once("</")) else { return Ok(true) };
+    let mut reader = quick_xml::Reader::from_str(&text);
+    loop {
+        match reader.read_event()? {
+            // Some files close tags in a different case than they open them.
+            quick_xml::events::Event::Start(root) => return Ok(!root.name().as_ref().eq_ignore_ascii_case(last.trim())),
+            quick_xml::events::Event::Eof => return Ok(true),
+            _ => {}
+        }
+    }
+}
+
 fn scan(dir: &Path, seen: &HashSet<Seen>) -> Result<Look> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("can't open the inbox folder {}", dir.display()))?;
     let hidden = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
@@ -125,7 +158,8 @@ fn scan(dir: &Path, seen: &HashSet<Seen>) -> Result<Look> {
 
 /// `files` with the older ones: all those still in the folder, or they would come again, and the latest of the others.
 fn remembered(mut seen: Vec<Seen>, files: &[Seen], there: &HashSet<Seen>) -> Vec<Seen> {
-    seen.retain(|s| !files.contains(s));
+    let new: HashSet<&Seen> = files.iter().collect();
+    seen.retain(|s| !new.contains(s));
     seen.extend_from_slice(files);
     let mut drop = seen.iter().filter(|s| !there.contains(s)).count().saturating_sub(KEEP_SEEN);
     seen.retain(|s| {
@@ -144,10 +178,8 @@ fn load_files(db: &Db, key: &str) -> Vec<Seen> {
     db.setting(key).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn add_files(key: &str, files: &[Seen], cx: &mut App) -> Result<()> {
-    let db = cx.global::<Library>().db.clone();
-    let list = remembered(load_files(&db, key), files, &cx.default_global::<Inbox>().there);
-    db.set_setting(key, &serde_json::to_string(&list)?)
+fn add_files(db: &Db, key: &str, files: &[Seen], there: &HashSet<Seen>) -> Result<()> {
+    db.set_setting(key, &serde_json::to_string(&remembered(load_files(db, key), files, there))?)
 }
 
 fn folder(db: &Db) -> Option<PathBuf> {
@@ -187,6 +219,21 @@ pub fn set_folder(db: &Db, dir: &str) -> Result<()> {
     db.set_setting("inbox_dir", dir)
 }
 
+/// Turned on, or for another folder, since the last look: `files`, those of the first look, stay for the operator.
+fn leave_waiting(db: &Db, files: &[Found], there: &HashSet<Seen>) -> Result<()> {
+    if auto(db) == Auto::New {
+        let waiting: Vec<Seen> = files.iter().map(|f| f.seen.clone()).collect();
+        add_files(db, LEFT, &waiting, there)?;
+        db.set_setting("inbox_auto", "on")?;
+    }
+    Ok(())
+}
+
+/// Asked before each file: the operator may turn it off, or choose another folder, while many come in.
+fn still_imports(db: &Db, dir: &Path) -> bool {
+    auto(db) == Auto::On && folder(db).as_deref() == Some(dir)
+}
+
 /// The files that come by themselves, from the first look that finds them until they are in or left.
 #[derive(Default)]
 struct Arrivals {
@@ -196,32 +243,34 @@ struct Arrivals {
     tries: HashMap<Seen, u32>,
     /// How often each file, by name, was found changed.
     changes: HashMap<String, u32>,
-    /// One is still being written: another look is due after `SETTLE`.
-    soon: bool,
+    /// When the next of those that may still be written is ready.
+    next: Option<Instant>,
 }
 
 impl Arrivals {
     /// The files to import now, oldest first, and those the menu shows: not one that is about to come in.
     fn sort(&mut self, files: Vec<Found>, left: &HashSet<Seen>, now: Instant) -> (Vec<Found>, Vec<Found>) {
         let comes = |f: &&Found| f.comes_by_itself() && !left.contains(&f.seen);
-        let coming: HashSet<Seen> = files.iter().filter(comes).map(|f| f.seen.clone()).collect();
-        self.ready.retain(|file, _| coming.contains(file));
-        self.tries.retain(|file, _| coming.contains(file));
-        self.changes.retain(|name, _| coming.iter().any(|file| file.name == *name));
-        for file in &coming {
+        let coming: HashMap<&Seen, Duration> = files.iter().filter(comes).map(|f| (&f.seen, f.settle())).collect();
+        let names: HashSet<&str> = coming.keys().map(|file| file.name.as_str()).collect();
+        self.ready.retain(|file, _| coming.contains_key(file));
+        self.tries.retain(|file, _| coming.contains_key(file));
+        self.changes.retain(|name, _| names.contains(name.as_str()));
+        for (&file, &settle) in &coming {
             if !self.ready.contains_key(file) {
-                self.ready.insert(file.clone(), now + SETTLE);
+                self.ready.insert(file.clone(), now + settle);
                 *self.changes.entry(file.name.clone()).or_insert(0) += 1;
             }
         }
         let ready = |f: &&Found| self.ready.get(&f.seen).is_some_and(|&at| at <= now);
         let import: Vec<Found> = files.iter().rev().filter(ready).cloned().collect();
         let follow = |file: &Seen| {
-            self.ready.get(file).is_some_and(|&at| at > now) && !self.tries.contains_key(file) && self.changes[&file.name] <= QUICK
+            let at = self.ready.get(file).copied().filter(|&at| at > now && !self.tries.contains_key(file))?;
+            (self.changes[&file.name] <= QUICK).then_some(at)
         };
-        self.soon = coming.iter().any(follow);
-        let hidden = |f: &Found| follow(&f.seen) || (import.contains(f) && !self.tries.contains_key(&f.seen));
-        let shown = files.into_iter().filter(|f| !hidden(f)).collect();
+        self.next = coming.keys().filter_map(|file| follow(file)).min();
+        let hidden = |f: &Found| follow(&f.seen).is_some() || (ready(&f) && !self.tries.contains_key(&f.seen));
+        let shown = files.iter().filter(|f| !hidden(f)).cloned().collect();
         (import, shown)
     }
 
@@ -244,8 +293,8 @@ pub struct Inbox {
     checking: bool,
     /// Asked to check while a check was running.
     again: bool,
-    /// A look at files still being written is due.
-    due: bool,
+    /// When a look at files that may still be written is due.
+    due: Option<Instant>,
     warned: bool,
     window: Option<AnyWindowHandle>,
     operator: Option<WeakEntity<Operator>>,
@@ -295,16 +344,18 @@ pub fn check(cx: &mut App) {
             if std::mem::take(&mut inbox.again) {
                 return check(cx);
             }
-            if inbox.arrivals.soon && !std::mem::replace(&mut inbox.due, true) {
-                cx.spawn(async move |cx| {
-                    cx.background_executor().timer(SETTLE).await;
-                    cx.update(|cx| {
-                        cx.global_mut::<Inbox>().due = false;
+            let Some(at) = inbox.arrivals.next.filter(|&at| inbox.due.is_none_or(|due| at < due)) else { return };
+            inbox.due = Some(at);
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(at.saturating_duration_since(Instant::now())).await;
+                cx.update(|cx| {
+                    // Not one that an earlier look took the place of.
+                    if cx.global_mut::<Inbox>().due.take_if(|due| *due == at).is_some() {
                         check(cx);
-                    });
-                })
-                .detach();
-            }
+                    }
+                });
+            })
+            .detach();
         });
     })
     .detach();
@@ -315,7 +366,7 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
     let db = cx.global::<Library>().db.clone();
     let inbox = cx.global_mut::<Inbox>();
     // The folder changed while this one was read: its check follows.
-    if inbox.dir.as_deref() != Some(dir) {
+    if folder(&db).as_deref() != Some(dir) {
         inbox.again = true;
         return vec![];
     }
@@ -326,12 +377,7 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
             // One may have been imported or dismissed while the folder was read.
             let seen: HashSet<Seen> = load_files(&db, SEEN).into_iter().collect();
             let files: Vec<Found> = look.fresh.into_iter().filter(|f| !seen.contains(&f.seen)).collect();
-            if auto(&db) == Auto::New {
-                let waiting: Vec<Seen> = files.iter().map(|f| f.seen.clone()).collect();
-                let noted = add_files(LEFT, &waiting, cx).and_then(|()| db.set_setting("inbox_auto", "on"));
-                _ = noted.inspect_err(|e| log::error!("inbox: {e:#}"));
-            }
-            let inbox = cx.global_mut::<Inbox>();
+            _ = leave_waiting(&db, &files, &inbox.there).inspect_err(|e| log::error!("inbox: {e:#}"));
             if auto(&db) == Auto::On {
                 let left = load_files(&db, LEFT).into_iter().collect();
                 (import, inbox.files) = inbox.arrivals.sort(files, &left, Instant::now());
@@ -378,6 +424,7 @@ fn import_file(library: &Path, file: &Found, names: &HashSet<String>, editing: O
     if file.kind == Kind::Bible {
         let bible = match bible::read_bible(&file.path) {
             Ok(_) if !whole() => return Ok(Outcome::Later),
+            Ok(_) if cut_short(&file.path)? => return Ok(Outcome::Unreadable),
             Ok(bible) => bible,
             Err(e) => {
                 log::error!("inbox: can't import {}: {e:#}", file.path.display());
@@ -398,7 +445,7 @@ fn import_file(library: &Path, file: &Found, names: &HashSet<String>, editing: O
     if !whole() {
         return Ok(Outcome::Later);
     }
-    if songs.is_empty() || !failed.is_empty() {
+    if songs.is_empty() || !failed.is_empty() || cut_short(&file.path)? {
         return Ok(Outcome::Unreadable);
     }
     Ok(songs::take(&Db::open(library)?, &file.seen.name, names, &songs, editing)?.map_or(Outcome::Later, Outcome::Songs))
@@ -413,17 +460,18 @@ struct News {
 /// One file after the other: a Bible takes some memory while it is read.
 async fn import(dir: &Path, files: Vec<Found>, cx: &mut AsyncApp) {
     let Some(library) = cx.update(|cx| cx.global::<Library>().db.file()) else { return };
+    // `there` stays as it is until the next look, which waits for this.
+    let names = cx.update(|cx| cx.global::<Inbox>().there.iter().map(|f| f.name.clone()).collect::<HashSet<String>>());
+    let names = Arc::new(names);
     let mut news = News::default();
     for file in files {
-        let ready = cx.update(|cx| {
-            let on = auto(&cx.global::<Library>().db) == Auto::On;
+        let editing = cx.update(|cx| {
             let inbox = cx.global::<Inbox>();
-            let names: HashSet<String> = inbox.there.iter().map(|f| f.name.clone()).collect();
             let editing = inbox.operator.as_ref().and_then(|op| op.read_with(cx, |op, _| op.song_in_editor()).ok()?);
-            (on && inbox.dir.as_deref() == Some(dir)).then_some((names, editing))
+            still_imports(&cx.global::<Library>().db, dir).then_some(editing)
         });
-        let Some((names, editing)) = ready else { break };
-        let (library, read) = (library.clone(), file.clone());
+        let Some(editing) = editing else { break };
+        let (library, read, names) = (library.clone(), file.clone(), names.clone());
         // Low priority: slides may be changing, and video decoding.
         let done = cx.background_executor().spawn_with_priority(Priority::Low, async move {
             import_file(&library, &read, &names, editing)
@@ -432,12 +480,7 @@ async fn import(dir: &Path, files: Vec<Found>, cx: &mut AsyncApp) {
         cx.update(|cx| imported(&file, done, &mut news, cx));
     }
     cx.update(|cx| tell(news, cx));
-    let names = cx.update(|cx| {
-        let inbox = cx.global::<Inbox>();
-        let on = auto(&cx.global::<Library>().db) == Auto::On && inbox.arrivals.ready.is_empty();
-        on.then(|| inbox.there.iter().map(|f| f.name.clone()).collect::<HashSet<_>>())
-    });
-    if let Some(names) = names {
+    if cx.update(|cx| cx.global::<Inbox>().arrivals.ready.is_empty() && still_imports(&cx.global::<Library>().db, dir)) {
         let forgot = cx.background_spawn(async move { songs::forget_gone(&Db::open(&library)?, &names) }).await;
         _ = forgot.inspect_err(|e| log::error!("inbox: {e:#}"));
     }
@@ -486,7 +529,11 @@ fn imported(file: &Found, done: Result<Outcome>, news: &mut News, cx: &mut App) 
     if left {
         show(file, cx);
     }
-    let noted = if left { add_files(LEFT, std::slice::from_ref(&file.seen), cx) } else { remember(file, cx) };
+    let noted = if left {
+        add_files(&cx.global::<Library>().db, LEFT, std::slice::from_ref(&file.seen), &cx.global::<Inbox>().there)
+    } else {
+        remember(file, cx)
+    };
     _ = noted.inspect_err(|e| log::error!("inbox: {e:#}"));
 }
 
@@ -513,7 +560,7 @@ fn tell(news: News, cx: &mut App) {
     }
 }
 
-/// The operator imported the file: its songs may get its newer words by themselves from now on.
+/// The operator imported the file: `songs`, those that weren't here before, may get its newer words by themselves now.
 pub fn note_songs(file: &Found, songs: Vec<Song>, cx: &mut App) {
     let (library, name) = (cx.global::<Library>().db.file(), file.seen.name.clone());
     cx.background_spawn(async move {
@@ -530,8 +577,10 @@ pub fn changed(cx: &mut App) {
 }
 
 pub fn remember(file: &Found, cx: &mut App) -> Result<()> {
-    add_files(SEEN, std::slice::from_ref(&file.seen), cx)?;
-    cx.default_global::<Inbox>().files.retain(|f| f != file);
+    let db = cx.global::<Library>().db.clone();
+    let inbox = cx.default_global::<Inbox>();
+    add_files(&db, SEEN, std::slice::from_ref(&file.seen), &inbox.there)?;
+    inbox.files.retain(|f| f != file);
     refresh(cx);
     Ok(())
 }
@@ -551,12 +600,15 @@ fn refresh(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{Arrivals, Found, KEEP_SEEN, Kind, Outcome, QUICK, RETRY, SETTLE, Seen, TRIES, import_file, remembered, scan, songs};
+    use super::{
+        Arrivals, Found, KEEP_SEEN, Kind, LEFT, Outcome, QUICK, RETRY, SETTLE, SETTLE_LONG, Seen, TRIES, import_file, is_auto,
+        leave_waiting, load_files, remembered, scan, set_auto, set_folder, songs, still_imports,
+    };
     use crate::db::Db;
     use crate::package::TempDir;
     use std::collections::HashSet;
     use std::path::{Path, PathBuf};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     fn found(name: &str, size: u64, modified: u64) -> Found {
         let kind = if name.ends_with(".wbservice") { Kind::Package } else { Kind::Song };
@@ -612,27 +664,81 @@ mod tests {
     #[test]
     fn a_file_comes_once_it_stays_as_it_is() {
         let (mut arrivals, start, left) = (Arrivals::default(), Instant::now(), HashSet::new());
-        let (one, two) = (found("a.txt", 1, 1), found("b.txt", 1, 2));
+        let (one, two) = (found("a.xml", 1, 1), found("b.xml", 1, 2));
         let (import, shown) = arrivals.sort(vec![two.clone(), one.clone()], &left, start);
-        assert!(import.is_empty() && shown.is_empty() && arrivals.soon);
-        let (grown, later) = (found("b.txt", 2, 3), start + SETTLE);
+        assert!(import.is_empty() && shown.is_empty() && arrivals.next == Some(start + SETTLE));
+        let (grown, later) = (found("b.xml", 2, 3), start + SETTLE);
         let (import, shown) = arrivals.sort(vec![grown.clone(), one.clone()], &left, later);
         assert_eq!((import, shown.len()), (vec![one], 0));
         let (import, _) = arrivals.sort(vec![grown.clone()], &left, later + SETTLE);
-        assert_eq!((import, arrivals.soon), (vec![grown], false));
+        assert_eq!((import, arrivals.next), (vec![grown], None));
         // One that never stops growing: in the menu after a while, and no more looked at every second.
         for n in 0..=QUICK {
             let now = later + SETTLE * (n + 2);
-            let (import, shown) = arrivals.sort(vec![found("c.txt", u64::from(n), 9)], &left, now);
+            let (import, shown) = arrivals.sort(vec![found("c.xml", u64::from(n), 9)], &left, now);
             assert!(import.is_empty());
-            assert_eq!((shown.len() == 1, arrivals.soon), (n == QUICK, n < QUICK));
+            assert_eq!((shown.len() == 1, arrivals.next.is_some()), (n == QUICK, n < QUICK));
         }
         // Many, one after the other: each is followed.
         let mut files = vec![];
         for n in 0..=2 * QUICK {
-            files.push(found(&format!("{n}.txt"), 1, 1));
-            assert!(arrivals.sort(files.clone(), &left, later + SETTLE * 30).1.is_empty() && arrivals.soon);
+            files.push(found(&format!("{n}.xml"), 1, 1));
+            assert!(arrivals.sort(files.clone(), &left, later + SETTLE * 30).1.is_empty() && arrivals.next.is_some());
         }
+    }
+
+    #[test]
+    fn a_file_that_cant_show_it_is_whole_gets_longer() {
+        let (mut arrivals, start, left) = (Arrivals::default(), Instant::now(), HashSet::new());
+        let (text, xml) = (found("a.txt", 1, 1), found("b.xml", 1, 2));
+        let bible = Found { kind: Kind::Bible, ..found("c.zip", 1, 3) };
+        let files = [text.clone(), xml.clone(), bible.clone()];
+        arrivals.sort(files.to_vec(), &left, start);
+        assert_eq!(arrivals.sort(files.to_vec(), &left, start + SETTLE).0, [bible, xml]);
+        assert_eq!(arrivals.next, Some(start + SETTLE_LONG));
+        // It went on after a pause: a wait of its own.
+        let grown = found("a.txt", 2, 4);
+        let (import, shown) = arrivals.sort(vec![grown.clone()], &left, start + SETTLE_LONG);
+        assert!(import.is_empty() && shown.is_empty());
+        assert_eq!(arrivals.sort(vec![grown.clone()], &left, start + SETTLE_LONG * 2).0, [grown]);
+    }
+
+    #[test]
+    fn thousands_of_files_are_sorted_at_once() {
+        let (mut arrivals, start, left) = (Arrivals::default(), Instant::now(), HashSet::new());
+        let files: Vec<Found> = (0..20_000).map(|n| found(&format!("{n}.xml"), 1, n)).collect();
+        assert!(arrivals.sort(files.clone(), &left, start).0.is_empty());
+        assert_eq!(arrivals.sort(files, &left, start + SETTLE).0.len(), 20_000);
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn turning_it_on_or_another_folder_leaves_what_waits_there() {
+        let db = Db::open_in_memory().unwrap();
+        let (one, two) = (Path::new("/one"), Path::new("/two"));
+        let imports = || [still_imports(&db, one), still_imports(&db, two)];
+        let left = |file: &Found| load_files(&db, LEFT).contains(&file.seen);
+        let look = |files: &[Found]| leave_waiting(&db, files, &files.iter().map(|f| f.seen.clone()).collect()).unwrap();
+        let files = ["a.xml", "b.xml", "c.xml", "d.xml"].map(|name| found(name, 1, 1));
+        set_folder(&db, "/one").unwrap();
+        look(&files[..1]);
+        assert!(!is_auto(&db) && imports() == [false; 2] && !left(&files[0]), "off by default");
+        set_auto(&db, true).unwrap();
+        assert!(is_auto(&db) && imports() == [false; 2], "not before the first look");
+        look(&files[..1]);
+        look(&files[1..2]);
+        assert!(imports() == [true, false] && left(&files[0]) && !left(&files[1]));
+        set_folder(&db, "/two").unwrap();
+        assert!(is_auto(&db) && imports() == [false; 2]);
+        look(&files[2..3]);
+        assert!(imports() == [false, true] && left(&files[2]));
+        set_auto(&db, false).unwrap();
+        assert!(!is_auto(&db) && imports() == [false; 2]);
+        set_auto(&db, true).unwrap();
+        look(&files[3..]);
+        assert!(imports() == [false, true] && left(&files[3]), "what came while it was off waits too");
+        set_folder(&db, "").unwrap();
+        assert_eq!(imports(), [false; 2]);
     }
 
     #[test]
@@ -641,7 +747,7 @@ mod tests {
         let files = vec![found("Sunday.wbservice", 1, 4), found("Sermon.docx", 1, 3), found("old.txt", 1, 2), found("new.txt", 1, 1)];
         let left = HashSet::from([files[2].seen.clone()]);
         arrivals.sort(files.clone(), &left, now);
-        let (import, shown) = arrivals.sort(files, &left, now + SETTLE);
+        let (import, shown) = arrivals.sort(files, &left, now + SETTLE_LONG);
         assert_eq!(names(&import), ["new.txt"]);
         assert_eq!(names(&shown), ["Sunday.wbservice", "Sermon.docx", "old.txt"]);
     }
@@ -656,7 +762,7 @@ mod tests {
             assert_eq!(arrivals.sort(vec![file.clone()], &left, now).0.len(), 1);
             assert_eq!(arrivals.failed(&file.seen, now), n == TRIES);
             let (import, shown) = arrivals.sort(vec![file.clone()], &left, now + SETTLE);
-            assert_eq!((import.len(), shown.len(), arrivals.soon), (0, 1, false));
+            assert_eq!((import.len(), shown.len(), arrivals.next), (0, 1, None));
             now += RETRY;
         }
     }
@@ -677,6 +783,9 @@ mod tests {
             std::fs::write(&file, other).unwrap();
             assert_eq!(import(&library, file.clone(), Kind::Bible), Outcome::Left);
         }
+        std::fs::write(&file, BIBLE.replace("QAV", "New")).unwrap();
+        let before = Found { path: file.clone(), seen: Seen { size: 1, ..Seen::of(&file).unwrap() }, kind: Kind::Bible };
+        assert_eq!(import_file(&library, &before, &HashSet::new(), None).unwrap(), Outcome::Later);
         std::fs::write(&file, &BIBLE[..BIBLE.len() / 2]).unwrap();
         assert_eq!(import(&library, file.clone(), Kind::Bible), Outcome::Unreadable);
         let db = Db::open(&library).unwrap();
@@ -696,5 +805,26 @@ mod tests {
         assert_eq!(import_file(&library, &before, &HashSet::new(), None).unwrap(), Outcome::Later);
         let came = songs::Came { added: vec!["Grace".into()], ..Default::default() };
         assert_eq!(import(&library, file, Kind::Song), Outcome::Songs(came));
+    }
+
+    #[test]
+    fn xml_that_is_cut_short_anywhere_is_not_taken() {
+        let dir = TempDir::new("inbox-cut").unwrap();
+        let song = crate::db::Song { title: "Grace".into(), lyrics: "[Verse 1]\nAmazing grace\n[Verse 2]\nHow sweet".into(), ..Default::default() };
+        let song = crate::songfile::to_openlyrics(&song);
+        let opensong = "<song><title>Grace</title><lyrics>[V1]\n Amazing grace</lyrics></song>\n<!-- made by hand -->";
+        let bible = BIBLE.replace("</CHAPTER>", "<VERS vnumber=\"2\">And the earth</VERS></CHAPTER>");
+        for (n, (whole, kind)) in [(song.as_str(), Kind::Song), (opensong, Kind::Song), (&bible, Kind::Bible)].into_iter().enumerate() {
+            let library = dir.join(format!("{n}.db"));
+            drop(Db::open(&library).unwrap());
+            let file = dir.join("QAV.xml");
+            let end = whole.rfind("</").unwrap();
+            for cut in whole.char_indices().map(|(at, _)| at).filter(|&at| at <= end && whole[..at].ends_with('>')) {
+                std::fs::write(&file, &whole[..cut]).unwrap();
+                assert_eq!(import(&library, file.clone(), kind), Outcome::Unreadable, "{}", &whole[..cut]);
+            }
+            std::fs::write(&file, whole).unwrap();
+            assert!(matches!(import(&library, file, kind), Outcome::Songs(_) | Outcome::Bible(..)));
+        }
     }
 }
