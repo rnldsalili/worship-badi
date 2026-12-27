@@ -685,8 +685,11 @@ impl Channel {
         };
         PROBE.with_borrow(|probe| {
             let Some(Probe { pacing, renders, press, glide, glides, live_drawn, text_size, stage_song, title_bar_over, slide_header_words, settings, typing_lines, library_over }) = probe else { return };
-            (state.settings_track, state.settings_label_over, state.settings_card_over) = (settings.track, settings.label_over, settings.card_over);
-            state.settings_question_below = settings.question_below;
+            // At a scale of 125% a sum of layout positions is a hair off.
+            let tenths = |points: f32| (points * 10.).round() / 10.;
+            (state.settings_track, state.settings_label_over, state.settings_card_over) =
+                (settings.track, tenths(settings.label_over), tenths(settings.card_over));
+            state.settings_question_below = settings.question_below.map(tenths);
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
