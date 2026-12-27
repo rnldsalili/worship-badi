@@ -4038,6 +4038,110 @@ def s_item_notes(t: Run) -> None:
     t.do('key/secondary-s', editor=None, note='Two choirs')
 
 
+def s_window_look(t: Run) -> None:
+    """Settings → General: the background, tone, blur and appearance of the app's own windows show at once, survive a
+    restart, and leave the output as it was."""
+    app = t.start('songs,window')
+    t.expect(window_background='indigo', window_tone='soft', window_blur=80, window_dark=True, window_settled=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    drawn = settled_renders(app, 'output_text')
+    t.do('general/tone/muted', allow_bad=True, bad=1, window_tone='soft')  # Settings isn't open
+    t.do('key/secondary-,', wait={'settings_open': True})
+    washes = set()
+    for row, value, field, shown in (('backdrop', 'mist', 'window_background', 'mist'), ('tone', 'neutral', 'window_tone', 'neutral'),
+                                     ('blur', '30', 'window_blur', 30), ('appearance', 'light', 'window_dark', False)):
+        state = t.do(f'general/{row}/{value}', wait={field: shown, 'window_settled': True})
+        t.check(0 < state['window_wash'] <= 1, f'{row}: the wash is {state["window_wash"]}')
+        washes.add(state['window_wash'])
+    t.check(len(washes) == 4, f'the wash is not worked out anew: {washes}')
+    t.do('general/backdrop/sunset', allow_bad=True, bad=2, window_background='mist')
+    chosen = dict(window_background='mist', window_tone='neutral', window_blur=30, window_dark=False)
+    # Faster than pictures are made: the last one wins.
+    t.do(*[f'general/blur/{blur}' for blur in (100, 60, 0, 30)], wait={'window_settled': True}, **chosen)
+    state = settled_renders(app, 'output_text')
+    t.check(state['output_renders'] == drawn['output_renders'], 'the output drew again for a change of the app\'s own windows')
+    wash = state['window_wash']
+    app.stop()
+    app.launch()
+    t.step = 'after a restart'
+    app.wait({**chosen, 'window_settled': True, 'window_wash': wash})
+    app.stop()
+    app.settings(window_background='beach', window_tone='loud', window_blur='900')
+    app.launch()
+    t.step = 'with values it does not know'
+    app.wait(dict(window_background='indigo', window_tone='soft', window_blur=80, window_settled=True))
+
+
+def s_window_picture(t: Run) -> None:
+    """An own picture behind the app's windows is copied into the library, is used at once and after a restart, and
+    removing it goes back to Indigo; a file that is no picture says so."""
+    app = t.start('songs')
+    hills, field, broken = (app.dir / name for name in ('Hills.png', 'Field.png', 'Broken.png'))
+    hills.write_bytes(png(2400, 1350, (90, 140, 60)))
+    field.write_bytes(png(600, 900, (230, 230, 210)))
+    broken.write_text('not a picture')
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do(f'general/add/{hills}', wait={'window_pictures': ['Hills'], 'window_background': 'own:1', 'window_settled': True})
+    t.do(f'general/add/{field}', wait={'window_pictures': ['Hills', 'Field'], 'window_background': 'own:2', 'window_settled': True})
+    t.check(hills.read_bytes() == png(2400, 1350, (90, 140, 60)), 'the file itself was changed')
+    size = query(app.library, 'SELECT max(length(picture)) FROM window_pictures')
+    t.check(size < 200_000, f'the library keeps {size} bytes of it')
+    t.check(not any(app.dir.glob('media/*Hills*')), 'it went to the Media tab')
+    t.expected_log = ['is not a picture Worship Badi can read']
+    t.do(f'general/add/{broken}', window_background='own:2')
+    for file in (hills, field, broken):
+        file.unlink()
+    app.stop()
+    app.launch()
+    t.step = 'after a restart, its file gone'
+    app.wait({'window_background': 'own:2', 'window_pictures': ['Hills', 'Field'], 'window_settled': True})
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('general/remove/Hills', wait={'window_settled': True}, window_background='own:2', window_pictures=['Field'])
+    t.do('general/remove/Field', wait={'window_settled': True}, window_background='indigo', window_pictures=[])
+    t.check(query(app.library, 'SELECT count(*) FROM window_pictures') == 0, 'the library still has it')
+
+
+def s_title_bar(t: Run) -> None:
+    """The title bar holds the library's tabs; in the smallest window every control fits in all six languages, with
+    large text and with an audience message, and so does the right panel."""
+    app = t.start('service,window')
+    widths = app.state()['font_widths']
+    t.check(widths[0] == widths[1] and len(set(widths)) == 4, f'the interface font has not four weights: {widths}')
+    t.do('resize/1440/900', 'click/left/250/37', tab='bible')
+    t.do('click/left/160/37', tab='songs')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', 'key/secondary-j', 'type/Will the owner of a blue car please come to the desk', 'key/enter',
+         'key/secondary-shift-t', text=VERSE[0], sermon_timer='running')
+    t.do('key/secondary-,', wait={'settings_open': True})
+    for text_size in ('normal', 'large'):
+        for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
+            t.do(f'general/text_size/{text_size}', f'general/language/{language}')
+            for size in ('980/600', '1100/700', '1440/900'):
+                # A covered window draws no frame of its own: a new size does.
+                t.do(f'resize/{size}')
+                t.step = f'{language}, {text_size} text, {size}'
+                app._poll(lambda s: s['title_bar_over'] == 0 and s['right_panel_over'] == 0, 3,
+                          lambda s: f'over by {s["title_bar_over"]} and {s["right_panel_over"]} points')
+
+
+def s_screen_status(t: Run) -> None:
+    """The right panel says in words what the audience sees."""
+    t.start('service,window,logo')
+    t.expect(status='Output hidden')
+    t.do('output', wait={'outputs_open': 1}, status='Nothing on screen')
+    t.do('item/1', 'next', status='On the screen')
+    t.do('action/operator::ToggleClearBackground', status='On the screen · no background')
+    t.do('clear', status='Cleared · no background')
+    t.do('black', status='Black')
+    t.do('black', 'action/operator::ToggleClearBackground', 'clear', status='On the screen')
+    t.do('logo', status='Logo')
+    t.do('logo', status='On the screen')
+    t.do('output', wait={'outputs_open': 0}, status='Output hidden')
+    t.do('action/operator::TogglePractice', status='Practice')
+    t.do('item/1', 'next', 'black', status='Practice')
+
+
 def s_practice(t: Run) -> None:
     """Practice mode: nothing opens an output in it, and ⌘⇧O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
