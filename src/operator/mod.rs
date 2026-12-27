@@ -1747,6 +1747,7 @@ impl Operator {
                 div()
                     .relative()
                     .w(outer_w)
+                    .mx_auto()
                     .child(outlined(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
                     .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
@@ -1783,6 +1784,7 @@ impl Operator {
                 div()
                     .relative()
                     .w(outer_w)
+                    .mx_auto()
                     .child(
                         outlined(
                             next_slide.child(div().absolute().inset_0().rounded(PREVIEW_RADIUS).bg(black().opacity(0.15))),
