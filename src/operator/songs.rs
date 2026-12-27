@@ -1615,9 +1615,11 @@ impl FormView {
             };
             crate::qa::typing(lines_shown, -f32::from(view.scroll.offset().y));
             let now = (at.origin - field.origin, seen.size.height);
-            // An editor opens at its top, unless the caret is further down.
-            let first = view.caret.replace(Some(now));
-            if first == Some(now) || first.is_none() && now.0.y < line {
+            // An editor opens at its top, unless the caret is further down. Its first draw doesn't know its width yet, so
+            // the second may have another height.
+            let before = view.caret.replace(Some(now));
+            let opening = view.scroll.offset().y == px(0.) && now.0.y < line && before.is_none_or(|(caret, _)| caret == now.0);
+            if before == Some(now) || opening {
                 return;
             }
             let lines = line * 5.;
