@@ -2052,13 +2052,13 @@ _version: 2
   ko: "수신함, 새 파일 %{count}개"
   id: "Kotak masuk, %{count} berkas baru"
 
-"New service packages and song files in the inbox folder":
-  en: "New service packages and song files in the inbox folder"
-  fil: "Mga bagong service package at song file sa inbox folder"
-  es: "Paquetes de culto y archivos de canciones nuevos en la carpeta de entrada"
-  pt-BR: "Pacotes de culto e arquivos de música novos na pasta de entrada"
-  ko: "수신함 폴더의 새 예배 패키지와 곡 파일"
-  id: "Paket ibadah dan berkas lagu baru di folder kotak masuk"
+"New service packages, songs and Bibles in the inbox folder":
+  en: "New service packages, songs and Bibles in the inbox folder"
+  fil: "Mga bagong service package, kanta at Bibliya sa inbox folder"
+  es: "Paquetes de culto, canciones y Biblias nuevos en la carpeta de entrada"
+  pt-BR: "Pacotes de culto, músicas e Bíblias novos na pasta de entrada"
+  ko: "수신함 폴더의 새 예배 패키지, 곡, 성경"
+  id: "Paket ibadah, lagu, dan Alkitab baru di folder kotak masuk"
 
 "Dismiss":
   en: "Dismiss"

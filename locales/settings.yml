@@ -991,13 +991,29 @@ _version: 2
   ko: "수신함 폴더"
   id: "Folder kotak masuk"
 
-"Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted.":
-  en: "Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."
-  fil: "Ang mga package ng serbisyo at file ng kanta na dumarating sa folder na ito (naka-share sa iCloud Drive, Dropbox o Syncthing) ay nakalista sa Inbox ng toolbar para i-import. Hindi kailanman binabago o dine-delete ang mga file doon."
-  es: "Los paquetes de culto y archivos de canciones que llegan a esta carpeta (compartida con iCloud Drive, Dropbox o Syncthing) aparecen en la Bandeja de entrada de la barra de herramientas para importarlos. Esos archivos nunca se modifican ni se eliminan."
-  pt-BR: "Pacotes de culto e arquivos de músicas que chegam a esta pasta (compartilhada pelo iCloud Drive, Dropbox ou Syncthing) aparecem na Caixa de entrada da barra de ferramentas para importar. Esses arquivos nunca são alterados nem apagados."
-  ko: "이 폴더(iCloud Drive, Dropbox, Syncthing으로 공유)에 들어온 예배 패키지와 곡 파일은 도구 막대의 수신함에 표시되어 가져올 수 있습니다. 폴더의 파일은 절대 바뀌거나 삭제되지 않습니다."
-  id: "Paket ibadah dan file lagu yang masuk ke folder ini (dibagikan lewat iCloud Drive, Dropbox, atau Syncthing) muncul di Kotak masuk pada bilah alat untuk diimpor. File di sana tidak pernah diubah atau dihapus."
+"Service packages, songs and Bibles that arrive in this folder (shared with iCloud Drive, Dropbox or Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted.":
+  en: "Service packages, songs and Bibles that arrive in this folder (shared with iCloud Drive, Dropbox or Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."
+  fil: "Ang mga package ng serbisyo, kanta at Bibliya na dumarating sa folder na ito (naka-share sa iCloud Drive, Dropbox o Syncthing) ay nakalista sa Inbox ng toolbar para i-import. Hindi kailanman binabago o dine-delete ang mga file doon."
+  es: "Los paquetes de culto, canciones y Biblias que llegan a esta carpeta (compartida con iCloud Drive, Dropbox o Syncthing) aparecen en la Bandeja de entrada de la barra de herramientas para importarlos. Esos archivos nunca se modifican ni se eliminan."
+  pt-BR: "Pacotes de culto, músicas e Bíblias que chegam a esta pasta (compartilhada pelo iCloud Drive, Dropbox ou Syncthing) aparecem na Caixa de entrada da barra de ferramentas para importar. Esses arquivos nunca são alterados nem apagados."
+  ko: "이 폴더(iCloud Drive, Dropbox, Syncthing으로 공유)에 들어온 예배 패키지, 곡, 성경은 도구 막대의 수신함에 표시되어 가져올 수 있습니다. 폴더의 파일은 절대 바뀌거나 삭제되지 않습니다."
+  id: "Paket ibadah, lagu, dan Alkitab yang masuk ke folder ini (dibagikan lewat iCloud Drive, Dropbox, atau Syncthing) muncul di Kotak masuk pada bilah alat untuk diimpor. File di sana tidak pernah diubah atau dihapus."
+
+"Import new files by themselves":
+  en: "Import new files by themselves"
+  fil: "Kusang i-import ang mga bagong file"
+  es: "Importar solos los archivos nuevos"
+  pt-BR: "Importar arquivos novos automaticamente"
+  ko: "새 파일 자동으로 가져오기"
+  id: "Impor file baru secara otomatis"
+
+"Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you.":
+  en: "Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you."
+  fil: "Ang mga kanta at Bibliyang darating mula ngayon ay idinaragdag nang walang click, kahit habang may serbisyo. Walang nagbabago sa screen. Ang mga package ng serbisyo, at anumang papalit sa sarili mong mga pagbabago, ay naghihintay pa rin sa iyo sa Inbox."
+  es: "Las canciones y Biblias que lleguen desde ahora se agregan sin un clic, también durante un culto. Nada cambia en la pantalla. Los paquetes de culto, y todo lo que reemplazaría tus propios cambios, te siguen esperando en la Bandeja de entrada."
+  pt-BR: "As músicas e Bíblias que chegarem a partir de agora são adicionadas sem um clique, também durante um culto. Nada muda na tela. Pacotes de culto, e tudo o que substituiria suas próprias alterações, continuam esperando você na Caixa de entrada."
+  ko: "지금부터 들어오는 곡과 성경은 예배 중에도 클릭 없이 추가됩니다. 화면에는 아무것도 바뀌지 않습니다. 예배 패키지와 직접 고친 내용을 바꾸게 될 항목은 그대로 수신함에서 기다립니다."
+  id: "Lagu dan Alkitab yang masuk mulai sekarang ditambahkan tanpa klik, juga saat ibadah berlangsung. Tidak ada yang berubah di layar. Paket ibadah, dan apa pun yang akan menggantikan perubahan Anda sendiri, tetap menunggu Anda di Kotak masuk."
 
 "Turn off":
   en: "Turn off"

@@ -36,6 +36,7 @@ Every command but the last four takes `--session NAME`, so several apps can run 
 | `songs` | *Amazing Grace* (3 verses), *Doxology* (1), *Lantern Road* (verse and chorus) |
 | `bible` | The translation *QAV*: Genesis 1:1, Psalms 23:1–2, John 3:16–17 |
 | `inbox` | `songs`, and an inbox folder with *Amazing Grace* (a fourth verse), *Newcomer* and an empty file; not in `all` |
+| `auto_inbox` | An inbox folder whose files come by themselves, with *Waiting* there since before; not in `all` |
 | `service` | The open service *QA Service*: 1 *Amazing Grace*, 2 *Bilingual Hymn* (with a translation), 3 *Welcome* (custom, 2 slides), 4 *QA Picture* (an image), under two headers |
 | `window` | The output is an ordinary window titled *QA Output*, so `output` opens one without a second display |
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |

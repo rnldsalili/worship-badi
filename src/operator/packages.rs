@@ -1,5 +1,5 @@
 use super::*;
-use crate::inbox::{self, Found};
+use crate::inbox::{self, Found, Kind};
 use crate::db::Words;
 use crate::package;
 use anyhow::Context as _;
@@ -148,11 +148,16 @@ impl Operator {
     }
 
     fn import_inbox(&mut self, file: Found, window: &mut Window, cx: &mut Context<Self>) {
-        if file.is_package() {
-            self.import_package(file.path.clone(), Some(file), window, cx);
-        } else {
-            settings::import_song_files(vec![file.path.clone()], Some(file), window, cx);
+        let path = file.path.clone();
+        match file.kind {
+            Kind::Package => self.import_package(path, Some(file), window, cx),
+            Kind::Song => settings::import_song_files(vec![path], Some(file), window, cx),
+            Kind::Bible => self.import_bible_file(path, Some(file), window, cx),
         }
+    }
+
+    pub fn song_in_editor(&self) -> Option<i64> {
+        self.editor.as_ref().map(|ed| ed.original.id)
     }
 
     pub fn qa_inbox(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -177,11 +182,15 @@ impl Operator {
             .ghost()
             .icon(IconName::Inbox)
             .accessibility_label(spoken)
-            .tooltip(t!("New service packages and song files in the inbox folder"))
+            .tooltip(t!("New service packages, songs and Bibles in the inbox folder"))
             .dropdown_menu(move |menu, window, cx| {
                 let menu = files.iter().fold(menu.scrollable(true), |menu, file| {
                     let (entity, file) = (entity.clone(), file.clone());
-                    let icon = if file.is_package() { IconName::ListOrdered } else { IconName::Music };
+                    let icon = match file.kind {
+                        Kind::Package => IconName::ListOrdered,
+                        Kind::Song => IconName::Music,
+                        Kind::Bible => IconName::BookOpen,
+                    };
                     menu.submenu_with_icon(Some(icon.into()), file.seen.name.clone(), window, cx, move |sub, _, _| {
                         let (import, dismiss) = ((entity.clone(), file.clone()), (entity.clone(), file.clone()));
                         sub.item(PopupMenuItem::new(t!("Import")).on_click(move |_, window, cx| {

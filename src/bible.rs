@@ -396,6 +396,29 @@ pub fn is_usfx(path: &Path) -> bool {
     open_zip(path).is_some_and(|zip| zip.file_names().flatten().any(|n| is_usfx_name(&n)))
 }
 
+/// Whether a file's first bytes are a Bible's: the roots `read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong, USFX).
+pub fn has_root(head: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(head).to_lowercase();
+    ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root))
+}
+
+/// The start of a file; of a gzip file, the start of what is in it.
+pub fn read_head(path: &Path) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    if path.is_file()
+        && let Ok(file) = std::fs::File::open(path)
+    {
+        _ = file.take(4096).read_to_end(&mut head);
+    }
+    if head.starts_with(&[0x1f, 0x8b]) {
+        let packed = std::mem::take(&mut head);
+        // Cut short, it ends in an error after what could be read.
+        _ = flate2::read::GzDecoder::new(&packed[..]).take(4096).read_to_end(&mut head);
+    }
+    head
+}
+
 fn usfx_in(dir: &Path) -> Option<std::path::PathBuf> {
     std::fs::read_dir(dir).ok()?.flatten().find(|e| is_usfx_name(&e.file_name().to_string_lossy())).map(|e| e.path())
 }

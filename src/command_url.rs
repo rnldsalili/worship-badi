@@ -22,6 +22,8 @@ pub enum UrlCommand {
     Overlay,
     ClearAll,
     Captions,
+    /// Checks the inbox folder now.
+    Inbox,
 }
 
 /// A package's path is made absolute, since a copy already running has another working folder.
@@ -82,6 +84,7 @@ pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
         "overlay" => bare(Overlay),
         "clearall" => bare(ClearAll),
         "captions" => bare(Captions),
+        "inbox" => bare(Inbox),
         _ => None,
     }
 }
@@ -163,6 +166,15 @@ mod tests {
         assert_eq!(parse("worshipbadi://Captions/?from=deck"), Some(Captions));
         assert_eq!(parse("worshipbadi://captions/on"), None);
         assert_eq!(parse("worshipbadi://caption"), None);
+    }
+
+    #[test]
+    fn the_inbox_link_names_no_file_or_folder() {
+        assert_eq!(parse("worshipbadi://inbox"), Some(Inbox));
+        assert_eq!(parse("worshipbadi://Inbox/?folder=/tmp"), Some(Inbox));
+        for url in ["worshipbadi://inbox/Song.txt", "worshipbadi://inbox//tmp", "worshipbadi://inbox/%2Ftmp"] {
+            assert_eq!(parse(url), None, "{url}");
+        }
     }
 
     #[test]

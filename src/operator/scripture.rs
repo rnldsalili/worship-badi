@@ -139,18 +139,27 @@ impl Operator {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            _ = this.update_in(cx, |this, window, cx| this.import_bible_file(path, window, cx));
+            _ = this.update_in(cx, |this, window, cx| this.import_bible_file(path, None, window, cx));
         })
         .detach();
     }
 
-    pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn import_bible_file(
+        &mut self,
+        path: std::path::PathBuf,
+        from_inbox: Option<crate::inbox::Found>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let written = self.write_bible(move || bible::read_bible(&path), true, cx);
         cx.spawn_in(window, async move |this, cx| {
             let written = written.await;
             _ = this.update_in(cx, |this, window, cx| {
                 if let Some(added) = this.report(written, window, cx) {
                     this.bible_added(added, None, window, cx);
+                    if let Some(file) = from_inbox {
+                        this.report(crate::inbox::remember(&file, cx), window, cx);
+                    }
                 }
             });
         })
@@ -191,6 +200,13 @@ impl Operator {
             super::samples::tell(if licence.is_empty() { done } else { done.title(imported) }, window, cx);
         }
         self.reload_bibles(stay.or(Some(id)), window, cx);
+    }
+
+    /// The Inbox added Bible `id` by itself: the translation in use stays.
+    pub fn bible_came(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_heard_texts();
+        let chosen = self.bibles.get(self.bible_ix).map(|b| b.0);
+        self.reload_bibles(chosen.or(Some(id)), window, cx);
     }
 
     fn rename_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {

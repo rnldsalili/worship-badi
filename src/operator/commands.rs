@@ -1,7 +1,6 @@
 use super::*;
 use crate::bible;
 use crate::command_url::{UrlCommand, package_path, parse_command_url};
-use std::io::Read as _;
 use std::path::PathBuf;
 
 #[derive(Debug, PartialEq)]
@@ -20,10 +19,8 @@ fn classify(head: &[u8]) -> Dropped {
     if head.is_empty() || (!utf16 && head.contains(&0)) {
         return Dropped::Other;
     }
-    let text = String::from_utf8_lossy(head).to_lowercase();
-    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong, USFX).
     // A UTF-16 Bible goes to the song importer, which reports it unreadable.
-    if ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
+    if bible::has_root(head) { Dropped::Bible } else { Dropped::Song }
 }
 
 pub(super) fn file_name(path: &std::path::Path) -> String {
@@ -44,28 +41,12 @@ fn dropped(path: &std::path::Path) -> Dropped {
         Dropped::Media
     } else {
         let packed = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gz"));
-        match classify(&read_head(path)) {
+        match classify(&bible::read_head(path)) {
             // Songs aren't read from one.
             Dropped::Song if packed => Dropped::Other,
             dropped => dropped,
         }
     }
-}
-
-/// Of a gzip file, the start of what is in it.
-fn read_head(path: &std::path::Path) -> Vec<u8> {
-    let mut head = Vec::new();
-    if path.is_file()
-        && let Ok(file) = std::fs::File::open(path)
-    {
-        _ = file.take(4096).read_to_end(&mut head);
-    }
-    if head.starts_with(&[0x1f, 0x8b]) {
-        let packed = std::mem::take(&mut head);
-        // Cut short, it ends in an error after what could be read.
-        _ = flate2::read::GzDecoder::new(&packed[..]).take(4096).read_to_end(&mut head);
-    }
-    head
 }
 
 impl Operator {
@@ -113,6 +94,7 @@ impl Operator {
             UrlCommand::Overlay => self.toggle_overlay(window, cx),
             UrlCommand::ClearAll => self.clear_all(window, cx),
             UrlCommand::Captions => self.toggle_captions(window, cx),
+            UrlCommand::Inbox => crate::inbox::check(cx),
         }
     }
 
@@ -251,7 +233,7 @@ impl Operator {
             settings::import_song_files(songs, None, window, cx);
         }
         for path in bibles {
-            self.import_bible_file(path, window, cx);
+            self.import_bible_file(path, None, window, cx);
         }
         if !media.is_empty() {
             self.import_media_files(media, window, cx);
