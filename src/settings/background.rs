@@ -97,7 +97,7 @@ impl Background {
                     .accessibility_label(t!("Add picture…"))
                     .on_click(cx.listener(|this, _, window, cx| this.add_window_picture(window, cx))),
             )
-            .child(tile_name(t!("Add picture…")));
+            .child(div().px_0p5().text_xs().font_semibold().child(t!("Add picture…")));
         let pictures = v_flex()
             .px_5()
             .py_4()

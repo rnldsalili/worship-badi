@@ -69,7 +69,7 @@ fn sidebar_w(cx: &App) -> Pixels {
 }
 
 fn nav_w(cx: &App) -> Pixels {
-    px(56.) + scaled_px(140., cx)
+    px(56.) + scaled_px(162., cx)
 }
 
 enum Open {
@@ -883,7 +883,7 @@ impl SettingsView {
                 .accessibility_label(section.title())
                 .when(open, |b| b.bg(look::palette(cx).selection))
                 .child(
-                    h_flex().w_full().gap(px(12.)).child(Icon::new(icon).size_4()).child(div().font_semibold().child(section.title())),
+                    h_flex().w_full().gap(px(12.)).child(Icon::new(icon).size_4()).child(div().flex_1().min_w_0().truncate().font_semibold().child(section.title())),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
         });
