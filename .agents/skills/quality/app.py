@@ -2823,6 +2823,10 @@ def s_deleted_song(t: Run) -> None:
     t.do('delete_song/Bilingual Hymn', 'key/space', dialog=True, songs=4, item_title='Bilingual Hymn')
     t.do('key/tab', 'key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/tab', 'key/space', dialog=False, songs=4, item_title='Bilingual Hymn')
+    # Another question over it, closed again, changes neither: Space does nothing, and *Cancel* reached with Tab cancels.
+    t.do('delete_song/Bilingual Hymn', 'delete_song/Amazing Grace', 'key/escape', 'key/space', dialog=True, songs=4)
+    t.do('key/tab', 'delete_song/Amazing Grace', 'key/tab', 'key/enter', dialog=True, songs=4)
+    t.do('key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
     song = app.dir / 'seed' / 'Newcomer.txt'
     song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
