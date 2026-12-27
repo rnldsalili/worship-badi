@@ -172,6 +172,13 @@ pub fn window(cx: &App) -> Option<AnyWindowHandle> {
     }
 }
 
+fn view(cx: &App) -> Option<Entity<SettingsView>> {
+    match &cx.try_global::<SettingsWindow>()?.0 {
+        Some(Open::Shown(_, view)) => view.upgrade(),
+        _ => None,
+    }
+}
+
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
     let Some(Open::Shown(handle, view)) = cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) else { return false };
     let view = view.clone();

@@ -25,14 +25,27 @@ pub fn kept(path: &std::path::Path) -> Result<Vec<u8>> {
     let picture = crate::media::open_upright(path)?;
     let large = picture.width().max(picture.height()) > KEPT;
     let picture = if large { picture.thumbnail(KEPT, KEPT) } else { picture };
+    let picture = if picture.color().has_alpha() { on_grey(&picture.into_rgba8()) } else { picture.into_rgb8() };
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(&picture.into_rgb8())?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(&picture)?;
     Ok(jpeg)
+}
+
+/// A see-through pixel still has a colour, often one nobody has ever seen.
+fn on_grey(picture: &RgbaImage) -> RgbImage {
+    RgbImage::from_fn(picture.width(), picture.height(), |x, y| {
+        let [r, g, b, a] = picture.get_pixel(x, y).0.map(u32::from);
+        Rgb([r, g, b].map(|v| ((v * a + 128 * (255 - a)) / 255) as u8))
+    })
 }
 
 pub fn tile(jpeg: &[u8], size: (u32, u32)) -> Result<Arc<RenderImage>> {
     let picture = image::DynamicImage::from(decode(jpeg)?);
-    let mut pixels = picture.resize_to_fill(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8();
+    // Cropped first: `resize_to_fill` makes a very thin picture enormous before it crops.
+    let (w, h) = (picture.width(), picture.height());
+    let (crop_w, crop_h) = (w.min((h * size.0).div_ceil(size.1)), h.min((w * size.1).div_ceil(size.0)));
+    let picture = picture.crop_imm((w - crop_w) / 2, (h - crop_h) / 2, crop_w, crop_h);
+    let mut pixels = picture.resize_exact(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8();
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
     Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
 }
@@ -58,7 +71,7 @@ fn colors(picture: &RgbImage, blur: u8, palette: &Palette) -> Colors {
 
 pub fn bake(picture: &RgbImage, blur: u8, palette: &Palette) -> Baked {
     let colors = colors(picture, blur, palette);
-    let wash = palette.wash_for(&hardest(&colors, palette.dark), GOAL);
+    let wash = palette.wash_for(&hardest(&colors, palette), GOAL);
     let (width, height) = drawn(picture, softness(blur));
     let (across, down) = (between(width, colors.width()), between(height, colors.height()));
     let mut random = 0x9e37_79b9_u32;
@@ -129,21 +142,22 @@ fn saturate(color: Channels, by: f32) -> Channels {
     color.map(|v| (grey + (v - grey) * by).clamp(0., 1.))
 }
 
-/// The pixels words are hardest to read over: the brightest under light words, the darkest under dark ones.
-fn hardest(colors: &Colors, dark: bool) -> Vec<Channels> {
+/// The pixels words are hardest to read over: once washed, the brightest under light words, the darkest under dark ones.
+fn hardest(colors: &Colors, palette: &Palette) -> Vec<Channels> {
     const FEW: usize = 256;
     const ROUND: usize = 4096;
-    let sign = if dark { -1. } else { 1. };
+    let sign = if palette.dark { -1. } else { 1. };
+    let wash = Rgba { a: palette.least_wash, ..palette.wash };
     let mut ranked: Vec<(f32, Channels)> = Vec::with_capacity(FEW + ROUND);
     for some in colors.as_chunks::<3>().0.chunks(ROUND) {
-        ranked.extend(some.iter().map(|&c| (sign * brightness(c), c)));
+        ranked.extend(some.iter().map(|&c| (sign * brightness(over(c, wash)), c)));
         if ranked.len() > FEW {
             ranked.select_nth_unstable_by(FEW, |a, b| a.0.total_cmp(&b.0));
             ranked.truncate(FEW);
         }
     }
     // The real luminance decides among those the cheap one picked.
-    ranked.sort_by(|a, b| (sign * luminance(a.1)).total_cmp(&(sign * luminance(b.1))));
+    ranked.sort_by(|a, b| (sign * luminance(over(a.1, wash))).total_cmp(&(sign * luminance(over(b.1, wash)))));
     ranked.truncate(64);
     ranked.into_iter().map(|(_, c)| c).collect()
 }

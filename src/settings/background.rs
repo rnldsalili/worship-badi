@@ -1,5 +1,6 @@
 use super::themes::{Media, tabular_digits};
 use super::{SettingsView, library, report, scaled, setting_row};
+use crate::library::OperatorWindow;
 use crate::look::parts::segmented;
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
 use anyhow::Context as _;
@@ -226,6 +227,23 @@ fn save(look: Look, window: &mut Window, cx: &mut App) {
     }
 }
 
+fn save_in_front(look: Look, cx: &mut App) {
+    let saved = look.save(&library(cx).0);
+    if saved.is_ok() {
+        show(look, cx);
+    }
+    report_in_front(saved, cx);
+}
+
+/// In Settings, or in the operator's window once Settings has closed.
+fn report_in_front(result: anyhow::Result<()>, cx: &mut App) {
+    if result.is_err()
+        && let Some(window) = super::window(cx).or_else(|| cx.try_global::<OperatorWindow>().map(|w| w.0))
+    {
+        _ = window.update(cx, |_, window, cx| report(result, window, cx));
+    }
+}
+
 impl SettingsView {
     fn add_window_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
@@ -249,22 +267,34 @@ impl SettingsView {
         let Some(background) = &mut self.background else { return };
         background.adding = true;
         cx.notify();
+        let before = look::look(cx).backdrop;
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let kept = cx.background_spawn(async move {
             picture::kept(&path).with_context(|| t!("%{file} is not a picture Worship Badi can read.", file = path.display()))
         });
-        cx.spawn_in(window, async move |this, cx| {
+        // Settings may close, or open again, while a large picture is read.
+        cx.spawn(async move |_, cx| {
             let kept = kept.await;
-            _ = this.update_in(cx, |this, window, cx| {
-                let Some(background) = &mut this.background else { return };
-                background.adding = false;
+            cx.update(|cx| {
                 let added = kept.and_then(|jpeg| library(cx).0.add_window_picture(&name, &jpeg));
-                if let Some(id) = report(added, window, cx) {
-                    background.own.push((id, name));
-                    background.load_tiles(cx);
-                    save(Look { backdrop: Backdrop::Own(id), ..look::look(cx) }, window, cx);
+                let look = look::look(cx);
+                if let Ok(id) = &added
+                    && look.backdrop == before
+                {
+                    save_in_front(Look { backdrop: Backdrop::Own(*id), ..look }, cx);
                 }
-                cx.notify();
+                if let Some(view) = super::view(cx) {
+                    view.update(cx, |this, cx| {
+                        let Some(background) = &mut this.background else { return };
+                        background.adding = false;
+                        if let Ok(id) = &added && !background.own.iter().any(|(own, _)| own == id) {
+                            background.own.push((*id, name));
+                            background.load_tiles(cx);
+                        }
+                        cx.notify();
+                    });
+                }
+                report_in_front(added.map(drop), cx);
             });
         })
         .detach();

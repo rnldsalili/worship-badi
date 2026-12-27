@@ -1203,7 +1203,7 @@ Bahasa Indonesia. The translations are machine-made, so wording may be rough.
 
 - *Window background*: pick one of eight, or *Add picture…* for your own. Worship Badi keeps a small
   copy in your library, so it is in your backups and your file is not touched. The × on it removes it.
-- *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to none.
+- *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to the least.
 - *Blur*: how soft the picture is. The words stay readable at any setting.
 
 #### Larger text
