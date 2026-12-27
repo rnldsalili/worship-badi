@@ -101,7 +101,8 @@ pub fn init(cx: &mut App) {
         crate::operator::binding("secondary-,", ShowSettings, None, cx),
         crate::operator::binding("secondary-w", CloseSettings, Some("Settings"), cx),
     ]);
-    cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
+    // Deferred: pressed in Settings itself, its window is being updated and could not be brought forward.
+    cx.on_action(|_: &ShowSettings, cx| cx.defer(|cx| open(Section::General, cx)));
     cx.on_app_quit(|cx| {
         if let Err(e) = write_held(cx) {
             log::error!("{e:#}");
