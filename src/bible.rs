@@ -215,6 +215,27 @@ pub(crate) const ALIASES: &[(&str, u32)] = &[
     ("1jn", 62), ("2jn", 63), ("3jn", 64), ("jud", 65), ("rev", 66),
 ];
 
+/// The Korean Bible Society's short names of books 1..=66 (bskorea.or.kr, 성경약어표).
+const KOREAN_BOOKS: [&str; 66] = [
+    "창", "출", "레", "민", "신", "수", "삿", "룻", "삼상", "삼하", "왕상", "왕하", "대상", "대하", "스", "느", "에", "욥",
+    "시", "잠", "전", "아", "사", "렘", "애", "겔", "단", "호", "욜", "암", "옵", "욘", "미", "나", "합", "습", "학", "슥",
+    "말", "마", "막", "눅", "요", "행", "롬", "고전", "고후", "갈", "엡", "빌", "골", "살전", "살후", "딤전", "딤후", "딛",
+    "몬", "히", "약", "벧전", "벧후", "요일", "요이", "요삼", "유", "계",
+];
+
+/// Short names that count only where a reference is typed. Not in `ALIASES`, which are looked for in any text: "3시 30분"
+/// is half past three, "약 5분" about five minutes, "I am 3" no Amos.
+const TYPED_ALIASES: &[(&str, u32)] = &[
+    // The same table's names for the Common Translation, those that don't begin its book names, and both spellings of
+    // the letters of John.
+    ("판관", 7), ("1사무", 9), ("2사무", 10), ("1열왕", 11), ("2열왕", 12), ("1역대", 13), ("2역대", 14), ("1고린", 46),
+    ("2고린", 47), ("1데살", 52), ("2데살", 53), ("1디모", 54), ("2디모", 55), ("1베드", 60), ("2베드", 61), ("1요한", 62),
+    ("2요한", 63), ("3요한", 64), ("묵시", 66), ("요한1서", 62), ("요한2서", 63), ("요한3서", 64), ("요한일서", 62),
+    ("요한이서", 63), ("요한삼서", 64),
+    // Indonesian Amos, which Amsal (Proverbs) comes before, and Filipino "Mga Taga-Filipos" beside Filemon.
+    ("am", 30), ("fil", 50),
+];
+
 /// Accepts UTF-8 (with or without BOM), UTF-16 with a BOM and any encoding named in the XML declaration.
 pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
@@ -740,24 +761,41 @@ pub(crate) fn fold_name(name: String) -> String {
 fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
     let input = input.trim();
     let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
-    let book = key(&input[..split]);
+    let (book, rest) = (key(&input[..split]), &input[split..]);
+    let has = |number: u32| books.iter().any(|b| b.number == number);
+    if book == "요"
+        && let Some((number, rest)) = korean_letter_of_john(rest).filter(|(number, _)| has(*number))
+    {
+        return Some((number, rest));
+    }
 
-    let names = || {
-        books.iter().map(|b| (b.number, key(&b.name))).chain(
-            STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| books.iter().any(|b| b.number == *n)).map(|(s, n)| (n, key(s))),
-        )
+    let own = || books.iter().map(|b| (b.number, key(&b.name)));
+    let english = || STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| has(*n)).map(|(s, n)| (n, key(s)));
+    let names = || own().chain(english());
+    let aliases = || {
+        let korean = KOREAN_BOOKS.iter().copied().zip(1..);
+        ALIASES.iter().chain(TYPED_ALIASES).copied().chain(korean).filter(|(_, n)| has(*n))
     };
+    // "Jó" may begin a longer name too (Czech "Jób").
+    let start = book.replace('ó', "o");
+    let begins = |(n, name): (u32, String)| name.starts_with(&start).then_some(n);
     let number = names()
         .find(|(_, name)| *name == book)
         .map(|(n, _)| n)
-        .or_else(|| ALIASES.iter().find(|(a, n)| *a == book && books.iter().any(|b| b.number == *n)).map(|(_, n)| *n))
+        .or_else(|| aliases().find(|(a, _)| *a == book).map(|(_, n)| n))
         .or_else(|| names().find(|(_, name)| book == "jo" && name == "joao").map(|(n, _)| n))
-        .or_else(|| {
-            // "Jó" may begin a longer name too (Czech "Jób").
-            let start = book.replace('ó', "o");
-            names().filter(|(_, name)| name.starts_with(&start)).map(|(n, _)| n).min()
-        })?;
-    Some((number, &input[split..]))
+        // The Bible's own names first: "Ez" is Ezequiel, not the English Ezra, in a Bible whose Ezra is Esdras.
+        .or_else(|| own().filter_map(begins).min())
+        .or_else(|| english().filter_map(begins).min())?;
+    Some((number, rest))
+}
+
+/// "요1 4:8" is 1 John 4:8, the Korean Bible Society's other short name for it; "요1:4" and "요1 4" are John 1:4.
+fn korean_letter_of_john(rest: &str) -> Option<(u32, &str)> {
+    let (number, rest) = rest.split_once(char::is_whitespace)?;
+    let number = ["1", "2", "3"].iter().position(|n| *n == number)? as u32 + 62;
+    let after = rest.trim_start().trim_start_matches(|c: char| c.is_ascii_digit());
+    (after.len() < rest.trim_start().len() && after.trim_start().starts_with(':')).then_some((number, rest))
 }
 
 /// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
@@ -901,6 +939,59 @@ mod tests {
         // Czech: the same two letters begin a longer name.
         let books = [(18, "Jób"), (43, "Jan")].map(|(number, name)| Book { number, name: name.into() });
         assert_eq!(parse_reference("Jó 1:1", &books).map(|r| r.book), Some(18));
+    }
+
+    /// As the Korean Bible Society's Revised Version names them.
+    const KOREAN_NAMES: [&str; 66] = [
+        "창세기", "출애굽기", "레위기", "민수기", "신명기", "여호수아", "사사기", "룻기", "사무엘상", "사무엘하", "열왕기상",
+        "열왕기하", "역대상", "역대하", "에스라", "느헤미야", "에스더", "욥기", "시편", "잠언", "전도서", "아가", "이사야",
+        "예레미야", "예레미야애가", "에스겔", "다니엘", "호세아", "요엘", "아모스", "오바댜", "요나", "미가", "나훔", "하박국",
+        "스바냐", "학개", "스가랴", "말라기", "마태복음", "마가복음", "누가복음", "요한복음", "사도행전", "로마서",
+        "고린도전서", "고린도후서", "갈라디아서", "에베소서", "빌립보서", "골로새서", "데살로니가전서", "데살로니가후서",
+        "디모데전서", "디모데후서", "디도서", "빌레몬서", "히브리서", "야고보서", "베드로전서", "베드로후서", "요한일서",
+        "요한이서", "요한삼서", "유다서", "요한계시록",
+    ];
+
+    #[test]
+    fn korean_short_names_open_their_books() {
+        let korean: Vec<Book> = KOREAN_NAMES.iter().zip(1..).map(|(n, number)| Book { number, name: n.to_string() }).collect();
+        // Whatever the Bible in use calls its books.
+        for books in [&korean, &standard_books()] {
+            for (short, n) in KOREAN_BOOKS.iter().zip(1..) {
+                for typed in [format!("{short} 1:1"), format!("{short}1:1"), format!("{short} 1"), short.to_string()] {
+                    assert_eq!(parse_reference(&typed, books).map(|r| r.book), Some(n), "{typed}");
+                }
+            }
+            assert!(TYPED_ALIASES.iter().all(|(a, n)| parse_reference(a, books).map(|r| r.book) == Some(*n)));
+        }
+        let r = |s: &str| parse_reference(s, &korean).map(|r| (r.book, r.chapter, r.verse_start));
+        for (name, n) in KOREAN_NAMES.iter().zip(1..) {
+            assert_eq!(r(&format!("{name} 1:1")), Some((n, 1, Some(1))), "{name}");
+        }
+        assert_eq!(["요 3:16", "요엘 2:28", "요나 1:1"].map(r), [(43, 3, 16), (29, 2, 28), (32, 1, 1)].map(|(b, c, v)| Some((b, c, Some(v)))));
+        // "사" is Isaiah; one more letter tells 1 Samuel, which is not 2 Samuel.
+        assert_eq!(["사 53", "사무 3", "사무엘하 7", "삼하 7", "사사 7"].map(|s| r(s).unwrap().0), [23, 9, 10, 10, 7]);
+        // The first letter of John has a number of its own; so has a chapter of the Gospel.
+        assert_eq!(["요일 4:8", "요1 4:8", "요한1서 4:8", "1요한 4:8"].map(r), [Some((62, 4, Some(8))); 4]);
+        assert_eq!(["요1:4", "요1 4", "요 1:4", "요 1 4"].map(r), [Some((43, 1, Some(4))); 4]);
+        assert_eq!(["요3 16", "요3 16, 4:2", "요2 1:5", "요3 1:4"].map(|s| r(s).unwrap().0), [43, 43, 63, 64]);
+        let without_letters: Vec<Book> = korean.iter().filter(|b| b.number < 62).cloned().collect();
+        assert_eq!(parse_reference("요1 4:8", &without_letters).map(|r| r.book), Some(43));
+    }
+
+    #[test]
+    fn a_short_name_opens_the_book_its_language_means() {
+        let book = |typed: &str, names: &[(u32, &str)]| {
+            let books: Vec<Book> = names.iter().map(|&(number, name)| Book { number, name: name.into() }).collect();
+            parse_reference(typed, &books).map(|r| r.book)
+        };
+        assert_eq!(book("Ez 37", &[(15, "Esdras"), (26, "Ezequiel")]), Some(26));
+        assert_eq!(book("Ezra 1", &[(15, "Esdras"), (26, "Ezequiel")]), Some(15));
+        assert_eq!(book("Ez 1", &[(15, "Ezra"), (26, "Ezekiel")]), Some(15));
+        let indonesian = [(20, "Amsal"), (30, "Amos")];
+        assert_eq!(["Am 5:24", "Ams 3:5", "Amsal 3:5"].map(|s| book(s, &indonesian)), [Some(30), Some(20), Some(20)]);
+        let filipino = [(50, "Mga Taga-Filipos"), (57, "Filemon")];
+        assert_eq!(["Fil 4:13", "Filemon 1", "File 1"].map(|s| book(s, &filipino)), [Some(50), Some(57), Some(57)]);
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
