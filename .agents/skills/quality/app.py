@@ -512,6 +512,7 @@ class App:
     def __init__(self, dir: Path, exe: Path, sent: int = 0, pid: int | None = None, marks: dict | None = None,
                  born: str | None = None):
         self.dir, self.exe, self.sent, self.pid = Path(dir), Path(exe), sent, pid
+        self.last_hidden: str | None = None  # `hidden` of the window `shot` last took
         # `born(pid)` when the app started, and whether the pid still named that process when last asked.
         self.born, self.same = born, None
         self.library = self.dir / 'library.db'
@@ -705,6 +706,7 @@ class App:
         out = Path(out) if out else HOME / 'shots' / f'{which}-{time.strftime("%H%M%S")}.png'
         out.parent.mkdir(parents=True, exist_ok=True)
         window = pick_window(windows(self.pid), which, title)
+        self.last_hidden = window.get('hidden')
         capture(window, out)
         if sys.platform == 'darwin' and not full and png_size(out)[0] > window['w'] > 0:
             run(['sips', '--resampleWidth', str(int(window['w'])), str(out)])
@@ -1471,14 +1473,27 @@ def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> N
     grabs `wait` apart differ. Where there are no `PIXELS` nothing is checked."""
     if not PIXELS:
         return
-    first = grab(t.app, 'video-1', title)
-    time.sleep(wait)
-    second = grab(t.app, 'video-2', title)
+    grabs, seen = [], []
+    for n in (1, 2):
+        if n == 2:
+            time.sleep(wait)
+        grabs.append(grab(t.app, f'video-{n}', title))
+        seen.append((t.app.last_hidden or 'in view', t.app.state()['background_at']))
+    first, second = grabs
     top = b''.join(first[2:8])  # under a capture window's title bar, above the text
     t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
-    a, b = b''.join(first), b''.join(second)
-    moved = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
-    t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
+    apart = lambda a, b: sum(abs(x - y) for a, b in zip(a, b) for x, y in zip(a, b)) / sum(map(len, a))
+    moved = apart(first, second)
+    if moved > 0.1:
+        return
+    # Whether the player stopped, or plays on under a window that shows none of it: covered, or its layer stuck.
+    time.sleep(1.0)
+    later, state = apart(second, grab(t.app, 'video-3', title)), t.app.state()
+    seen.append((t.app.last_hidden or 'in view', state['background_at']))
+    windows_at = ', '.join(f'{where}, background at {at} s' for where, at in seen)
+    t.check(False, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still; '
+                   f'at each grab and 1 s on: {windows_at}; the last differs by {later:.2f}; media {state["media"]!r}, '
+                   f'{state["media_times"]!r}')
 
 
 def live_plays(t: Run, what: str) -> None:
@@ -2141,10 +2156,153 @@ def s_bible_passage(t: Run) -> None:
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
 
+KOREAN = [
+    (29, '요엘', 3, {16: 'Joel'}), (43, '요한복음', 3, {16: 'John'}), (45, '로마서', 8, {28: 'Romans'}),
+    (46, '고린도전서', 13, {4: 'Corinthians'}), (62, '요한일서', 4, {8: 'First John'}),
+]
+
+
+def s_bible_korean(t: Run) -> None:
+    """With a Korean Bible the usual short names open their own books, on the phone too: 요 is John, not Joel, whose
+    name begins with it."""
+    t.start('remote')
+    seed_bible(t.app, '개역', KOREAN)
+    t.do('key/secondary-2', 'type/요 3:16', bible_hint='↵  요한복음 3:16 · John')
+    t.do('key/enter', 'next', caption='요한복음 3:16 (개역)', text='John')
+    for typed, caption, text in (('롬 8:28', '로마서 8:28', 'Romans'), ('고전 13:4', '고린도전서 13:4', 'Corinthians'),
+                                 ('요1 4:8', '요한일서 4:8', 'First John'), ('요엘 3:16', '요엘 3:16', 'Joel')):
+        t.do(f'bible/{typed}', 'next', caption=f'{caption} (개역)', text=text)
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': '요 3:16'})
+    found = answer.get('data', {}).get('reference') or {}
+    t.check(found.get('label') == '요한복음 3:16', f'{status} {answer}')
+
+
 GOSPEL = [
     (43, 'John', 3, {15: 'Fifteen', 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 36: 'Thirty-six'}),
     (43, 'John', 4, {1: 'One', 2: 'Two', 3: 'Three'}),
 ]
+
+
+def s_bible_suggestion(t: Run) -> None:
+    """A misspelled book name is answered with the passage it must mean, which a second Enter cues once there was time
+    to read it, or a click; editing the text takes it away. The palette and the phone offer it too; a link never does."""
+    t.start('songs,bible,remote')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    here = {'item_title': 'Amazing Grace', 'live_ix': 0, 'text': VERSE[0]}
+    t.do('key/secondary-2', 'type/Jhon 3:17', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:17"', **here)
+    # Two Enters in a row, as by habit: the second is no answer.
+    t.do('key/enter', 'key/enter', bible_suggestion='John 3:17', bible_hint='↵  Did you mean John 3:17?', **here)
+    # Enter held down: it opens nothing however long.
+    t.do('type/x', 'key/backspace', 'hold/enter', bible_suggestion='John 3:17', **here)
+    time.sleep(0.8)
+    t.do('hold/enter', 'hold/enter', bible_suggestion='John 3:17', **here)
+    t.do('type/8', bible_suggestion=None, bible_hint='↵  Search for "Jhon 3:178"', **here)
+    t.do('key/enter', bible_suggestion=None, verse_hits=0, **here)
+    t.do('key/backspace', 'key/enter', bible_suggestion='John 3:17', **here)
+    time.sleep(0.8)
+    t.do('key/enter', bible_suggestion=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    t.do('song/Amazing Grace', 'next', 'key/secondary-2', 'type/Jhon 3:16', 'key/enter', bible_suggestion='John 3:16', **here)
+    t.do('click/left/100/210', bible_suggestion=None, item_title='John 3', cue_ix=0, live_ix=None, text=VERSE[0])
+    # What this Bible doesn't have, an everyday word with a number, and no number.
+    for typed in ('Jhon 4', 'Jhon 3:99', 'dark 3', 'Jhon'):
+        t.do('key/secondary-2', f'type/{typed}', 'key/enter', bible_suggestion=None, item_title='John 3', cue_ix=0)
+    # The palette: two fast Enters, or one held down, open nothing; the row stays, and a later Enter takes it.
+    waits = {'palette_guess': 'John 3:17', 'item_title': 'Doxology'}
+    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', palette_again=False, **waits)
+    t.do('key/enter', 'key/enter', palette_again=True, **waits)
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
+    t.do('song/Doxology', 'key/secondary-k', 'type/Jhon 3:17', palette_again=False, **waits)
+    time.sleep(0.8)
+    # An Enter that asks for nothing is no first one.
+    t.do('key/shift-enter', palette_again=False, **waits)
+    t.do('hold/enter', 'hold/enter', palette_again=True, **waits)
+    t.do('type/6', palette_guess=None, item_title='Doxology')
+    t.do('key/backspace', palette_again=False, **waits)
+    # A click takes it at once.
+    t.do('click/left/640/170', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None)
+    # Two mistakes in a long name.
+    t.do('song/Doxology', 'key/secondary-k', 'type/Proverbbz 20:9', palette_guess='Proverbs 20:9', item_title='Doxology')
+    t.do('key/escape', 'key/escape', palette_guess=None)
+    # One letter wrong and no verse: the chapter waits for a second Enter too.
+    t.do('song/Doxology', 'key/secondary-k', 'type/johm 3', 'key/enter', palette_guess='John 3', palette_again=True, item_title='Doxology')
+    t.do('key/escape', 'key/escape', palette_guess=None)
+    t.expected_log = ['"Jhon 3:16" isn\'t a reference']
+    t.do('song/Doxology', 'bible/Jhon 3:16', item_title='Doxology')
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': 'Jhon 3:16'})
+    found = answer.get('data', {})
+    t.check(found.get('verses') == [] and (found.get('suggestion') or {}).get('label') == 'John 3:16', f'{status} {answer}')
+    t.expect(item_title='Doxology', text=VERSE[0])
+
+
+def s_bible_close_words(t: Run) -> None:
+    """Words no verse has are answered with the closest that one has, in the tab, the palette and the phone, and with the
+    words the Bibles have now, not those of one replaced or gone. An answer that comes late never lands on other words."""
+    app = t.start('songs,bible,remote')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    here = {'item_title': 'Amazing Grace', 'live_ix': 0, 'text': VERSE[0]}
+    t.do('key/secondary-2', 'type/shepherd', 'key/enter', verse_hits=1, verse_hits_for=None, **here)
+    t.do('key/secondary-2', 'type/the lord is my shephard', 'key/enter', wait={'verse_hits_for': 'the lord is my shepherd'},
+         verse_hits=1, **here)
+    t.do('click/left/100/230', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    # Nothing near, a word the Bible has beside one it hasn't, and a short word.
+    for typed in ('zebra', 'shephard zebra', 'teh'):
+        t.do('key/secondary-2', f'type/{typed}', 'key/enter', verse_hits=0)
+        time.sleep(0.3)
+        t.expect(verse_hits=0, verse_hits_for=None)
+    # An answer that comes when another text is typed is not shown.
+    t.do('slow_search/800', 'key/secondary-2', 'type/shephard', 'key/enter', 'type/s', verse_hits=0)
+    time.sleep(1.2)
+    t.expect(verse_hits=0, verse_hits_for=None)
+
+    # The palette: Enter opens nothing before the closest verses are there, as they come, or twice in a row.
+    waits = {'palette_guess': 'Psalms 23:1', 'item_title': 'Doxology'}
+    t.do('slow_search/600', 'song/Doxology', 'key/secondary-k', 'type/shephard', 'hold/enter', palette_guess=None, item_title='Doxology')
+    t.do(wait={'palette_guess': 'Psalms 23:1'}, item_title='Doxology')
+    t.do('hold/enter', palette_again=True, **waits)
+    t.do('key/enter', 'key/enter', palette_again=True, **waits)
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    # An answer for "shephard" that comes once "shephard zebra" is typed adds no row; exact rows are there at once.
+    t.do('song/Doxology', 'slow_search/800', 'key/secondary-k', 'type/shephard', 'type/ zebra')
+    time.sleep(1.8)
+    t.do('key/enter', 'key/escape', 'key/escape', item_title='Doxology')
+    t.do('key/secondary-k', 'type/shepherd', 'key/enter', item_title='Psalms 23', cue_ix=0)
+    seed_bible(app, 'Second', [(19, 'Psalms', 24, {1: 'A saviour and a shepherd'})])
+    t.expect(bible='Second')
+    t.do('song/Doxology', 'key/secondary-k', 'type/savior', wait={'palette_guess': 'Psalms 24:1'})
+    t.do('key/enter', palette_again=True, item_title='Doxology')
+    time.sleep(0.8)
+    t.do('key/enter', item_title='Psalms 24', cue_ix=0, live_ix=None, text=VERSE[0])
+
+    # Replaced by one with other words, then removed.
+    t.do('slow_search/0', 'key/secondary-2', 'type/savior', 'key/enter', wait={'verse_hits_for': 'saviour'}, verse_hits=1)
+    path = app.dir / 'seed' / 'Second.xml'
+    path.write_text(path.read_text(encoding='utf-8').replace('saviour', 'redeemer'), encoding='utf-8')
+    t.do(f'import/{path}', wait={'verse_hits': 0}, bibles=2, bible='Second')
+    t.do('key/secondary-2', 'type/redeemar', 'key/enter', wait={'verse_hits_for': 'redeemer'}, verse_hits=1)
+    t.do('key/secondary-2', 'type/savior', 'key/enter', verse_hits=0)
+    time.sleep(0.3)
+    t.expect(verse_hits=0, verse_hits_for=None)
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    for typed, close, found in (('redeemar', 'redeemer', 1), ('savior', None, 0), ('redeemer', None, 1)):
+        status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': typed})
+        data = answer.get('data', {})
+        t.check(data.get('close') == close and len(data.get('verses', [])) == found, f'{typed}: {status} {answer}')
+    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', dialog=True, bibles=2)
+    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
+    t.do('key/secondary-2', 'type/redeemar', 'key/enter', verse_hits=0)
+    time.sleep(0.3)
+    t.expect(verse_hits=0, verse_hits_for=None)
+    t.do('key/secondary-2', 'type/shephard', 'key/enter', wait={'verse_hits_for': 'shepherd'}, verse_hits=1, text=VERSE[0])
 
 
 def s_bible_parts(t: Run) -> None:
@@ -2328,7 +2486,7 @@ def s_remove_bible(t: Run) -> None:
     # A whole Bible takes a moment to go: one chosen meanwhile stays, with the verses found in it.
     seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
-    t.do(f'import/{kjv_file()}', wait={'bibles': 3}, bible=KJV)
+    t.do(f'import/{bible_file("kjv")}', wait={'bibles': 3}, bible=KJV)
     t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', 'key/enter', 'click/left/30/99', 'key/down', 'key/down',
          'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
     t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
@@ -3939,9 +4097,15 @@ def s_logo(t: Run) -> None:
 KJV = 'King James Version'
 
 
-def kjv_file() -> Path:
-    """The file the app downloads, as the site has it."""
-    return ROOT / 'site' / 'public' / re.search(r'bibles/kjv-[0-9a-f]{8}\.xml\.gz', (ROOT / 'src/download.rs').read_text('utf-8')).group()
+BSB = 'Berean Standard Bible'
+TAGALOG = 'Tagalog Unlocked Literal Bible'
+CEBUANO = 'Biblica® Open Ang Pulong sa Dios'
+
+
+def bible_file(short: str) -> Path:
+    """The file the app downloads, as the site has it. `short`: kjv, bsb, web, tgl or ceb."""
+    name = re.search(rf'"({short}-[0-9a-f]{{8}}\.xml\.gz)"', (ROOT / 'src/download.rs').read_text('utf-8')).group(1)
+    return ROOT / 'site' / 'public' / 'bibles' / name
 
 
 class BibleSite:
@@ -3977,7 +4141,7 @@ class BibleSite:
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.address = f'http://127.0.0.1:{self.server.server_address[1]}/bibles/{kjv_file().name}'
+        self.address = f'http://127.0.0.1:{self.server.server_address[1]}/'
         return self
 
     def __exit__(self, *_) -> None:
@@ -3987,12 +4151,12 @@ class BibleSite:
 
 
 def s_bible_download(t: Run) -> None:
-    """*Download* fetches the King James Version only when pressed, once however often it is pressed, and says nothing
+    """*Download* fetches the Bible of its row only when pressed, once however often it is pressed, and says nothing
     about who asks. Cancel ends it. The slide on screen, the locked output and another Bible in use stay."""
     t.start('songs')
-    download, cancel = 'action/operator::DownloadBible', 'action/operator::CancelDownload'
+    download, cancel = f'download/{KJV}', 'action/operator::CancelDownload'
     shown = dict(live_ix=0, text=VERSE[0], locked=True, item_title='Amazing Grace')
-    file = kjv_file().read_bytes()
+    file = bible_file('kjv').read_bytes()
     with BibleSite((200, file, 'half')) as site:
         t.do(f'download_from/{site.address}', 'song/Amazing Grace', 'next', 'lock', 'key/secondary-2', 'action/settings::ShowSettings',
              wait={'settings_open': True}, bibles=0, bible_download='idle', **shown)
@@ -4007,7 +4171,7 @@ def s_bible_download(t: Run) -> None:
         t.do(download, bibles=1, bible_download='idle')
         t.check(len(site.requests) == 2, f'{len(site.requests)} requests for two downloads')
         for path, headers in site.requests:
-            t.check(path == f'/bibles/{kjv_file().name}', f'it asked for {path}')
+            t.check(path == '/bibles/' + bible_file('kjv').name, f'it asked for {path}')
             said = {name: value for name, value in headers.items() if name not in ('host', 'connection', 'accept')}
             t.check(said.pop('user-agent', None) == 'Worship-Badi', f'the User-Agent: {headers}')
             t.check(said.pop('accept-encoding', 'identity') == 'identity', f'Accept-Encoding: {headers}')
@@ -4036,13 +4200,13 @@ def s_bible_download_fails(t: Run) -> None:
     """A download that brings anything but the file adds nothing and says why; *Try again* then works."""
     t.start()
     t.expected_log = ["the Bible wasn't downloaded"]
-    download = 'action/operator::DownloadBible'
-    file = kjv_file().read_bytes()
+    download = f'download/{KJV}'
+    file = bible_file('kjv').read_bytes()
     altered = bytearray(file)
     altered[len(file) // 2] ^= 1
     # A driven app that was given no server asks nobody.
     t.do(download, wait={'bible_download': 'offline'}, bibles=0)
-    t.do('download_from/http://127.0.0.1:1/kjv.xml.gz', download, wait={'bible_download': 'site'}, bibles=0)
+    t.do('download_from/http://127.0.0.1:1/', download, wait={'bible_download': 'site'}, bibles=0)
     page = b'<!doctype html><title>Sign in to Church Wi-Fi</title>'
     answers = [((200, page), 'wrong'), ((200, page.ljust(len(file))), 'wrong'), ((302, page), 'wrong'), ((200, bytes(altered)), 'wrong'),
                ((200, file + b' '), 'wrong'), ((200, file[:-1]), 'wrong'), ((404, page), 'site'), ((503, page), 'site')]
@@ -4053,6 +4217,67 @@ def s_bible_download_fails(t: Run) -> None:
             t.check(len(site.requests) == 1, f'{answer[0]}: {len(site.requests)} requests, a redirect or a retry nobody asked for')
     with BibleSite((200, file)) as site:
         t.do(f'download_from/{site.address}', download, wait={'bibles': 1, 'bible_download': 'idle'}, bible=KJV)
+
+
+def s_bible_choice(t: Run) -> None:
+    """One of the other Bibles: its licence is shown and agreed to first, it arrives with its joined verses and its licence,
+    and passages use it. A second one waits its turn, then comes beside it. One that is there isn't fetched again, and
+    another Bible's file is refused."""
+    t.start('songs')
+    t.expected_log = ["the Bible wasn't downloaded"]
+    cancel, idle = 'action/operator::CancelDownload', dict(bible_download='idle', bible_download_name='')
+    cebuano, berean = bible_file('ceb').read_bytes(), bible_file('bsb').read_bytes()
+    paths = lambda site: [path for path, _ in site.requests]
+    with BibleSite((200, cebuano, 'half'), (200, berean)) as site:
+        t.do(f'download_from/{site.address}', 'key/secondary-2', f'download/{CEBUANO}', dialog=True, bibles=0, **idle)
+        t.do('key/escape', dialog=False, bibles=0, **idle)
+        t.check(not site.requests, 'it connected before the licence was agreed to')
+        t.do(f'download/{CEBUANO}', 'key/enter', wait={'bible_download': 'running'}, dialog=False, bible_download_name=CEBUANO, bibles=0)
+        t.eventually(lambda: site.requests, 'nothing was asked for')
+        # One at a time, also for one that has no question.
+        t.do(f'download/{BSB}', bible_download='running', bible_download_name=CEBUANO)
+        site.go.set()
+        there = t.do(wait={'bibles': 1, 'bible_download': 'idle'}, bible=CEBUANO, tab='bible', bible_download_name='')
+        for part in ('© 2009, 2010, 2014, 2024 Biblica, Inc.', 'https://creativecommons.org/licenses/by-sa/4.0/',
+                     'https://ebible.org/find/details.php?id=cebocb', 'changed by Worship Badi'):
+            t.check(part in there['bible_copyright'], f'the licence kept: {there["bible_copyright"]!r}')
+        t.do('bible/jn 3:16', 'next', live_ix=15, caption=f'Juan 3:16 ({CEBUANO})')
+        up = t.do('bible/gen 1:18', 'next', live_ix=16, caption=f'Genesis 1:17–18 ({CEBUANO})')
+
+        t.do(f'download/{BSB}', wait={'bibles': 2, 'bible_download': 'idle'}, bible=CEBUANO, live_ix=16, text=up['text'])
+        t.check(paths(site) == [f'/bibles/{bible_file(short).name}' for short in ('ceb', 'bsb')], f'it asked for {paths(site)}')
+        # There already: no question, no request.
+        t.do('clearall', f'download/{CEBUANO}', f'download/{BSB}', wait={'bible': BSB}, bibles=2, **idle)
+        t.check(len(site.requests) == 2, f'asked again for a Bible that is there: {paths(site)}')
+        t.do('bible/jn 3:16', 'next', live_ix=15, caption=f'John 3:16 ({BSB})')
+
+    with BibleSite((200, berean), (200, bible_file('tgl').read_bytes())) as site:
+        t.do(f'download_from/{site.address}', f'download/{TAGALOG}', 'key/enter', wait={'bible_download': 'wrong'}, bible_download_name=TAGALOG, bibles=2)
+        t.do(cancel, **idle)
+        t.do(f'download/{TAGALOG}', 'key/enter', wait={'bibles': 3, 'bible_download': 'idle'}, bible_download_name='')
+        t.check(paths(site) == [f'/bibles/{bible_file("tgl").name}'] * 2, f'it asked for {paths(site)}')
+
+
+def s_bible_choice_keys(t: Run) -> None:
+    """With the keyboard alone: *Download a Bible…* opens the list, Tab reaches a row's button, and the list still hears
+    Tab and Esc once a download has taken that button away, after a licence's question, and when the download ends."""
+    t.start('songs,bible')
+    show, cancel = 'action/operator::ShowBibleList', 'action/operator::CancelDownload'
+    with BibleSite((200, bible_file('kjv').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', 'key/secondary-2', show, dialog=True, bible_download='idle')
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, bible_download_name=KJV, dialog=True)
+        # To Cancel, the only button of the row that is left.
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'idle'}, dialog=True, bibles=1)
+        t.do('key/tab', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False}, bible_download='running')
+        t.do(show, 'key/tab', dialog=True, bible_download='running')
+        site.go.set()
+        t.do(wait={'bibles': 2, 'bible_download': 'idle'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False})
+    with BibleSite((200, bible_file('tgl').read_bytes(), 'half')) as site:
+        t.do(f'download_from/{site.address}', show, f'download/{TAGALOG}', 'key/enter', wait={'bible_download': 'running'}, dialog=True)
+        t.do('key/escape', wait={'dialog': False}, bible_download='running')
+        t.do(cancel, bible_download='idle')
 
 
 def s_samples(t: Run) -> None:
@@ -4069,7 +4294,7 @@ def s_samples(t: Run) -> None:
     t.check('God so loved the world' in words, f'the passage without the Bible: {words!r}')
     t.do('clearall', remove, songs=0, service_items=0)
 
-    t.do(f'import/{kjv_file()}', wait={'bibles': 1}, bible=KJV)
+    t.do(f'import/{bible_file("kjv")}', wait={'bibles': 1}, bible=KJV)
     t.do(add, wait=added, bibles=1)
     t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
     t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)
@@ -4200,6 +4425,12 @@ def s_replace_item(t: Run) -> None:
     t.do('replace/3', 'type/John 3:99', 'key/enter', service_items=3, text='Third')
     t.do('replace/3', 'type/John 3:16', 'key/enter', service_items=4, item=2, text='Third')
     t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'the service is {rows()}')
+    # A misspelled book waits for a second Enter, as the service is saved at once.
+    t.do('replace/4', 'type/Jhon 3:17', 'key/enter', 'key/enter', palette_guess='John 3:17', palette_again=True, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'two fast Enters left {rows()}')
+    time.sleep(0.8)
+    t.do('key/enter', palette_guess=None, service_items=4, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), ('John 3:17', '', None)], f'the service is {rows()}')
 
 
 def s_package_import(t: Run) -> None:

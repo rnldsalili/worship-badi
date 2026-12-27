@@ -50,8 +50,9 @@ Built with Rust and [GPUI](https://gpui-kit.com).
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
-Worship Badi comes with a sample service and 17 old hymns to try it with, and downloads one Bible, the
-King James Version. Nothing is added until you ask for it. Your own songs and Bibles you bring yourself.
+Worship Badi comes with a sample service and 17 old hymns to try it with, and downloads five free Bibles:
+three in English, one in Tagalog and one in Cebuano. Nothing is added until you ask for it. Your own songs
+and Bibles you bring yourself.
 
 ## Install
 
@@ -143,7 +144,7 @@ samples in [*Settings → Library → Samples*](#samples).
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* for the King James Version (1.3 MB),
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* beside a translation (1.3 to 1.5 MB),
    or *Import Bible…* for one you have ([formats](#bible)).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
@@ -291,12 +292,24 @@ window. The translation menu shows the licence line the Bible came with.
 very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
 `ESV`. Passages already in your services keep working.
 
-**Download the King James Version.** While you have no Bible, the tab has a *Download* button for it. Later
-it is in the translation menu and in *Settings → Library → Bible*. The file is 1.3 MB and comes from
-`worship.tellbadi.com`. Worship Badi connects only when you press *Download*, only to fetch that one file,
-and sends nothing about you. It adds the Bible only if the file is exactly the expected one. This Bible is
-in the public domain, except in the United Kingdom, where the Crown holds the right to print it
-([details](NOTICES.md)).
+**Download a Bible.** While you have no Bible, the tab lists the ones to download. Later the list is in the
+translation menu under *Download a Bible…* and in *Settings → Library → Bibles to download*.
+
+| Bible | Language | Rights |
+|---|---|---|
+| King James Version | English | Public domain, except in the United Kingdom, where the Crown holds the right to print it |
+| Berean Standard Bible | English | Public domain |
+| World English Bible | English | Public domain |
+| Tagalog Unlocked Literal Bible | Tagalog | © 2018 Door43 World Missions Community, CC BY-SA 4.0 |
+| Biblica® Open Ang Pulong sa Dios | Cebuano | © 2009, 2010, 2014, 2024 Biblica, Inc., CC BY-SA 4.0 |
+
+Modern translations leave out some verses that the King James Version has, and some join verses: a slide
+then shows a range such as *16–17*. For the last two, the app shows the licence before the download and
+keeps it in the translation menu ([what was changed in each](NOTICES.md)).
+
+Each file is 1.3 to 1.5 MB and comes from `worship.tellbadi.com`. Worship Badi connects only when you press
+*Download*, only to fetch that one file, and sends nothing about you. It adds the Bible only if the file is
+exactly the expected one.
 
 **A computer that is never online.** On another computer, save the same file from the
 [website](https://worship.tellbadi.com/#bible) to a USB stick. Then choose *Import Bible…* on the church
@@ -315,10 +328,16 @@ computer and pick it.
 | `jn 3:36-4:2` | from 3:36 to 4:2 |
 | `jn 3:16; 4:2` | 3:16, then 4:2 |
 
+The usual short names of the books work, the Korean ones too: `요 3:16`, `고전 13:4`.
+
 The line under the box names everything that will load and shows its first words, or says that the
 translation has no such verse. ⌘K shows them too. In a list, each part starts a new slide and
 *Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
 of verse 16.
+
+A misspelled book (`Jhon 3:16`, `Phillipians 4:13`) loads nothing. The tab asks *Did you mean* and
+names the passage. Press Enter once more or click it to load it. ⌘K shows it under the same words,
+and there too the first Enter only asks for a second one.
 
 Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
@@ -326,7 +345,10 @@ The whole chapter loads as slides, with the verse you asked for cued. A verse ra
 slides where it fits.
 
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
-start of a word, case and accents are ignored, and verses with the exact phrase come first.
+start of a word, case and accents are ignored, and verses with the exact phrase come first. When no
+verse has the words, a misspelled one (`the lord is my shephard`) is taken for the nearest word this
+translation has, and *Closest matches for* names the words that were used. ⌘K and the phone do the same. In ⌘K, press Enter
+twice or click to load one.
 
 **Go back to a passage.** The clock beside the search box lists the passages that were on screen
 earlier. Pick one to load it as it was, cued.
@@ -1464,7 +1486,7 @@ attach `library.db` or a backup: they hold your whole library.
 
 ## Privacy and diagnostics
 
-Worship Badi connects to the internet for one thing: the King James Version. It connects only when you press
+Worship Badi connects to the internet for one thing: a Bible you choose. It connects only when you press
 *Download*, only to fetch that one file, and sends nothing about you. As with any page you open, the site
 still sees your computer's internet address. There is no telemetry and no update check. Its only other
 network use is optional: with *Let phones and screens connect* on (off until you turn it on), devices on
@@ -1544,5 +1566,6 @@ and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ic
 
 ## License
 
-[MIT](LICENSE). The included hymns and the Bible the app downloads are in the public domain, except that the
-Crown holds the right to print the King James Version in the United Kingdom: [NOTICES.md](NOTICES.md).
+[MIT](LICENSE). The included hymns and three of the Bibles the app downloads are in the public domain, except that
+the Crown holds the right to print the King James Version in the United Kingdom. The Tagalog and Cebuano Bibles
+are under CC BY-SA 4.0: [NOTICES.md](NOTICES.md).

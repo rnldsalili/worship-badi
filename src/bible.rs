@@ -215,6 +215,27 @@ pub(crate) const ALIASES: &[(&str, u32)] = &[
     ("1jn", 62), ("2jn", 63), ("3jn", 64), ("jud", 65), ("rev", 66),
 ];
 
+/// The Korean Bible Society's short names of books 1..=66 (bskorea.or.kr, 성경약어표).
+const KOREAN_BOOKS: [&str; 66] = [
+    "창", "출", "레", "민", "신", "수", "삿", "룻", "삼상", "삼하", "왕상", "왕하", "대상", "대하", "스", "느", "에", "욥",
+    "시", "잠", "전", "아", "사", "렘", "애", "겔", "단", "호", "욜", "암", "옵", "욘", "미", "나", "합", "습", "학", "슥",
+    "말", "마", "막", "눅", "요", "행", "롬", "고전", "고후", "갈", "엡", "빌", "골", "살전", "살후", "딤전", "딤후", "딛",
+    "몬", "히", "약", "벧전", "벧후", "요일", "요이", "요삼", "유", "계",
+];
+
+/// Short names that count only where a reference is typed. Not in `ALIASES`, which are looked for in any text: "3시 30분"
+/// is half past three, "약 5분" about five minutes, "I am 3" no Amos.
+const TYPED_ALIASES: &[(&str, u32)] = &[
+    // The same table's names for the Common Translation, those that don't begin its book names, and both spellings of
+    // the letters of John.
+    ("판관", 7), ("1사무", 9), ("2사무", 10), ("1열왕", 11), ("2열왕", 12), ("1역대", 13), ("2역대", 14), ("1고린", 46),
+    ("2고린", 47), ("1데살", 52), ("2데살", 53), ("1디모", 54), ("2디모", 55), ("1베드", 60), ("2베드", 61), ("1요한", 62),
+    ("2요한", 63), ("3요한", 64), ("묵시", 66), ("요한1서", 62), ("요한2서", 63), ("요한3서", 64), ("요한일서", 62),
+    ("요한이서", 63), ("요한삼서", 64),
+    // Indonesian Amos, which Amsal (Proverbs) comes before, and Filipino "Mga Taga-Filipos" beside Filemon.
+    ("am", 30), ("fil", 50),
+];
+
 /// Accepts UTF-8 (with or without BOM), UTF-16 with a BOM and any encoding named in the XML declaration.
 pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
@@ -380,6 +401,8 @@ const MAX_ENTRIES: usize = 10_000;
 const MAX_UNPACKED: u64 = 1 << 30;
 /// Most read of the file with a Bible's details: eBible.org's are under 30 KB.
 const MAX_DETAILS: u64 = 1 << 20;
+/// Most kept of a Bible's rights line, in characters.
+const MAX_RIGHTS: usize = 1500;
 /// Most books a Bible may have: the standard ones, the deuterocanon and what a file adds come to about 100.
 const MAX_BOOKS: usize = 300;
 
@@ -556,6 +579,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     // USFX names a book (`h`) before it is known to hold verses: prefaces and glossaries hold none.
     let (mut usfx, mut book_name, mut in_name) = (false, String::new(), false);
     let (mut in_title, mut skip_depth) = (false, 0u32);
+    let (mut rights, mut in_rights) = (String::new(), false);
     // In a USFX heading paragraph, whose text is skipped up to a verse in it ("BETH. <v id="2"/>En toi…").
     let mut in_heading = false;
     // The last verse's numbers in this chapter, and whether a paragraph after its end mark goes on with it.
@@ -638,6 +662,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     "xmlbible" => name = attr(e, "biblename").filter(|n| !n.is_empty()),
                     "bible" => name = attr(e, "translation").or_else(|| attr(e, "name")).filter(|n| !n.is_empty()),
                     "title" if open && book == 0 && skip_depth == 0 && title.is_empty() => in_title = true,
+                    "rights" if open && book == 0 && rights.is_empty() => in_rights = true,
                     "title" if open => {
                         // OSIS: <title short="Genesis"> at the top of a book names it.
                         if let (Some(short), Some(b)) = (attr(e, "short"), books.last_mut())
@@ -673,7 +698,9 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                         finish_verse(verse.take(), "", &mut books, &mut verses);
                         let osis = value(e, "osisid").or_else(|| value(e, "sid")).and_then(|id| osis_ref(&id, &mut unknown));
                         let place = osis.or_else(|| Some((book, chapter, number(&["vnumber", "number", "n"])?)));
-                        verse = place.map(|(book, chapter, verse)| Verse { book, chapter, verse, last: verse, text: String::new() });
+                        // Zefania's `e` is the last verse of a joined text.
+                        let last = num(e, "e").unwrap_or(0);
+                        verse = place.map(|(book, chapter, verse)| Verse { book, chapter, verse, last: last.max(verse), text: String::new() });
                     }
                     "note" if open => skip_depth += 1,
                     "br" | "lb" | "l" | "p" => {
@@ -702,6 +729,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     "vers" | "verse" | "v" => finish_verse(verse.take(), "", &mut books, &mut verses),
                     "note" => skip_depth = skip_depth.saturating_sub(1),
                     "title" if in_title => in_title = false,
+                    "rights" => in_rights = false,
                     "title" => skip_depth = skip_depth.saturating_sub(1),
                     _ => {}
                 }
@@ -725,6 +753,8 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             book_name.push_str(&text);
         } else if in_title {
             title.push_str(&text);
+        } else if in_rights {
+            rights.push_str(&text);
         }
     }
     finish_verse(verse.take(), &book_name, &mut books, &mut verses);
@@ -740,6 +770,15 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             }
             same
         });
+    } else {
+        // An `e` that runs over the verses after it is a mistake: they keep their own numbers.
+        for i in 1..verses.len() {
+            let next = (verses[i].book, verses[i].chapter, verses[i].verse);
+            let verse = &mut verses[i - 1];
+            if (verse.book, verse.chapter) == (next.0, next.1) && verse.verse < next.2 {
+                verse.last = verse.last.min(next.2 - 1);
+            }
+        }
     }
 
     if verses.is_empty() {
@@ -748,7 +787,8 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     let title = collapse(&title);
     let fallback = Some(fallback_name.trim()).filter(|n| !n.is_empty()).unwrap_or("Bible");
     let name = name.or((!title.is_empty()).then_some(title)).unwrap_or_else(|| fallback.into());
-    Ok(ParsedBible { name, copyright: String::new(), books, verses })
+    let copyright = collapse(&rights).chars().take(MAX_RIGHTS).collect();
+    Ok(ParsedBible { name, copyright, books, verses })
 }
 
 fn key(s: &str) -> String {
@@ -763,24 +803,41 @@ pub(crate) fn fold_name(name: String) -> String {
 fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
     let input = input.trim();
     let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
-    let book = key(&input[..split]);
+    let (book, rest) = (key(&input[..split]), &input[split..]);
+    let has = |number: u32| books.iter().any(|b| b.number == number);
+    if book == "요"
+        && let Some((number, rest)) = korean_letter_of_john(rest).filter(|(number, _)| has(*number))
+    {
+        return Some((number, rest));
+    }
 
-    let names = || {
-        books.iter().map(|b| (b.number, key(&b.name))).chain(
-            STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| books.iter().any(|b| b.number == *n)).map(|(s, n)| (n, key(s))),
-        )
+    let own = || books.iter().map(|b| (b.number, key(&b.name)));
+    let english = || STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| has(*n)).map(|(s, n)| (n, key(s)));
+    let names = || own().chain(english());
+    let aliases = || {
+        let korean = KOREAN_BOOKS.iter().copied().zip(1..);
+        ALIASES.iter().chain(TYPED_ALIASES).copied().chain(korean).filter(|(_, n)| has(*n))
     };
+    // "Jó" may begin a longer name too (Czech "Jób").
+    let start = book.replace('ó', "o");
+    let begins = |(n, name): (u32, String)| name.starts_with(&start).then_some(n);
     let number = names()
         .find(|(_, name)| *name == book)
         .map(|(n, _)| n)
-        .or_else(|| ALIASES.iter().find(|(a, n)| *a == book && books.iter().any(|b| b.number == *n)).map(|(_, n)| *n))
+        .or_else(|| aliases().find(|(a, _)| *a == book).map(|(_, n)| n))
         .or_else(|| names().find(|(_, name)| book == "jo" && name == "joao").map(|(n, _)| n))
-        .or_else(|| {
-            // "Jó" may begin a longer name too (Czech "Jób").
-            let start = book.replace('ó', "o");
-            names().filter(|(_, name)| name.starts_with(&start)).map(|(n, _)| n).min()
-        })?;
-    Some((number, &input[split..]))
+        // The Bible's own names first: "Ez" is Ezequiel, not the English Ezra, in a Bible whose Ezra is Esdras.
+        .or_else(|| own().filter_map(begins).min())
+        .or_else(|| english().filter_map(begins).min())?;
+    Some((number, rest))
+}
+
+/// "요1 4:8" is 1 John 4:8, the Korean Bible Society's other short name for it; "요1:4" and "요1 4" are John 1:4.
+fn korean_letter_of_john(rest: &str) -> Option<(u32, &str)> {
+    let (number, rest) = rest.split_once(char::is_whitespace)?;
+    let number = ["1", "2", "3"].iter().position(|n| *n == number)? as u32 + 62;
+    let after = rest.trim_start().trim_start_matches(|c: char| c.is_ascii_digit());
+    (after.len() < rest.trim_start().len() && after.trim_start().starts_with(':')).then_some((number, rest))
 }
 
 /// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
@@ -791,6 +848,49 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
 pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     let input = without_verse_letters(input);
     let (book, rest) = resolve_book(&input, books)?;
+    parse_places(book, rest)
+}
+
+/// The passage a misspelled book name must mean ("Jhon 3:16"), only to be offered: a guess is never opened by itself.
+/// None unless `parse_reference` knows no such book, a chapter is given, and one book alone that `has` the passage
+/// comes within one mistake, or two in a long name: this Bible's name for it, or the English one when none of its own
+/// does.
+pub fn suggest_reference(input: &str, books: &[Book], has: impl Fn(&Reference) -> bool) -> Option<Reference> {
+    let input = without_verse_letters(input.trim());
+    let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
+    let (name, rest) = input.split_at(split);
+    if !rest.contains(|c: char| c.is_ascii_digit()) || resolve_book(&input, books).is_some() {
+        return None;
+    }
+    let numbered = |name: &str| {
+        let name = key(name);
+        let letters = name.trim_start_matches(|c: char| c.is_ascii_digit());
+        (name[..name.len() - letters.len()].to_string(), letters.to_string())
+    };
+    let (number, typed) = numbered(name);
+    let typed = crate::find::Typed::new(&typed);
+    if !typed.may_be_misspelled() {
+        return None;
+    }
+    let slips = |name: &str| {
+        let (n, letters) = numbered(name);
+        typed.slips_from(&letters).filter(|_| n == number)
+    };
+    let own: Vec<_> = books.iter().map(|b| (slips(&b.name), b.number)).collect();
+    let english = STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| books.iter().any(|b| b.number == *n));
+    let english: Vec<_> = english.map(|(name, n)| (slips(name), n)).collect();
+    let within = |names: &[(Option<(usize, bool)>, u32)], most| -> Vec<(u32, bool)> {
+        names.iter().filter_map(|&(slips, n)| slips.filter(|s| s.0 == most).map(|s| (n, s.1))).collect()
+    };
+    let tries = [(&own, 1), (&english, 1), (&own, 2), (&english, 2)];
+    let found = tries.into_iter().map(|(names, most)| within(names, most)).find(|found| !found.is_empty())?;
+    let found = found.into_iter().filter_map(|(book, meant)| Some((parse_places(book, rest)?, meant)));
+    let mut found = found.filter(|(r, _)| has(r));
+    let (r, meant) = found.next()?;
+    (meant && found.next().is_none()).then_some(r)
+}
+
+fn parse_places(book: u32, rest: &str) -> Option<Reference> {
     if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–,;".contains(c)) {
         return None;
     }
@@ -926,6 +1026,116 @@ mod tests {
         assert_eq!(parse_reference("Jó 1:1", &books).map(|r| r.book), Some(18));
     }
 
+    /// As the Korean Bible Society's Revised Version names them.
+    const KOREAN_NAMES: [&str; 66] = [
+        "창세기", "출애굽기", "레위기", "민수기", "신명기", "여호수아", "사사기", "룻기", "사무엘상", "사무엘하", "열왕기상",
+        "열왕기하", "역대상", "역대하", "에스라", "느헤미야", "에스더", "욥기", "시편", "잠언", "전도서", "아가", "이사야",
+        "예레미야", "예레미야애가", "에스겔", "다니엘", "호세아", "요엘", "아모스", "오바댜", "요나", "미가", "나훔", "하박국",
+        "스바냐", "학개", "스가랴", "말라기", "마태복음", "마가복음", "누가복음", "요한복음", "사도행전", "로마서",
+        "고린도전서", "고린도후서", "갈라디아서", "에베소서", "빌립보서", "골로새서", "데살로니가전서", "데살로니가후서",
+        "디모데전서", "디모데후서", "디도서", "빌레몬서", "히브리서", "야고보서", "베드로전서", "베드로후서", "요한일서",
+        "요한이서", "요한삼서", "유다서", "요한계시록",
+    ];
+
+    #[test]
+    fn korean_short_names_open_their_books() {
+        let korean: Vec<Book> = KOREAN_NAMES.iter().zip(1..).map(|(n, number)| Book { number, name: n.to_string() }).collect();
+        // Whatever the Bible in use calls its books.
+        for books in [&korean, &standard_books()] {
+            for (short, n) in KOREAN_BOOKS.iter().zip(1..) {
+                for typed in [format!("{short} 1:1"), format!("{short}1:1"), format!("{short} 1"), short.to_string()] {
+                    assert_eq!(parse_reference(&typed, books).map(|r| r.book), Some(n), "{typed}");
+                }
+            }
+            assert!(TYPED_ALIASES.iter().all(|(a, n)| parse_reference(a, books).map(|r| r.book) == Some(*n)));
+        }
+        let r = |s: &str| parse_reference(s, &korean).map(|r| (r.book, r.chapter, r.verse_start));
+        for (name, n) in KOREAN_NAMES.iter().zip(1..) {
+            assert_eq!(r(&format!("{name} 1:1")), Some((n, 1, Some(1))), "{name}");
+        }
+        assert_eq!(["요 3:16", "요엘 2:28", "요나 1:1"].map(r), [(43, 3, 16), (29, 2, 28), (32, 1, 1)].map(|(b, c, v)| Some((b, c, Some(v)))));
+        // "사" is Isaiah; one more letter tells 1 Samuel, which is not 2 Samuel.
+        assert_eq!(["사 53", "사무 3", "사무엘하 7", "삼하 7", "사사 7"].map(|s| r(s).unwrap().0), [23, 9, 10, 10, 7]);
+        // The first letter of John has a number of its own; so has a chapter of the Gospel.
+        assert_eq!(["요일 4:8", "요1 4:8", "요한1서 4:8", "1요한 4:8"].map(r), [Some((62, 4, Some(8))); 4]);
+        assert_eq!(["요1:4", "요1 4", "요 1:4", "요 1 4"].map(r), [Some((43, 1, Some(4))); 4]);
+        assert_eq!(["요3 16", "요3 16, 4:2", "요2 1:5", "요3 1:4"].map(|s| r(s).unwrap().0), [43, 43, 63, 64]);
+        let without_letters: Vec<Book> = korean.iter().filter(|b| b.number < 62).cloned().collect();
+        assert_eq!(parse_reference("요1 4:8", &without_letters).map(|r| r.book), Some(43));
+    }
+
+    #[test]
+    fn a_short_name_opens_the_book_its_language_means() {
+        let book = |typed: &str, names: &[(u32, &str)]| {
+            let books: Vec<Book> = names.iter().map(|&(number, name)| Book { number, name: name.into() }).collect();
+            parse_reference(typed, &books).map(|r| r.book)
+        };
+        assert_eq!(book("Ez 37", &[(15, "Esdras"), (26, "Ezequiel")]), Some(26));
+        assert_eq!(book("Ezra 1", &[(15, "Esdras"), (26, "Ezequiel")]), Some(15));
+        assert_eq!(book("Ez 1", &[(15, "Ezra"), (26, "Ezekiel")]), Some(15));
+        let indonesian = [(20, "Amsal"), (30, "Amos")];
+        assert_eq!(["Am 5:24", "Ams 3:5", "Amsal 3:5"].map(|s| book(s, &indonesian)), [Some(30), Some(20), Some(20)]);
+        let filipino = [(50, "Mga Taga-Filipos"), (57, "Filemon")];
+        assert_eq!(["Fil 4:13", "Filemon 1", "File 1"].map(|s| book(s, &filipino)), [Some(50), Some(57), Some(57)]);
+    }
+
+    /// What a whole Bible has of these books.
+    fn has(r: &Reference) -> bool {
+        const CHAPTERS: [(u32, u32); 12] =
+            [(7, 21), (9, 31), (10, 24), (18, 42), (29, 3), (32, 4), (43, 21), (50, 4), (57, 1), (62, 5), (63, 1), (65, 1)];
+        let chapters = CHAPTERS.iter().find(|c| c.0 == r.book).map_or(1, |c| c.1);
+        // Jonah 1, its longest chapter, ends at verse 17, Jonah 3 at verse 10.
+        r.chapter <= chapters && (r.book != 32 || r.verse_start.is_none_or(|verse| verse <= if r.chapter == 1 { 17 } else { 10 }))
+    }
+
+    #[test]
+    fn a_misspelled_book_is_suggested_and_never_opened() {
+        let books = standard_books();
+        let suggested = |typed: &str| {
+            assert!(parse_reference(typed, &books).is_none() || suggest_reference(typed, &books, has).is_none(), "{typed}");
+            suggest_reference(typed, &books, has).map(|r| reference_label(STANDARD_BOOKS[r.book as usize - 1], &r))
+        };
+        for (typed, meant) in [
+            ("Jhon 3:16", "John 3:16"), ("jhon 3 16-18", "John 3:16–18"), ("Jonh 3:16,18a", "John 3:16, 18"),
+            ("Jonh 5", "John 5"), ("Jobb 40", "Job 40"), ("Jole 2", "Joel 2"), ("Jnoah 1:17", "Jonah 1:17"),
+            ("Juds 1", "Jude 1"), ("Judgs 4", "Judges 4"), ("Philemn 1", "Philemon 1"), ("Philipians 4:13", "Philippians 4:13"),
+            ("1 Jhon 4:8", "1 John 4:8"), ("2Jhon 1:5", "2 John 1:5"), ("3 Jhon 1", "3 John 1"), ("1 Samual 17", "1 Samuel 17"),
+            ("2 samule 7", "2 Samuel 7"), ("Phillipians 4:13", "Philippians 4:13"), ("Habbakuk 1", "Habakkuk 1"),
+        ] {
+            assert_eq!(suggested(typed).as_deref(), Some(meant), "{typed}");
+        }
+        for typed in [
+            // John or Jonah; Job or John.
+            "Jonh 3", "Jonh 3:9", "Johb 3",
+            // A verse no near book has, a letter of John there is not, no chapter, no reference.
+            "Jhon 40", "Jnoah 9", "4 Jhon 1", "Jhon", "1 Jhon", "Jhon 0", "Jhon 3:16:1:2", "3:16", "", "Jhon x3",
+            // Two mistakes in a short name, one in a shorter, three in a long one, two from both Zechariah and Zephaniah.
+            "Jhonn 3", "Jhno 3", "Jbo 3", "Rht 1", "Phillipeeans 4", "Zeckaniah 1",
+            // Books as they stand.
+            "John 3:16", "jn 3", "jo 3", "phil 4", "john 3:16ff",
+            "dark 3", "park 3", "truth 1", "names 1", "facts 2", "page 3", "slide 3", "hymn 45", "verse 2", "part 1", "bark 1",
+            "numbered 1",
+        ] {
+            assert_eq!(suggested(typed), None, "{typed}");
+        }
+        assert_eq!(suggest_reference("Jhon 3", &books[..42], |_| true), None);
+    }
+
+    #[test]
+    fn a_misspelled_name_is_looked_for_in_the_bibles_language_first() {
+        let korean: Vec<Book> = KOREAN_NAMES.iter().zip(1..).map(|(n, number)| Book { number, name: n.to_string() }).collect();
+        let near = |typed: &str| suggest_reference(typed, &korean, has).map(|r| r.book);
+        assert_eq!(["요한복은 3:16", "사무앨상 17", "사무엘허 7", "Jhon 3:16"].map(near), [43, 9, 10, 43].map(Some));
+        // One letter from both books of Samuel; two from one to the Thessalonians, more from the other.
+        assert_eq!(near("사무엘사 7"), None);
+        // Two from 2 Chronicles, a short name, as from 1 Chronicles.
+        assert_eq!(near("역대각 1"), None);
+        assert_eq!(["데살르니가젼서 1", "데살르니거후서 1"].map(near), [52, 53].map(Some));
+        let spanish = [(7, "Jueces"), (43, "Juan"), (62, "1 Juan"), (65, "Judas")].map(|(number, name)| Book { number, name: name.into() });
+        let near = |typed: &str| suggest_reference(typed, &spanish, |_| true).map(|r| r.book);
+        assert_eq!(["Jaun 3:16", "1 Jaun 4:8", "Jueses 4", "Jhon 3:16"].map(near), [43, 62, 7, 43].map(Some));
+    }
+
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <XMLBIBLE biblename="Test Bible">
   <INFORMATION><title>Ignored Title</title></INFORMATION>
@@ -951,6 +1161,27 @@ mod tests {
             (1, 1, 2, "And the earth \u{2014} void"),
             (43, 3, 16, "For God so loved"),
         ]);
+    }
+
+    #[test]
+    fn zefania_names_its_rights_and_joined_verses() {
+        let xml = r#"<XMLBIBLE biblename="Joined">
+          <INFORMATION><title>Joined</title><rights> © 2020 Somebody,
+            CC BY-SA 4.0 </rights><rights>Another line</rights></INFORMATION>
+          <BIBLEBOOK bnumber="1"><CHAPTER cnumber="1">
+            <VERS vnumber="16" e="17">Sixteen and seventeen</VERS><VERS vnumber="18" e="2">Eighteen</VERS><VERS vnumber="19" e="x">Nineteen</VERS>
+          </CHAPTER></BIBLEBOOK></XMLBIBLE>"#;
+        let b = parse_bible(xml.as_bytes(), "").unwrap();
+        assert_eq!((b.name.as_str(), b.copyright.as_str()), ("Joined", "© 2020 Somebody, CC BY-SA 4.0"));
+        assert_eq!(b.verses.iter().map(|v| (v.verse, v.last)).collect::<Vec<_>>(), [(16, 17), (18, 18), (19, 19)]);
+        assert_eq!(b.verses[0].text, "Sixteen and seventeen");
+
+        let over = parse_bible(xml.replace("e=\"17\"", "e=\"4294967295\"").as_bytes(), "").unwrap();
+        assert_eq!(over.verses.iter().map(|v| (v.verse, v.last)).collect::<Vec<_>>(), [(16, 17), (18, 18), (19, 19)]);
+
+        let long = xml.replace("CC BY-SA 4.0", &"é".repeat(2 * MAX_RIGHTS));
+        assert_eq!(parse_bible(long.as_bytes(), "").unwrap().copyright.chars().count(), MAX_RIGHTS);
+        assert_eq!(parse_bible(SAMPLE.as_bytes(), "").unwrap().copyright, "");
     }
 
     #[test]

@@ -37,7 +37,9 @@ fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
 /// loads then), `count` the chapter's last verse (0: no such chapter), `n` "4:1" in a later chapter. A book's start is one
 /// too (`jo` is Joshua 1, the lowest-numbered book it starts, as `suggest_book` reads it), so the label is the hint
 /// as the phone types. Else words: `{"verses": [{label, book, chapter, verse, text}…]}`, the exact phrase first, as
-/// in the operator's Bible tab.
+/// in the operator's Bible tab. With none, `"suggestion": {label, book, chapter, start, end, more}` when a misspelled
+/// book name must mean that passage: the phone only asks. Or `"close": words`: no verse has the words typed, and these
+/// were looked for instead.
 fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
     let books = db.books(bible)?;
     let name = |number: u32| books.iter().find(|b| b.number == number).map_or("", |b| b.name.as_str());
@@ -64,13 +66,10 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
             "verses": shown,
         }}));
     }
-    let hits = match text.chars().count() {
-        n if n < MIN_VERSE_QUERY => vec![],
-        _ => db.search_verses(bible, text, MAX_HITS)?,
-    };
-    let hits: Vec<Value> = hits
-        .iter()
-        .map(|v| {
+    let long_enough = text.chars().count() >= MIN_VERSE_QUERY;
+    let hits = if long_enough { db.search_verses(bible, text, MAX_HITS)? } else { vec![] };
+    let rows = |hits: &[bible::Verse]| -> Vec<Value> {
+        let row = |v: &bible::Verse| {
             json!({
                 "label": format!("{} {}:{}", name(v.book), v.chapter, v.label()),
                 "book": v.book,
@@ -78,9 +77,24 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
                 "verse": v.verse,
                 "text": cut(&v.text),
             })
-        })
-        .collect();
-    Ok(json!({ "verses": hits }))
+        };
+        hits.iter().map(row).collect()
+    };
+    let has = |r: &bible::Reference| db.passage_verses(bible, r).is_ok_and(|verses| r.missing(&verses).is_none());
+    if hits.is_empty() && let Some(r) = bible::suggest_reference(text, &books, has) {
+        return Ok(json!({ "verses": [], "suggestion": {
+            "label": bible::reference_label(name(r.book), &r),
+            "book": r.book,
+            "chapter": r.chapter,
+            "start": r.verse_start,
+            "end": r.verse_end,
+            "more": r.more,
+        }}));
+    }
+    if hits.is_empty() && long_enough && let Some((meant, close)) = db.close_verses(bible, text, MAX_HITS)? {
+        return Ok(json!({ "verses": rows(&close), "close": meant }));
+    }
+    Ok(json!({ "verses": rows(&hits) }))
 }
 
 /// `[{id, title, author, line}…]`: `line` the lyric line it was found by, else the song's first. `"close": true` too
@@ -197,6 +211,13 @@ pub(crate) mod tests {
         assert_eq!(data(&db, Command::FindVerses { bible, text: "joh".into() })["reference"]["label"], "John 1");
         assert_eq!(data(&db, Command::FindVerses { bible, text: "go".into() }), json!({ "verses": [] }));
         assert_eq!(data(&db, Command::FindVerses { bible, text: "zebra".into() }), json!({ "verses": [] }));
+        let suggestion = data(&db, Command::FindVerses { bible, text: "Jhon 3:16-17".into() });
+        assert_eq!(suggestion, json!({ "verses": [], "suggestion": {
+            "label": "John 3:16–17", "book": 43, "chapter": 3, "start": 16, "end": 17, "more": [],
+        }}));
+        let close = data(&db, Command::FindVerses { bible, text: "my shephard".into() });
+        assert_eq!((&close["close"], &close["verses"][0]["label"]), (&json!("my shepherd"), &json!("Psalms 23:1")));
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "Jhon 4".into() }), json!({ "verses": [] }));
         assert_eq!(data(&db, Command::Books { bible }), json!([[6, "Joshua", 1], [19, "Psalms", 23], [43, "John", 3]]));
     }
 

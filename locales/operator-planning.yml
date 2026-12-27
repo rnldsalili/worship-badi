@@ -2126,6 +2126,38 @@ _version: 2
   ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
   id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
 
+"Closest matches for \"%{words}\"":
+  en: "Closest matches for \"%{words}\""
+  fil: "Mga pinakamalapit na tugma sa \"%{words}\""
+  es: "Resultados más parecidos con \"%{words}\""
+  pt-BR: "Resultados mais próximos com \"%{words}\""
+  ko: "가장 비슷한 결과: \"%{words}\""
+  id: "Hasil yang paling mirip dengan \"%{words}\""
+
+"Did you mean":
+  en: "Did you mean"
+  fil: "Ito ba ang ibig mong sabihin"
+  es: "Quizá quisiste decir"
+  pt-BR: "Você quis dizer"
+  ko: "이것을 찾으셨나요"
+  id: "Mungkin maksud Anda"
+
+"Press Enter again to choose it":
+  en: "Press Enter again to choose it"
+  fil: "Pindutin ulit ang Enter para piliin ito"
+  es: "Pulsa Enter otra vez para elegirlo"
+  pt-BR: "Pressione Enter de novo para escolher"
+  ko: "선택하려면 Enter를 한 번 더 누르세요"
+  id: "Tekan Enter sekali lagi untuk memilihnya"
+
+"Did you mean %{reference}?":
+  en: "Did you mean %{reference}?"
+  fil: "%{reference} ba ang ibig mong sabihin?"
+  es: "¿Quisiste decir %{reference}?"
+  pt-BR: "Você quis dizer %{reference}?"
+  ko: "%{reference}을(를) 찾으셨나요?"
+  id: "Maksud Anda %{reference}?"
+
 "That chapter isn't in this Bible":
   en: "That chapter isn't in this Bible"
   fil: "Wala ang kabanatang iyon sa Bibliyang ito"
@@ -2166,15 +2198,23 @@ _version: 2
   ko: "아직 성경이 없습니다"
   id: "Belum ada Alkitab"
 
-"Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
-  en: "Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
-  fil: "I-download ang %{name} (%{size} mula sa %{site}), o mag-import ng Bibliyang mayroon ka: isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
-  es: "Descarga la %{name} (%{size} desde %{site}), o importa una Biblia que tengas: un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
-  pt-BR: "Baixe a %{name} (%{size} de %{site}) ou importe uma Bíblia que você tenha: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
-  ko: "%{name}(%{site}에서 %{size})을 다운로드하거나 가지고 있는 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
-  id: "Unduh %{name} (%{size} dari %{site}), atau impor Alkitab yang Anda punya: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+"Download one here, or import a Bible you have.":
+  en: "Download one here, or import a Bible you have."
+  fil: "Mag-download ng isa rito, o mag-import ng Bibliyang mayroon ka."
+  es: "Descarga una aquí o importa una Biblia que tengas."
+  pt-BR: "Baixe uma aqui ou importe uma Bíblia que você tenha."
+  ko: "여기에서 다운로드하거나 가지고 있는 성경을 가져오세요."
+  id: "Unduh satu di sini, atau impor Alkitab yang Anda punya."
 
-# The download of the King James Version (download.rs), also in Settings
+"A USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "A USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "Isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "Um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
+  id: "Zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+
+# The list of Bibles to download and how a download goes (download.rs), also in Settings
 
 "Download":
   en: "Download"
@@ -2184,52 +2224,76 @@ _version: 2
   ko: "다운로드"
   id: "Unduh"
 
-"Download the %{name}":
-  en: "Download the %{name}"
+"Download %{name}":
+  en: "Download %{name}"
   fil: "I-download ang %{name}"
-  es: "Descargar la %{name}"
-  pt-BR: "Baixar a %{name}"
+  es: "Descargar %{name}"
+  pt-BR: "Baixar %{name}"
   ko: "%{name} 다운로드"
   id: "Unduh %{name}"
 
-"Download the %{name}…":
-  en: "Download the %{name}…"
-  fil: "I-download ang %{name}…"
-  es: "Descargar la %{name}…"
-  pt-BR: "Baixar a %{name}…"
-  ko: "%{name} 다운로드…"
-  id: "Unduh %{name}…"
+"Download a Bible":
+  en: "Download a Bible"
+  fil: "Mag-download ng Bibliya"
+  es: "Descargar una Biblia"
+  pt-BR: "Baixar uma Bíblia"
+  ko: "성경 다운로드"
+  id: "Unduh Alkitab"
 
-"Download the %{name}?":
-  en: "Download the %{name}?"
+"Download a Bible…":
+  en: "Download a Bible…"
+  fil: "Mag-download ng Bibliya…"
+  es: "Descargar una Biblia…"
+  pt-BR: "Baixar uma Bíblia…"
+  ko: "성경 다운로드…"
+  id: "Unduh Alkitab…"
+
+"Download %{name}?":
+  en: "Download %{name}?"
   fil: "I-download ang %{name}?"
-  es: "¿Descargar la %{name}?"
-  pt-BR: "Baixar a %{name}?"
-  ko: "%{name}을 다운로드할까요?"
+  es: "¿Descargar %{name}?"
+  pt-BR: "Baixar %{name}?"
+  ko: "%{name}: 다운로드할까요?"
   id: "Unduh %{name}?"
 
-"Downloading the %{name}: %{percent}%":
-  en: "Downloading the %{name}: %{percent}%"
+"You may use and share this Bible under these terms:":
+  en: "You may use and share this Bible under these terms:"
+  fil: "Magagamit at maibabahagi mo ang Bibliyang ito sa ilalim ng mga tuntuning ito:"
+  es: "Puedes usar y compartir esta Biblia bajo estas condiciones:"
+  pt-BR: "Você pode usar e compartilhar esta Bíblia sob estas condições:"
+  ko: "다음 조건에 따라 이 성경을 사용하고 공유할 수 있습니다:"
+  id: "Anda boleh memakai dan membagikan Alkitab ini dengan ketentuan berikut:"
+
+"Downloading %{name}: %{percent}%":
+  en: "Downloading %{name}: %{percent}%"
   fil: "Dina-download ang %{name}: %{percent}%"
-  es: "Descargando la %{name}: %{percent}%"
-  pt-BR: "Baixando a %{name}: %{percent}%"
+  es: "Descargando %{name}: %{percent}%"
+  pt-BR: "Baixando %{name}: %{percent}%"
   ko: "%{name} 다운로드 중: %{percent}%"
   id: "Mengunduh %{name}: %{percent}%"
 
-"Adding the %{name} to your library…":
-  en: "Adding the %{name} to your library…"
+"Adding %{name} to your library…":
+  en: "Adding %{name} to your library…"
   fil: "Idinadagdag ang %{name} sa library mo…"
-  es: "Agregando la %{name} a tu biblioteca…"
-  pt-BR: "Adicionando a %{name} à sua biblioteca…"
-  ko: "%{name}을 라이브러리에 추가하는 중…"
+  es: "Agregando %{name} a tu biblioteca…"
+  pt-BR: "Adicionando %{name} à sua biblioteca…"
+  ko: "%{name}: 라이브러리에 추가하는 중…"
   id: "Menambahkan %{name} ke pustaka Anda…"
+
+"%{name} wasn't downloaded.":
+  en: "%{name} wasn't downloaded."
+  fil: "Hindi na-download ang %{name}."
+  es: "No se descargó %{name}."
+  pt-BR: "%{name}: o download não foi feito."
+  ko: "%{name}: 다운로드하지 못했습니다."
+  id: "%{name} tidak terunduh."
 
 "%{name} is already in your library.":
   en: "%{name} is already in your library."
   fil: "Nasa library mo na ang %{name}."
-  es: "La %{name} ya está en tu biblioteca."
-  pt-BR: "A %{name} já está na sua biblioteca."
-  ko: "%{name}은 이미 라이브러리에 있습니다."
+  es: "%{name} ya está en tu biblioteca."
+  pt-BR: "%{name} já está na sua biblioteca."
+  ko: "%{name}: 이미 라이브러리에 있습니다."
   id: "%{name} sudah ada di pustaka Anda."
 
 "Try again":

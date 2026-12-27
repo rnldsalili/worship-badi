@@ -3,6 +3,8 @@ use crate::duplicates::{fold_words, lyric_lines};
 
 /// The longest typed word compared with the library's words, in letters (`letters`).
 const MAX_LETTERS: usize = 40;
+/// A name this long, in letters, has room for two mistakes and is still like no other ("Habbakuk", "Phillipians").
+const TWO_SLIPS: usize = 8;
 
 /// `text` split and folded as the song index splits it: an apostrophe parts words there.
 pub fn words(text: &str) -> Vec<String> {
@@ -43,6 +45,33 @@ impl Typed {
 
     pub fn may_be_misspelled(&self) -> bool {
         self.edits > 0
+    }
+
+    /// The edits it is from the whole of `known`: one, or two in a long word. None for none, or for more. The first
+    /// letter must be right: few mistakes are in it, and "dark" and "facts" are no Mark and Acts. False with two from a
+    /// short `known`: enough to doubt a longer one as near, not to be meant.
+    pub fn slips_from(&self, known: &str) -> Option<(usize, bool)> {
+        let (typed, known) = (&self.letters, letters(known).collect::<Vec<_>>());
+        let most = if typed.len() >= TWO_SLIPS { 2 } else { 1 };
+        if !self.may_be_misspelled() || typed.first() != known.first() || typed.len().abs_diff(known.len()) > most {
+            return None;
+        }
+        // Row i: the edits between the first i typed letters and each start of `known`.
+        let mut rows = vec![(0..=known.len()).collect::<Vec<_>>()];
+        for i in 1..=typed.len() {
+            let mut row = vec![i];
+            for j in 1..=known.len() {
+                let kept = rows[i - 1][j - 1] + usize::from(typed[i - 1] != known[j - 1]);
+                let mut edits = kept.min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
+                if i > 1 && j > 1 && typed[i - 1] == known[j - 2] && typed[i - 2] == known[j - 1] {
+                    edits = edits.min(rows[i - 2][j - 2] + 1);
+                }
+                row.push(edits);
+            }
+            rows.push(row);
+        }
+        let edits = rows[typed.len()][known.len()];
+        (1..=most).contains(&edits).then_some((edits, edits == 1 || known.len() >= TWO_SLIPS))
     }
 
     /// How close `known` is, smallest first: the edits to the nearest start of it (the word may be half typed), then
@@ -135,6 +164,33 @@ mod tests {
             assert_eq!(near(typed, known), None, "{typed} / {known}");
         }
         assert_eq!(near(&"a".repeat(40), &"a".repeat(300)), Some(0));
+    }
+
+    #[test]
+    fn slips_are_mistakes_in_the_whole_word() {
+        let slips = |typed: &str, known: &str| Typed::new(typed).slips_from(known);
+        for (typed, known) in [
+            ("jhon", "john"), ("jonh", "john"), ("johm", "john"), ("johnn", "john"), ("jjohn", "john"), ("jonh", "jonah"),
+            ("romns", "romans"), ("genesys", "genesis"), ("요한복은", "요한복음"), ("johb", "job"),
+        ] {
+            assert_eq!(slips(typed, known), Some((1, true)), "{typed} / {known}");
+        }
+        for (typed, known) in [
+            ("john", "john"), ("rom", "romans"), ("jhn", "john"), ("dark", "mark"),
+            ("phlipains", "philippians"), ("jermaih", "jeremiah"),
+            ("facts", "acts"), ("jh0n", "john"), ("", "john"), ("john", ""), ("jhno", "john"),
+        ] {
+            assert_eq!(slips(typed, known), None, "{typed} / {known}");
+        }
+        for (typed, known) in [
+            ("phillipians", "philippians"), ("habbakuk", "habakkuk"), ("jerimaih", "jeremiah"),
+            ("데살르니가젼서", "데살로니가전서"),
+        ] {
+            assert_eq!(slips(typed, known), Some((2, true)), "{typed} / {known}");
+        }
+        for (typed, known) in [("numbered", "numbers"), ("역대삵", "역대하")] {
+            assert_eq!(slips(typed, known), Some((2, false)), "{typed} / {known}");
+        }
     }
 
     #[test]

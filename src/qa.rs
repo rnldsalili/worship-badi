@@ -24,6 +24,7 @@
 //! | `next`, `black`, `song/Amazing Grace`, `bible/jn 3:16`, `item/2`… | Every `worshipbadi://` command, spelled as the URL after `worshipbadi://` and read by the same parser (`command_url`), so `%`, `?` and `#` in a title must be percent-encoded |
 //! | `quit` | Quits the app (exit code 0) at once; `action/app::Quit` asks first, as ⌘Q does, while an output is open or an edit isn't saved |
 //! | `key/<keystrokes>` | Presses keys in the key window: `key/secondary-k`, `key/escape`, `key/shift-escape`, `key/cmd-,`. GPUI's spelling; `secondary-` is ⌘ on macOS and Ctrl elsewhere; several separated by spaces are pressed in turn |
+//! | `hold/<keystroke>` | As `key/`, but the key stays down: another `hold/` of it is the key repeating (as X11 sends it, not marked as a repeat), and `key/` lets it go |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
@@ -39,8 +40,9 @@
 //! | `resize/<width>/<height>` | Makes the key window's content that many points large, no smaller than its user could (the operator window: 980×600) |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
-//! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
-//! | `download_from/<address>` | Where *Download* gets the King James Version from: a server of the driver's on this computer, `http://127.0.0.1:<port>/…`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
+//! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
+//! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
+//! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
@@ -73,7 +75,7 @@
 //! command only starts shows later: a window opening (`outputs_open`, `stage_open`, `settings_open`),
 //! an import (`songs`), a fade's frames. Wait for the field itself.
 //!
-//! After a `key/`, `type/`, `action/` or `video_times/` line the app draws the key window before it counts the line: keys go to
+//! After a `key/`, `hold/`, `type/`, `action/` or `video_times/` line the app draws the key window before it counts the line: keys go to
 //! what the frame drawn last holds, and a covered window gets no frames of its own, so without this the first
 //! key of the next line would miss the dialog this line opened.
 //!
@@ -96,8 +98,12 @@
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
-//! | `bible_download` | How the download of the King James Version goes: `idle`, `running`, `adding`, or why it failed: `offline`, `site`, `insecure`, `wrong` (what came back is not the file), `no_downloader`, `disk_full`, `library` |
+//! | `bible_download_name` | The Bible `bible_download` is about; empty for none |
+//! | `bible_download` | How the download of a Bible goes: `idle`, `running`, `adding`, or why it failed: `offline`, `site`, `insecure`, `wrong` (what came back is not the file), `no_downloader`, `disk_full`, `library` |
+//! | `verse_hits`, `verse_hits_for` | How many verses the Bible tab lists; the words they were found by when no verse has the ones typed (*Closest matches for*), else null |
 //! | `bible_hint` | The line under the Bible tab's search box: what Enter does with what is typed |
+//! | `bible_suggestion` | The passage the Bible tab offers for a misspelled book name (*Did you mean*), as its row names it; null for none |
+//! | `palette_guess`, `palette_again` | The first passage ⌘K guessed for a misspelled book or words; whether an Enter came too soon, so *Press Enter again* shows. Both null for no guess |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
@@ -108,6 +114,7 @@
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, or 20 in the first two with Settings' *Text size* at *Large*; null for a window that isn't open |
 //! | `song_row_height` | The height the first row of the song list was laid out at last, in points; null before it was, or when it is scrolled off |
+//! | `background_at` | The second the video behind the slides is at, to a tenth; null with none, or none open |
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `media_details` | What each row of the Media tab says under its file's name, in the bin's order, whatever is searched for: `Video · 0:12–1:05 of 3:20` |
 //! | `media_times` | The line under LIVE: the live video's time left, the slide show's next slide, the audio's time left; empty with none |
@@ -204,7 +211,7 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Action(_) | Command::VideoTimes(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::VideoTimes(_));
                                 let done = channel.run(command, cx);
                                 if keys {
                                     channel.draw(cx);
@@ -267,6 +274,7 @@ enum Command {
     Url(UrlCommand),
     Quit,
     Keys(Vec<Keystroke>),
+    Hold(Keystroke),
     Click(MouseButton, Point<Pixels>),
     Action(String),
     Import(PathBuf),
@@ -282,6 +290,8 @@ enum Command {
     Quiet(Duration),
     Hear(String),
     SlowSearch(Duration),
+    /// A place in `download::BIBLES`.
+    Download(usize),
     DownloadFrom(String),
     Service(String),
     SecondBible(String),
@@ -336,6 +346,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
+        "hold" => Command::Hold(Keystroke::parse_with_os(&given(arg.trim())?, os).ok()?),
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "click" => {
             let mut parts = arg.trim().splitn(3, '/');
@@ -380,9 +391,9 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "download" => Command::Download(crate::download::BIBLES.iter().position(|bible| bible.name == arg.trim())?),
         "download_from" => {
-            let (port, _) = arg.trim().strip_prefix("http://127.0.0.1:")?.split_once('/')?;
-            port.parse::<u16>().ok()?;
+            arg.trim().strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?.parse::<u16>().ok()?;
             Command::DownloadFrom(arg.trim().into())
         }
         "service" => Command::Service(given(arg.trim())?),
@@ -429,10 +440,14 @@ impl Channel {
             }
             // A turn of the app for each key, as between a typist's: what the last one set off has run.
             Command::Keys(keys) => keys.into_iter().all(|key| {
-                cx.update(|cx| {
-                    self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok()
-                })
+                let up = PlatformInput::KeyUp(KeyUpEvent { keystroke: key.clone() });
+                self.press(key, cx) && {
+                    // The window may be gone with the press.
+                    _ = cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(up, cx)));
+                    true
+                }
             }),
+            Command::Hold(key) => self.press(key, cx),
             Command::Click(button, position) => {
                 let modifiers = Modifiers::default();
                 let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
@@ -487,8 +502,12 @@ impl Channel {
                     cx.notify();
                 })
             }),
-            Command::DownloadFrom(url) => {
-                crate::download::qa_from(url);
+            Command::Download(place) => cx.update(|cx| {
+                let pressed = self.key_window(cx).update(cx, |_, window, cx| crate::operator::press_download(place, window, cx));
+                pressed.is_ok()
+            }),
+            Command::DownloadFrom(site) => {
+                crate::download::qa_from(site);
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
@@ -537,6 +556,10 @@ impl Channel {
                 allowed
             }),
         }
+    }
+
+    fn press(&mut self, key: Keystroke, cx: &mut AsyncApp) -> bool {
+        cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok())
     }
 
     /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
@@ -648,8 +671,13 @@ pub struct State {
     pub bible: String,
     pub bible_copyright: String,
     pub bible_download: &'static str,
+    pub bible_download_name: &'static str,
     pub verse_hits: usize,
+    pub verse_hits_for: Option<String>,
     pub bible_hint: String,
+    pub bible_suggestion: Option<String>,
+    pub palette_guess: Option<String>,
+    pub palette_again: Option<bool>,
     pub text: String,
     pub second_text: Option<String>,
     pub caption: String,
@@ -670,6 +698,7 @@ pub struct State {
     pub song_row_height: Option<f32>,
     pub media: Option<String>,
     pub video_volume: Option<f32>,
+    pub background_at: Option<f64>,
     pub media_details: Vec<String>,
     pub media_times: String,
     pub audio: Option<String>,
@@ -895,6 +924,7 @@ mod tests {
         let keys = |keys: &[&'static str]| Some(Command::Keys(keys.iter().map(|k| Keystroke::parse(k).unwrap()).collect()));
         // `secondary-` is the system's own: ⌘ on a Mac, Ctrl elsewhere.
         assert_eq!(parse("key/secondary-k"), keys(&["cmd-k"]));
+        assert_eq!(parse("hold/enter"), Some(Command::Hold(Keystroke::parse("enter").unwrap())));
         assert_eq!(super::parse("key/secondary-k", OperatingSystem::Linux), keys(&["ctrl-k"]));
         assert_eq!(parse("key/escape shift-escape"), keys(&["escape", "shift-escape"]));
         // The first slash ends the name: the rest is the key, the text or the path.
@@ -919,7 +949,8 @@ mod tests {
         assert_eq!(["stage_menu/second", "stage_menu/transpose/12", "stage_menu/size/2"].map(parse), [None, None, None]);
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
-        let server = "http://127.0.0.1:8123/kjv.xml.gz";
+        assert_eq!(parse("download/Berean Standard Bible"), Some(Command::Download(1)));
+        let server = "http://127.0.0.1:8123/";
         assert_eq!(parse(&format!("download_from/{server}")), Some(Command::DownloadFrom(server.into())));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
@@ -938,8 +969,8 @@ mod tests {
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
-        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download_from/",
-            "download_from/https://worship.tellbadi.com/kjv.xml.gz", "download_from/http://127.0.0.1:80@example.com/kjv.xml.gz", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "download/", "download/KJV", "download_from/",
+            "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -949,7 +980,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download_from/http://127.0.0.1:1/x", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "download/King James Version", "download_from/http://127.0.0.1:1/", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -992,10 +1023,10 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "bible_hint", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "bible_download_name", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
-            "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
+            "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
             "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",

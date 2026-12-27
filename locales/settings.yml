@@ -2270,6 +2270,14 @@ _version: 2
   ko: "앱을 사용해 볼 수 있는 짧은 예배와 찬송가 17곡입니다. 제거를 누르면 모두 제거되지만, 변경했거나 다른 예배에서 사용하는 것은 그대로 남습니다."
   id: "Ibadah singkat dan 17 himne untuk mencoba aplikasi. Hapus mengeluarkannya, tetapi bukan yang Anda ubah atau gunakan di ibadah lain."
 
+"Bibles to download":
+  en: "Bibles to download"
+  fil: "Mga Bibliyang mada-download"
+  es: "Biblias para descargar"
+  pt-BR: "Bíblias para baixar"
+  ko: "다운로드할 수 있는 성경"
+  id: "Alkitab yang dapat diunduh"
+
 "In your library":
   en: "In your library"
   fil: "Nasa library mo"

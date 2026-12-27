@@ -1,7 +1,7 @@
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
-use super::download::{download_status, rights};
+use super::download::{bible_rows, download_status};
 use crate::download;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
@@ -15,8 +15,52 @@ pub(super) struct AddedBible {
     /// False: one of that name was there and stayed.
     new: bool,
     name: String,
-    licence: String,
+    pub(super) licence: String,
     verses: usize,
+}
+
+/// Enter takes a guess only this long after it came up: two quick presses are no answer to it.
+const TIME_TO_READ: Duration = Duration::from_millis(600);
+
+/// When Enter may take what was guessed for the text typed; a click may at once.
+pub(super) struct Asked {
+    since: Instant,
+    /// Enter was let go since it came up, or since the last press. X11 marks no press as a held key's repeat.
+    let_go: bool,
+    /// An Enter came too soon: the next one is asked for.
+    pub again: bool,
+}
+
+impl Asked {
+    pub fn now() -> Asked {
+        Asked { since: Instant::now(), let_go: false, again: false }
+    }
+
+    pub fn let_go(&mut self) {
+        self.let_go = true;
+    }
+
+    /// Whether this Enter takes it.
+    pub fn enter(&mut self) -> bool {
+        let takes = std::mem::take(&mut self.let_go) && self.since.elapsed() >= TIME_TO_READ;
+        self.again |= !takes;
+        takes
+    }
+
+    /// The same where nothing has asked for this Enter yet: the first one only asks, whatever key was let go before it.
+    pub fn second_enter(&mut self) -> bool {
+        let asked = std::mem::replace(&mut self.again, true);
+        self.enter() && asked
+    }
+}
+
+/// The passage a misspelled book name must mean, shown in the Bible tab for its text and opened only when asked for.
+pub(super) struct Suggestion {
+    typed: SharedString,
+    reference: Reference,
+    pub label: String,
+    words: String,
+    pub asked: Asked,
 }
 
 pub(super) struct Chapter {
@@ -68,9 +112,12 @@ impl Operator {
         match event {
             InputEvent::PressEnter { .. } => self.lookup(window, cx),
             InputEvent::Change => {
-                if input.read(cx).value().trim().is_empty() {
+                let text = input.read(cx).value();
+                if text.trim().is_empty() {
                     self.verse_hits.clear();
                 }
+                // Enter sends a Change too.
+                self.suggestion.take_if(|suggestion| suggestion.typed != text);
                 self.refresh_hint(cx);
                 cx.notify();
             }
@@ -119,6 +166,8 @@ impl Operator {
     fn close_found(&mut self) {
         self.browse_book = None;
         self.verse_hits.clear();
+        self.suggestion = None;
+        self.close_search = None;
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
@@ -196,7 +245,7 @@ impl Operator {
                 1 => t!("Imported %{name} (1 verse)", name = name),
                 n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
             };
-            let done = Notification::success(if licence.is_empty() { imported.clone() } else { licence.clone().into() });
+            let done = Notification::success(if licence.is_empty() { imported.clone() } else { super::palette::excerpt(&licence, 200).into() });
             super::samples::tell(if licence.is_empty() { done } else { done.title(imported) }, window, cx);
         }
         self.reload_bibles(stay.or(Some(id)), window, cx);
@@ -282,21 +331,78 @@ impl Operator {
         if input.is_empty() {
             return;
         }
+        self.close_search = None;
+        if let Some(suggestion) = &mut self.suggestion {
+            if suggestion.asked.enter() {
+                self.open_suggestion(window, cx);
+            }
+            return;
+        }
         if let Some(r) = bible::parse_reference(&input, &self.books) {
             self.verse_hits.clear();
             return self.cue_passage(r, true, window, cx);
         }
         let hits = self.report(self.db.search_verses(bible, &input, 200), window, cx).unwrap_or_default();
-        if hits.is_empty() {
-            window.push_notification(
-                Notification::warning(t!("No reference or verse matches \"%{input}\"", input = input)),
-                cx,
-            );
+        self.suggestion = self.suggested(&input).filter(|_| hits.is_empty()).map(|r| Suggestion {
+            typed: self.reference.read(cx).value(),
+            label: bible::reference_label(self.book_name(r.book), &r),
+            words: self.opening_words(bible, &r).unwrap_or_default(),
+            reference: r,
+            asked: Asked::now(),
+        });
+        self.refresh_hint(cx);
+        let nothing = hits.is_empty() && self.suggestion.is_none();
+        self.show_hits(hits, None, cx);
+        if nothing {
+            self.find_close_verses(bible, input, window, cx);
         }
+    }
+
+    fn show_hits(&mut self, hits: Vec<Verse>, found_for: Option<SharedString>, cx: &mut Context<Self>) {
         self.verse_hits = hits;
+        self.hits_for = found_for;
         self.hit_rows.reset(self.verse_hits.len());
         self.browse_book = None;
         cx.notify();
+    }
+
+    /// Off this thread: the words of the Bibles may have to be read first.
+    fn find_close_verses(&mut self, bible: i64, input: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (query, window) = (input.clone(), window.window_handle());
+        let search = move |db: &crate::db::Db| db.close_verses(bible, &query, 200);
+        self.close_search = self.search_library(false, search, move |this, found, cx| {
+            this.close_search = None;
+            // Another text is typed by now, or another translation chosen.
+            let chosen = this.bibles.get(this.bible_ix).map(|b| b.0);
+            if chosen != Some(bible) || this.reference.read(cx).value().trim() != input {
+                return;
+            }
+            match found.inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
+                Some((meant, hits)) => this.show_hits(hits, Some(meant.into()), cx),
+                None => cx.defer(move |cx| {
+                    let none = t!("No reference or verse matches \"%{input}\"", input = input);
+                    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(none), cx));
+                }),
+            }
+        }, cx);
+    }
+
+    pub(super) fn enter_let_go(&mut self) {
+        let guess = self.palette.as_mut().and_then(|p| p.guessed.as_mut()).map(|(_, asked)| asked);
+        self.suggestion.as_mut().map(|s| &mut s.asked).into_iter().chain(guess).for_each(Asked::let_go);
+    }
+
+    fn open_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(suggestion) = self.suggestion.take() else { return };
+        self.refresh_hint(cx);
+        self.cue_passage(suggestion.reference, true, window, cx);
+    }
+
+    /// The passage `input` must mean though its book name is misspelled, if this Bible has it.
+    pub(super) fn suggested(&self, input: &str) -> Option<Reference> {
+        let &(bible, _) = self.bibles.get(self.bible_ix)?;
+        let has = |r: &Reference| self.db.passage_verses(bible, r).is_ok_and(|verses| r.missing(&verses).is_none());
+        bible::suggest_reference(input, &self.books, has)
     }
 
     fn second_for(&self, bible: i64) -> Option<i64> {
@@ -500,6 +606,9 @@ impl Operator {
         if input.is_empty() {
             return t!("Type a reference, or words to search for").into();
         }
+        if let Some(suggestion) = &self.suggestion {
+            return format!("↵  {}", t!("Did you mean %{reference}?", reference = suggestion.label));
+        }
         if let Some(r) = bible::parse_reference(input, &self.books) {
             let place = super::palette::reference_label(self.book_name(r.book), &r);
             return match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, &r)) {
@@ -519,26 +628,29 @@ impl Operator {
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))
+                .small()
+                .outline()
+                .tooltip(t!("A USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
-            let title = t!("No Bibles yet");
-            let empty = match download_status(cx) {
-                Some(status) => super::songs::library_empty(IconName::BookOpen, title, "", vec![], cx)
-                    .child(status.text_left().child(h_flex().child(import.small().outline()))),
-                None => {
-                    let download = Button::new("download-bible")
-                        .icon(IconName::Download)
-                        .label(t!("Download"))
-                        .accessibility_label(t!("Download the %{name}", name = download::BIBLE))
-                        .tooltip(download::about())
-                        .on_click(cx.listener(|this, _, window, cx| this.download_bible(window, cx)));
-                    let body = t!("Download the %{name} (%{size} from %{site}), or import a Bible you have: a USFX zip from \
-                        eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.",
-                        name = download::BIBLE, size = download::size(), site = download::SITE);
-                    super::songs::library_empty(IconName::BookOpen, title, body, vec![download, import], cx)
-                }
-            };
-            // Scrolls: the longest message in Large text is taller than a small window.
-            return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(empty.child(rights(cx))));
+            let muted = cx.theme().muted_foreground;
+            let page = v_flex()
+                .px_2()
+                .pt_4()
+                .pb_2()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_1()
+                        .text_center()
+                        .child(Icon::new(IconName::BookOpen).size_8().text_color(muted))
+                        .child(div().font_semibold().child(t!("No Bibles yet")))
+                        .child(div().text_sm().text_color(muted).child(t!("Download one here, or import a Bible you have.")))
+                        .child(import.mt_1()),
+                )
+                .child(settings::group(bible_rows(&self.bibles, cx), cx))
+                .child(div().text_xs().text_color(muted).child(download::about()));
+            return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(page));
         }
 
         let entity = cx.entity().downgrade();
@@ -548,7 +660,7 @@ impl Operator {
         let second = self.second_for(self.bibles[current].0);
         let others: Vec<(i64, String)> = bibles.iter().filter(|b| b.0 != bibles[current].0).cloned().collect();
         let picker = entity.clone();
-        let offer_download = !bibles.iter().any(|b| b.1 == download::BIBLE);
+        let offer_download = !download::BIBLES.iter().all(|bible| bibles.iter().any(|b| b.1 == bible.name));
         // Whole in the menus: a button keeps its label's width, and the panel may be 270 pt wide.
         let short = |name: &str| super::palette::excerpt(name, 30);
         let second_translation = Button::new("second-translation")
@@ -573,7 +685,9 @@ impl Operator {
             .icon(IconName::BookMarked)
             .dropdown_caret(true)
             .label(short(&current_name))
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, _| {
+                // Scrolls: with a long licence in Large text it is taller than a small window.
+                let menu = menu.scrollable(true).max_h(window.viewport_size().height - px(140.));
                 let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, &(id, ref name))| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(name.clone()).checked(ix == current).on_click(move |_, window, cx| {
@@ -581,16 +695,14 @@ impl Operator {
                     }))
                 });
                 let (import, rename, remove, ask) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                // The selected translation's licence line: many free ones must be shown with it.
-                let menu = if copyright.is_empty() { menu } else { menu.separator().label(copyright.clone()) };
-                menu.separator()
+                let menu = menu
+                    .separator()
                     .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
                     }))
                     .when(offer_download, |menu| {
-                        let label = t!("Download the %{name}…", name = download::BIBLE);
-                        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                            _ = ask.update(cx, |this, cx| this.ask_download(window, cx));
+                        menu.item(PopupMenuItem::new(t!("Download a Bible…")).on_click(move |_, window, cx| {
+                            _ = ask.update(cx, |this, cx| this.show_bible_list(window, cx));
                         }))
                     })
                     .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
@@ -598,7 +710,17 @@ impl Operator {
                     }))
                     .item(PopupMenuItem::new(t!("Remove \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
                         _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));
-                    }))
+                    }));
+                if copyright.is_empty() {
+                    return menu;
+                }
+                // The selected translation's licence: many free ones must be shown with it. Not the kit's label, which
+                // keeps to one line; last, so that the commands are in sight when it is long.
+                let line = copyright.clone();
+                let licence = PopupMenuItem::element(move |_, _| {
+                    div().w(rems(24.)).py_1().text_xs().whitespace_normal().child(line.clone())
+                });
+                menu.separator().item(licence.accessibility_label(copyright.clone()).disabled(true))
             });
 
         let back = cx.entity();
@@ -621,7 +743,9 @@ impl Operator {
                 })
             });
 
-        let body = if !self.verse_hits.is_empty() {
+        let body = if self.suggestion.is_some() {
+            self.render_suggestion(cx).into_any_element()
+        } else if !self.verse_hits.is_empty() {
             self.render_verse_hits(cx).into_any_element()
         } else if let Some((book, count)) = self.browse_book {
             self.render_chapter_grid(book, count, cx).into_any_element()
@@ -637,7 +761,7 @@ impl Operator {
                 v_flex()
                     .px_2()
                     .gap_1()
-                    .children(download_status(cx).map(|status| status.px_1().pb_1()))
+                    .children(download_status(true, cx).map(|status| status.px_1().pb_1()))
                     .child(
                         h_flex().flex_wrap().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
                     )
@@ -739,38 +863,54 @@ impl Operator {
             })))
     }
 
+    /// The line over what a search found, with the button that puts it away.
+    fn found_header(&self, title: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .justify_between()
+            .child(div().flex_1().min_w_0().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
+            .child(
+                Button::new("clear-hits")
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::X)
+                    .accessibility_label(t!("Clear results"))
+                    .tooltip(t!("Clear results"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.verse_hits.clear();
+                        this.suggestion = None;
+                        this.refresh_hint(cx);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_suggestion(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = self.suggestion.as_ref().map(|s| {
+            super::songs::list_row(v_flex().id("suggestion"), false, cx)
+                .role(Role::Button)
+                .aria_label(s.label.clone())
+                .child(div().text_sm().font_semibold().child(s.label.clone()))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).line_clamp(2).text_ellipsis().child(s.words.clone()))
+                .on_click(cx.listener(|this, _, window, cx| this.open_suggestion(window, cx)))
+        });
+        v_flex().p_2().gap_1().child(self.found_header(t!("Did you mean").into(), cx)).children(row)
+    }
+
     fn render_verse_hits(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let count = self.verse_hits.len();
         if self.hit_rows.item_count() != count {
             self.hit_rows.reset(count);
         }
+        let title = match count {
+            _ if let Some(words) = &self.hits_for => t!("Closest matches for \"%{words}\"", words = words),
+            200.. => t!("FIRST 200 MATCHES"),
+            1 => t!("1 MATCH"),
+            n => t!("%{count} MATCHES", count = n),
+        };
         v_flex()
             .size_full()
             .p_2()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child(
-                        div().text_xs().font_semibold().text_color(theme.muted_foreground).child(match count {
-                            200.. => t!("FIRST 200 MATCHES"),
-                            1 => t!("1 MATCH"),
-                            n => t!("%{count} MATCHES", count = n),
-                        }),
-                    )
-                    .child(
-                        Button::new("clear-hits")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::X)
-                            .accessibility_label(t!("Clear results"))
-                            .tooltip(t!("Clear results"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.verse_hits.clear();
-                                cx.notify();
-                            })),
-                    ),
-            )
+            .child(self.found_header(title.into(), cx))
             .child(list(self.hit_rows.clone(), cx.processor(|this, ix, _, cx| this.render_verse_hit(ix, cx))).flex_1())
     }
 
@@ -983,7 +1123,7 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chapter, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, opening_words, superscript};
+    use super::{Asked, Chapter, Duration, Instant, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, opening_words, superscript};
 
     fn verses(lens: &[usize]) -> Vec<Verse> {
         words(lens, "a")
@@ -1013,6 +1153,31 @@ mod tests {
             .enumerate()
             .map(|(i, &n)| Verse { book: 43, chapter: 3, verse: i as u32 + 1, last: i as u32 + 1, text: format!("{word} ").repeat(n / 2).trim().into() })
             .collect()
+    }
+
+    #[test]
+    fn a_guess_is_taken_by_an_enter_of_its_own() {
+        let mut asked = Asked::now();
+        let up_for = |asked: &mut Asked, ms| asked.since = Instant::now().checked_sub(Duration::from_millis(ms)).unwrap();
+        // The press it came up with, held down however long.
+        up_for(&mut asked, 5000);
+        assert!(!asked.enter() && !asked.enter() && asked.again);
+        // Let go, but pressed again before it could be read; and that press held until it could.
+        up_for(&mut asked, 300);
+        asked.let_go();
+        assert!(!asked.enter());
+        up_for(&mut asked, 700);
+        assert!(!asked.enter());
+        asked.let_go();
+        assert!(asked.enter());
+
+        // The first of two asks, also when a key let go before it had armed it.
+        let mut asked = Asked::now();
+        up_for(&mut asked, 700);
+        asked.let_go();
+        assert!(!asked.second_enter() && asked.again);
+        asked.let_go();
+        assert!(asked.second_enter());
     }
 
     #[test]

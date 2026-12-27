@@ -2,6 +2,7 @@
 //! come from the operator's bindings and its field keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a
 //! slide: loading only cues.
 use super::*;
+use super::scripture::Asked;
 use crate::bible::{self, Reference};
 pub(super) use crate::bible::reference_label;
 use gpui_kit::component::IndexPath;
@@ -22,6 +23,7 @@ pub(super) struct Palette {
     songs: Vec<(SongHead, Option<SharedString>)>,
     /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
     close: bool,
+    pub guessed: Option<(Guess, Asked)>,
     /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     recent: Vec<(place::Recent, service::Entry)>,
@@ -30,10 +32,20 @@ pub(super) struct Palette {
     targets: Vec<Vec<Target>>,
 }
 
+/// Why the passages are only near what was typed: they go under a heading of their own, last.
+pub(super) enum Guess {
+    /// The one its misspelled book name must mean.
+    Book,
+    /// Verses with these words, as none has the ones typed.
+    Words(SharedString),
+}
+
 #[derive(Clone)]
 enum Target {
     Song(i64, Option<SharedString>),
     Passage(Reference),
+    /// One of `Palette::guessed`.
+    Guess(Reference),
     Recent(place::Recent),
     /// Index into `service`.
     Entry(usize),
@@ -103,6 +115,7 @@ impl Operator {
             query: String::new(),
             songs: vec![],
             close: false,
+            guessed: None,
             passages: vec![],
             recent,
             replacing,
@@ -117,43 +130,43 @@ impl Operator {
         {
             window.focus(&self.focus, cx);
         }
+        self.palette_close_search = None;
         cx.notify();
     }
 
     /// Searches on this thread: the kit's Enter runs the highlighted row's Action from the rows as drawn, before
-    /// `on_confirm`, so rows still waiting for an answer could run two rows' actions.
+    /// `on_confirm`, so rows still waiting for an answer could run two rows' actions. Only the closest verses come
+    /// later: below all others, so no row drawn before moves.
     fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
         let mut songs = match query {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
-        let passages = match self.bibles.get(self.bible_ix) {
+        let passage = |bible: i64, r: Reference| {
+            let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
+            // Its first words, or why Enter won't find it.
+            let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
+            (reference_label(book, &r).into(), words.into(), r)
+        };
+        let mut passages = match self.bibles.get(self.bible_ix) {
             Some(_) if query.is_empty() => vec![],
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
-                Some(r) => {
-                    let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    // Its first words, or why Enter won't find it.
-                    let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
-                    vec![(reference_label(book, &r).into(), words.into(), r)]
-                }
+                Some(r) => vec![passage(bible, r)],
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {
                     let hits = self.db.search_verses(bible, query, MAX_HITS).inspect_err(|e| log::error!("{e:#}"));
-                    hits.unwrap_or_default()
-                        .into_iter()
-                        .map(|v| {
-                            let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
-                            let label = format!("{book} {}:{}", v.chapter, v.label());
-                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
-                            (label.into(), excerpt(&v.text, 70).into(), r)
-                        })
-                        .collect()
+                    hits.unwrap_or_default().into_iter().map(|v| self.verse_row(v)).collect()
                 }
             },
             None => vec![],
         };
-        let close = songs.is_empty() && passages.is_empty() && !query.is_empty();
+        let nothing = songs.is_empty() && passages.is_empty();
+        if nothing && let Some(&(bible, _)) = self.bibles.get(self.bible_ix) {
+            passages.extend(self.suggested(query).map(|r| passage(bible, r)));
+        }
+        let guessed = (nothing && !passages.is_empty()).then(|| (Guess::Book, Asked::now()));
+        let close = nothing && guessed.is_none() && !query.is_empty();
         if close {
             songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         }
@@ -165,9 +178,56 @@ impl Operator {
             p.query = query.to_string();
             p.songs = songs;
             p.close = close;
+            p.guessed = guessed;
             p.passages = passages;
         }
         cx.notify();
+        self.palette_close_search = None;
+        if close && query.chars().count() >= MIN_VERSE_QUERY {
+            self.find_palette_close_verses(query.to_string(), cx);
+        }
+    }
+
+    fn verse_row(&self, v: Verse) -> (SharedString, SharedString, Reference) {
+        let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
+        let label = format!("{book} {}:{}", v.chapter, v.label());
+        let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
+        (label.into(), excerpt(&v.text, 70).into(), r)
+    }
+
+    fn find_palette_close_verses(&mut self, query: String, cx: &mut Context<Self>) {
+        let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return };
+        let search = move |db: &crate::db::Db| db.close_verses(bible, &query, MAX_HITS);
+        self.palette_close_search = self.search_library(false, search, move |this, found, cx| {
+            this.palette_close_search = None;
+            let found = found.inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+            // Another translation chosen meanwhile.
+            let Some((meant, verses)) = found.filter(|_| this.bibles.get(this.bible_ix).is_some_and(|b| b.0 == bible)) else { return };
+            let passages = verses.into_iter().map(|v| this.verse_row(v)).collect();
+            if let Some(p) = &mut this.palette {
+                p.passages = passages;
+                p.guessed = Some((Guess::Words(meant.into()), Asked::now()));
+                cx.notify();
+            }
+        }, cx);
+    }
+
+    /// Whether Enter, pressed now, is no answer yet to the guess it would take.
+    fn palette_holds_enter(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(p) = &mut self.palette else { return false };
+        let target = p.state.read(cx).selected_index().and_then(|at| p.targets.get(at.section)?.get(at.row));
+        if !matches!(target, Some(Target::Guess(_))) {
+            return false;
+        }
+        cx.notify();
+        // None: the row is still drawn, but another text is typed.
+        !p.guessed.as_mut().is_some_and(|(_, asked)| asked.second_enter())
+    }
+
+    /// The first passage guessed for the text in ⌘K, and whether its Enter is asked for again.
+    pub(super) fn palette_guess(&self) -> Option<(String, bool)> {
+        let p = self.palette.as_ref()?;
+        Some((p.passages.first()?.0.to_string(), p.guessed.as_ref()?.1.again))
     }
 
     fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
@@ -183,7 +243,7 @@ impl Operator {
                     self.cue_song(song, line, true, window, cx);
                 }
             }
-            Some(Target::Passage(r)) => self.cue_passage(r, true, window, cx),
+            Some(Target::Passage(r) | Target::Guess(r)) => self.cue_passage(r, true, window, cx),
             Some(Target::Recent(recent)) => self.go_back_to(recent, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
@@ -195,7 +255,7 @@ impl Operator {
     fn replace_with(&mut self, id: i64, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
         let item = match target {
             Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
-            Target::Passage(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
+            Target::Passage(r) | Target::Guess(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
                 Some(Err(missing)) => return window.push_notification(Notification::warning(missing), cx),
                 _ => self.passage(r),
             },
@@ -228,12 +288,20 @@ impl Operator {
         groups.push((t!("Songs").into(), songs));
         let bible = match self.bibles.get(self.bible_ix) {
             Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
-            None => t!("Bible").into(),
+            None => SharedString::from(t!("Bible")),
         };
+        let lit = if let Some((Guess::Words(words), _)) = &p.guessed { words } else { q };
         let passages = p.passages.iter().map(|(label, text, r)| {
-            (palette_row(IconName::BookOpen, label.clone(), text.clone(), q), Target::Passage(r.clone()))
+            let target = if p.guessed.is_some() { Target::Guess } else { Target::Passage };
+            (palette_row(IconName::BookOpen, label.clone(), text.clone(), lit), target(r.clone()))
         });
-        groups.push((bible, passages.collect()));
+        let passages: Vec<_> = passages.collect();
+        let (passages, guessed) = if p.guessed.is_some() { (vec![], passages) } else { (passages, vec![]) };
+        let guess: SharedString = match &p.guessed {
+            Some((Guess::Words(words), _)) => format!("{bible} · {}", t!("Closest matches for \"%{words}\"", words = words)).into(),
+            _ => t!("Did you mean").into(),
+        };
+        groups.push((bible, passages));
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
             let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
@@ -292,10 +360,11 @@ impl Operator {
         });
         groups.push((t!("Actions").into(), actions.collect()));
         groups.push((t!("Closest matches").into(), close_songs));
+        groups.push((guess, guessed));
 
         if p.replacing.is_some() {
             for (_, rows) in &mut groups {
-                rows.retain(|(_, target)| matches!(target, Target::Song(..) | Target::Passage(_)));
+                rows.retain(|(_, target)| matches!(target, Target::Song(..) | Target::Passage(_) | Target::Guess(_)));
             }
         }
         groups
@@ -320,6 +389,7 @@ impl Operator {
             Some(name) => (t!("Replace \"%{name}\" with…", name = name), t!("Nothing matches")),
             None => (t!("Search songs, Bible, service items and actions"), t!("Nothing matches")),
         };
+        let again = palette.guessed.as_ref().is_some_and(|(_, asked)| asked.again);
         let this = cx.entity().downgrade();
         let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
         let command = groups
@@ -336,6 +406,12 @@ impl Operator {
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
             .on_cancel(move |window, cx| _ = on_cancel.update(cx, |this, cx| this.close_palette(window, cx)));
+        let command = command.when(again, |command| {
+            command.footer(|_, _, cx| {
+                let line = div().px_4().py_2().border_t_1().border_color(cx.theme().border).text_sm();
+                line.text_color(cx.theme().muted_foreground).child(t!("Press Enter again to choose it"))
+            })
+        });
         Some(deferred(
             div()
                 .absolute()
@@ -348,6 +424,12 @@ impl Operator {
                 .child(
                     div()
                         .track_focus(&palette.focus)
+                        // Before the kit's own, which chooses the row; a click doesn't come this way.
+                        .capture_action(cx.listener(|this, _: &Confirm, _, cx| {
+                            if this.palette_holds_enter(cx) {
+                                cx.stop_propagation();
+                            }
+                        }))
                         .mt(px(72.))
                         .w(scaled(600.))
                         .h_auto()

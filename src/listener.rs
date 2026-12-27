@@ -1213,6 +1213,18 @@ mod tests {
         assert_eq!(read_aloud(&[&both]), [((43, 3, 17), None), ((43, 3, 16), None)]);
     }
 
+    /// Short names that are words of their own too count only where a reference is typed.
+    #[test]
+    fn a_time_of_day_is_no_reference() {
+        let books: Vec<Book> =
+            [(6, "여호수아"), (19, "시편"), (43, "요한복음"), (59, "야고보서")].map(|(number, name)| Book { number, name: name.into() }).into();
+        let found = |text: &str| written(text, &BookNames::written(&books), &books).iter().map(|h| h.reference.book).collect::<Vec<_>>();
+        for text in ["오후 3시 30분 예배", "광고 (약 5분)", "수 7:30 기도회", "I am 3 minutes late", "Fil 4"] {
+            assert_eq!(found(text), [0; 0], "{text}");
+        }
+        assert_eq!(found("본문: 요한복음 3:16"), [43]);
+    }
+
     #[test]
     fn written_references() {
         let books: Vec<Book> =

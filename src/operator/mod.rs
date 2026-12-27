@@ -25,7 +25,7 @@ mod shortcuts;
 mod songs;
 mod stage;
 
-pub use download::{CancelDownload, DownloadBible, download_status};
+pub use download::{CancelDownload, DownloadBible, ShowBibleList, bible_rows, press_download};
 pub use remote::ConnectDevices;
 pub use samples::{AddSamples, RemoveSamples, adding_samples};
 pub(crate) use service::unique_name;
@@ -239,6 +239,13 @@ pub struct Operator {
     browse_book: Option<(u32, u32)>,
     reference_hint: SharedString,
     verse_hits: Vec<Verse>,
+    /// The words `verse_hits` were found by instead of the ones typed, which no verse has.
+    hits_for: Option<SharedString>,
+    /// The search for those, off this thread; dropping it drops its answer.
+    close_search: Option<Task<()>>,
+    /// The same for ⌘K.
+    palette_close_search: Option<Task<()>>,
+    suggestion: Option<scripture::Suggestion>,
     hit_rows: ListState,
 
     services: Vec<service::Service>,
@@ -357,10 +364,17 @@ impl Operator {
         let remove = Self::from_outside(window, cx, Self::remove_samples);
         App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
         App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
-        let download = Self::from_outside(window, cx, Self::download_bible);
+        let (handle, operator) = (window.window_handle(), cx.entity().downgrade());
+        App::on_action(cx, move |&DownloadBible(place), cx| {
+            let operator = operator.clone();
+            cx.defer(move |cx| {
+                _ = handle.update(cx, |_, window, cx| operator.update(cx, |this, cx| this.download_bible(place, window, cx)));
+            });
+        });
         let cancel = Self::from_outside(window, cx, Self::cancel_download);
-        App::on_action(cx, move |_: &DownloadBible, cx| cx.defer(download.clone()));
+        let list = Self::from_outside(window, cx, Self::show_bible_list);
         App::on_action(cx, move |_: &CancelDownload, cx| cx.defer(cancel.clone()));
+        App::on_action(cx, move |_: &ShowBibleList, cx| cx.defer(list.clone()));
         // The window's close button: it never closes by itself, `ask_quit` quits.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
@@ -471,6 +485,10 @@ impl Operator {
             browse_book: None,
             reference_hint: "".into(),
             verse_hits: vec![],
+            hits_for: None,
+            close_search: None,
+            palette_close_search: None,
+            suggestion: None,
             hit_rows: ListState::new(0, ListAlignment::Top, px(200.)),
             services: vec![],
             service_id: None,
@@ -1409,7 +1427,7 @@ impl Operator {
                                 .icon(IconName::Presentation)
                                 .label(t!("Try a sample service"))
                                 .tooltip(t!("The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}.",
-                                    name = crate::download::BIBLE, size = crate::download::size(), site = crate::download::SITE))
+                                    name = crate::download::BIBLE, size = crate::download::BIBLES[0].size(), site = crate::download::SITE))
                                 .loading(adding_samples(cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
                         )
@@ -2069,6 +2087,11 @@ impl Render for Operator {
                 tab => this.set_tab(tab, window, cx),
             }))
             .on_key_down(cx.listener(Self::on_key))
+            .capture_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
+                if event.keystroke.key == "enter" {
+                    this.enter_let_go();
+                }
+            }))
             .on_action(cx.listener(Self::open_row_menu))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))

@@ -24,8 +24,8 @@
     </ul>
     <p>
       It works without the internet and never updates itself in the middle of a service. It comes with a few old
-      hymns to try it with. It can download the King James Version: it connects only when you press Download, only to
-      fetch that one file, and sends nothing about you.
+      hymns to try it with. It can download a Bible in English, Tagalog or Cebuano: it connects only when
+      you press Download, only to fetch that one file, and sends nothing about you.
     </p>
   </description>
   <launchable type="desktop-id">org.worshipbadi.WorshipBadi.desktop</launchable>
