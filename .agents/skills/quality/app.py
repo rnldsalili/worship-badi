@@ -3922,6 +3922,29 @@ def s_slide_double_click(t: Run) -> None:
         t.check(not wrong, '; '.join(wrong))
 
 
+def s_reduce_motion_words(t: Run) -> None:
+    """With *Reduce motion* the words of the slides never dim, however fast the live slide changes: the third verse's
+    picture is the same while Esc clears and shows the first one again and again. macOS and Windows only."""
+    app = t.start('songs,window', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('resize/1280/800', 'song/Amazing Grace', 'reduce_motion/on', 'first', wait={'slides_moving': False}, live_ix=0)
+    if not PIXELS:
+        return
+    size = (320, 200)  # a quarter of the window's points
+
+    def words(name: str) -> list[int]:
+        return [max(row[90 * 3:150 * 3]) for row in grab(app, name, window='operator', size=size)[80:93]]
+
+    rest = words('reduce-rest')
+    t.check(max(rest) - min(rest) > 40, f'no words where the third verse should be: {rest}')
+    t.do('repeat/escape/60/60')
+    for n in range(4):
+        seen = words(f'reduce-{n}')
+        t.check(max(abs(a - b) for a, b in zip(rest, seen)) < 12, f'the third verse changed: {rest} to {seen}')
+    app._poll(lambda s: not s['slides_moving'], 10, 'the fade did not end')
+    t.do('reduce_motion/off')
+
+
 def s_library_tab_keys(t: Run) -> None:
     """With the focus on the library's tabs the arrow keys, Home and End go from tab to tab, and move no slide, with an
     editor open neither."""

@@ -7,7 +7,7 @@ pub const LENGTH: Duration = Duration::from_millis(260);
 /// The outputs draw a slide change in this time, two refreshes at 120 Hz: a frame of the motion within it makes theirs
 /// late.
 const HOLD: Duration = Duration::from_millis(17);
-/// With *Reduce motion*: everything is in its place at once, and fades in.
+/// With *Reduce motion*: everything is in its place at once, the frame and the tags fade in.
 const FADE: Duration = Duration::from_millis(160);
 const FADE_FROM: f32 = 0.35;
 /// Sizes words are drawn at between small and large are whole steps of this share of the large one: GPUI keeps the
@@ -165,6 +165,7 @@ struct Run {
 pub struct Glide {
     pub pose: Pose,
     pub y: f32,
+    /// Of the frame and the tags.
     pub opacity: f32,
     run: Option<Run>,
 }

@@ -310,7 +310,7 @@ impl Operator {
         let lit = self.slide_pane.glide.pose.lit(ix);
         let live = if self.cleared && Some(ix) == self.live_ix { Tally::Cleared } else { Tally::Live };
         let tags = [(lit.next, Tally::Cued), (lit.live, live)].into_iter().filter(|tag| tag.0 > 0.);
-        let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown)).collect();
+        let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown * self.slide_pane.glide.opacity)).collect();
         let last = tags.len().checked_sub(1)?;
         Some(div().flex_none().relative().flex().children(tags.into_iter().enumerate().map(|(n, tag)| {
             // In a box of its own width: one as wide as the other tag breaks the word.
@@ -339,10 +339,10 @@ impl Operator {
         let (top, height) = framed(tops, pose.row);
         let frame = (pose.shown > 0.).then(|| {
             div().absolute().left_0().right_0().top(px(top)).h(px(height)).rounded(px(sizes.radius)).bg(palette.panel)
-                .border(px(OUTLINE)).border_color(frame_color(pose.red, palette)).opacity(pose.shown)
+                .border(px(OUTLINE)).border_color(frame_color(pose.red, palette))
+                .opacity(pose.shown * self.slide_pane.glide.opacity)
         });
-        // The frame fades with the words, which come back from a third with *Reduce motion*.
-        let content = content.opacity(self.slide_pane.glide.opacity).children(frame);
+        let content = content.children(frame);
         let parts = if sizes.small { section_parts(&self.slides) } else { vec![] };
         rows.fold(content, |content, ix| {
             let small = self.is_too_small(ix, window, cx);
