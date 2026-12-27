@@ -2080,6 +2080,11 @@ impl Render for Operator {
                 tab => this.set_tab(tab, window, cx),
             }))
             .on_key_down(cx.listener(Self::on_key))
+            .capture_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
+                if event.keystroke.key == "enter" {
+                    this.enter_let_go();
+                }
+            }))
             .on_action(cx.listener(Self::open_row_menu))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))

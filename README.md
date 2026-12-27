@@ -323,7 +323,8 @@ translation has no such verse. ⌘K shows them too. In a list, each part starts 
 of verse 16.
 
 A misspelled book (`Jhon 3:16`) loads nothing. The tab asks *Did you mean* and names the passage. Press
-Enter once more or click it to load it. ⌘K shows it under the same words.
+Enter once more or click it to load it. ⌘K shows it under the same words, and there too the first Enter
+only asks for a second one.
 
 Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
@@ -333,7 +334,8 @@ slides where it fits.
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
 start of a word, case and accents are ignored, and verses with the exact phrase come first. When no
 verse has the words, a misspelled one (`the lord is my shephard`) is taken for the nearest word this
-translation has, and *Closest matches for* names the words that were used. ⌘K and the phone do the same.
+translation has, and *Closest matches for* names the words that were used. ⌘K and the phone do the same. In ⌘K, press Enter
+twice or click to load one.
 
 **Go back to a passage.** The clock beside the search box lists the passages that were on screen
 earlier. Pick one to load it as it was, cued.
