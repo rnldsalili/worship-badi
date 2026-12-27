@@ -401,6 +401,8 @@ const MAX_ENTRIES: usize = 10_000;
 const MAX_UNPACKED: u64 = 1 << 30;
 /// Most read of the file with a Bible's details: eBible.org's are under 30 KB.
 const MAX_DETAILS: u64 = 1 << 20;
+/// Most kept of a Bible's rights line, in characters.
+const MAX_RIGHTS: usize = 1500;
 /// Most books a Bible may have: the standard ones, the deuterocanon and what a file adds come to about 100.
 const MAX_BOOKS: usize = 300;
 
@@ -554,6 +556,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     // USFX names a book (`h`) before it is known to hold verses: prefaces and glossaries hold none.
     let (mut usfx, mut book_name, mut in_name) = (false, String::new(), false);
     let (mut in_title, mut skip_depth) = (false, 0u32);
+    let (mut rights, mut in_rights) = (String::new(), false);
     // In a USFX heading paragraph, whose text is skipped up to a verse in it ("BETH. <v id="2"/>En toi…").
     let mut in_heading = false;
     // The last verse's numbers in this chapter, and whether a paragraph after its end mark goes on with it.
@@ -636,6 +639,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     "xmlbible" => name = attr(e, "biblename").filter(|n| !n.is_empty()),
                     "bible" => name = attr(e, "translation").or_else(|| attr(e, "name")).filter(|n| !n.is_empty()),
                     "title" if open && book == 0 && skip_depth == 0 && title.is_empty() => in_title = true,
+                    "rights" if open && book == 0 && rights.is_empty() => in_rights = true,
                     "title" if open => {
                         // OSIS: <title short="Genesis"> at the top of a book names it.
                         if let (Some(short), Some(b)) = (attr(e, "short"), books.last_mut())
@@ -671,7 +675,9 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                         finish_verse(verse.take(), "", &mut books, &mut verses);
                         let osis = value(e, "osisid").or_else(|| value(e, "sid")).and_then(|id| osis_ref(&id, &mut unknown));
                         let place = osis.or_else(|| Some((book, chapter, number(&["vnumber", "number", "n"])?)));
-                        verse = place.map(|(book, chapter, verse)| Verse { book, chapter, verse, last: verse, text: String::new() });
+                        // Zefania's `e` is the last verse of a joined text.
+                        let last = num(e, "e").unwrap_or(0);
+                        verse = place.map(|(book, chapter, verse)| Verse { book, chapter, verse, last: last.max(verse), text: String::new() });
                     }
                     "note" if open => skip_depth += 1,
                     "br" | "lb" | "l" | "p" => {
@@ -700,6 +706,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     "vers" | "verse" | "v" => finish_verse(verse.take(), "", &mut books, &mut verses),
                     "note" => skip_depth = skip_depth.saturating_sub(1),
                     "title" if in_title => in_title = false,
+                    "rights" => in_rights = false,
                     "title" => skip_depth = skip_depth.saturating_sub(1),
                     _ => {}
                 }
@@ -723,6 +730,8 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             book_name.push_str(&text);
         } else if in_title {
             title.push_str(&text);
+        } else if in_rights {
+            rights.push_str(&text);
         }
     }
     finish_verse(verse.take(), &book_name, &mut books, &mut verses);
@@ -746,7 +755,8 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     let title = collapse(&title);
     let fallback = Some(fallback_name.trim()).filter(|n| !n.is_empty()).unwrap_or("Bible");
     let name = name.or((!title.is_empty()).then_some(title)).unwrap_or_else(|| fallback.into());
-    Ok(ParsedBible { name, copyright: String::new(), books, verses })
+    let copyright = collapse(&rights).chars().take(MAX_RIGHTS).collect();
+    Ok(ParsedBible { name, copyright, books, verses })
 }
 
 fn key(s: &str) -> String {
@@ -1119,6 +1129,24 @@ mod tests {
             (1, 1, 2, "And the earth \u{2014} void"),
             (43, 3, 16, "For God so loved"),
         ]);
+    }
+
+    #[test]
+    fn zefania_names_its_rights_and_joined_verses() {
+        let xml = r#"<XMLBIBLE biblename="Joined">
+          <INFORMATION><title>Joined</title><rights> © 2020 Somebody,
+            CC BY-SA 4.0 </rights><rights>Another line</rights></INFORMATION>
+          <BIBLEBOOK bnumber="1"><CHAPTER cnumber="1">
+            <VERS vnumber="16" e="17">Sixteen and seventeen</VERS><VERS vnumber="18" e="2">Eighteen</VERS><VERS vnumber="19" e="x">Nineteen</VERS>
+          </CHAPTER></BIBLEBOOK></XMLBIBLE>"#;
+        let b = parse_bible(xml.as_bytes(), "").unwrap();
+        assert_eq!((b.name.as_str(), b.copyright.as_str()), ("Joined", "© 2020 Somebody, CC BY-SA 4.0"));
+        assert_eq!(b.verses.iter().map(|v| (v.verse, v.last)).collect::<Vec<_>>(), [(16, 17), (18, 18), (19, 19)]);
+        assert_eq!(b.verses[0].text, "Sixteen and seventeen");
+
+        let long = xml.replace("CC BY-SA 4.0", &"é".repeat(2 * MAX_RIGHTS));
+        assert_eq!(parse_bible(long.as_bytes(), "").unwrap().copyright.chars().count(), MAX_RIGHTS);
+        assert_eq!(parse_bible(SAMPLE.as_bytes(), "").unwrap().copyright, "");
     }
 
     #[test]
