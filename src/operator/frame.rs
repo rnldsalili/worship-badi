@@ -487,7 +487,7 @@ impl Operator {
     /// of their width.
     pub(super) fn timers_shown(&self, window: &Window, cx: &App) -> bool {
         let frame = Frame::of(window);
-        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) >= 0.85 * frame.preview_w()
+        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) > PREVIEW_LEAST * frame.preview_w()
     }
 }
 
@@ -524,6 +524,9 @@ pub(super) fn left_side(window: &Window, frame: Frame) -> Pixels {
         false => px(frame.margin),
     }
 }
+
+/// The share of their width the previews keep when the clock or an audio file takes its room.
+pub(super) const PREVIEW_LEAST: f32 = 0.85;
 
 /// The room above the clock and the timers and below them, and their line's own height at the Normal text size.
 pub(super) fn timers_space(frame: Frame) -> (f32, f32, f32) {

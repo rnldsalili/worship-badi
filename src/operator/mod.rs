@@ -1601,9 +1601,10 @@ impl Operator {
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
         // Square around a video that can't be drawn round.
+        let outer_w = preview.width + px(2. * PREVIEW_LINE);
         let outlined = |el: Div, radius: Pixels, highlight: Option<Hsla>| {
             div()
-                .w(preview.width + px(2. * PREVIEW_LINE))
+                .w(outer_w)
                 .h(preview.height + px(2. * PREVIEW_LINE))
                 .rounded(if radius > px(0.) { radius + px(PREVIEW_LINE) } else { px(0.) })
                 .border(px(PREVIEW_LINE))
@@ -1640,6 +1641,7 @@ impl Operator {
             .child(
                 div()
                     .relative()
+                    .w(outer_w)
                     .child(outlined(live_slide, live_radius, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
                     .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
@@ -1675,6 +1677,7 @@ impl Operator {
             .child(
                 div()
                     .relative()
+                    .w(outer_w)
                     .child(
                         outlined(
                             next_slide.child(div().absolute().inset_0().rounded(next_radius).bg(black().opacity(0.15))),
@@ -1765,9 +1768,12 @@ impl Operator {
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
         let rest = 2. * frame.pad_y() + 2. * line(15.) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
             + lines as f32 * (line(12.) + PREVIEW_GAP);
-        let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let aspect = self.output_aspect(cx);
-        let w = frame.preview_w().min(h * aspect).max(120.).floor();
+        let room = |under: f32| ((panel - rest - under) / 2. - 2. * PREVIEW_LINE) * aspect;
+        let widest = frame.preview_w();
+        // The audio's slider and buttons are under Next: they cost the previews some of their size, not most of it.
+        let with_audio = if self.audio_open() { room(AUDIO_H * k).max(frame::PREVIEW_LEAST * widest) } else { widest };
+        let w = widest.min(room(0.)).min(with_audio).max(120.).floor();
         size(px(w), px(w / aspect))
     }
 }
@@ -2143,6 +2149,8 @@ const TAB_PAD: f32 = 8.;
 const PANES_GAP: f32 = 8.;
 const PREVIEW_GAP: f32 = 10.;
 const PREVIEW_LINE: f32 = 3.;
+/// `render_audio` and the space over it.
+const AUDIO_H: f32 = 126.;
 const PREVIEW_RADIUS: Pixels = px(14.);
 
 /// Under the status, over and under *Next*, and over the buttons.

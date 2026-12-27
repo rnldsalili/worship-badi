@@ -998,10 +998,11 @@ The song itself doesn't change, and the transpose starts at none at each launch.
 *Stage → Timers* has a *Service* and a *Sermon* timer. Both count up (12:34, then 1:02:03 past
 an hour). Start, pause and reset them there.
 
-- ⌘⇧T starts or pauses the sermon timer. So does clicking the timers at the bottom right.
+- ⌘⇧T starts or pauses the sermon timer. So does clicking it at the bottom right of the window.
 - Pick the *Sermon length* (30 minutes unless you change it). On the stage the sermon timer
   turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
-- Running timers show beside the stage's clock and at the bottom right of the window.
+- Running timers show beside the stage's clock. The window has the time of day and the sermon timer at the
+  bottom right, and the service timer between them while it runs.
 - Timers start from zero at each launch.
 
 #### Stage message

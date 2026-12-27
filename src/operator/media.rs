@@ -935,6 +935,10 @@ impl Operator {
         }
     }
 
+    pub(super) fn audio_open(&self) -> bool {
+        self.bin.audio.is_some()
+    }
+
     pub(super) fn render_audio(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let audio = self.bin.audio.as_ref()?;
         let theme = cx.theme();

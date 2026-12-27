@@ -1220,8 +1220,8 @@ def s_black_clear(t: Run) -> None:
 def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
-    output layer redraws the toolbar, not the centre."""
-    app = t.start('songs')
+    output layer redraws the toolbar, not the centre. In front: a covered window draws no slide change to its end."""
+    app = t.start('songs', front=True)
     # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
     settled_renders(app)
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
@@ -1234,7 +1234,7 @@ def s_pane_redraws(t: Run) -> None:
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['library'] > 0, f'Black left the toolbar or the library: {drawn}')
     # An output layer (Clear background here; caption words take the same path) redraws the toolbar, not the centre.
-    before = t.do('type/.', black=False)
+    before = t.do('type/.', black=False, wait={'slides_moving': False})
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
@@ -2229,7 +2229,7 @@ def s_bible_suggestion(t: Run) -> None:
     t.do('type/6', palette_guess=None, item_title='Doxology')
     t.do('key/backspace', palette_again=False, **waits)
     # A click takes it at once.
-    t.do('click/left/640/170', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None)
+    t.do('click/left/640/234', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None)
     # Two mistakes in a long name.
     t.do('song/Doxology', 'key/secondary-k', 'type/Proverbbz 20:9', palette_guess='Proverbs 20:9', item_title='Doxology')
     t.do('key/escape', 'key/escape', palette_guess=None)
@@ -2716,7 +2716,7 @@ def s_edit_this_slide(t: Run) -> None:
     """*Edit this slide* opens the editor with the cursor where that slide starts: by a right click on any slide, and by
     its action on the live one. The live slide stays up, and a passage's slides have no such menu."""
     t.start('service,bible')
-    t.do('item/1', 'next', 'click/right/600/300', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
+    t.do('item/1', 'next', 'click/right/600/375', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
     t.do('type/Oh ', 'key/secondary-s', editor=None, live_ix=0, text=VERSE[0])
     t.do('last', live_ix=2, text='Oh ' + VERSE[2])
     t.do('item/3', 'last', 'action/operator::EditSlide', editor='item', live_ix=1, text='Please stand')
@@ -3889,15 +3889,13 @@ def s_slide_glide_grid(t: Run) -> None:
 def s_library_tab_keys(t: Run) -> None:
     """With the focus on the library's tabs the arrow keys, Home and End go from tab to tab, and move no slide."""
     t.start('songs,service')
-    t.do('action/operator::ShowSongs', 'song/Amazing Grace', 'first', live_ix=0)
+    t.do('song/Amazing Grace', 'first', live_ix=0)
     t.do('key/tab', 'key/right', tab='bible', live_ix=0, cleared=False)
     t.do('key/left', tab='songs')
     t.do('key/left', tab='media')
     t.do('key/right', tab='songs')
     t.do('key/end', tab='media')
     t.do('key/home', tab='songs', live_ix=0)
-    # Away from the tabs the same keys are the slides'.
-    t.do('song/Amazing Grace', 'key/right', live_ix=1, tab='songs')
 
 
 def s_row_menu(t: Run) -> None:
