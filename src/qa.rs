@@ -39,7 +39,7 @@
 //! | `resize/<width>/<height>` | Makes the key window's content that many points large, no smaller than its user could (the operator window: 980×600) |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
-//! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
+//! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `download_from/<address>` | Where *Download* gets the King James Version from: a server of the driver's on this computer, `http://127.0.0.1:<port>/…`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
@@ -97,6 +97,7 @@
 //! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
 //! | `bible_download` | How the download of the King James Version goes: `idle`, `running`, `adding`, or why it failed: `offline`, `site`, `insecure`, `wrong` (what came back is not the file), `no_downloader`, `disk_full`, `library` |
+//! | `verse_hits`, `verse_hits_for` | How many verses the Bible tab lists; the words they were found by when no verse has the ones typed (*Closest matches for*), else null |
 //! | `bible_hint` | The line under the Bible tab's search box: what Enter does with what is typed |
 //! | `bible_suggestion` | The passage the Bible tab offers for a misspelled book name (*Did you mean*), as its row names it; null for none |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
@@ -650,6 +651,7 @@ pub struct State {
     pub bible_copyright: String,
     pub bible_download: &'static str,
     pub verse_hits: usize,
+    pub verse_hits_for: Option<String>,
     pub bible_hint: String,
     pub bible_suggestion: Option<String>,
     pub text: String,
@@ -993,7 +995,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "bible_hint", "bible_suggestion", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",

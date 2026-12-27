@@ -246,7 +246,7 @@ impl Operator {
     /// never sees an older one land after it. With `now`, or for a library without a file (tests: no second
     /// connection), both run here at once on the main connection, and there is no task. So does `search` when the
     /// second connection won't open, after the background thread tried (once a session).
-    fn search_library<T: Send + 'static>(
+    pub(super) fn search_library<T: Send + 'static>(
         &mut self,
         now: bool,
         search: impl FnOnce(&Db) -> T + Send + 'static,

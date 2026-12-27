@@ -550,6 +550,15 @@ fn perf_bible_typing() {
         (3..=VERSE.len()).map(|to| db.search_verses(id, &VERSE[..to], 8).unwrap()).last().unwrap()
     });
     assert_eq!((found[0].book, found[0].chapter, found[0].verse), (19, 23, 1));
+    // Misspelled: the closest verses, off the main thread. A last word of one letter begins thousands of words.
+    let queries = ["the lord is my shephard", "the lord is my shephard i s", "shephards abidding feilds nihgt"];
+    for (name, query) in ["bible_search_close_3_bibles", "bible_search_close_letter_3_bibles", "bible_search_close_none_3_bibles"].into_iter().zip(queries) {
+        let found = bench(name, "ms", || db.close_verses(id, query, 8).unwrap());
+        assert_eq!(found.is_some(), query.starts_with("the"), "{query}");
+    }
+    // Once after a Bible came or went.
+    let bytes = bench("bible_words_read_3_bibles", "ms", || db.read_verse_words().unwrap());
+    size("bible_words_bytes_3_bibles", bytes as u64);
 }
 
 /// A library from before the search indexes lost their text copies (schema version 1: 3,000 songs and five Bibles)

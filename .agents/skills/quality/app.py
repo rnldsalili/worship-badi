@@ -2171,6 +2171,65 @@ def s_bible_suggestion(t: Run) -> None:
     t.expect(item_title='Doxology', text=VERSE[0])
 
 
+def s_bible_close_words(t: Run) -> None:
+    """Words no verse has are answered with the closest that one has, in the tab, the palette and the phone, and with the
+    words the Bibles have now, not those of one replaced or gone. An answer that comes late never lands on other words."""
+    app = t.start('songs,bible,remote')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    here = {'item_title': 'Amazing Grace', 'live_ix': 0, 'text': VERSE[0]}
+    t.do('key/secondary-2', 'type/shepherd', 'key/enter', verse_hits=1, verse_hits_for=None, **here)
+    t.do('key/secondary-2', 'type/the lord is my shephard', 'key/enter', wait={'verse_hits_for': 'the lord is my shepherd'},
+         verse_hits=1, **here)
+    t.do('click/left/100/230', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    # Nothing near, a word the Bible has beside one it hasn't, and a short word.
+    for typed in ('zebra', 'shephard zebra', 'teh'):
+        t.do('key/secondary-2', f'type/{typed}', 'key/enter', verse_hits=0)
+        time.sleep(0.3)
+        t.expect(verse_hits=0, verse_hits_for=None)
+    # An answer that comes when another text is typed is not shown.
+    t.do('slow_search/800', 'key/secondary-2', 'type/shephard', 'key/enter', 'type/s', verse_hits=0)
+    time.sleep(1.2)
+    t.expect(verse_hits=0, verse_hits_for=None)
+
+    # The palette: Enter is for the rows of the text as typed, so it opens nothing until the closest verses are there.
+    t.do('slow_search/0', 'song/Doxology', 'key/secondary-k', 'type/shephard')
+    time.sleep(0.5)
+    t.do('key/enter', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    # An answer for "shephard" that comes once "shephard zebra" is typed adds no row; exact rows are there at once.
+    t.do('song/Doxology', 'slow_search/800', 'key/secondary-k', 'type/shephard', 'type/ zebra')
+    time.sleep(1.8)
+    t.do('key/enter', 'key/escape', 'key/escape', item_title='Doxology')
+    t.do('key/secondary-k', 'type/shepherd', 'key/enter', item_title='Psalms 23', cue_ix=0)
+    seed_bible(app, 'Second', [(19, 'Psalms', 24, {1: 'A saviour and a shepherd'})])
+    t.expect(bible='Second')
+    t.do('song/Doxology', 'slow_search/1500', 'key/secondary-k', 'type/savior', 'key/enter', item_title='Doxology')
+    time.sleep(2)
+    t.do('key/enter', item_title='Psalms 24', cue_ix=0, live_ix=None, text=VERSE[0])
+
+    # Replaced by one with other words, then removed.
+    t.do('slow_search/0', 'key/secondary-2', 'type/savior', 'key/enter', wait={'verse_hits_for': 'saviour'}, verse_hits=1)
+    path = app.dir / 'seed' / 'Second.xml'
+    path.write_text(path.read_text(encoding='utf-8').replace('saviour', 'redeemer'), encoding='utf-8')
+    t.do(f'import/{path}', wait={'verse_hits': 0}, bibles=2, bible='Second')
+    t.do('key/secondary-2', 'type/redeemar', 'key/enter', wait={'verse_hits_for': 'redeemer'}, verse_hits=1)
+    t.do('key/secondary-2', 'type/savior', 'key/enter', verse_hits=0)
+    time.sleep(0.3)
+    t.expect(verse_hits=0, verse_hits_for=None)
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    for typed, close, found in (('redeemar', 'redeemer', 1), ('savior', None, 0), ('redeemer', None, 1)):
+        status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': typed})
+        data = answer.get('data', {})
+        t.check(data.get('close') == close and len(data.get('verses', [])) == found, f'{typed}: {status} {answer}')
+    t.do('key/secondary-2', 'click/left/30/99', 'key/up', 'key/enter', dialog=True, bibles=2)
+    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
+    t.do('key/secondary-2', 'type/redeemar', 'key/enter', verse_hits=0)
+    time.sleep(0.3)
+    t.expect(verse_hits=0, verse_hits_for=None)
+    t.do('key/secondary-2', 'type/shephard', 'key/enter', wait={'verse_hits_for': 'shepherd'}, verse_hits=1, text=VERSE[0])
+
+
 def s_bible_parts(t: Run) -> None:
     """A list of verses and a range over chapters: Next goes from one part to the next, each
     with its own caption, + and - grow the list at its ends, and in a service the item ends with it, as NEXT said. A part this

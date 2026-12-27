@@ -137,6 +137,7 @@ impl Operator {
         self.browse_book = None;
         self.verse_hits.clear();
         self.suggestion = None;
+        self.close_search = None;
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
@@ -284,6 +285,7 @@ impl Operator {
         if input.is_empty() {
             return;
         }
+        self.close_search = None;
         if let Some(suggestion) = &mut self.suggestion {
             if std::mem::replace(&mut suggestion.since, Instant::now()).elapsed() >= TIME_TO_READ {
                 self.open_suggestion(window, cx);
@@ -303,16 +305,40 @@ impl Operator {
             since: Instant::now(),
         });
         self.refresh_hint(cx);
-        if hits.is_empty() && self.suggestion.is_none() {
-            window.push_notification(
-                Notification::warning(t!("No reference or verse matches \"%{input}\"", input = input)),
-                cx,
-            );
+        let nothing = hits.is_empty() && self.suggestion.is_none();
+        self.show_hits(hits, None, cx);
+        if nothing {
+            self.find_close_verses(bible, input, window, cx);
         }
+    }
+
+    fn show_hits(&mut self, hits: Vec<Verse>, found_for: Option<SharedString>, cx: &mut Context<Self>) {
         self.verse_hits = hits;
+        self.hits_for = found_for;
         self.hit_rows.reset(self.verse_hits.len());
         self.browse_book = None;
         cx.notify();
+    }
+
+    /// Off this thread: the words of the Bibles may have to be read first.
+    fn find_close_verses(&mut self, bible: i64, input: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (query, window) = (input.clone(), window.window_handle());
+        let search = move |db: &crate::db::Db| db.close_verses(bible, &query, 200);
+        self.close_search = self.search_library(false, search, move |this, found, cx| {
+            this.close_search = None;
+            // Another text is typed by now, or another translation chosen.
+            let chosen = this.bibles.get(this.bible_ix).map(|b| b.0);
+            if chosen != Some(bible) || this.reference.read(cx).value().trim() != input {
+                return;
+            }
+            match found.inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
+                Some((meant, hits)) => this.show_hits(hits, Some(meant.into()), cx),
+                None => cx.defer(move |cx| {
+                    let none = t!("No reference or verse matches \"%{input}\"", input = input);
+                    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(none), cx));
+                }),
+            }
+        }, cx);
     }
 
     fn open_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -777,7 +803,7 @@ impl Operator {
     fn found_header(&self, title: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .justify_between()
-            .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
+            .child(div().flex_1().min_w_0().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
             .child(
                 Button::new("clear-hits")
                     .xsmall()
@@ -812,6 +838,7 @@ impl Operator {
             self.hit_rows.reset(count);
         }
         let title = match count {
+            _ if let Some(words) = &self.hits_for => t!("Closest matches for \"%{words}\"", words = words),
             200.. => t!("FIRST 200 MATCHES"),
             1 => t!("1 MATCH"),
             n => t!("%{count} MATCHES", count = n),

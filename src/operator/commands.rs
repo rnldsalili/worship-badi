@@ -290,6 +290,7 @@ impl Operator {
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
         state.bible_download = cx.try_global::<crate::download::Download>().map_or("idle", |download| download.name());
         state.verse_hits = self.verse_hits.len();
+        state.verse_hits_for = self.hits_for.as_ref().filter(|_| !self.verse_hits.is_empty()).map(|words| words.to_string());
         state.bible_suggestion = self.suggestion.as_ref().map(|s| s.label.clone());
         state.bible_hint = self.reference_hint.to_string();
         state.bible_copyright = self.bible_copyright.to_string();
