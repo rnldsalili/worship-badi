@@ -3870,6 +3870,7 @@ def slide_glide(t: Run, view: str) -> None:
     rests(0, 'first', **shown)
     t.do('last', 'resize/980/600', wait={'slides_moving': False}, slide_frame=39, live_ix=39, **shown)
     t.do('resize/1280/800', wait={'slides_moving': False}, slide_frame=39, **shown)
+    time.sleep(0.3)  # Windows: the window has its size a moment later, and a *Clear* in that same draw doesn't glide
     glides = app.state()['glides']
     t.do('clear', wait={'glides': glides + 1, 'slides_moving': False}, slide_frame=39, cleared=True)
     t.do('clear', wait={'glides': glides + 2, 'slides_moving': False}, slide_frame=39, cleared=False)
