@@ -4,8 +4,8 @@ use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 
 pub(super) type RowKey = (&'static str, u64);
 
-/// At the end of a row's last line: the text gives way, so neither the row's height nor a tag on another line changes.
-pub(super) const ROOM: f32 = 20.;
+/// Beside a row's own space at its end: what the row says gives way to the button.
+const ROOM: f32 = 22.;
 
 pub(super) struct RowMenu {
     hovered: Option<RowKey>,
@@ -35,7 +35,6 @@ impl Operator {
         row: Stateful<Div>,
         key: RowKey,
         selected: bool,
-        at: fn(Div) -> Div,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -43,7 +42,7 @@ impl Operator {
             let this = cx.entity().downgrade();
             // No tooltip: the row's own shows here too.
             let button = Button::new(("dots", key.1))
-                .xsmall()
+                .small()
                 .ghost()
                 .icon(IconName::Ellipsis)
                 .accessibility_label(t!("More actions"))
@@ -55,9 +54,10 @@ impl Operator {
                         this.redraw([Some(&this.panes.library)], cx);
                     });
                 });
-            at(div().absolute().right_0p5()).child(button)
+            h_flex().absolute().top_0().right(px(6.)).h_full().child(button)
         });
         row.relative()
+            .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD) + scaled_px(ROOM, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
                     true => this.row_menu.hovered = Some(key),

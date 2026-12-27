@@ -2211,7 +2211,7 @@ def s_bible_suggestion(t: Run) -> None:
     time.sleep(0.8)
     t.do('key/enter', bible_suggestion=None, item_title='John 3', cue_ix=1, live_ix=None, text=VERSE[0])
     t.do('song/Amazing Grace', 'next', 'key/secondary-2', 'type/Jhon 3:16', 'key/enter', bible_suggestion='John 3:16', **here)
-    t.do('click/left/100/210', bible_suggestion=None, item_title='John 3', cue_ix=0, live_ix=None, text=VERSE[0])
+    t.do('click/left/100/280', bible_suggestion=None, item_title='John 3', cue_ix=0, live_ix=None, text=VERSE[0])
     # What this Bible doesn't have, an everyday word with a number, and no number.
     for typed in ('Jhon 4', 'Jhon 3:99', 'dark 3', 'Jhon'):
         t.do('key/secondary-2', f'type/{typed}', 'key/enter', bible_suggestion=None, item_title='John 3', cue_ix=0)
@@ -2256,7 +2256,7 @@ def s_bible_close_words(t: Run) -> None:
     t.do('key/secondary-2', 'type/shepherd', 'key/enter', verse_hits=1, verse_hits_for=None, **here)
     t.do('key/secondary-2', 'type/the lord is my shephard', 'key/enter', wait={'verse_hits_for': 'the lord is my shepherd'},
          verse_hits=1, **here)
-    t.do('click/left/100/230', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
+    t.do('click/left/100/272', item_title='Psalms 23', cue_ix=0, live_ix=None, text=VERSE[0])
     # Nothing near, a word the Bible has beside one it hasn't, and a short word.
     for typed in ('zebra', 'shephard zebra', 'teh'):
         t.do('key/secondary-2', f'type/{typed}', 'key/enter', verse_hits=0)
@@ -2303,7 +2303,7 @@ def s_bible_close_words(t: Run) -> None:
         status, answer = phone(address, {'cmd': 'find_verses', 'bible': bible, 'text': typed})
         data = answer.get('data', {})
         t.check(data.get('close') == close and len(data.get('verses', [])) == found, f'{typed}: {status} {answer}')
-    t.do('key/secondary-2', 'click/left/60/95', 'key/up', 'key/enter', dialog=True, bibles=2)
+    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', dialog=True, bibles=2)
     t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
     t.do('key/secondary-2', 'type/redeemar', 'key/enter', verse_hits=0)
     time.sleep(0.3)
@@ -2460,7 +2460,7 @@ def s_rename_bible(t: Run) -> None:
     """*Rename…* in the translation menu changes the caption on screen at once, behind another item with the next slide,
     and a service's passage still loads. No name, or another Bible's, changes nothing."""
     app = t.start('service,bible')
-    rename = ['key/secondary-2', 'click/left/60/95', 'key/up', 'key/up', 'key/enter']
+    rename = ['key/secondary-2', 'click/left/60/106', 'key/up', 'key/up', 'key/enter']
     t.do('bible/jn 3:16', 'header/add', 'next', service_items=5, caption='John 3:16 (QAV)')
     t.do(*rename, dialog=True, bible='QAV')
     t.do('type/Short', 'key/enter', dialog=False, bible='Short', live_ix=0, caption='John 3:16 (Short)')
@@ -2484,7 +2484,7 @@ def s_remove_bible(t: Run) -> None:
     t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2}, bible='Second')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen')
     # The Enter that brought the question up, held down, doesn't answer it; the next one does.
-    t.do('key/secondary-2', 'click/left/60/95', 'key/up', 'hold/enter', 'hold/enter', 'hold/enter', dialog=True, bibles=2)
+    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'hold/enter', 'hold/enter', 'hold/enter', dialog=True, bibles=2)
     t.do('key/enter', dialog=True, bibles=2)
     t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, text='Second sixteen')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (QAV)', text=VERSES[2][3][16])
@@ -2495,7 +2495,7 @@ def s_remove_bible(t: Run) -> None:
     seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
     t.do(f'import/{bible_file("kjv")}', wait={'bibles': 3}, bible=KJV)
-    t.do('key/secondary-2', 'click/left/60/95', 'key/up', 'key/enter', 'key/enter', 'click/left/60/95', 'key/down', 'key/down',
+    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', 'key/enter', 'click/left/60/106', 'key/down', 'key/down',
          'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
     t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
 
@@ -3752,7 +3752,7 @@ def s_keys_after_a_dialog(t: Run) -> None:
     t.do('item/1', 'next', live_ix=0)
     menu = ['key/secondary-3', 'key/shift-f10']
     # The menu on the service's name, from its end up: Set start time, New service from a list.
-    button = ['quiet/300', 'key/secondary-3', 'click/left/130/103']
+    button = ['quiet/300', 'key/secondary-3', 'click/left/164/107']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
                   [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
                   *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
@@ -3834,9 +3834,9 @@ def s_row_menu(t: Run) -> None:
     t.start('songs,service')
     t.do('action/operator::ShowSongs', songs=4, item_title='')
     # "⋯" of the second song, there once the pointer is on its row.
-    t.do('click/left/284/160', item_title='', service_items=4)
+    t.do('click/left/278/211', item_title='', service_items=4)
     t.do('key/down', 'key/enter', item_title='', service_items=5)
-    t.do('click/left/100/127', item_title='Amazing Grace')
+    t.do('click/left/100/157', item_title='Amazing Grace')
     t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
     t.do('key/right', live_ix=0)
     # With a menu open the keys it has no use for do nothing: none of them moves the slides or takes the row out.
@@ -3862,10 +3862,10 @@ def s_service_date_and_start(t: Run) -> None:
             db.close()
 
     # Both are in the menu on the service's name, from its end up.
-    t.do('key/secondary-3', 'click/left/130/103', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do('key/secondary-3', 'click/left/164/107', *['key/up'] * 7, 'key/enter', 'quiet/300')
     t.do('key/1', 'key/1', 'key/enter')
     t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
-    t.do('click/left/130/103', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do('click/left/164/107', *['key/up'] * 8, 'key/enter', 'quiet/300')
     t.do('key/right', 'key/enter')
     tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
     t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
@@ -4036,6 +4036,25 @@ def s_audio_lock(t: Run) -> None:
     t.do('lock', locked=False)
     at = click_middle()
     t.check(25 <= at < 40, f'the slider left the audio at {at} s')
+
+
+def s_library_panel(t: Run) -> None:
+    """*All* over the songs lists every tag's again, *Search* under the service opens the palette, and the audio that
+    plays keeps its controls in the panel on every tab."""
+    app = t.start('songs,service')
+    tagged = openlyrics('Risen', '[Verse 1]\nHe is risen').replace('</titles>', '</titles><themes><theme>Easter</theme></themes>')
+    (app.dir / 'seed' / 'Risen.xml').write_text(tagged, encoding='utf-8')
+    t.do(f'import/{app.dir / "seed" / "Risen.xml"}', wait={'songs': 5})
+    # The chips under the search: All, then the one tag.
+    t.do('key/secondary-1', 'key/escape', 'click/left/105/152', wait={'songs': 1})
+    t.do('click/left/48/152', wait={'songs': 5}, item_title='')
+    t.do('key/secondary-3', 'click/left/100/755', 'type/Doxology', 'key/enter', item_title='Doxology', live_ix=None)
+    import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
+                   media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
+    t.do('item/1', 'next', wait={'audio_playing': True})
+    for tab in range(1, 6):
+        x, y = t.do(f'key/secondary-{tab}', 'quiet/300', audio_playing=True)['audio_slider']
+        t.check(x < 306 and y > 700, f'tab {tab} has the audio at {x}, {y}')
 
 
 def s_item_notes(t: Run) -> None:

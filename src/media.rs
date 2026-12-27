@@ -307,6 +307,10 @@ fn stepped(need: u32, own: u32) -> u32 {
 /// Decoded at the size its box needs, in a bounded cache, never through `img`, which keeps every file decoded whole for
 /// the session (a 12-megapixel photo is 49 MB, a GIF that much for every few frames, though only the first shows).
 pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
+    rounded_picture_file(path, fit, px(0.))
+}
+
+pub fn rounded_picture_file(path: PathBuf, fit: ObjectFit, radius: Pixels) -> AnyElement {
     let cover = matches!(fit, ObjectFit::Cover);
     canvas(
         move |bounds, window, cx| {
@@ -319,7 +323,7 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
         move |bounds, image, window, _| {
             let Some(image) = image else { return };
             let at = fit.get_bounds(bounds, image.size(0));
-            if let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false) {
+            if let Err(e) = window.paint_image(bounds, at, Corners::all(radius), image, 0, false) {
                 log::error!("can't draw a picture: {e:#}");
             }
         },
@@ -672,8 +676,8 @@ fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u
     })
 }
 
-/// The media list's thumbnails fit this (px): twice its 64×36 frame, so sharp on a Retina screen.
-const IMAGE_THUMB: (u32, u32) = (128, 72);
+/// The media list's thumbnails fit this (px): twice its 80×45 frame, so sharp on a Retina screen.
+const IMAGE_THUMB: (u32, u32) = (160, 90);
 
 #[derive(Default)]
 struct Thumbs {
@@ -718,6 +722,11 @@ pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) ->
         None if cx.global::<Thumbs>().made.get(path).is_none_or(|still| still.failed.0.is_none()) => div().into_any_element(),
         _ => crate::video::media_video(path, 0, true, fit, Duration::ZERO, window, cx),
     }
+}
+
+/// A video's first frame, once made; none for one that has none to give.
+pub fn video_still(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf> {
+    made(path, cached_poster, window, cx).filter(|still| still != path)
 }
 
 /// Forgets what was made from `path`, so a new file imported under its name gets its own.
@@ -781,7 +790,7 @@ fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBu
 }
 
 fn cached_thumb(path: &Path) -> Result<PathBuf> {
-    let mut png = cache_path(path, "image-thumbs")?.into_os_string();
+    let mut png = cache_path(path, "media-thumbs")?.into_os_string();
     png.push("-thumb.png");
     let png = PathBuf::from(png);
     Ok(if png.is_file() { png } else { saved(&small(path)?, png, path) })
@@ -1000,7 +1009,7 @@ mod tests {
         let [b, _, r, _] = pixels.get_pixel(216, 64).0;
         assert!(b > 200 && r < 60, "right {:?}", pixels.get_pixel(216, 64));
         make_thumb(&heic, &dir.join("thumb.png"))?;
-        assert_eq!(image::open(dir.join("thumb.png"))?.to_rgba8().dimensions(), (128, 64));
+        assert_eq!(image::open(dir.join("thumb.png"))?.to_rgba8().dimensions(), (160, 80));
         std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
@@ -1038,9 +1047,9 @@ mod tests {
         let png = dir.join("photo-thumb.png");
         make_thumb(&dir.join("photo.jpg"), &png)?;
         let thumb = image::open(&png)?.to_rgba8();
-        assert_eq!(thumb.dimensions(), (36, 72));
-        assert!(thumb.get_pixel(18, 10).0[0] < 40, "top half black");
-        assert!(thumb.get_pixel(18, 62).0[0] > 215, "bottom half white");
+        assert_eq!(thumb.dimensions(), (45, 90));
+        assert!(thumb.get_pixel(22, 12).0[0] < 40, "top half black");
+        assert!(thumb.get_pixel(22, 78).0[0] > 215, "bottom half white");
         assert!(!dir.join("photo-thumb.partial").exists());
         std::fs::write(dir.join("not.jpg"), "not a picture")?;
         assert!(make_thumb(&dir.join("not.jpg"), &dir.join("not-thumb.png")).is_err());

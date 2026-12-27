@@ -54,7 +54,6 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, h_resizable,
@@ -345,6 +344,7 @@ pub struct Operator {
     service: Vec<service::Entry>,
     service_rows: ListState,
     service_rows_new: bool,
+    service_rows_small: bool,
     service_reveal: Option<usize>,
     service_sel: Option<i64>,
     places: place::Places,
@@ -589,6 +589,7 @@ impl Operator {
             service: vec![],
             service_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
             service_rows_new: false,
+            service_rows_small: false,
             service_reveal: None,
             service_sel: None,
             places: Default::default(),
@@ -886,7 +887,7 @@ impl Operator {
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
-        let was = (self.cleared, self.over.is_some(), self.live_item);
+        let was = (self.cleared, self.over.is_some(), self.live_item, self.live_ix.is_none());
         let track = self.track_to_start();
         let live = self.show_media(ix, live, cx);
         if self.live_ix.is_none() {
@@ -915,14 +916,14 @@ impl Operator {
         self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
-        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
+        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which song or service item
         // is live and whether its words are cleared. A media item's audio and slide show are in more places: all of it then.
         if !self.bin.slides.is_empty() {
             return cx.notify();
         }
         let panes = &self.panes;
         let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
-        let library = was.2 != self.live_item || was.0;
+        let library = was.2 != self.live_item || was.0 || was.3;
         self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
     }
 
@@ -1124,19 +1125,21 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let small = Frame::of(window).pill < 44.;
         let body = match self.tab {
-            0 => self.render_songs(cx).into_any_element(),
+            0 => self.render_songs(window, cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
-            listener::TAB => self.render_listener(cx).into_any_element(),
-            media::TAB => self.render_media(cx).into_any_element(),
-            _ => self.render_service(cx).into_any_element(),
+            listener::TAB => self.render_listener(window, cx).into_any_element(),
+            media::TAB => self.render_media(window, cx).into_any_element(),
+            _ => self.render_service(small, window, cx).into_any_element(),
         };
         v_flex()
             .size_full()
-            .pt(px(TAB_PAD))
+            .pt(px(if small { 13. } else { 15. }))
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
             .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
             .child(body)
+            .children(self.render_audio(cx))
     }
 
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1811,7 +1814,6 @@ impl Operator {
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
         }
-        let audio = self.render_audio(cx);
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(cx);
         let border = cx.theme().border;
@@ -1894,7 +1896,6 @@ impl Operator {
                     .child(next_shield),
             )
             .child(self.render_transport(window, cx))
-            .children(audio)
     }
 
     /// Over a preview, whose video's layer would take the mouse from the window, and with a click the keyboard: clicks,
@@ -2329,7 +2330,6 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
         .tooltip(tip)
 }
 
-const TAB_PAD: f32 = 8.;
 const PANES_GAP: f32 = 8.;
 const PREVIEW_GAP: f32 = 10.;
 
@@ -2420,17 +2420,6 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
             (of > 1).then_some((ix - st + 1, of))
         })
         .collect()
-}
-
-fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
-    div()
-        .px_1p5()
-        .rounded_sm()
-        .text_xs()
-        .font_bold()
-        .bg(bg)
-        .text_color(fg)
-        .child(text.into())
 }
 
 /// In points, `size` in rems. Measure with this, never by drawing a control twice: with a screen reader on, a debug
