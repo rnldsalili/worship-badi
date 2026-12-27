@@ -289,7 +289,7 @@ pub struct Db {
 }
 
 /// 1, plus one per migration.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 #[derive(Debug)]
 pub struct NewerLibrary(pub i32);
@@ -470,9 +470,20 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
 PRAGMA user_version = 3;
 ";
 
+/// `window_pictures`: the user's own pictures for the app's windows, small JPEGs. An id is never used again: the look
+/// keeps the picture of the one it last drew.
+const MIGRATE_V4: &str = "
+CREATE TABLE window_pictures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    picture BLOB NOT NULL
+);
+PRAGMA user_version = 4;
+";
+
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL). Each has no `BEGIN` or
 /// `COMMIT` (`migrate` runs them in one transaction) and ends with its `PRAGMA user_version`.
-const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
+const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
 
 /// Bible in the top 33 bits, then 10 bits each for book, chapter and verse: one Bible is one rowid range in Bible order.
 /// Not wider: FTS5 finds a phrase four times slower when consecutive rowids are far apart.
@@ -1908,6 +1919,26 @@ impl Db {
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         )?;
         stmt.execute([key, value])?;
+        Ok(())
+    }
+
+    pub fn window_pictures(&self) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT id, name FROM window_pictures ORDER BY id")?;
+        Ok(stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn window_picture(&self, id: i64) -> Result<Option<Vec<u8>>> {
+        let mut stmt = self.conn.prepare_cached("SELECT picture FROM window_pictures WHERE id = ?1")?;
+        Ok(stmt.query_row([id], |r| r.get(0)).optional()?)
+    }
+
+    pub fn add_window_picture(&self, name: &str, jpeg: &[u8]) -> Result<i64> {
+        self.conn.execute("INSERT INTO window_pictures (name, picture) VALUES (?1, ?2)", params![name, jpeg])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_window_picture(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM window_pictures WHERE id = ?1", [id])?;
         Ok(())
     }
 
