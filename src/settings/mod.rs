@@ -194,6 +194,26 @@ fn view(cx: &App) -> Option<Entity<SettingsView>> {
     }
 }
 
+/// The page open, and by how many points the longest name in the list of pages is cut off.
+pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, f32)> {
+    let page = match view(cx)?.read(cx).page {
+        Section::General => "general",
+        Section::Outputs => "outputs",
+        Section::Listener => "listener",
+        Section::Library => "library",
+        Section::Remote => "remote",
+        Section::Themes(_) => "themes",
+    };
+    let font = Font { weight: FontWeight::SEMIBOLD, ..font(cx.theme().font_family.clone()) };
+    let widest = NAV.iter().filter(|(_, section)| shown(*section)).map(|(_, section)| {
+        let name = section.title().into_owned();
+        let run = TextRun { len: name.len(), font: font.clone(), color: black(), background_color: None, underline: None, strikethrough: None };
+        window.text_system().shape_line(name.into(), cx.theme().font_size * 0.875, &[run], None).width
+    });
+    let over = widest.fold(px(0.), Pixels::max) - (nav_w(cx) - px(2. * (10. + 13.) + 16. + 12. + 2.));
+    Some((page, f32::from(over).max(0.)))
+}
+
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
     let Some(Open::Shown(handle, view)) = cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) else { return false };
     let view = view.clone();

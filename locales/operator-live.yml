@@ -783,7 +783,7 @@ _version: 2
   id: "Subtitel: ucapan pengkhotbah, di output (⌘⇧C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
 "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener.":
   en: "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener."
-  fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Tagapakinig ng Sermon."
+  fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Tagapakinig."
   es: "Esta Mac no puede reconocer %{name}, y el Oyente del sermón nunca envía audio a un servidor. Agrégalo en Ajustes del Sistema → Teclado → Dictado → Idiomas, o elige otro idioma en Ajustes → Oyente del sermón."
   pt-BR: "Este Mac não reconhece %{name}, e o Ouvinte do sermão nunca envia áudio a um servidor. Adicione-o em Ajustes do Sistema → Teclado → Ditado → Idiomas, ou escolha outro idioma em Ajustes → Ouvinte do sermão."
   ko: "이 Mac에서는 %{name}을(를) 인식할 수 없으며, 설교 리스너는 오디오를 서버로 보내지 않습니다. 시스템 설정 → 키보드 → 받아쓰기 → 언어에서 추가하거나, 설정 → 설교 리스너에서 다른 언어를 고르세요."
