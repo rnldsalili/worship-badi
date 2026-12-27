@@ -3975,6 +3975,13 @@ def s_settings_pages(t: Run) -> None:
         t.do(row[page], settings_page=page)
     t.do(row['outputs'], 'resize/960/680', settings_page='outputs', outputs=1)
     t.do('click/left/875/83', outputs=2)
+    # The theme editor's tabs are one Tab stop; the arrows, Home and End go from one to another, Enter opens it.
+    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
+    t.do('click/left/564/423', settings_tab=1)
+    for keys, tab in (('right right enter', 3), ('end enter', 4), ('right enter', 0), ('left enter', 4), ('home enter', 0),
+                      ('right right tab enter', 0)):
+        t.do(f'key/{keys}', settings_tab=tab)
+        t.do('key/escape')
     for text_size in ('normal', 'large'):
         for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
             t.step = f'{language}, {text_size} text'
@@ -3982,6 +3989,43 @@ def s_settings_pages(t: Run) -> None:
             t.do(row['themes'], settings_page='themes')
             t.do(row['outputs'], settings_page='outputs')
     t.do('key/secondary-w', wait={'settings_open': False}, settings_page=None)
+
+
+def s_settings_fit(t: Run) -> None:
+    """In the smallest window with large text, in every language, on each page and each tab of the theme editor: a
+    slider has a track to aim at, no control lies over its name, and nothing is past the edge of its card."""
+    t.expected_log = ['QA Photo.png']  # a missing file has the longest name
+    app = t.start('away_photo,overlay,remote,words')
+    app.stop()
+    edit_song_theme(app, outline={'color': 0, 'width': 4})
+    app.launch()
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
+    # A look of one's own, then two more outputs: only those have a bin.
+    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', 'click/left/872/278', 'key/down', 'key/enter')
+    t.do('click/left/875/83', outputs=2)
+    t.do('click/left/875/83', outputs=3)
+    wrong = []
+
+    def fits(where: str) -> None:
+        for size, languages in (('large', ('en', 'fil', 'es', 'pt-BR', 'ko', 'id')), ('normal', ('en',))):
+            for language in languages:
+                t.do(f'general/text_size/{size}', f'general/language/{language}', 'resize/820/560')
+                state = t.do('resize/820/560')  # what the draw before it measured
+                track, name, card = (state[f'settings_{key}'] for key in ('track', 'label_over', 'card_over'))
+                if (track is not None and track < 72) or name or card:
+                    wrong.append(f'{where}, {language}, {size}: track {track}, over a name {name}, past a card {card}')
+
+    for page in pages[1:-1]:
+        t.do(row[page], settings_page=page)
+        fits(page)
+    t.do(row['themes'], 'resize/960/680', settings_page='themes', settings_tab=0)
+    for tab, x in enumerate((499, 564, 640, 719, 814)):
+        t.do(f'click/left/{x}/423', settings_tab=tab)
+        fits(f'theme tab {tab}')
+        t.do('resize/960/680')
+    t.check(not wrong, '; '.join(wrong))
 
 
 def s_palette(t: Run) -> None:
