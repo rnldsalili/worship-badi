@@ -14,6 +14,14 @@ _version: 2
   ko: "1~999 사이의 정수 분"
   id: "Menit bulat, 1 sampai 999"
 
+"Search":
+  en: "Search"
+  fil: "Maghanap"
+  es: "Buscar"
+  pt-BR: "Buscar"
+  ko: "검색"
+  id: "Cari"
+
 "Opened \"%{name}\", the next service coming up":
   en: "Opened \"%{name}\", the next service coming up"
   fil: "Binuksan ang \"%{name}\", ang susunod na serbisyo"
@@ -624,22 +632,6 @@ _version: 2
   ko: "항목 %{count}개"
   id: "%{count} item"
 
-"Move up (%{keys})":
-  en: "Move up (%{keys})"
-  fil: "Ilipat pataas (%{keys})"
-  es: "Subir (%{keys})"
-  pt-BR: "Mover para cima (%{keys})"
-  ko: "위로 이동 (%{keys})"
-  id: "Pindahkan ke atas (%{keys})"
-
-"Move down (%{keys})":
-  en: "Move down (%{keys})"
-  fil: "Ilipat pababa (%{keys})"
-  es: "Bajar (%{keys})"
-  pt-BR: "Mover para baixo (%{keys})"
-  ko: "아래로 이동 (%{keys})"
-  id: "Pindahkan ke bawah (%{keys})"
-
 "Default (%{name})":
   en: "Default (%{name})"
   fil: "Default (%{name})"
@@ -784,29 +776,29 @@ _version: 2
   ko: "빈 줄은 새 슬라이드를 시작합니다 · 비워 두면 테마의 이미지나 동영상만 표시됩니다"
   id: "Baris kosong memulai slide · biarkan kosong untuk menampilkan gambar atau video tema saja"
 
-"PREVIEW":
-  en: "PREVIEW"
-  fil: "PREVIEW"
-  es: "VISTA PREVIA"
-  pt-BR: "PRÉVIA"
+"Preview|editor":
+  en: "Preview"
+  fil: "Preview"
+  es: "Vista previa"
+  pt-BR: "Prévia"
   ko: "미리 보기"
-  id: "PRATINJAU"
+  id: "Pratinjau"
 
-"PREVIEW · 1 slide":
-  en: "PREVIEW · 1 slide"
-  fil: "PREVIEW · 1 slide"
-  es: "VISTA PREVIA · 1 diapositiva"
-  pt-BR: "PRÉVIA · 1 slide"
+"Preview · 1 slide":
+  en: "Preview · 1 slide"
+  fil: "Preview · 1 slide"
+  es: "Vista previa · 1 diapositiva"
+  pt-BR: "Prévia · 1 slide"
   ko: "미리 보기 · 슬라이드 1개"
-  id: "PRATINJAU · 1 slide"
+  id: "Pratinjau · 1 slide"
 
-"PREVIEW · %{count} slides":
-  en: "PREVIEW · %{count} slides"
-  fil: "PREVIEW · %{count} slide"
-  es: "VISTA PREVIA · %{count} diapositivas"
-  pt-BR: "PRÉVIA · %{count} slides"
+"Preview · %{count} slides":
+  en: "Preview · %{count} slides"
+  fil: "Preview · %{count} slide"
+  es: "Vista previa · %{count} diapositivas"
+  pt-BR: "Prévia · %{count} slides"
   ko: "미리 보기 · 슬라이드 %{count}개"
-  id: "PRATINJAU · %{count} slide"
+  id: "Pratinjau · %{count} slide"
 
 "Edit song":
   en: "Edit song"
@@ -1249,6 +1241,22 @@ _version: 2
   pt-BR: "Resultados mais próximos"
   ko: "가장 비슷한 결과"
   id: "Hasil yang paling mirip"
+
+"All|tags":
+  en: "All"
+  fil: "Lahat"
+  es: "Todas"
+  pt-BR: "Todas"
+  ko: "전체"
+  id: "Semua"
+
+"Show the songs of every tag":
+  en: "Show the songs of every tag"
+  fil: "Ipakita ang mga kanta ng lahat ng tag"
+  es: "Mostrar las canciones de todas las etiquetas"
+  pt-BR: "Mostrar as músicas de todas as etiquetas"
+  ko: "모든 태그의 곡 표시"
+  id: "Tampilkan lagu dari semua tag"
 
 "No songs match your search":
   en: "No songs match your search"
@@ -1719,14 +1727,6 @@ _version: 2
   pt-BR: "Linhas por slide neste culto: %{lines}"
   ko: "이 예배의 슬라이드당 줄 수: %{lines}"
   id: "Baris per slide di ibadah ini: %{lines}"
-
-"No translation":
-  en: "No translation"
-  fil: "Walang salin"
-  es: "Sin traducción"
-  pt-BR: "Sem tradução"
-  ko: "번역 없음"
-  id: "Tanpa terjemahan"
 
 "Translation hidden in this service":
   en: "Translation hidden in this service"
@@ -2352,22 +2352,6 @@ _version: 2
   ko: "\"%{name}\" 제거…"
   id: "Hapus \"%{name}\"…"
 
-"OLD TESTAMENT":
-  en: "OLD TESTAMENT"
-  fil: "LUMANG TIPAN"
-  es: "ANTIGUO TESTAMENTO"
-  pt-BR: "ANTIGO TESTAMENTO"
-  ko: "구약"
-  id: "PERJANJIAN LAMA"
-
-"NEW TESTAMENT":
-  en: "NEW TESTAMENT"
-  fil: "BAGONG TIPAN"
-  es: "NUEVO TESTAMENTO"
-  pt-BR: "NOVO TESTAMENTO"
-  ko: "신약"
-  id: "PERJANJIAN BARU"
-
 "Books":
   en: "Books"
   fil: "Mga aklat"
@@ -2384,29 +2368,29 @@ _version: 2
   ko: "%{n}장"
   id: "Pasal %{n}"
 
-"FIRST 200 MATCHES":
-  en: "FIRST 200 MATCHES"
-  fil: "UNANG 200 TUGMA"
-  es: "PRIMERAS 200 COINCIDENCIAS"
-  pt-BR: "PRIMEIROS 200 RESULTADOS"
+"First 200 matches":
+  en: "First 200 matches"
+  fil: "Unang 200 tugma"
+  es: "Primeras 200 coincidencias"
+  pt-BR: "Primeiros 200 resultados"
   ko: "처음 200개 결과"
-  id: "200 HASIL PERTAMA"
+  id: "200 hasil pertama"
 
-"1 MATCH":
-  en: "1 MATCH"
-  fil: "1 TUGMA"
-  es: "1 COINCIDENCIA"
-  pt-BR: "1 RESULTADO"
+"1 match":
+  en: "1 match"
+  fil: "1 tugma"
+  es: "1 coincidencia"
+  pt-BR: "1 resultado"
   ko: "결과 1개"
-  id: "1 HASIL"
+  id: "1 hasil"
 
-"%{count} MATCHES":
-  en: "%{count} MATCHES"
-  fil: "%{count} TUGMA"
-  es: "%{count} COINCIDENCIAS"
-  pt-BR: "%{count} RESULTADOS"
+"%{count} matches":
+  en: "%{count} matches"
+  fil: "%{count} tugma"
+  es: "%{count} coincidencias"
+  pt-BR: "%{count} resultados"
   ko: "결과 %{count}개"
-  id: "%{count} HASIL"
+  id: "%{count} hasil"
 
 "Clear results":
   en: "Clear results"

@@ -1,5 +1,6 @@
 //! Recognition is on-device only. Audio, transcripts and captions stay in memory: nothing is recorded, stored, logged
 //! or sent. Loading a heard reference only cues it.
+use super::songs::{LIST_PAD, ROW_PAD};
 use super::stage::time_of_day;
 use super::*;
 use crate::bible::{Reference, STANDARD_BOOKS};
@@ -23,6 +24,8 @@ const PAUSE: Duration = Duration::from_millis(1200);
 const FAST_END: Duration = Duration::from_secs(2);
 const MAX_FAST_ENDS: u32 = 5;
 const LEVELS: u8 = 10;
+/// Level bars, one for each twelfth of a second.
+const BARS: usize = 28;
 /// Recognized text kept of the previous request: the rolling transcript is two requests at most.
 const KEEP_CHARS: usize = 2000;
 
@@ -57,8 +60,8 @@ const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output 
 pub(super) struct Listener {
     /// The recognizer and its events, while listening. Off at launch; never starts by itself.
     speech: Option<(Entity<SpeechState>, [Subscription; 2])>,
-    /// How loud the microphone is, as the Listen tab's bar shows it: 0 to `LEVELS`.
-    level: u8,
+    /// How loud the microphone was and, last, is, as the Listen tab's bars show it: 0 to `LEVELS` each.
+    levels: [u8; BARS],
     language: SharedString,
     /// What the request before this one heard, so a reference spoken across the two is found.
     previous: String,
@@ -199,7 +202,7 @@ impl Operator {
         l.previous.clear();
         l.current.clear();
         l.transcript = Transcript::default();
-        (l.started, l.heard, l.level) = (None, None, 0);
+        (l.started, l.heard, l.levels) = (None, None, [0; BARS]);
         // No words without listening: captions go too (an error stops them even while locked).
         if self.layers(cx).captions.is_some() {
             self.set_layers(cx, |l| l.captions = None);
@@ -207,11 +210,14 @@ impl Operator {
         cx.notify();
     }
 
-    /// 12 times a second: the bar redraws only when it moves a step.
+    /// 12 times a second: the bars redraw only when one moves, so not in silence.
     fn on_level(&mut self, speech: Entity<SpeechState>, cx: &mut Context<Self>) {
-        // A new request starts with none: the bar stays where it is until there is one.
+        // A new request starts with none: the bars stay where they are until there is one.
         let Some(level) = speech.read(cx).levels().last().map(level_step) else { return };
-        if std::mem::replace(&mut self.listener.level, level) != level && self.tab == TAB {
+        let mut levels = self.listener.levels;
+        levels.rotate_left(1);
+        levels[BARS - 1] = level;
+        if std::mem::replace(&mut self.listener.levels, levels) != levels && self.tab == TAB {
             self.redraw([Some(&self.panes.library)], cx);
         }
     }
@@ -431,7 +437,7 @@ impl Operator {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
     }
 
-    pub(super) fn render_listener(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_listener(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let listening = self.listener.speech.is_some();
         let captions = self.layers(cx).captions.is_some();
         let rows: Vec<_> = (0..self.listener.queue.entries.len())
@@ -442,101 +448,103 @@ impl Operator {
                 (e.id, label, e.quoted, text, e.snippet.clone(), e.clock.clone())
             })
             .collect();
-        let (selected, level) = (self.listener.selected, self.listener.level);
+        let (selected, levels) = (self.listener.selected, self.listener.levels);
         let heard = match self.listener.current.trim() {
             "" => self.listener.previous.as_str(),
             current => current,
         };
         let heard = listener::tail(heard, 90);
         let theme = cx.theme();
-        let large = large_text(cx);
         let status: SharedString = match listening {
             true => t!("Listening in %{language}", language = self.listener.language).into(),
             false => t!("Not listening. Audio stays on this Mac; nothing is recorded.").into(),
         };
+        let small = Frame::of(window).pill < 44.;
+        let rule = || div().mx(px(LIST_PAD)).h_px().flex_none().bg(theme.border);
+        let line = || div().px(px(LIST_PAD + ROW_PAD)).text_xs();
         v_flex()
             .flex_1()
             .min_h_0()
             .child(
-                v_flex()
-                    .px_2()
-                    .pb_2()
-                    .gap_1()
+                h_flex()
+                    .px(px(LIST_PAD + 3.))
+                    .gap_2()
                     .child(
-                        // With larger text the bin goes under the switch when the words leave it no room.
-                        h_flex()
-                            .when(large, |d| d.flex_wrap())
-                            .gap_1()
-                            .child(
-                                Button::new("listen-toggle")
-                                    .small()
-                                    .icon(IconName::Mic)
-                                    .label(if listening { t!("Stop listening") } else { t!("Start listening") })
-                                    .when(!listening, |b| b.primary())
-                                    .tooltip(t!("Start or stop the Sermon Listener (⌘⇧L)"))
-                                    .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
-                            )
-                            .child(
-                                Switch::new("captions")
-                                    .checked(captions)
-                                    .label(SharedString::from(t!("Captions")))
-                                    .accessibility_label(t!("Captions on the output"))
-                                    .tooltip(t!(CAPTIONS_TIP))
-                                    .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
-                            )
-                            .when(!large, |d| d.child(div().flex_1()))
-                            .child(
-                                Button::new("listen-clear")
-                                    .when(large, |b| b.ml_auto())
-                                    .small()
-                                    .ghost()
-                                    .icon(IconName::Trash)
-                                    .accessibility_label(t!("Clear queue"))
-                                    .tooltip(t!("Clear queue"))
-                                    .disabled(rows.is_empty())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.listener.queue.entries.clear();
-                                        this.listener.selected = None;
-                                        cx.notify();
-                                    })),
-                            ),
+                        parts::pill(Button::new("listen-toggle"), small)
+                            .flex_1()
+                            .primary()
+                            .font_bold()
+                            .icon(if listening { IconName::CircleStop } else { IconName::Mic })
+                            .label(if listening { t!("Stop listening") } else { t!("Start listening") })
+                            .tooltip(t!("Start or stop the Sermon Listener (⌘⇧L)"))
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
                     )
-                    .child(div().px_1().text_xs().text_color(theme.muted_foreground).child(status))
-                    .when(listening, |d| {
-                        let full = f32::from(level) / f32::from(LEVELS);
-                        d.child(
-                            div()
-                                .id("listen-level")
-                                .role(Role::Meter)
-                                .aria_label(t!("Microphone level"))
-                                .aria_min_numeric_value(0.)
-                                .aria_max_numeric_value(LEVELS.into())
-                                .aria_numeric_value(level.into())
-                                .mx_1()
-                                .h_1()
-                                .rounded_full()
-                                .bg(theme.muted)
-                                .child(div().h_full().w(relative(full)).rounded_full().bg(theme.success)),
-                        )
-                    })
-                    .when(captions, |d| {
-                        let note = t!("Captions are on the output. They are machine-made and can be wrong.");
-                        d.child(div().px_1().text_xs().text_color(theme.warning).child(note))
-                    })
-                    .when(listening && !heard.is_empty(), |d| {
-                        d.child(div().px_1().text_xs().italic().text_color(theme.muted_foreground).line_clamp(2).child(heard))
-                    }),
+                    .child(
+                        parts::round(Button::new("listen-clear"), small)
+                            .icon(IconName::Trash)
+                            .accessibility_label(t!("Clear queue"))
+                            .tooltip(t!("Clear queue"))
+                            .disabled(rows.is_empty())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.listener.queue.entries.clear();
+                                this.listener.selected = None;
+                                cx.notify();
+                            })),
+                    ),
             )
+            .when(listening, |d| {
+                let bar = |level: u8| {
+                    let height = 4. + 22. * f32::from(level) / f32::from(LEVELS);
+                    div().w(px(4.)).h(px(height)).rounded(px(2.)).bg(if level > 0 { theme.primary } else { theme.switch })
+                };
+                d.child(
+                    h_flex()
+                        .id("listen-level")
+                        .role(Role::Meter)
+                        .aria_label(t!("Microphone level"))
+                        .aria_min_numeric_value(0.)
+                        .aria_max_numeric_value(LEVELS.into())
+                        .aria_numeric_value(levels[BARS - 1].into())
+                        .mt_3()
+                        .mx(px(LIST_PAD + ROW_PAD))
+                        .h(px(26.))
+                        .gap(px(3.))
+                        .overflow_hidden()
+                        .children(levels.map(|level| bar(level).flex_none())),
+                )
+            })
+            .child(line().pt_2().pb_3().text_color(theme.muted_foreground).child(status))
+            .when(listening && !heard.is_empty(), |d| {
+                d.child(line().pb_3().italic().text_color(theme.muted_foreground).line_clamp(2).child(heard))
+            })
+            .child(rule())
+            .child(
+                h_flex()
+                    .px(px(LIST_PAD + ROW_PAD))
+                    .h(scaled(45.))
+                    .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_semibold().child(t!("Captions")))
+                    .child(
+                        Switch::new("captions")
+                            .checked(captions)
+                            .accessibility_label(t!("Captions on the output"))
+                            .tooltip(t!(CAPTIONS_TIP))
+                            .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
+                    ),
+            )
+            .when(captions, |d| {
+                let note = t!("Captions are on the output. They are machine-made and can be wrong.");
+                d.child(line().pb_3().text_color(theme.warning).child(note))
+            })
+            .child(rule())
             .child(
                 v_flex()
                     .id("listen-queue")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .p_1()
-                    .gap_0p5()
+                    .px(px(LIST_PAD))
+                    .py(px(LIST_PAD))
+                    .gap_1p5()
                     .when(rows.is_empty(), |d| {
                         // Its action, Start listening, is the tab's own first button.
                         d.child(super::songs::library_empty(
@@ -550,45 +558,36 @@ impl Operator {
                     })
                     .children(rows.into_iter().map(|(id, label, quoted, text, snippet, clock)| {
                         let is_sel = selected == Some(id);
-                        super::songs::list_row(h_flex().id(("heard", id)), is_sel, cx)
+                        let quiet = crate::look::secondary(is_sel, cx);
+                        super::songs::list_row(v_flex().id(("heard", id)), is_sel, cx)
                             .role(Role::ListItem)
                             .aria_label(match quoted {
                                 true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
                                 false => label.clone().into(),
                             })
                             .aria_selected(is_sel)
-                            .items_start()
-                            .gap_2()
+                            .rounded(px(16.))
+                            .py_3()
+                            .gap_1()
                             .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
+                                h_flex()
+                                    .gap_2()
+                                    .child(div().min_w_0().text_size(scaled(15.)).font_bold().truncate().child(label))
+                                    .when(quoted, |d| d.child(div().flex_none().text_xs().text_color(quiet).child(t!("Quoted"))))
+                                    // A long reference gives way; the time never wraps or clips.
+                                    .child(div().ml_auto().flex_none().whitespace_nowrap().text_xs().text_color(quiet).child(clock))
                                     .child(
-                                        h_flex()
-                                            .gap_2()
-                                            .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
-                                            .when(quoted, |d| {
-                                                d.child(div().flex_shrink_0().text_xs().text_color(crate::look::secondary(is_sel, cx)).child(t!("Quoted")))
-                                            })
-                                            // A long reference gives way; the time never wraps or clips.
-                                            .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(crate::look::secondary(is_sel, cx)).child(clock)),
-                                    )
-                                    .child(div().text_xs().line_clamp(2).text_ellipsis().child(text))
-                                    .child(
-                                        div().text_xs().italic().truncate().text_color(crate::look::secondary(is_sel, cx)).child(snippet),
+                                        parts::chip(Button::new(("heard-load", id)), is_sel)
+                                            .label(t!("Load"))
+                                            .tooltip(t!("Load this passage, cued (Enter)"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.load_heard(Some(id), window, cx);
+                                            })),
                                     ),
                             )
-                            .child(
-                                Button::new(("heard-load", id))
-                                    .xsmall()
-                                    .outline()
-                                    .label(t!("Load"))
-                                    .tooltip(t!("Load this passage, cued (Enter)"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.load_heard(Some(id), window, cx);
-                                    })),
-                            )
+                            .child(div().text_size(scaled(13.)).line_height(relative(1.4)).line_clamp(2).text_ellipsis().child(text))
+                            .child(div().text_xs().italic().truncate().text_color(quiet).child(format!("“{snippet}”")))
                             // One click selects, a double click loads: a click never shows anything.
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 window.focus(&this.focus, cx);

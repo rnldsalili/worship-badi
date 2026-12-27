@@ -1,7 +1,6 @@
 use super::service::Entry;
-use super::songs::{MAX_SONG_LINES, copyright_line, lines_label, song_slides};
+use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
 use super::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 pub(super) struct SongOptions {
     pub song: Song,
@@ -21,10 +20,7 @@ impl Operator {
             ed.orders.iter().enumerate().map(|(i, o)| if i == 0 { t!("Default").into() } else { o.0.clone().into() }).collect();
         let ix = ed.order_ix;
         let entity = cx.entity().downgrade();
-        Button::new("song-orders")
-            .outline()
-            .w_full()
-            .dropdown_caret(true)
+        parts::picker(Button::new("song-orders"), cx)
             .label(names[ix].clone())
             .dropdown_menu(move |menu, _, _| {
                 let menu = names.iter().enumerate().fold(menu, |menu, (i, name)| {
@@ -154,7 +150,7 @@ impl Operator {
 
         let shown = item.present(song.clone());
         let slides = song_slides(&shown, prefs.max_lines);
-        let card = size(px(220.), px(220. / self.output_aspect(cx)));
+        let card = size(px(PREVIEW_W), px(PREVIEW_W / self.output_aspect(cx)));
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[shown.theme_id, prefs.song_theme]);
         let footer: SharedString = copyright_line(&shown, &prefs.ccli_licence).into();
@@ -181,7 +177,7 @@ impl Operator {
                 |c| c.0.clone(),
             );
             let entity = entity.clone();
-            Button::new(id).outline().w_full().dropdown_caret(true).label(label).dropdown_menu(move |menu, _, _| {
+            parts::picker(Button::new(id), cx).label(label).dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, (name, checked, item)| {
                     let (entity, item) = (entity.clone(), item.clone());
                     menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, _, cx| {
@@ -202,34 +198,8 @@ impl Operator {
         let pane = self.center_w(window, cx);
         let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
         let theme = cx.theme();
-        let labeled = |label: &'static str, input: AnyElement| {
-            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
-        };
-        let header = h_flex()
-            .gap_2()
-            .px_3()
-            .h_12()
-            .flex_none()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div().flex_1().min_w_0().font_semibold().truncate().child(t!("%{title} in this service", title = song.title)),
-            )
-            .child(
-                Button::new("cancel")
-                    .small()
-                    .label(t!("Cancel"))
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
-            )
-            .child(
-                Button::new("save")
-                    .small()
-                    .primary()
-                    .icon(IconName::Save)
-                    .label(t!("Save"))
-                    .tooltip(t!("Save (%{keys})", keys = key_label("secondary-s")))
-                    .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
-            );
+        let small = pane < scaled_px(520., cx);
+        let labeled = |label: &'static str, input: AnyElement| parts::labeled(t!(label), input);
         let form = v_flex()
             .flex_1()
             .min_w_0()
@@ -258,47 +228,11 @@ impl Operator {
             .child(div().text_xs().text_color(theme.muted_foreground).child(t!(
                 "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
             )))
-            .child(labeled(tk!("Note"), Input::new(&note).into_any_element()));
-        let preview = v_flex()
-            .id("song-options-preview")
-            .w(card.width + px(2.))
-            .flex_none()
-            .gap_1p5()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(theme.muted_foreground)
-                    .child(match slides.len() {
-                        1 => t!("PREVIEW · 1 slide"),
-                        n => t!("PREVIEW · %{count} slides", count = n),
-                    }),
-            )
-            .children(slides.into_iter().zip(renders).map(|(s, render)| {
-                v_flex()
-                    .items_start()
-                    .gap_1()
-                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label)))
-                    .child(
-                        div()
-                            .w(card.width + px(2.))
-                            .h(card.height + px(2.))
-                            .flex_none()
-                            .rounded_md()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(render),
-                    )
-            }));
-
-        let body = if under {
-            v_flex().id("song-options-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3().child(form.flex_none()).child(preview)
-        } else {
-            let body = h_flex().id("song-options-body").flex_1().min_h_0().items_start().gap_4().p_3();
-            body.child(form.h_full()).child(preview.h_full())
-        };
+            .child(labeled(tk!("Note"), parts::field(&note, window, cx).into_any_element()));
+        let slides = slides.into_iter().map(|s| s.label).zip(renders).collect::<Vec<_>>();
+        let preview = preview_column("song-options-preview", card, slides.into_iter(), &[], cx);
+        let body = editor_body("song-options-body", under, small, form, preview);
+        let header = editor_header(t!("%{title} in this service", title = song.title), None, small, None, true, cx);
         div().size_full().child(v_flex().size_full().child(header).child(body))
     }
 }
@@ -338,45 +272,23 @@ pub(super) fn song_item_menu(
     }))
 }
 
-pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], selected: bool, cx: &App) -> Vec<AnyElement> {
-    let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = &e.item else { return vec![] };
-    let colors = cx.theme();
-    let badge = |key: &'static str, text: String, tip: String, warn: bool| {
-        div()
-            .id((key, e.id as u64))
-            .flex_none()
-            .px_1()
-            .rounded_sm()
-            .border_1()
-            .border_color(colors.border)
-            .text_xs()
-            .text_color(if warn && !selected { colors.warning } else { crate::look::secondary(selected, cx) })
-            .child(text)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .into_any_element()
-    };
-    let mut badges = vec![];
-    if let Some(name) = arrangement {
-        let missing = e.available && !e.arrangements.iter().any(|n| n.to_lowercase() == name.to_lowercase());
-        let tip = match missing {
-            true => missing_arrangement(name),
-            false => t!("Arrangement \"%{name}\" in this service", name = name).into(),
-        };
-        badges.push(badge("arrangement-badge", name.clone(), tip, missing));
-    }
-    if let Some(theme) = theme_id.and_then(|id| themes.iter().find(|t| t.id == id)) {
-        let tip = t!("Theme \"%{name}\" in this service", name = theme.name).into();
-        badges.push(badge("theme-badge", theme.name.clone(), tip, false));
-    }
-    if let Some(n) = *max_lines {
-        let tip = t!("Lines per slide in this service: %{lines}", lines = lines_label(n)).into();
-        badges.push(badge("lines-badge", lines_label(n), tip, false));
-    }
-    if *hide_translation && e.translated {
-        let tip = t!("Translation hidden in this service").into();
-        badges.push(badge("translation-badge", t!("No translation").into(), tip, false));
-    }
-    badges
+/// What a service item asks of its song, each as a phrase, and what is wrong with it.
+pub(super) fn song_item_choices(e: &Entry, themes: &[Arc<Theme>]) -> (Vec<String>, Option<String>) {
+    let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = &e.item else { return (vec![], None) };
+    let gone = |name: &String| e.available && !e.arrangements.iter().any(|n| n.to_lowercase() == name.to_lowercase());
+    let missing = arrangement.as_ref().filter(|name| gone(name)).map(|name| missing_arrangement(name));
+    let choices = [
+        arrangement.as_ref().map(|name| match &missing {
+            Some(missing) => missing.clone(),
+            None => t!("Arrangement \"%{name}\" in this service", name = name).into(),
+        }),
+        theme_id
+            .and_then(|id| themes.iter().find(|t| t.id == id))
+            .map(|theme| t!("Theme \"%{name}\" in this service", name = theme.name).into()),
+        max_lines.map(|n| t!("Lines per slide in this service: %{lines}", lines = lines_label(n)).into()),
+        (*hide_translation && e.translated).then(|| t!("Translation hidden in this service").into()),
+    ];
+    (choices.into_iter().flatten().collect(), missing)
 }
 
 pub(super) fn missing_arrangement(name: &str) -> String {

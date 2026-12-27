@@ -1211,13 +1211,6 @@ _version: 2
   pt-BR: "Áudio: faltam %{time}"
   ko: "오디오 %{time} 남음"
   id: "Audio sisa %{time}"
-"AUDIO":
-  en: "AUDIO"
-  fil: "AUDIO"
-  es: "AUDIO"
-  pt-BR: "ÁUDIO"
-  ko: "오디오"
-  id: "AUDIO"
 "Audio position":
   en: "Audio position"
   fil: "Posisyon ng audio"
