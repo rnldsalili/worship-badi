@@ -224,6 +224,9 @@ impl Operator {
                 None => glide::clamp_scroll(&end, pane.glide.goal_y(), view),
             };
             if pane.glide.goal() != &to || pane.glide.goal_y() != y {
+                if target.is_some() && pane.glide.soon(now).is_some() && !cx.reduce_motion() {
+                    pane.glide.keep_up(&to, per_row, &pane.rows, view);
+                }
                 let tops = pane.rows.tops(&pane.glide.pose);
                 pane.glide.go(to, y, view, |y| in_view(&tops, y, y + view), cx.reduce_motion(), now);
             }

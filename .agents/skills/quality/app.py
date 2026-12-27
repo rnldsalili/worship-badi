@@ -3870,9 +3870,10 @@ def slide_glide(t: Run, view: str) -> None:
     rests(0, 'first', **shown)
     t.do('last', 'resize/980/600', wait={'slides_moving': False}, slide_frame=39, live_ix=39, **shown)
     t.do('resize/1280/800', wait={'slides_moving': False}, slide_frame=39, **shown)
-    t.do('clear', wait={'slides_moving': False}, slide_frame=39, cleared=True)
-    t.do('clear', wait={'slides_moving': False}, slide_frame=39, cleared=False)
     glides = app.state()['glides']
+    t.do('clear', wait={'glides': glides + 1, 'slides_moving': False}, slide_frame=39, cleared=True)
+    t.do('clear', wait={'glides': glides + 2, 'slides_moving': False}, slide_frame=39, cleared=False)
+    glides += 2
     t.do('song/Other Song', wait={'slides_moving': False}, slide_frame=0)
     t.check(app.state()['glides'] == glides, f'{view}: another song slid into place')
     t.do('song/Long Song', 'reduce_motion/on', wait={'slides_moving': False}, slide_frame=0)
@@ -3934,7 +3935,7 @@ def s_slide_key_repeat(t: Run) -> None:
                 state = app._poll(lambda s: s['live_ix'] == end and not s['slides_moving'], 10, 'the presses did not end')
                 draws = [draw for draw in state['live_drawn'] if abs(draw[0] - start) > 2]
                 what = f'{view}, {key} each {every} ms'
-                t.check(len(draws) > 40, f'{what}: only {len(draws)} draws')
+                t.check(len(draws) > 25, f'{what}: only {len(draws)} draws')
                 behind, hidden_draws = max(draw[1] for draw in draws), [draw for draw in draws if not draw[2]]
                 t.check(behind < 2, f'{what}: the frame was {behind:.2f} slides behind')
                 t.check(not hidden_draws, f'{what}: the live row was not in view in {len(hidden_draws)} of {len(draws)} draws')

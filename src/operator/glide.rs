@@ -10,6 +10,10 @@ const APART: Duration = Duration::from_millis(200);
 /// With *Reduce motion*: everything is in its place at once, the frame and the tags fade in.
 const FADE: Duration = Duration::from_millis(160);
 const FADE_FROM: f32 = 0.35;
+/// Slides the frame may be behind the live one as a quick change starts: draws that come late add up to more.
+const BEHIND: f32 = 1.4;
+/// The same for the second of them: the first has just set off, at its own pace.
+const BEHIND_FIRST: f32 = 1.96;
 /// Sizes words are drawn at between small and large are whole steps of this share of the large one: GPUI keeps the
 /// glyphs of every size it drew.
 const SIZE_STEPS: f32 = 200.;
@@ -224,6 +228,26 @@ impl Glide {
         self.run.iter_mut().for_each(|run| run.scroll = None);
     }
 
+    /// A step to `to` soon after another starts with its row in view and the frame at most `BEHIND` from it, which a screen
+    /// that draws once or twice a change doesn't get to by itself.
+    pub fn keep_up(&mut self, to: &Pose, columns: usize, rows: &Rows, view: f32) {
+        let place = |pose: &Pose| pose.row * columns as f32 + pose.column;
+        let (there, last, now) = (place(to), place(self.goal()), place(&self.pose));
+        // A jump further glides from where things are.
+        if to.shown == 0. || self.pose.shown == 0. || (there - last).abs() > 3. {
+            return;
+        }
+        let behind = if self.run.as_ref().is_some_and(|run| run.length == LENGTH) { BEHIND_FIRST } else { BEHIND };
+        if (now - there).abs() > behind {
+            let at = there + (now - there).signum() * behind;
+            let (before, after) = (at.floor().max(0.), at.ceil().max(0.));
+            let (columns, t) = (columns as f32, at - at.floor());
+            self.pose.row = mix((before / columns).floor(), (after / columns).floor(), t);
+            self.pose.column = mix(before % columns, after % columns, t);
+        }
+        self.y = reveal(&rows.tops(&self.pose), to.row as usize, to.row as usize, self.y, view);
+    }
+
     /// From what is on screen now to `to`, scrolled to `y`. A scroll of more than `view` starts that far from its end,
     /// and the frame no further off than `rows`, those in view where it starts.
     pub fn go(&mut self, to: Pose, y: f32, view: f32, rows: impl Fn(f32) -> std::ops::Range<usize>, fade: bool, now: Instant) {
@@ -308,6 +332,9 @@ mod tests {
             Some(_) => reveal_ahead(&tops, to, (to + 1).min(last), if back { to.saturating_sub(2) } else { (to + 2).min(last) }, glide.y, VIEW),
             None => reveal(&tops, to, (to + 1).min(last), glide.y, VIEW),
         };
+        if glide.soon(now).is_some() {
+            glide.keep_up(&pose, 1, rows, VIEW);
+        }
         let tops = rows.tops(&glide.pose);
         glide.go(pose, y, VIEW, |y| in_view(&tops, y, y + VIEW), false, now);
     }
@@ -373,7 +400,7 @@ mod tests {
             let (pose, y) = (glide.pose.clone(), glide.y);
             go(&mut glide, &rows, ix, pressed);
             glide.step(pressed, true);
-            assert!(glide.pose.row == pose.row && glide.y == y, "nothing jumps");
+            assert!((glide.pose.row, glide.y) == (pose.row, y), "{every} ms, {ix}: from {:?} to {:?}", (pose.row, y), (glide.pose.row, glide.y));
             let tagged: Vec<usize> = (0..60).filter(|&ix| glide.pose.lit(ix).live > 0.).collect();
             assert!(tagged.iter().all(|&other| other.abs_diff(ix) <= 1), "LIVE at {tagged:?}, not {ix}");
             for at in (0..every).step_by(8) {
@@ -397,6 +424,29 @@ mod tests {
             let (behind, shown, glide) = held_key((5..50).rev(), every, 2300.);
             assert!(behind < 1.15 && shown, "{every} ms up: {behind} behind, in view: {shown}");
             assert!(glide.pose == at(5) && !glide.moving());
+        }
+    }
+
+    #[test]
+    fn a_screen_that_draws_less_often_than_the_key_repeats_keeps_up() {
+        for columns in [1, 3] {
+            let pose = |ix| Pose::of(Some(ix), Some(ix + 1), false, columns);
+            let (rows, t0) = (rows(60 / columns), Instant::now());
+            let mut glide = Glide::default();
+            glide.rest(pose(0), 0.);
+            for (n, ix) in [1, 2, 3, 5, 6, 8, 9, 10, 12, 14, 15, 17, 18, 20].into_iter().enumerate() {
+                let (now, to) = (t0 + ms(40 * n as u64), pose(ix));
+                if glide.soon(now).is_some() {
+                    glide.keep_up(&to, columns, &rows, VIEW);
+                }
+                let y = reveal(&rows.tops(&to), ix / columns, (ix + 1) / columns, glide.y, VIEW);
+                glide.go(to, y, VIEW, |_| 0..60, false, now);
+                glide.step(now, false);
+                let behind = ix as f32 - (glide.pose.row * columns as f32 + glide.pose.column);
+                let most = if n < 2 { BEHIND_FIRST } else { BEHIND };
+                assert!((0. ..=most + 0.01).contains(&behind), "{columns}: {behind} behind {ix}");
+                assert!(shows(&glide, &rows, ix / columns), "{columns}: {ix} not in view");
+            }
         }
     }
 
