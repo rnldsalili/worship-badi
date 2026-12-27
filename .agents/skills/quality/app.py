@@ -512,6 +512,7 @@ class App:
     def __init__(self, dir: Path, exe: Path, sent: int = 0, pid: int | None = None, marks: dict | None = None,
                  born: str | None = None):
         self.dir, self.exe, self.sent, self.pid = Path(dir), Path(exe), sent, pid
+        self.last_hidden: str | None = None  # `hidden` of the window `shot` last took
         # `born(pid)` when the app started, and whether the pid still named that process when last asked.
         self.born, self.same = born, None
         self.library = self.dir / 'library.db'
@@ -704,6 +705,7 @@ class App:
         out = Path(out) if out else HOME / 'shots' / f'{which}-{time.strftime("%H%M%S")}.png'
         out.parent.mkdir(parents=True, exist_ok=True)
         window = pick_window(windows(self.pid), which, title)
+        self.last_hidden = window.get('hidden')
         capture(window, out)
         if sys.platform == 'darwin' and not full and png_size(out)[0] > window['w'] > 0:
             run(['sips', '--resampleWidth', str(int(window['w'])), str(out)])
@@ -1439,14 +1441,27 @@ def playing(t: Run, what: str, wait: float = 0.3, title: str | None = None) -> N
     grabs `wait` apart differ. Where there are no `PIXELS` nothing is checked."""
     if not PIXELS:
         return
-    first = grab(t.app, 'video-1', title)
-    time.sleep(wait)
-    second = grab(t.app, 'video-2', title)
+    grabs, seen = [], []
+    for n in (1, 2):
+        if n == 2:
+            time.sleep(wait)
+        grabs.append(grab(t.app, f'video-{n}', title))
+        seen.append((t.app.last_hidden or 'in view', t.app.state()['background_at']))
+    first, second = grabs
     top = b''.join(first[2:8])  # under a capture window's title bar, above the text
     t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
-    a, b = b''.join(first), b''.join(second)
-    moved = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
-    t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
+    apart = lambda a, b: sum(abs(x - y) for a, b in zip(a, b) for x, y in zip(a, b)) / sum(map(len, a))
+    moved = apart(first, second)
+    if moved > 0.1:
+        return
+    # Whether the player stopped, or plays on under a window that shows none of it: covered, or its layer stuck.
+    time.sleep(1.0)
+    later, state = apart(second, grab(t.app, 'video-3', title)), t.app.state()
+    seen.append((t.app.last_hidden or 'in view', state['background_at']))
+    windows_at = ', '.join(f'{where}, background at {at} s' for where, at in seen)
+    t.check(False, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still; '
+                   f'at each grab and 1 s on: {windows_at}; the last differs by {later:.2f}; media {state["media"]!r}, '
+                   f'{state["media_times"]!r}')
 
 
 def live_plays(t: Run, what: str) -> None:
