@@ -4129,7 +4129,7 @@ def s_settings_window(t: Run) -> None:
 
 
 # In Settings at 960x680: the first theme's picture, the way back to every theme, and the editor's tabs.
-FIRST_THEME, ALL_THEMES = 'click/left/360/140', 'click/left/140/28'
+FIRST_THEME, ALL_THEMES = 'click/left/360/140', f'click/left/{140 if sys.platform == "darwin" else 70}/28'
 THEME_TABS = [f'click/left/{x}/82' for x in (585, 644, 714, 786, 876)]
 
 
