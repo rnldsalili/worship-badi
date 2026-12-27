@@ -46,6 +46,7 @@ use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
+use gpui_kit::component::dialog::AlertDialog;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
@@ -145,8 +146,8 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// In a dialog, Enter presses the button reached with Tab, as Space does. Until Tab is pressed Enter confirms: the kit
-/// focuses the first button, often *Cancel*, as a dialog opens, and would press that. The Enter that opened a question
-/// is no answer to it, however long it is held down.
+/// focuses the first button as a dialog opens, and would press that. The Enter that opened a question is no answer to
+/// it, however long it is held down, and Space, the next slide's key elsewhere, answers none before Tab.
 fn enter_presses_button(cx: &mut App) {
     cx.set_global(EnterDown(false));
     Root::register_plugin(cx, |window, cx| {
@@ -162,6 +163,11 @@ fn enter_presses_button(cx: &mut App) {
             // Once this key has moved the focus.
             return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
         }
+        let focus = window.focused(cx).map(|focus| focus.downgrade());
+        let tabbed = focus.is_some() && *reached.borrow() == focus;
+        if stroke.key == "space" && !tabbed && focus.is_some() && cx.try_global::<QuestionButton>().is_some_and(|button| button.0 == focus) {
+            return cx.stop_propagation();
+        }
         if stroke.key != "enter" {
             return;
         }
@@ -175,13 +181,45 @@ fn enter_presses_button(cx: &mut App) {
         if held {
             return;
         }
-        if window.focused(cx).is_some_and(|focus| reached.borrow().as_ref() == Some(&focus.downgrade())) {
+        if tabbed {
             press_focused(window, cx);
         } else {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
         }
     })
     .detach();
+}
+
+/// The button the last question opened on.
+struct QuestionButton(Option<WeakFocusHandle>);
+
+impl Global for QuestionButton {}
+
+/// Opens a question on its last button, the one Enter presses: the kit would show the focus on *Cancel*.
+pub(crate) fn ask(window: &mut Window, cx: &mut App, build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static) {
+    let opened = Cell::new(false);
+    window.open_alert_dialog(cx, move |alert, window, cx| {
+        if !opened.replace(true) {
+            // Before the kit's own, which leaves a focus set by then.
+            window.defer(cx, focus_last_button);
+        }
+        build(alert, window, cx)
+    });
+}
+
+fn focus_last_button(window: &mut Window, cx: &mut App) {
+    let Some(dialog) = window.focused(cx) else { return };
+    let mut stops: Vec<FocusHandle> = vec![];
+    loop {
+        window.focus_next(cx);
+        match window.focused(cx) {
+            Some(stop) if stop != dialog && dialog.contains(&stop, window) && !stops.contains(&stop) => stops.push(stop),
+            _ => break,
+        }
+    }
+    let last = stops.pop();
+    cx.set_global(QuestionButton(last.as_ref().map(FocusHandle::downgrade)));
+    window.focus(&last.unwrap_or(dialog), cx);
 }
 
 /// Whether Enter is down in the app. X11 marks no press as a held key's repeat, and GPUI's interceptors see no mark.
@@ -661,7 +699,7 @@ impl Operator {
         });
         let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
         let asked = self.quit_asked.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let asked = asked.clone();
             alert
                 .confirm()

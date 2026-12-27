@@ -667,7 +667,7 @@ impl Operator {
         if self.editor.as_ref().is_some_and(|ed| ed.original.id == id) && self.draft(cx).is_some() {
             about = format!("{about} {}", t!("Your unsaved changes to it will be lost."));
         }
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let this = this.clone();
             let title = title.clone();
             alert
@@ -735,7 +735,7 @@ impl Operator {
     fn confirm_song_themes(&mut self, ids: Rc<[i64]>, theme: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, name)) = song_theme_choices(self.prefs.read(cx)).into_iter().find(|c| c.0 == theme) else { return };
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let (this, ids) = (this.clone(), ids.clone());
             alert
                 .confirm()
@@ -814,7 +814,7 @@ impl Operator {
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             // Kept as long as the question is open.
             _ = &open;
             let (this, then) = (this.clone(), then.clone());

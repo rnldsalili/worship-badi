@@ -1,4 +1,5 @@
 use super::{large_text, library, report, scaled, scaled_px, sidebar_w};
+use crate::operator::ask;
 use crate::library::Prefs;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
@@ -605,7 +606,7 @@ impl ThemesPage {
         let Some(theme) = self.theme(cx) else { return };
         let (id, name) = (theme.id, theme.name.clone());
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let this = this.clone();
             alert
                 .confirm()

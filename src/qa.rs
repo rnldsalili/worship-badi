@@ -211,7 +211,7 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::VideoTimes(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::DeleteSong(_) | Command::VideoTimes(_));
                                 let done = channel.run(command, cx);
                                 if keys {
                                     channel.draw(cx);

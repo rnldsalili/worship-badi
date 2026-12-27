@@ -25,7 +25,7 @@ impl Operator {
             return self.start_practice(window, cx);
         }
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        ask(window, cx, move |alert, _, _| {
             let this = this.clone();
             let closes = t!("The output closes and its screen shows what is behind it.");
             let empty = t!("When practice ends, the screen starts empty.");
