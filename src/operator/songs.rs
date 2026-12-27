@@ -1538,7 +1538,7 @@ pub(super) fn editor_body(id: &'static str, under: bool, small: bool, form: Div,
         true => v_flex()
             .id(id)
             .overflow_y_scroll()
-            .child(form.w_full().when(id == "editor-body", |form| form.h_full()).flex_none())
+            .child(form.w_full().when(id == "editor-body", |form| form.h_full().min_h(scaled(460.))).flex_none())
             .child(preview.w_full()),
         false => h_flex().id(id).items_start().child(form.h_full()).child(preview.h_full()),
     }
