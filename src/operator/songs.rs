@@ -864,7 +864,8 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px_3()
+                    .px(px(LIST_PAD))
+                    .when(tag_chips.is_none(), |d| d.pb(px(8.)))
                     .gap_2()
                     .child(
                         div()
@@ -951,6 +952,13 @@ impl Operator {
                 }
                 .into();
                 let tip = count.clone();
+                let fits = text_width(&count, 0.75, FontWeight::NORMAL, window, cx) <= self.row_room(false, cx);
+                let count = match self.songs.len() {
+                    0 => count,
+                    _ if fits => count,
+                    1 => t!("1 song").into(),
+                    n => t!("%{count} songs", count = n).into(),
+                };
                 div()
                     .id("song-count")
                     .px(px(LIST_PAD + ROW_PAD))
@@ -1043,7 +1051,7 @@ impl Operator {
                 )
             }
         };
-        let row = list_row(watched(h_flex()).id(key).h(scaled(SONG_ROW_H)).gap_2(), is_selected, cx)
+        let row = list_row(watched(h_flex()).id(key).h_full().gap_2(), is_selected, cx)
             .role(Role::Button)
             .aria_label(match tally {
                 Some(Tally::Live) => format!("{}, {}", song.title, t!("live")).into(),
@@ -1073,7 +1081,8 @@ impl Operator {
                 })
             })
             .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
-        self.with_menu(row, key, is_selected, menu, cx)
+        let row = self.with_menu(row, key, is_selected, menu, cx);
+        div().w_full().h(scaled(SONG_ROW_H)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 
     fn render_tag_chips(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1091,7 +1100,7 @@ impl Operator {
         div()
             .id("song-tags")
             .flex_none()
-            .px_3()
+            .px(px(LIST_PAD))
             .py_2()
             .flex()
             .flex_wrap()
@@ -1495,16 +1504,18 @@ pub(super) fn library_empty(
 /// Of a song's row, in points at the Normal text size. The song list counts every row with it (`Operator::song_rows`).
 pub(super) const SONG_ROW_H: f32 = 54.;
 
-/// Beside a list in the library panel, and beside what a row in it says.
-pub(super) const LIST_PAD: f32 = 10.;
+/// Beside a list and its search field in the library panel, and beside what a row in it says.
+pub(super) const LIST_PAD: f32 = 12.;
 pub(super) const ROW_PAD: f32 = 13.;
+pub(super) const ROW_GAP: f32 = 4.;
 
 /// A row of a library list (Songs, Bible results, Service, Listen, Media).
 pub(super) fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful<Div> {
     let p = crate::look::palette(cx);
-    row.w_full().px(px(ROW_PAD)).rounded(px(14.)).cursor_pointer().map(|d| match selected {
-        true => d.bg(p.selection),
-        false => d.hover(|d| d.bg(p.hover)),
+    let clear = transparent_black();
+    row.w_full().px(px(ROW_PAD - 1.)).rounded(px(14.)).border_1().cursor_pointer().map(|d| match selected {
+        true => d.bg(p.selection).border_color(p.line),
+        false => d.border_color(clear).hover(|d| d.bg(p.hover)),
     })
 }
 

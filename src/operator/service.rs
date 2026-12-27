@@ -1552,7 +1552,7 @@ impl Operator {
             .child(
                 h_flex()
                     .pl(px(LIST_PAD + ROW_PAD))
-                    .pr(px(LIST_PAD + 5.))
+                    .pr(px(LIST_PAD + 3.))
                     .gap_1()
                     .child(title)
                     .child(switch)
@@ -1861,7 +1861,7 @@ impl Operator {
             })
             // The thick edge shows where it lands: below this row coming from above, else above.
             .drag_over::<DraggedItem>(move |style, drag, _, cx| {
-                let style = style.rounded(px(0.)).border_color(cx.theme().drag_border);
+                let style = style.rounded(px(0.)).border_0().border_color(cx.theme().drag_border);
                 match drag.ix.cmp(&ix) {
                     Ordering::Less => style.border_b_2(),
                     Ordering::Greater => style.border_t_2(),

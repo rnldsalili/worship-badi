@@ -1,4 +1,4 @@
-use super::songs::{LIST_PAD, ROW_PAD};
+use super::songs::{LIST_PAD, ROW_GAP, ROW_PAD};
 use super::*;
 use crate::db::{Clip, Media};
 use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
@@ -1064,8 +1064,8 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px(px(LIST_PAD + 3.))
-                    .pb(px(6.))
+                    .px(px(LIST_PAD))
+                    .pb(px(8.))
                     .gap_2()
                     .child(div().flex_1().child(parts::search_field(&self.bin.search, window, cx)))
                     .child(
@@ -1224,8 +1224,8 @@ impl Operator {
         };
         let (key, is_sel) = (("media", id as u64), first == Some(id));
         let row = super::songs::list_row(h_flex().id(key), is_loaded || is_picked, cx)
-            .h(scaled(62.))
-            .pl(px(8.))
+            .h_full()
+            .pl(px(7.))
             .gap_3()
             .role(Role::Button)
             .aria_label(spoken)
@@ -1293,7 +1293,8 @@ impl Operator {
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
-        self.with_menu(row, key, is_sel, menu, cx)
+        let row = self.with_menu(row, key, is_sel, menu, cx);
+        div().w_full().h(scaled(62.)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 }
 

@@ -772,12 +772,12 @@ impl Operator {
             .min_h_0()
             .child(
                 v_flex()
-                    .px(px(LIST_PAD + 3.))
-                    .children(download_status(true, cx).map(|status| status.px(px(ROW_PAD - 3.)).pb_2()))
+                    .px(px(LIST_PAD))
+                    .children(download_status(true, cx).map(|status| status.px(px(ROW_PAD)).pb_2()))
                     // The words start where the rows' do: a button has its own space before them. Blocks, not rows: only in
                     // one is the button as wide as the panel, so that a long name gives way to its arrow.
-                    .child(div().ml(px(-2.)).child(translation))
-                    .when(self.bibles.len() > 1, |d| d.child(div().ml(px(4.)).child(second_translation)))
+                    .child(div().ml(px(2.)).child(translation))
+                    .when(self.bibles.len() > 1, |d| d.child(div().ml(px(7.)).child(second_translation)))
                     .child(
                         h_flex()
                             .pt_2()
@@ -787,7 +787,7 @@ impl Operator {
                     )
                     .child(
                         div()
-                            .px(px(ROW_PAD - 3.))
+                            .px(px(ROW_PAD))
                             .py(px(11.))
                             .text_xs()
                             .text_color(theme.muted_foreground)
@@ -803,7 +803,7 @@ impl Operator {
         let section = |title: &'static str, books: Vec<&Book>, cx: &mut Context<Self>| {
             v_flex()
                 .gap_2()
-                .child(parts::section(t!(title), cx).px(px(ROW_PAD - 5.)))
+                .child(parts::section(t!(title), cx).px(px(ROW_PAD - 3.)))
                 .child(div().grid().grid_cols(5).gap(px(6.)).children(books.into_iter().map(|b| {
                     let short = (b.number as usize)
                         .checked_sub(1)
@@ -824,7 +824,7 @@ impl Operator {
         };
         let (old, new): (Vec<&Book>, Vec<&Book>) = self.books.iter().partition(|b| b.number < 40);
         v_flex()
-            .px(px(LIST_PAD + 5.))
+            .px(px(LIST_PAD + 3.))
             .py_3()
             .gap_4()
             .when(!old.is_empty(), |d| d.child(section(tk!("Old Testament"), old, cx)))
@@ -835,7 +835,7 @@ impl Operator {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return v_flex() };
         let current = self.chapter.as_ref().filter(|c| c.reference.book == book && c.bible == bible).map(|c| c.reference.chapter);
         v_flex()
-            .px(px(LIST_PAD + 5.))
+            .px(px(LIST_PAD + 3.))
             .py_2()
             .gap_2()
             .child(

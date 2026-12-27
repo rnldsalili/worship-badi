@@ -467,7 +467,7 @@ impl Operator {
             .min_h_0()
             .child(
                 h_flex()
-                    .px(px(LIST_PAD + 3.))
+                    .px(px(LIST_PAD))
                     .gap_2()
                     .child(
                         parts::pill(Button::new("listen-toggle"), small)

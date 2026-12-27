@@ -1274,6 +1274,22 @@ _version: 2
   ko: "곡 0개"
   id: "0 lagu"
 
+"1 song":
+  en: "1 song"
+  fil: "1 kanta"
+  es: "1 canción"
+  pt-BR: "1 música"
+  ko: "곡 1개"
+  id: "1 lagu"
+
+"%{count} songs":
+  en: "%{count} songs"
+  fil: "%{count} kanta"
+  es: "%{count} canciones"
+  pt-BR: "%{count} músicas"
+  ko: "곡 %{count}개"
+  id: "%{count} lagu"
+
 "1 song · right-click to add to the service":
   en: "1 song · right-click to add to the service"
   fil: "1 kanta · i-right-click para idagdag sa serbisyo"

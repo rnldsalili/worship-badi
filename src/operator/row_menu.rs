@@ -76,7 +76,7 @@ impl Operator {
             menu(popup, window, cx)
         };
         row.relative()
-            .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD) + scaled_px(ROOM, cx)))
+            .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD - 1.) + scaled_px(ROOM, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
                     true => this.row_menu.hovered = Some(key),
