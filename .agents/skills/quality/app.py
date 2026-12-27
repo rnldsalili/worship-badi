@@ -2175,6 +2175,9 @@ def s_bible_suggestion(t: Run) -> None:
     t.do('key/backspace', palette_again=False, **waits)
     # A click takes it at once.
     t.do('click/left/640/170', palette_guess=None, item_title='John 3', cue_ix=1, live_ix=None)
+    # Two mistakes in a long name.
+    t.do('song/Doxology', 'key/secondary-k', 'type/Proverbbz 20:9', palette_guess='Proverbs 20:9', item_title='Doxology')
+    t.do('key/escape', 'key/escape', palette_guess=None)
     # One letter wrong and no verse: the chapter waits for a second Enter too.
     t.do('song/Doxology', 'key/secondary-k', 'type/johm 3', 'key/enter', palette_guess='John 3', palette_again=True, item_title='Doxology')
     t.do('key/escape', 'key/escape', palette_guess=None)
