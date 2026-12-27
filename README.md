@@ -265,7 +265,7 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
   (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
 - Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
   read its first lines.
-- Click a tag above the list to see only songs with it. Click it again to clear it.
+- Click a tag above the list to see only songs with it. Click *All* to see every song again.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
   *Bible* and *Media* boxes work the same way.
@@ -353,7 +353,7 @@ twice or click to load one.
 **Go back to a passage.** The clock beside the search box lists the passages that were on screen
 earlier. Pick one to load it as it was, cued.
 
-**Show two translations.** With two or more translations installed, *Second translation* beside
+**Show two translations.** With two or more translations installed, *Second translation* under
 the translation menu shows another one under each verse. The caption names both. It applies to
 what you look up next, and to the loaded passage from its next slide. A passage added to the
 service keeps it.
@@ -438,7 +438,7 @@ its translation.
 - Right-click it → *Arrangement*, *Theme*, *Lines per slide* or *Translation*.
 - Or choose *Options for this service…* for all of them, with a preview.
 
-Small badges on the row show what was changed (hover for details). The song itself, and loading
+Rest the pointer on its row to see what was changed. The song itself, and loading
 it from *Songs*, stay as they were. If the song later loses that arrangement, the item plays its
 default order and *Check service…* says so.
 
@@ -466,7 +466,7 @@ default order and *Check service…* says so.
 
 What the list tells you:
 
-- Items are numbered, and the ones already done are dimmed. The header shows "Item 3 of 9".
+- Items already done are dimmed. The slide header shows "Item 3 of 9".
 - An item is marked *Live* while on screen, *Loaded* when loaded, and *Up next* for what `]`
   loads when you have loaded something else.
 - A deleted song or a removed translation shows as unavailable. A restored song shows again.
@@ -498,13 +498,13 @@ closes it.
 
 #### Reorder, edit and remove
 
-- Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
+- Drag items to reorder them, or press ⌥↑/⌥↓.
 - The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
-- The pencil edits a song, custom slide or countdown.
+- *Edit* above the slides changes the loaded song, custom slide or countdown.
 - Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
   and length (the band's note and the stage layout go with the old one). It works on headers too, such as a song that a pasted list didn't find. Nothing is
   loaded, and what is on screen stays.
-- × (or Backspace) takes the item out of the service. *Undo* is in the notice.
+- *Remove from service* (or Backspace) takes the item out. *Undo* is in the notice.
 - ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
   edits. An item goes back to the service it came from, also when another one is open.
 
@@ -512,7 +512,7 @@ closes it.
 
 Give items a planned length (right-click → *Length…*) and give the service a start time. Then:
 
-- Each row shows when it should start and how long it takes (for example *10:05 · 5 min*).
+- Each row shows when it should start. Rest the pointer on it to see how long it takes too.
 - The line under the title shows the planned start, end and total.
 - Headers take as long as their items. An item without a length counts as taking none.
 - Once the service has started (an item loaded at or after its start time, on its day), that
@@ -568,7 +568,7 @@ How each kind plays:
 | Picture | One slide. |
 | PDF | One slide per page. |
 | Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under the live preview. |
-| Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume under the previews. It plays on until you stop it. |
+| Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume at the bottom of the library panel. It plays on until you stop it. |
 
 The app remembers the volume of each video and audio file, so it plays the same next time. A video
 used as a theme's background never makes a sound.
@@ -703,7 +703,7 @@ the screen until you press *Next*. Esc clears what you typed, then closes the pa
 
 Press ⌘P, or choose *Print…* in the services menu. You can print:
 
-- **The run sheet** of the open service: its name and date, the items numbered as in the list
+- **The run sheet** of the open service: its name and date, the items with their numbers
   with headers as dividers, each song's writers, key, tempo and order, the passage, countdown or
   custom slide, and your notes in italics.
 - **Lyric sheets** for every song in the service.
@@ -1156,8 +1156,8 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 - Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
   It is used from the next start. If it isn't connected then, the app says so and uses the
   system's default.
-- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
-  stays empty while someone speaks, check the microphone.
+- While listening, the bars at the top of the *Listen* tab show how loud the microphone is. If they
+  stay flat while someone speaks, check the microphone.
 
 ### Captions
 
