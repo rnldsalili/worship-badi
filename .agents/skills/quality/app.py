@@ -1382,6 +1382,20 @@ def film(t: Run, seconds: float, act) -> list[tuple]:
     return [tuple(sum(shown[i + c:i + picture:3]) / 16 for c in range(3)) for i in range(0, len(shown) - picture + 1, picture)]
 
 
+def end_session(pid: int) -> None:
+    """Windows: tells the app alone that the session ends, as Windows does at a sign-out or a shutdown."""
+    import ctypes
+
+    user, owner, found = win32()[0], ctypes.c_uint32(), None
+    while owner.value != pid:  # GPUI's hidden window, which answers for the app
+        found = user.FindWindowExW(None, ctypes.c_void_p(found), 'Zed::PlatformWindow', None)
+        if not found:
+            raise QaError('the app has no window to tell that the session ends')
+        user.GetWindowThreadProcessId(ctypes.c_void_p(found), ctypes.byref(owner))
+    for message in (0x11, 0x16):  # WM_QUERYENDSESSION, WM_ENDSESSION; SMTO_ABORTIFHUNG
+        user.SendMessageTimeoutW(ctypes.c_void_p(found), message, ctypes.c_size_t(1), ctypes.c_ssize_t(0), 2, 5000, None)
+
+
 @contextlib.contextmanager
 def cover(pid: int, title: str):
     """Windows: a window of this process over all of that one, as another app's would be."""
@@ -3883,24 +3897,31 @@ def s_restart(t: Run) -> None:
 
 
 def s_pdf_quits(t: Run) -> None:
-    """Quit after a PDF's page was drawn for the first time ends the app, and the service comes back: on some PCs Windows'
-    PDF library never let the process end (`platform::end_process`)."""
+    """Once a PDF's page was drawn for the first time, the app still ends when it quits and (Windows) when the session
+    ends, and the service comes back: on some PCs Windows' PDF library never let the process end
+    (`platform::end_process`)."""
     app = t.start('window')
-    green = (30, 170, 60)
-    # A new file each run, so its page is never in the cache of an earlier one.
-    import_service(t, 'Handout', [{'kind': 'media', 'ids': [1], 'name': 'QA Handout'}], files={'QA Handout.pdf': one_page_pdf(green)},
-                   media=[{'id': 1, 'name': 'QA Handout', 'kind': 'pdf', 'file': 'QA Handout.pdf', 'pages': 1}])
-    t.do('output', wait={'outputs_open': 1})
-    t.do('item/1', 'next', live_item=1)
-    if PIXELS:
-        middle = lambda: grab(app, 'pdf-quits')[18][32 * 3:][:3][::-1]
-        t.eventually(lambda: max(abs(a - b) for a, b in zip(middle(), green)) < 45, 'the PDF page is not on the output', 15)
-    t.step = 'quit'
-    result = app.stop()
-    t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'quit ended with {result}')
-    t.step = 'relaunch'
-    app.launch()
-    t.expect(service_items=1, outputs=1, live_ix=None)
+    for name, colour in (('Quit', (30, 170, 60)), ('Session end', (60, 120, 200)))[:2 if sys.platform == 'win32' else 1]:
+        # A new file each time, so its page is never in the cache.
+        import_service(t, name, [{'kind': 'media', 'ids': [1], 'name': name}], files={f'{name}.pdf': one_page_pdf(colour)},
+                       media=[{'id': 1, 'name': name, 'kind': 'pdf', 'file': f'{name}.pdf', 'pages': 1}])
+        t.do('output', wait={'outputs_open': 1})
+        t.do('item/1', 'next', live_item=1)
+        if PIXELS:
+            middle = lambda: grab(app, 'pdf-quits')[18][32 * 3:][:3][::-1]
+            t.eventually(lambda: max(abs(a - b) for a, b in zip(middle(), colour)) < 45, 'the PDF page is not on the output', 15)
+        t.step = name
+        if name == 'Session end':
+            end_session(app.pid)
+            deadline = time.monotonic() + 10
+            while app.exit_code() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            t.check(app.exit_code() is not None, 'the session ended, and 10 s later the app still runs')
+        result = app.stop()
+        t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'the app ended with {result}')
+        t.step = f'{name}: relaunch'
+        app.launch()
+        t.expect(service_items=1, outputs=1, live_ix=None)
 
 
 def s_resume(t: Run) -> None:
