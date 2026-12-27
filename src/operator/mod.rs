@@ -155,17 +155,19 @@ fn enter_presses_button(cx: &mut App) {
         cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(crate::platform::enter_down()))).detach();
         EnterLetGo
     });
-    let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
+    cx.set_global(QuestionButtons(vec![]));
+    let reached: Rc<RefCell<Vec<WeakFocusHandle>>> = Rc::default();
     cx.intercept_keystrokes(move |event, window, cx| {
         let stroke = &event.keystroke;
         if stroke.key == "tab" {
             let reached = reached.clone();
             // Once this key has moved the focus.
-            return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
+            return window.defer(cx, move |window, cx| remember(&mut reached.borrow_mut(), window.focused(cx)));
         }
         let focus = window.focused(cx).map(|focus| focus.downgrade());
-        let tabbed = focus.is_some() && *reached.borrow() == focus;
-        if stroke.key == "space" && !tabbed && focus.is_some() && cx.try_global::<QuestionButton>().is_some_and(|button| button.0 == focus) {
+        let among = |buttons: &[WeakFocusHandle]| focus.as_ref().is_some_and(|focus| buttons.contains(focus));
+        let tabbed = among(&reached.borrow());
+        if stroke.key == "space" && !tabbed && among(&cx.global::<QuestionButtons>().0) {
             return cx.stop_propagation();
         }
         if stroke.key != "enter" {
@@ -190,10 +192,16 @@ fn enter_presses_button(cx: &mut App) {
     .detach();
 }
 
-/// The button the last question opened on.
-struct QuestionButton(Option<WeakFocusHandle>);
+/// The button each question opened on: one can open over another, or in another window.
+struct QuestionButtons(Vec<WeakFocusHandle>);
 
-impl Global for QuestionButton {}
+impl Global for QuestionButtons {}
+
+fn remember(buttons: &mut Vec<WeakFocusHandle>, button: Option<FocusHandle>) {
+    buttons.retain(|button| button.upgrade().is_some());
+    let button = button.map(|button| button.downgrade()).filter(|button| !buttons.contains(button));
+    buttons.extend(button);
+}
 
 /// Opens a question on its last button, the one Enter presses: the kit would show the focus on *Cancel*.
 pub(crate) fn ask(window: &mut Window, cx: &mut App, build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static) {
@@ -218,7 +226,7 @@ fn focus_last_button(window: &mut Window, cx: &mut App) {
         }
     }
     let last = stops.pop();
-    cx.set_global(QuestionButton(last.as_ref().map(FocusHandle::downgrade)));
+    remember(&mut cx.global_mut::<QuestionButtons>().0, last.clone());
     window.focus(&last.unwrap_or(dialog), cx);
 }
 
