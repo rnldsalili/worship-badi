@@ -1188,7 +1188,7 @@ impl Operator {
         let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
         let view_toggle = ButtonGroup::new("slide-view")
             .small()
-            .outline()
+            .ghost()
             .child(
                 Button::new("list")
                     .icon(IconName::List)
