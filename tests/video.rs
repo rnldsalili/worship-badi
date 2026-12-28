@@ -877,7 +877,8 @@ fn main() {
     std::fs::write(&garbage, "not a video").unwrap();
     for bad in [garbage.as_path(), Path::new(r"C:\nonexistent\clip.mp4")] {
         assert!(video::length_ms(bad).is_err(), "{} has a length", bad.display());
-        let failed = Player::open_here(bad, true).and_then(|mut p| run(&mut p, Duration::from_secs(5), |_| true));
+        // The first broken file of a Windows session took 0.7 s on an idle CI machine, 12 s on a very busy one.
+        let failed = Player::open_here(bad, true).and_then(|mut p| run(&mut p, Duration::from_secs(30), |_| true));
         println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| format!("{e:#}")));
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
