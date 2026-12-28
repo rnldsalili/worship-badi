@@ -236,7 +236,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
             let page = parts::pill(Button::new("download-page"), true)
                 .label(t!("Open the download page"))
                 .on_click(|_, _, cx| cx.open_url(download::PAGE));
-            let close = cancel(parts::icon_button("close-download", IconName::X, t!("Dismiss")));
+            let close = cancel(parts::icon_button("close-download", IconName::X, t!("Close")));
             let failed = v_flex()
                 .flex_1()
                 .min_w_0()

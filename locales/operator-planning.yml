@@ -1,6 +1,6 @@
 _version: 2
 
-# The operator window's planning side: services, songs, arrangements, Check service, the palette,
+# The operator window's planning side: services, songs, arrangements, Check service, ⌘K,
 # packages, the Bible tab, URL commands and Print (src/operator/).
 # Machine-written translations: native speakers should review them (docs/translating.md).
 
@@ -62,12 +62,12 @@ _version: 2
   ko: "곡이 삭제됨"
   id: "Lagu dihapus"
 
-"Translation removed":
-  en: "Translation removed"
-  fil: "Inalis ang bersyon"
-  es: "Versión quitada"
-  pt-BR: "Versão removida"
-  ko: "역본이 제거됨"
+"Translation deleted":
+  en: "Translation deleted"
+  fil: "Na-delete ang bersyon"
+  es: "Versión eliminada"
+  pt-BR: "Versão apagada"
+  ko: "역본이 삭제됨"
   id: "Versi dihapus"
 
 "Custom slide":
@@ -728,13 +728,13 @@ _version: 2
   ko: "슬라이드를 표시하면 시계가 시작되고 0:00에서 멈춥니다."
   id: "Jam mulai saat Anda menampilkan slide dan berhenti di 0:00."
 
-"Caption|countdown":
-  en: "Caption"
-  fil: "Label"
-  es: "Rótulo"
-  pt-BR: "Rótulo"
-  ko: "문구"
-  id: "Keterangan"
+"Text beside the clock":
+  en: "Text beside the clock"
+  fil: "Teksto sa tabi ng orasan"
+  es: "Texto junto al reloj"
+  pt-BR: "Texto junto ao relógio"
+  ko: "시계 옆 문구"
+  id: "Teks di dekat jam"
 
 "Count down":
   en: "Count down"
@@ -1380,13 +1380,13 @@ _version: 2
   ko: "정리"
   id: "Rapikan"
 
-"Headings to [Section] markers, chord lines above the words inline, a CCLI footer into the empty fields, spacing tidied":
-  en: "Headings to [Section] markers, chord lines above the words inline, a CCLI footer into the empty fields, spacing tidied"
-  fil: "Heading tungong [Section] marker, isinisingit sa liriko ang mga linya ng chord sa itaas nito, CCLI footer sa mga blangkong field, inaayos ang espasyo"
-  es: "Encabezados a marcadores [Section], líneas de acordes sobre la letra integradas en ella, un pie CCLI a los campos vacíos, espaciado ordenado"
-  pt-BR: "Títulos viram marcadores [Section], linhas de acordes acima da letra vão para dentro dela, um rodapé CCLI vai para os campos vazios, espaçamento arrumado"
-  ko: "제목을 [Section] 표시로, 가사 위의 코드 줄을 가사 안으로, CCLI 푸터를 빈 필드로 옮기고 간격을 정리합니다"
-  id: "Judul menjadi penanda [Section], baris akor di atas lirik disisipkan ke dalamnya, footer CCLI ke kolom kosong, spasi dirapikan"
+"Turns headings into [Section] markers, puts chord lines into the words, moves a CCLI footer to the empty fields and tidies the spacing":
+  en: "Turns headings into [Section] markers, puts chord lines into the words, moves a CCLI footer to the empty fields and tidies the spacing"
+  fil: "Ginagawang [Section] marker ang mga heading, isinisingit sa liriko ang mga linya ng chord, inililipat ang CCLI footer sa mga blangkong field at inaayos ang espasyo"
+  es: "Convierte los encabezados en marcadores [Section], pone las líneas de acordes dentro de la letra, lleva un pie CCLI a los campos vacíos y ordena los espacios"
+  pt-BR: "Transforma títulos em marcadores [Section], põe as linhas de acordes dentro da letra, leva um rodapé CCLI para os campos vazios e arruma os espaços"
+  ko: "제목을 [Section] 표시로 바꾸고, 코드 줄을 가사 안에 넣고, CCLI 푸터를 빈 필드로 옮기고, 간격을 정리합니다"
+  id: "Mengubah judul menjadi penanda [Section], memasukkan baris akor ke dalam lirik, memindahkan footer CCLI ke kolom kosong, dan merapikan spasi"
 
 "Translation":
   en: "Translation"
@@ -1404,13 +1404,13 @@ _version: 2
   ko: "구성"
   id: "Aransemen"
 
-"Order":
-  en: "Order"
-  fil: "Pagkakasunod"
-  es: "Orden"
-  pt-BR: "Ordem"
-  ko: "순서"
-  id: "Urutan"
+"Order of sections":
+  en: "Order of sections"
+  fil: "Pagkakasunod ng mga bahagi"
+  es: "Orden de las secciones"
+  pt-BR: "Ordem das seções"
+  ko: "섹션 순서"
+  id: "Urutan bagian"
 
 "Key":
   en: "Key"
@@ -1534,7 +1534,7 @@ _version: 2
   ko: "%{count}줄"
   id: "%{count} baris"
 
-# Command palette (palette.rs)
+# Search everything, ⌘K (palette.rs)
 
 "%{book} %{chapter}:%{verse} to the end":
   en: "%{book} %{chapter}:%{verse} to the end"
@@ -1576,13 +1576,13 @@ _version: 2
   ko: "로고 표시"
   id: "Tampilkan logo"
 
-"Leave the logo":
-  en: "Leave the logo"
-  fil: "Alisin ang logo"
-  es: "Quitar el logo"
-  pt-BR: "Tirar o logo"
-  ko: "로고 끝내기"
-  id: "Keluar dari logo"
+"Hide the logo":
+  en: "Hide the logo"
+  fil: "Itago ang logo"
+  es: "Ocultar el logo"
+  pt-BR: "Ocultar o logo"
+  ko: "로고 숨기기"
+  id: "Sembunyikan logo"
 
 "Lock the output":
   en: "Lock the output"
@@ -1600,21 +1600,7 @@ _version: 2
   ko: "출력 잠금 해제"
   id: "Buka kunci output"
 
-"Show the outputs":
-  en: "Show the outputs"
-  fil: "Ipakita ang mga output"
-  es: "Mostrar las salidas"
-  pt-BR: "Mostrar as saídas"
-  ko: "출력 표시"
-  id: "Tampilkan output"
 
-"Hide the outputs":
-  en: "Hide the outputs"
-  fil: "Itago ang mga output"
-  es: "Ocultar las salidas"
-  pt-BR: "Ocultar as saídas"
-  ko: "출력 숨기기"
-  id: "Sembunyikan output"
 
 "Show the stage display":
   en: "Show the stage display"
@@ -1631,6 +1617,20 @@ _version: 2
   pt-BR: "Ocultar a tela de palco"
   ko: "무대 화면 숨기기"
   id: "Sembunyikan layar panggung"
+"Start the Sermon Listener":
+  en: "Start the Sermon Listener"
+  fil: "Simulan ang Tagapakinig ng Sermon"
+  es: "Iniciar el Oyente del sermón"
+  pt-BR: "Iniciar o Ouvinte do sermão"
+  ko: "설교 리스너 시작"
+  id: "Mulai Pendengar Khotbah"
+"Stop the Sermon Listener":
+  en: "Stop the Sermon Listener"
+  fil: "Ihinto ang Tagapakinig ng Sermon"
+  es: "Detener el Oyente del sermón"
+  pt-BR: "Parar o Ouvinte do sermão"
+  ko: "설교 리스너 중지"
+  id: "Hentikan Pendengar Khotbah"
 
 "Start the sermon timer":
   en: "Start the sermon timer"
@@ -1664,13 +1664,6 @@ _version: 2
   ko: "이전 예배 항목"
   id: "Item ibadah sebelumnya"
 
-"Open settings":
-  en: "Open settings"
-  fil: "Buksan ang mga setting"
-  es: "Abrir ajustes"
-  pt-BR: "Abrir ajustes"
-  ko: "설정 열기"
-  id: "Buka pengaturan"
 
 "Actions":
   en: "Actions"
@@ -1680,13 +1673,6 @@ _version: 2
   ko: "동작"
   id: "Tindakan"
 
-"Search songs, Bible, service items and actions":
-  en: "Search songs, Bible, service items and actions"
-  fil: "Maghanap ng kanta, Bibliya, item ng serbisyo at aksyon"
-  es: "Buscar canciones, Biblia, elementos del culto y acciones"
-  pt-BR: "Buscar músicas, Bíblia, itens do culto e ações"
-  ko: "곡, 성경, 예배 항목, 동작 검색"
-  id: "Cari lagu, Alkitab, item ibadah, dan tindakan"
 
 "Nothing matches":
   en: "Nothing matches"
@@ -1818,21 +1804,14 @@ _version: 2
   ko: "이 예배에서 번역 숨김"
   id: "Terjemahan disembunyikan di ibadah ini"
 
-"The song has no arrangement \"%{name}\" any more: it plays in its default order":
-  en: "The song has no arrangement \"%{name}\" any more: it plays in its default order"
-  fil: "Wala nang areglong \"%{name}\" ang kanta: ipapakita ito sa default na pagkakasunod"
-  es: "La canción ya no tiene el arreglo \"%{name}\": se muestra en su orden predeterminado"
-  pt-BR: "A música não tem mais o arranjo \"%{name}\": ela segue a ordem padrão"
-  ko: "곡에 더 이상 \"%{name}\" 구성이 없습니다. 기본 순서로 진행됩니다"
-  id: "Lagu tidak lagi memiliki aransemen \"%{name}\": lagu diputar dalam urutan bawaan"
+"The song has no arrangement \"%{name}\" any more: it plays its default one":
+  en: "The song has no arrangement \"%{name}\" any more: it plays its default one"
+  fil: "Wala nang areglong \"%{name}\" ang kanta: gagamitin ang default nito"
+  es: "La canción ya no tiene el arreglo \"%{name}\": se usa el predeterminado"
+  pt-BR: "A música não tem mais o arranjo \"%{name}\": ela usa o arranjo padrão"
+  ko: "곡에 더 이상 \"%{name}\" 구성이 없습니다. 기본 구성으로 진행됩니다"
+  id: "Lagu tidak lagi memiliki aransemen \"%{name}\": aransemen bawaannya dipakai"
 
-"Default order":
-  en: "Default order"
-  fil: "Default na pagkakasunod"
-  es: "Orden predeterminado"
-  pt-BR: "Ordem padrão"
-  ko: "기본 순서"
-  id: "Urutan bawaan"
 
 "The song's theme":
   en: "The song's theme"
@@ -1884,20 +1863,20 @@ _version: 2
   ko: "곡이 삭제되었습니다"
   id: "Lagu telah dihapus"
 
-"Its Bible translation was removed":
-  en: "Its Bible translation was removed"
-  fil: "Inalis ang bersyon nito ng Bibliya"
-  es: "Se quitó su versión de la Biblia"
-  pt-BR: "A versão da Bíblia foi removida"
-  ko: "해당 성경 역본이 제거되었습니다"
+"Its Bible translation was deleted":
+  en: "Its Bible translation was deleted"
+  fil: "Na-delete ang bersyon nito ng Bibliya"
+  es: "Se eliminó su versión de la Biblia"
+  pt-BR: "A versão da Bíblia foi apagada"
+  ko: "해당 성경 역본이 삭제되었습니다"
   id: "Versi Alkitabnya telah dihapus"
 
-"Its second translation was removed: it shows in one language":
-  en: "Its second translation was removed: it shows in one language"
-  fil: "Inalis ang ikalawang bersyon nito: sa isang wika lang ito ipapakita"
-  es: "Se quitó su segunda versión: se muestra en un solo idioma"
-  pt-BR: "A segunda versão foi removida: aparece em um só idioma"
-  ko: "두 번째 역본이 제거되었습니다. 한 언어로만 표시됩니다"
+"Its second translation was deleted: it shows in one language":
+  en: "Its second translation was deleted: it shows in one language"
+  fil: "Na-delete ang ikalawang bersyon nito: sa isang wika lang ito ipapakita"
+  es: "Se eliminó su segunda versión: se muestra en un solo idioma"
+  pt-BR: "A segunda versão foi apagada: aparece em um só idioma"
+  ko: "두 번째 역본이 삭제되었습니다. 한 언어로만 표시됩니다"
   id: "Versi keduanya telah dihapus: tampil dalam satu bahasa"
 
 "No text, and its theme has no image or video: it shows a blank screen":
@@ -1938,7 +1917,7 @@ _version: 2
   es: "Su archivo se eliminó de la galería multimedia"
   pt-BR: "O arquivo foi apagado da galeria de mídia"
   ko: "파일이 미디어 보관함에서 삭제되었습니다"
-  id: "Berkasnya dihapus dari koleksi media"
+  id: "Filenya dihapus dari koleksi media"
 
 "%{n} of its %{total} files were deleted from Media":
   en: "%{n} of its %{total} files were deleted from Media"
@@ -1946,7 +1925,7 @@ _version: 2
   es: "Se eliminaron %{n} de sus %{total} archivos de la galería multimedia"
   pt-BR: "%{n} dos %{total} arquivos foram apagados da galeria de mídia"
   ko: "파일 %{total}개 중 %{n}개가 미디어 보관함에서 삭제되었습니다"
-  id: "%{n} dari %{total} berkasnya dihapus dari koleksi media"
+  id: "%{n} dari %{total} filenya dihapus dari koleksi media"
 
 "The file of \"%{name}\" is missing from the library folder":
   en: "The file of \"%{name}\" is missing from the library folder"
@@ -1954,7 +1933,7 @@ _version: 2
   es: "Falta el archivo de \"%{name}\" en la carpeta de la biblioteca"
   pt-BR: "O arquivo de \"%{name}\" está faltando na pasta da biblioteca"
   ko: "라이브러리 폴더에 \"%{name}\"의 파일이 없습니다"
-  id: "Berkas \"%{name}\" tidak ada di folder pustaka"
+  id: "File \"%{name}\" tidak ada di folder pustaka"
 
 "The file of its backing track \"%{name}\" is missing from the library folder":
   en: "The file of its backing track \"%{name}\" is missing from the library folder"
@@ -1962,15 +1941,15 @@ _version: 2
   es: "Falta el archivo de su pista de acompañamiento \"%{name}\" en la carpeta de la biblioteca"
   pt-BR: "O arquivo do playback \"%{name}\" está faltando na pasta da biblioteca"
   ko: "라이브러리 폴더에 반주 \"%{name}\"의 파일이 없습니다"
-  id: "Berkas iringannya \"%{name}\" tidak ada di folder pustaka"
+  id: "File iringannya \"%{name}\" tidak ada di folder pustaka"
 
-"Order: %{problem}":
-  en: "Order: %{problem}"
-  fil: "Pagkakasunod: %{problem}"
-  es: "Orden: %{problem}"
-  pt-BR: "Ordem: %{problem}"
-  ko: "순서: %{problem}"
-  id: "Urutan: %{problem}"
+"Arrangement: %{problem}":
+  en: "Arrangement: %{problem}"
+  fil: "Areglo: %{problem}"
+  es: "Arreglo: %{problem}"
+  pt-BR: "Arranjo: %{problem}"
+  ko: "구성: %{problem}"
+  id: "Aransemen: %{problem}"
 
 "1 song has no CCLI number or copyright line":
   en: "1 song has no CCLI number or copyright line"
@@ -1994,7 +1973,7 @@ _version: 2
   es: "Al tema \"%{theme}\" le falta su archivo de fondo \"%{file}\""
   pt-BR: "O tema \"%{theme}\" está sem o arquivo de fundo \"%{file}\""
   ko: "테마 \"%{theme}\"의 배경 파일 \"%{file}\"이(가) 없습니다"
-  id: "Tema \"%{theme}\" kehilangan berkas latar \"%{file}\""
+  id: "Tema \"%{theme}\" kehilangan file latar \"%{file}\""
 
 "This service has no items yet.":
   en: "This service has no items yet."
@@ -2124,7 +2103,7 @@ _version: 2
   es: "Bandeja de entrada, 1 archivo nuevo"
   pt-BR: "Caixa de entrada, 1 arquivo novo"
   ko: "수신함, 새 파일 1개"
-  id: "Kotak masuk, 1 berkas baru"
+  id: "Kotak masuk, 1 file baru"
 
 "Inbox, %{count} new files":
   en: "Inbox, %{count} new files"
@@ -2132,23 +2111,23 @@ _version: 2
   es: "Bandeja de entrada, %{count} archivos nuevos"
   pt-BR: "Caixa de entrada, %{count} arquivos novos"
   ko: "수신함, 새 파일 %{count}개"
-  id: "Kotak masuk, %{count} berkas baru"
+  id: "Kotak masuk, %{count} file baru"
 
-"New service packages, songs and Bibles in the inbox folder":
-  en: "New service packages, songs and Bibles in the inbox folder"
-  fil: "Mga bagong service package, kanta at Bibliya sa inbox folder"
-  es: "Paquetes de culto, canciones y Biblias nuevos en la carpeta de entrada"
-  pt-BR: "Pacotes de culto, músicas e Bíblias novos na pasta de entrada"
+"New service packages, songs and Bibles in the Inbox folder":
+  en: "New service packages, songs and Bibles in the Inbox folder"
+  fil: "Mga bagong service package, kanta at Bibliya sa folder ng inbox"
+  es: "Paquetes de culto, canciones y Biblias nuevos en la carpeta de la bandeja de entrada"
+  pt-BR: "Pacotes de culto, músicas e Bíblias novos na pasta da caixa de entrada"
   ko: "수신함 폴더의 새 예배 패키지, 곡, 성경"
   id: "Paket ibadah, lagu, dan Alkitab baru di folder kotak masuk"
 
-"Dismiss":
-  en: "Dismiss"
-  fil: "Balewalain"
-  es: "Descartar"
-  pt-BR: "Dispensar"
-  ko: "무시"
-  id: "Abaikan"
+"Don't import":
+  en: "Don't import"
+  fil: "Huwag i-import"
+  es: "No importar"
+  pt-BR: "Não importar"
+  ko: "가져오지 않기"
+  id: "Jangan impor"
 
 "Nothing new":
   en: "Nothing new"
@@ -2158,13 +2137,13 @@ _version: 2
   ko: "새 항목 없음"
   id: "Tidak ada yang baru"
 
-"Check inbox":
-  en: "Check inbox"
-  fil: "Suriin ang inbox"
-  es: "Revisar la bandeja de entrada"
-  pt-BR: "Verificar a caixa de entrada"
-  ko: "수신함 확인"
-  id: "Periksa kotak masuk"
+"Check the Inbox folder":
+  en: "Check the Inbox folder"
+  fil: "Tingnan ang folder ng inbox"
+  es: "Revisar la carpeta de la bandeja de entrada"
+  pt-BR: "Verificar a pasta da caixa de entrada"
+  ko: "수신함 폴더 확인"
+  id: "Periksa folder kotak masuk"
 
 # Bible tab (scripture.rs)
 
@@ -2198,7 +2177,7 @@ _version: 2
   es: "Puedes volver a importar su archivo más tarde."
   pt-BR: "Você pode importar o arquivo dela de novo depois."
   ko: "나중에 파일을 다시 가져올 수 있습니다."
-  id: "Anda dapat mengimpor berkasnya lagi nanti."
+  id: "Anda dapat mengimpor filenya lagi nanti."
 
 "No verse matches \"%{input}\"":
   en: "No verse matches \"%{input}\""
@@ -2286,7 +2265,7 @@ _version: 2
   es: "Un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
   pt-BR: "Um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
   ko: "eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
-  id: "Zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+  id: "Zip USFX dari eBible.org, atau file XML Zefania, OSIS, Beblia, atau OpenSong."
 
 # The list of Bibles to download and how a download goes (download.rs), also in Settings
 
@@ -2418,12 +2397,12 @@ _version: 2
   ko: "각 절 아래에 두 번째 역본"
   id: "Versi kedua di bawah setiap ayat"
 
-"Remove \"%{name}\"…":
-  en: "Remove \"%{name}\"…"
-  fil: "Alisin ang \"%{name}\"…"
-  es: "Quitar \"%{name}\"…"
-  pt-BR: "Remover \"%{name}\"…"
-  ko: "\"%{name}\" 제거…"
+"Delete \"%{name}\"…":
+  en: "Delete \"%{name}\"…"
+  fil: "I-delete ang \"%{name}\"…"
+  es: "Eliminar \"%{name}\"…"
+  pt-BR: "Apagar \"%{name}\"…"
+  ko: "\"%{name}\" 삭제…"
   id: "Hapus \"%{name}\"…"
 
 "Books":
@@ -2514,7 +2493,7 @@ _version: 2
   es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias, paquetes de culto o multimedia."
   pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias, pacotes de culto ou mídia."
   ko: "가져오지 않음: %{files}. 곡 파일, 성경, 예배 패키지 또는 미디어를 여기에 놓으세요."
-  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, Alkitab, paket ibadah, atau media di sini."
+  id: "Tidak diimpor: %{files}. Letakkan file lagu, Alkitab, paket ibadah, atau media di sini."
 
 # Print dialog, run sheets and lyric sheets (print/)
 
@@ -2598,13 +2577,13 @@ _version: 2
   ko: "%{tempo} BPM"
   id: "%{tempo} BPM"
 
-"Order: %{order}":
-  en: "Order: %{order}"
-  fil: "Pagkakasunod: %{order}"
-  es: "Orden: %{order}"
-  pt-BR: "Ordem: %{order}"
-  ko: "순서: %{order}"
-  id: "Urutan: %{order}"
+"Arrangement: %{order}":
+  en: "Arrangement: %{order}"
+  fil: "Areglo: %{order}"
+  es: "Arreglo: %{order}"
+  pt-BR: "Arranjo: %{order}"
+  ko: "구성: %{order}"
+  id: "Aransemen: %{order}"
 
 "Bible passage · %{version}":
   en: "Bible passage · %{version}"
@@ -2769,8 +2748,8 @@ _version: 2
 "The app has closed":
   en: "The app has closed"
   fil: "Nagsara ang app"
-  es: "La aplicación se cerró"
-  pt-BR: "O aplicativo fechou"
+  es: "La app se cerró"
+  pt-BR: "O app fechou"
   ko: "앱이 종료되었습니다"
   id: "Aplikasi tertutup"
 
@@ -2999,7 +2978,7 @@ _version: 2
 "\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.":
   en: "\"%{name}\" got other words while you were editing it. Saving adds your version as a second song."
   fil: "Nagkaroon ng ibang liriko ang \"%{name}\" habang ine-edit mo ito. Kapag nag-save ka, idaragdag ang bersiyon mo bilang pangalawang kanta."
-  es: "\"%{name}\" recibió otra letra mientras la editabas. Al guardar, tu versión se añade como una segunda canción."
+  es: "\"%{name}\" recibió otra letra mientras la editabas. Al guardar, tu versión se agrega como una segunda canción."
   pt-BR: "\"%{name}\" recebeu outra letra enquanto você a editava. Ao salvar, a sua versão é adicionada como uma segunda música."
   ko: "편집하는 동안 \"%{name}\"의 가사가 바뀌었습니다. 저장하면 내 버전이 두 번째 곡으로 추가됩니다."
   id: "\"%{name}\" mendapat lirik lain saat Anda mengeditnya. Menyimpan akan menambahkan versi Anda sebagai lagu kedua."
@@ -3013,13 +2992,6 @@ _version: 2
   pt-BR: "Novo culto a partir de uma lista…"
   ko: "목록으로 새 예배 만들기…"
   id: "Ibadah baru dari daftar…"
-"From a list…":
-  en: "From a list…"
-  fil: "Mula sa listahan…"
-  es: "A partir de una lista…"
-  pt-BR: "A partir de uma lista…"
-  ko: "목록으로 만들기…"
-  id: "Dari daftar…"
 "New service from a list":
   en: "New service from a list"
   fil: "Bagong serbisyo mula sa listahan"
@@ -3196,7 +3168,7 @@ _version: 2
 "Add a song: its title or words":
   en: "Add a song: its title or words"
   fil: "Magdagdag ng kanta: ang pamagat o mga salita nito"
-  es: "Añadir una canción: su título o letra"
+  es: "Agregar una canción: su título o letra"
   pt-BR: "Adicionar uma música: o título ou a letra"
   ko: "곡 추가: 제목이나 가사"
   id: "Tambahkan lagu: judul atau kata-katanya"
@@ -3204,7 +3176,7 @@ _version: 2
 "Add a Bible passage: John 3:16 or words":
   en: "Add a Bible passage: John 3:16 or words"
   fil: "Magdagdag ng sipi: Juan 3:16 o mga salita"
-  es: "Añadir un pasaje: Juan 3:16 o palabras"
+  es: "Agregar un pasaje: Juan 3:16 o palabras"
   pt-BR: "Adicionar uma passagem: João 3:16 ou palavras"
   ko: "성경 본문 추가: 요한복음 3:16 또는 단어"
   id: "Tambahkan bacaan: Yohanes 3:16 atau kata-kata"
@@ -3212,7 +3184,7 @@ _version: 2
 "Add media: the file's name":
   en: "Add media: the file's name"
   fil: "Magdagdag ng media: ang pangalan ng file"
-  es: "Añadir multimedia: el nombre del archivo"
+  es: "Agregar multimedia: el nombre del archivo"
   pt-BR: "Adicionar mídia: o nome do arquivo"
   ko: "미디어 추가: 파일 이름"
   id: "Tambahkan media: nama filenya"

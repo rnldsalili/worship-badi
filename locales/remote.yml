@@ -306,15 +306,8 @@ _version: 2
   fil: "Naka-pause"
   es: "En pausa"
   pt-BR: "Pausado"
-  ko: "일시 정지됨"
+  ko: "일시정지됨"
   id: "Dijeda"
-"Message to the stage":
-  en: "Message to the stage"
-  fil: "Mensahe sa stage"
-  es: "Mensaje al escenario"
-  pt-BR: "Mensagem para o palco"
-  ko: "무대에 보낼 메시지"
-  id: "Pesan ke panggung"
 "On the stage now":
   en: "On the stage now"
   fil: "Nasa stage ngayon"

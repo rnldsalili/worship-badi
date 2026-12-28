@@ -283,7 +283,7 @@ impl Operator {
                     log::error!("output display disconnected: {}", output.name);
                     let notice = if audience {
                         self.go_black(cx);
-                        t!("Projector disconnected. Output will come back black when it reconnects.")
+                        t!("Projector disconnected. The output comes back black when it reconnects.")
                     } else {
                         t!("Display of \"%{name}\" disconnected. It comes back when the display reconnects.", name = output.name)
                     };

@@ -49,8 +49,8 @@ pub(super) fn palette_actions(listening: bool, captions: bool) -> (Vec<PaletteRo
     if !crate::platform::SPEECH {
         return (vec![], None);
     }
-    let listen = if listening { tk!("Stop listening") } else { tk!("Start listening") };
-    let captions = if captions { tk!("Hide the captions") } else { tk!("Show captions of the sermon") };
+    let listen = if listening { tk!("Stop the Sermon Listener") } else { tk!("Start the Sermon Listener") };
+    let captions = if captions { tk!("Hide captions") } else { tk!("Show captions") };
     (
         vec![(listen, Some(Box::new(ToggleListening))), (tk!("Listen tab"), Some(Box::new(ShowListener)))],
         Some((captions, Some(Box::new(ToggleCaptions)))),
@@ -162,8 +162,8 @@ impl Operator {
         };
         if !crate::platform::speech_permitted() {
             let message = t!(
-                "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition \
-                 permission for an app bundle, not for a binary started with cargo run."
+                "The Sermon Listener works only in the installed Worship Badi app: macOS allows speech recognition only \
+                 for an app."
             );
             return Notice::warning(message).show(window, cx);
         }
@@ -533,7 +533,7 @@ impl Operator {
                     .h(scaled(45.))
                     .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_semibold().child(t!("Captions")))
                     .child(
-                        parts::switch("captions", t!("Captions on the output"), captions)
+                        parts::switch("captions", t!("Show captions"), captions)
                             .tooltip(t!(CAPTIONS_TIP))
                             .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
                     ),
@@ -552,7 +552,7 @@ impl Operator {
                         .pt_2()
                         .child(parts::section(t!("References heard"), cx).flex_1().min_w_0())
                         .child(
-                            parts::icon_button("listen-clear", IconName::Trash, t!("Clear queue"))
+                            parts::icon_button("listen-clear", IconName::Trash, t!("Clear the list"))
                                 .on_click(cx.listener(|this, _, window, cx| this.clear_heard(window, cx))),
                         ),
                 )
@@ -572,7 +572,7 @@ impl Operator {
                             IconName::Mic,
                             t!("No references yet"),
                             t!("Start listening during the sermon: the Bible references the preacher says appear here, \
-                                newest first. Enter or a double click loads one, cued."),
+                                newest first. Enter or a double click loads one, ready to show."),
                             vec![],
                             cx,
                         ))
@@ -598,7 +598,7 @@ impl Operator {
                                             .ml_auto()
                                             .flex_none()
                                             .label(t!("Load"))
-                                            .tooltip(t!("Load this passage, cued (Enter)"))
+                                            .tooltip(t!("Load this passage, ready to show (Enter)"))
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 cx.stop_propagation();
                                                 this.load_heard(Some(id), window, cx);
@@ -611,7 +611,7 @@ impl Operator {
                                     .gap_2()
                                     .text_xs()
                                     .text_color(quiet)
-                                    .child(div().flex_1().min_w_0().italic().truncate().child(format!("“{snippet}”")))
+                                    .child(div().flex_1().min_w_0().italic().truncate().child(format!("\"{snippet}\"")))
                                     .child(div().flex_none().whitespace_nowrap().child(clock)),
                             )
                             // One click selects, a double click loads: a click never shows anything.

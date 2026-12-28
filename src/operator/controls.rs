@@ -82,7 +82,7 @@ impl Operator {
             over => {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
-                    let notice = t!("No logo theme yet. Pick one in Settings → Outputs → Logo screen.");
+                    let notice = t!("No logo yet. Pick the theme that shows it in Settings → Outputs → Logo screen.");
                     Notice::warning(notice).action(t!("Open Settings"), |_, cx| settings::open(Section::Outputs, cx)).show(window, cx);
                     return;
                 }
@@ -253,7 +253,7 @@ impl Operator {
 
     pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
-            Some(Override::Logo { .. }) => Some(t!("LOGO · L to leave")),
+            Some(Override::Logo { .. }) => Some(t!("LOGO · L to hide")),
             Some(Override::TestPattern) => Some(t!("TEST PATTERN · Esc to leave")),
             _ => None,
         }

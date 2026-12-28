@@ -38,14 +38,14 @@ _version: 2
 "Add picture…":
   en: "Add picture…"
   fil: "Magdagdag ng larawan…"
-  es: "Añadir imagen…"
+  es: "Agregar imagen…"
   pt-BR: "Adicionar imagem…"
   ko: "그림 추가…"
   id: "Tambah gambar…"
 "Add…":
   en: "Add…"
   fil: "Magdagdag…"
-  es: "Añadir…"
+  es: "Agregar…"
   pt-BR: "Adicionar…"
   ko: "추가…"
   id: "Tambah…"
@@ -291,8 +291,8 @@ _version: 2
 "Whose work the app and the texts and font in it are, and on what terms.":
   en: "Whose work the app and the texts and font in it are, and on what terms."
   fil: "Kung kanino ang gawang ito at ang mga teksto at font na kasama, at sa anong mga tuntunin."
-  es: "De quién son la aplicación y los textos y la fuente que incluye, y en qué condiciones."
-  pt-BR: "De quem são o aplicativo e os textos e a fonte que ele inclui, e em que termos."
+  es: "De quién son la app y los textos y la fuente que incluye, y en qué condiciones."
+  pt-BR: "De quem são o app e os textos e a fonte que ele inclui, e em que termos."
   ko: "앱과 그 안의 텍스트, 글꼴이 누구의 것이며 어떤 조건으로 쓰이는지 보여 줍니다."
   id: "Milik siapa aplikasi ini serta teks dan fon di dalamnya, dan dengan ketentuan apa."
 "Licences…":
@@ -333,10 +333,10 @@ _version: 2
 "What went wrong and when, kept on this computer only. Add the files to a report about a problem.":
   en: "What went wrong and when, kept on this computer only. Add the files to a report about a problem."
   fil: "Kung ano ang nagkaproblema at kailan, nasa computer lang na ito. Isama ang mga file sa ulat tungkol sa problema."
-  es: "Qué falló y cuándo, guardado solo en este equipo. Añade los archivos si informas de un problema."
+  es: "Qué falló y cuándo, guardado solo en este equipo. Agrega los archivos si informas de un problema."
   pt-BR: "O que deu errado e quando, guardado só neste computador. Anexe os arquivos ao relatar um problema."
   ko: "언제 무엇이 잘못되었는지 이 컴퓨터에만 기록합니다. 문제를 알릴 때 파일을 첨부하세요."
-  id: "Apa yang salah dan kapan, disimpan hanya di komputer ini. Lampirkan berkasnya saat melaporkan masalah."
+  id: "Apa yang salah dan kapan, disimpan hanya di komputer ini. Lampirkan filenya saat melaporkan masalah."
 "Open":
   en: "Open"
   fil: "Buksan"
@@ -415,16 +415,16 @@ _version: 2
 "None on this Mac: add a dictation language":
   en: "None on this Mac: add a dictation language"
   fil: "Wala sa Mac na ito: magdagdag ng wika para sa dictation"
-  es: "Ninguno en este Mac: agrega un idioma de dictado"
-  pt-BR: "Nenhum neste Mac: adicione um idioma de ditado"
+  es: "Ninguno en esta Mac: agrega un idioma de dictado"
+  pt-BR: "Nenhum nesta Mac: adicione um idioma de ditado"
   ko: "이 Mac에 없음: 받아쓰기 언어를 추가하세요"
   id: "Tidak ada di Mac ini: tambahkan bahasa dikte"
 
 "Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the dictation languages installed under System Settings → Keyboard → Dictation that work offline.":
   en: "Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the dictation languages installed under System Settings → Keyboard → Dictation that work offline."
   fil: "Kinikilala sa Mac na ito lamang: hindi lumalabas dito ang audio at walang nire-record. Ipinapakita ng listahan ang mga wika ng dictation na naka-install sa System Settings → Keyboard → Dictation na gumagana nang offline."
-  es: "Se reconoce solo en este Mac: el audio nunca sale de él y no se graba nada. La lista muestra los idiomas de dictado instalados en Ajustes del Sistema → Teclado → Dictado que funcionan sin conexión."
-  pt-BR: "Reconhecido apenas neste Mac: o áudio nunca sai dele e nada é gravado. A lista mostra os idiomas de ditado instalados em Ajustes do Sistema → Teclado → Ditado que funcionam offline."
+  es: "Se reconoce solo en esta Mac: el audio nunca sale de ella y no se graba nada. La lista muestra los idiomas de dictado instalados en Ajustes del Sistema → Teclado → Dictado que funcionan sin conexión."
+  pt-BR: "Reconhecido apenas nesta Mac: o áudio nunca sai dele e nada é gravado. A lista mostra os idiomas de ditado instalados em Ajustes do Sistema → Teclado → Ditado que funcionam offline."
   ko: "이 Mac에서만 인식합니다. 오디오는 Mac 밖으로 나가지 않으며 아무것도 녹음되지 않습니다. 목록에는 시스템 설정 → 키보드 → 받아쓰기에 설치된 언어 중 오프라인으로 작동하는 언어가 표시됩니다."
   id: "Dikenali hanya di Mac ini: audio tidak pernah keluar dan tidak ada yang direkam. Daftar ini menampilkan bahasa dikte yang terpasang di Pengaturan Sistem → Papan Ketik → Dikte dan bisa bekerja offline."
 
@@ -534,8 +534,8 @@ _version: 2
 "What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded.":
   en: "What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded."
   fil: "Ang sinasabi ng mangangaral, live sa output: binubuksan ito ng ⇧⌘C o ng tab na Makinig. Gawa ng makina sa Mac na ito kaya maaaring mali; walang nire-record."
-  es: "Lo que dice el predicador, en vivo en la salida: ⇧⌘C o la pestaña Escuchar los activa. Los genera este Mac automáticamente, así que pueden tener errores; no se graba nada."
-  pt-BR: "O que o pregador diz, ao vivo na saída: ⇧⌘C ou a aba Ouvir as ativa. São geradas automaticamente neste Mac, então podem errar; nada é gravado."
+  es: "Lo que dice el predicador, en vivo en la salida: ⇧⌘C o la pestaña Escuchar los activa. Los genera esta Mac automáticamente, así que pueden tener errores; no se graba nada."
+  pt-BR: "O que o pregador diz, ao vivo na saída: ⇧⌘C ou a aba Ouvir as ativa. São geradas automaticamente nesta Mac, então podem errar; nada é gravado."
   ko: "설교자의 말을 출력에 실시간으로 보여 줍니다. ⇧⌘C 또는 듣기 탭에서 켭니다. 이 Mac이 자동으로 만들기 때문에 틀릴 수 있으며, 아무것도 녹음되지 않습니다."
   id: "Ucapan pengkhotbah, langsung di output: nyalakan dengan ⇧⌘C atau tab Dengar. Dibuat otomatis oleh Mac ini, jadi bisa keliru; tidak ada yang direkam."
 "How many are shown at once. Older words scroll off the top.":
@@ -1171,8 +1171,8 @@ _version: 2
 "An external or cloud-synced folder keeps backups safe if this Mac fails.":
   en: "An external or cloud-synced folder keeps backups safe if this Mac fails."
   fil: "Ligtas ang mga backup sa external o cloud-synced na folder kung masira ang Mac na ito."
-  es: "Una carpeta externa o sincronizada en la nube protege las copias si este Mac falla."
-  pt-BR: "Uma pasta externa ou sincronizada na nuvem protege os backups se este Mac falhar."
+  es: "Una carpeta externa o sincronizada en la nube protege las copias si esta Mac falla."
+  pt-BR: "Uma pasta externa ou sincronizada na nuvem protege os backups se esta Mac falhar."
   ko: "외장 드라이브나 클라우드와 동기화되는 폴더를 쓰면 이 Mac이 고장 나도 백업이 안전합니다."
   id: "Folder eksternal atau yang tersinkron ke cloud menjaga cadangan tetap aman jika Mac ini rusak."
 
@@ -1409,11 +1409,11 @@ _version: 2
 
 "Pick the song to keep. Merging moves the others' service items, song usage and named arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days.":
   en: "Pick the song to keep. Merging moves the others' service items, song usage and named arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days."
-  fil: "Piliin ang kantang itatabi. Sa pagsasama, inililipat dito ang mga item ng serbisyo, paggamit ng kanta at pinangalanang ayos ng iba, at pinupunan ang mga bakanteng detalye nito mula sa kanila. Mapupunta ang iba sa Kamakailang na-delete sa loob ng 30 araw."
+  fil: "Piliin ang kantang itatabi. Sa pagsasama, inililipat dito ang mga item ng serbisyo, paggamit ng kanta at pinangalanang areglo ng iba, at pinupunan ang mga bakanteng detalye nito mula sa kanila. Mapupunta ang iba sa Kamakailang na-delete sa loob ng 30 araw."
   es: "Elige la canción que quieres conservar. Al combinar, los elementos del culto, el uso de canciones y los arreglos con nombre de las demás pasan a ella, y sus datos vacíos se completan con los de ellas. Las demás pasan a Eliminadas recientemente durante 30 días."
   pt-BR: "Escolha a música a manter. A mesclagem move para ela os itens de culto, o uso de músicas e os arranjos nomeados das outras e preenche os dados vazios dela com os delas. As outras vão para Apagadas recentemente por 30 dias."
   ko: "남길 곡을 고르세요. 합치면 다른 곡의 예배 항목, 곡 사용 기록, 이름 있는 구성이 이 곡으로 옮겨지고 비어 있는 정보가 채워집니다. 다른 곡은 30일 동안 '최근 삭제된 곡'에 보관됩니다."
-  id: "Pilih lagu yang disimpan. Penggabungan memindahkan item ibadah, riwayat penggunaan lagu, dan urutan bernama dari lagu lain ke lagu ini, serta mengisi detailnya yang kosong. Lagu lainnya masuk ke Baru dihapus selama 30 hari."
+  id: "Pilih lagu yang disimpan. Penggabungan memindahkan item ibadah, riwayat penggunaan lagu, dan aransemen bernama dari lagu lain ke lagu ini, serta mengisi detailnya yang kosong. Lagu lainnya masuk ke Baru dihapus selama 30 hari."
 
 "%{percent}% likely":
   en: "%{percent}% likely"
@@ -1569,11 +1569,11 @@ _version: 2
 
 "arrangements copied: %{names}":
   en: "arrangements copied: %{names}"
-  fil: "kinopya ang mga ayos: %{names}"
+  fil: "kinopya ang mga areglo: %{names}"
   es: "arreglos copiados: %{names}"
   pt-BR: "arranjos copiados: %{names}"
   ko: "구성 복사: %{names}"
-  id: "urutan disalin: %{names}"
+  id: "aransemen disalin: %{names}"
 
 "filled in: %{fields}":
   en: "filled in: %{fields}"
@@ -1691,7 +1691,7 @@ _version: 2
   es: "Predeterminado para canciones"
   pt-BR: "Padrão para músicas"
   ko: "곡 기본 테마"
-  id: "Default untuk lagu"
+  id: "Bawaan untuk lagu"
 "Use \"%{name}\" for songs":
   en: "Use \"%{name}\" for songs"
   fil: "Gamitin ang \"%{name}\" sa mga kanta"
@@ -1775,14 +1775,14 @@ _version: 2
   es: "1 canción vuelve al tema predeterminado de canciones."
   pt-BR: "1 música volta ao tema padrão das músicas."
   ko: "곡 1개가 곡 기본 테마로 돌아갑니다."
-  id: "1 lagu kembali ke tema lagu default."
+  id: "1 lagu kembali ke tema lagu bawaan."
 "%{count} songs go back to the default song theme.":
   en: "%{count} songs go back to the default song theme."
   fil: "%{count} kanta ang babalik sa default na tema ng kanta."
   es: "%{count} canciones vuelven al tema predeterminado de canciones."
   pt-BR: "%{count} músicas voltam ao tema padrão das músicas."
   ko: "%{count}곡이 곡 기본 테마로 돌아갑니다."
-  id: "%{count} lagu kembali ke tema lagu default."
+  id: "%{count} lagu kembali ke tema lagu bawaan."
 "It is on the screen now: the slide changes its look at once.":
   en: "It is on the screen now: the slide changes its look at once."
   fil: "Nasa screen ito ngayon: magbabago agad ang itsura ng slide."
@@ -2395,6 +2395,13 @@ _version: 2
   pt-BR: "PIN novo"
   ko: "새 PIN"
   id: "PIN baru"
+"New PIN…":
+  en: "New PIN…"
+  fil: "Bagong PIN…"
+  es: "PIN nuevo…"
+  pt-BR: "PIN novo…"
+  ko: "새 PIN…"
+  id: "PIN baru…"
 "1 phone":
   en: "1 phone"
   fil: "1 phone"
@@ -2616,7 +2623,7 @@ _version: 2
   id: "Kode untuk ponsel jemaat"
 "A picture of the QR code people scan, to project before the service.":
   en: "A picture of the QR code people scan, to project before the service."
-  fil: "Larawan ng QR code na ii-scan ng mga tao, para i-project bago ang service."
+  fil: "Larawan ng QR code na ii-scan ng mga tao, para i-project bago ang serbisyo."
   es: "Una imagen del código QR que la gente escanea, para proyectarla antes del culto."
   pt-BR: "Uma imagem do código QR que as pessoas escaneiam, para projetar antes do culto."
   ko: "사람들이 스캔할 QR 코드 그림입니다. 예배 전에 화면에 띄우세요."
@@ -2777,13 +2784,13 @@ _version: 2
   ko: "새 가사에는 코드가 없고 내 가사에는 있습니다: %{songs}."
   id: "Lirik baru tidak punya akor, milik Anda punya: %{songs}."
 
-"The new words have other sections, so check the section order afterwards: %{songs}.":
-  en: "The new words have other sections, so check the section order afterwards: %{songs}."
-  fil: "Iba ang mga bahagi ng bagong liriko, kaya tingnan pagkatapos ang pagkakasunod-sunod ng mga bahagi: %{songs}."
-  es: "La letra nueva tiene otras secciones, así que revisa después el orden de las secciones: %{songs}."
-  pt-BR: "A letra nova tem outras seções, então confira depois a ordem das seções: %{songs}."
-  ko: "새 가사는 섹션이 다르므로 나중에 섹션 순서를 확인하세요: %{songs}."
-  id: "Lirik baru punya bagian lain, jadi periksa urutan bagiannya sesudahnya: %{songs}."
+"The new words have other sections, so check the arrangement afterwards: %{songs}.":
+  en: "The new words have other sections, so check the arrangement afterwards: %{songs}."
+  fil: "Iba ang mga bahagi ng bagong liriko, kaya tingnan pagkatapos ang areglo: %{songs}."
+  es: "La letra nueva tiene otras secciones, así que revisa después el arreglo: %{songs}."
+  pt-BR: "A letra nova tem outras seções, então confira depois o arranjo: %{songs}."
+  ko: "새 가사는 섹션이 다르므로 나중에 구성을 확인하세요: %{songs}."
+  id: "Lirik baru punya bagian lain, jadi periksa aransemennya sesudahnya: %{songs}."
 
 "The new words have other lines, so check the translation under them afterwards: %{songs}.":
   en: "The new words have other lines, so check the translation under them afterwards: %{songs}."
@@ -2820,7 +2827,7 @@ _version: 2
 "Add the sample service":
   en: "Add the sample service"
   fil: "Idagdag ang sample na serbisyo"
-  es: "Añadir el culto de ejemplo"
+  es: "Agregar el culto de ejemplo"
   pt-BR: "Adicionar o culto de exemplo"
   ko: "샘플 예배 추가"
   id: "Tambah contoh ibadah"

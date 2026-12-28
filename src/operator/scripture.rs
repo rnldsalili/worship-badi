@@ -290,7 +290,7 @@ impl Operator {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let this = cx.entity().downgrade();
         let question =
-            Question::new(t!("Remove \"%{name}\"?", name = name), t!("You can import its file again later."), t!("Remove"));
+            Question::new(t!("Delete \"%{name}\"?", name = name), t!("You can import its file again later."), t!("Delete"));
         ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.remove_bible(id, window, cx)));
     }
 
@@ -728,7 +728,7 @@ impl Operator {
                     .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
                         _ = rename.update(cx, |this, cx| this.rename_bible(window, cx));
                     }))
-                    .item(PopupMenuItem::new(t!("Remove \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
+                    .item(PopupMenuItem::new(t!("Delete \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
                         _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));
                     }));
                 if copyright.is_empty() {

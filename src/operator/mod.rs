@@ -1308,7 +1308,7 @@ impl Operator {
         let k = f32::from(scaled_px(1., cx));
         let pane = f32::from(self.center_w(window, cx));
         let button = |text: &str| 56. * k + text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
-        let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
+        let media_words = [t!("Fit"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
         let round = parts::LARGE * k;
         let edits = self.song.is_some() || edit_item.is_some();
         let icons = [

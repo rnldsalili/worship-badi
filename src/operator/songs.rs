@@ -1402,7 +1402,7 @@ impl Operator {
                 .child(
                     v_flex()
                         .gap_3()
-                        .child(pair(labeled(tk!("Arrangement"), order_picker), entry(tk!("Order"), &ed.arrangement)))
+                        .child(pair(labeled(tk!("Arrangement"), order_picker), entry(tk!("Order of sections"), &ed.arrangement)))
                         .child(pair(
                             labeled(tk!("Theme"), theme_select.into_any_element()),
                             labeled(tk!("Lines per slide"), lines_select.into_any_element()),
@@ -1461,8 +1461,8 @@ impl Operator {
                         .icon(IconName::Sparkles)
                         .label(t!("Clean up"))
                         .tooltip(t!(
-                            "Headings to [Section] markers, chord lines above the words inline, \
-                             a CCLI footer into the empty fields, spacing tidied"
+                            "Turns headings into [Section] markers, puts chord lines into the words, \
+                             moves a CCLI footer to the empty fields and tidies the spacing"
                         ))
                         .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
                 )

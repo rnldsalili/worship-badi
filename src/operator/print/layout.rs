@@ -186,7 +186,7 @@ pub(crate) fn item_detail(item: &Item, song: Option<&Song>, listed: &str) -> Str
             let key = (!s.key.trim().is_empty()).then(|| t!("Key %{key}", key = s.key.trim()).into_owned());
             let tempo = (s.tempo > 0).then(|| t!("%{tempo} BPM", tempo = s.tempo).into_owned());
             let order = s.arrangement.trim();
-            let order = (!order.is_empty()).then(|| t!("Order: %{order}", order = order).into_owned());
+            let order = (!order.is_empty()).then(|| t!("Arrangement: %{order}", order = order).into_owned());
             let author = Some(s.author.trim().to_string()).filter(|a| !a.is_empty());
             [Some(t!("Song").into_owned()), author, key, tempo, order].into_iter().flatten().collect::<Vec<_>>().join(" · ")
         }
@@ -674,7 +674,7 @@ pub(super) mod tests {
             ..Song::default()
         };
         let song_item = Item::song(1, "Amazing Grace".into());
-        assert_eq!(item_detail(&song_item, Some(&song), "x"), "Song · John Newton · Key G · 72 BPM · Order: V1 C V2");
+        assert_eq!(item_detail(&song_item, Some(&song), "x"), "Song · John Newton · Key G · 72 BPM · Arrangement: V1 C V2");
         assert_eq!(item_detail(&song_item, Some(&Song::default()), "x"), "Song");
         assert_eq!(item_detail(&song_item, None, "Song deleted"), "Song deleted");
         let (label, second_bible_id) = ("John 3".into(), None);

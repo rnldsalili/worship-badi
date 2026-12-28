@@ -224,7 +224,7 @@ impl Operator {
             .rounded_r_none()
             .tooltip(match self.practice {
                 Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
-                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
+                None => t!("Show or hide the output (%{keys})", keys = key_label("secondary-shift-o")),
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let split = |id, apart: f32| {
@@ -253,7 +253,7 @@ impl Operator {
         let logo_up = self.logo_up();
         let logo = filled_when(control("logo", IconName::Image, word(t!("Logo")), t!("Logo"), frame), logo_up)
             .tooltip(match logo_up {
-                true => t!("The logo is showing. Press again or L to leave it"),
+                true => t!("The logo is showing. Press again or L to hide it"),
                 false => t!("Show the logo (L)"),
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx)));
@@ -369,7 +369,7 @@ impl Operator {
                         }),
                 )
                 .child(
-                    hide.flex_none().tooltip(t!("Hide the audience message"))
+                    hide.flex_none().tooltip(t!("Hide message"))
                         .on_click(cx.listener(|this, _, window, cx| this.hide_message(window, cx))),
                 ),
         )

@@ -123,7 +123,7 @@ impl Operator {
                 _ = operator.update(cx, |op, cx| op.hide_message(window, cx));
             });
             let show = move |window: &mut Window, cx: &mut App| shows.update(cx, |panel, cx| panel.show(window, cx));
-            let dialog = Dialog::new(t!("Messages"), panel.clone()).width(480.).main(t!("Show"), show).main_off(!ready);
+            let dialog = Dialog::new(t!("Message for the audience"), panel.clone()).width(480.).main(t!("Show"), show).main_off(!ready);
             if showing { dialog.extra(hide) } else { dialog }
         });
     }
@@ -159,8 +159,8 @@ impl Operator {
                     .separator()
                     .label(t!("Show"))
                     .item(item(tk!("Quick text…"), Box::new(controls::QuickText)))
-                    .item(item(tk!("Message…"), Box::new(OpenMessages)))
-                    .item(item(tk!("Corner overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
+                    .item(item(tk!("Message for the audience…"), Box::new(OpenMessages)))
+                    .item(item(tk!("Overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
                     .when(crate::platform::SPEECH, |menu| {
                         menu.item(keyed(tk!("Captions"), "secondary-shift-c", Self::toggle_captions).checked(l.captions.is_some()))
                     })
@@ -384,13 +384,13 @@ impl Render for MessagesPanel {
         let size = parts::slider(&self.size, t!("Text size"), format!("{:.0}%", style.size), false);
         let speed = parts::segmented(
             "ticker-speed",
-            t!("Ticker speed"),
+            t!("Scrolling speed"),
             &SPEEDS.map(|(name, _)| t!(name)),
             speed_ix(style.speed),
             cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.speed = SPEEDS[*ix].1)),
             cx,
         );
-        let ticker = parts::switch("message-ticker", t!("Ticker"), style.ticker)
+        let ticker = parts::switch("message-ticker", t!("Scrolling text"), style.ticker)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.set_style(cx, |s| s.ticker = *on)));
         let divider = || div().h_px().flex_none().bg(line);
         v_flex()
@@ -434,8 +434,8 @@ impl Render for MessagesPanel {
                 d.child(div().text_xs().text_color(muted).child(words(t!("Changes apply the next time a message is shown."))))
                     .child(labelled(tk!("Position"), position.into_any_element()))
                     .child(labelled(tk!("Text size"), size.w_full().into_any_element()))
-                    .child(labelled(tk!("Ticker"), ticker.into_any_element()))
-                    .when(style.ticker, |d| d.child(labelled(tk!("Ticker speed"), speed.into_any_element())))
+                    .child(labelled(tk!("Scrolling text"), ticker.into_any_element()))
+                    .when(style.ticker, |d| d.child(labelled(tk!("Scrolling speed"), speed.into_any_element())))
                     .child(labelled(
                         tk!("Auto-hide"),
                         h_flex()

@@ -30,7 +30,7 @@
     nodes.sermon = timer(timers, 'sermon', t('SERMON'));
     nodes.service = timer(timers, 'service', t('SERVICE'));
 
-    var toStage = section(scroll, t('Message to the stage'));
+    var toStage = section(scroll, t('Stage message'));
     var now = el('div', 'stage-now');
     var names = el('div', 'stage-now-text');
     names.appendChild(el('span', 'tools-label', t('On the stage now')));
@@ -44,8 +44,8 @@
     nodes.field.type = 'text';
     nodes.field.setAttribute('enterkeyhint', 'send');
     nodes.field.setAttribute('autocomplete', 'off');
-    nodes.field.placeholder = t('Message for the stage');
-    nodes.field.setAttribute('aria-label', t('Message for the stage'));
+    nodes.field.placeholder = t('Stage message');
+    nodes.field.setAttribute('aria-label', t('Stage message'));
     nodes.field.addEventListener('input', function () { nodes.send.disabled = !nodes.field.value.trim(); });
     form.appendChild(nodes.field);
     form.appendChild(nodes.send = button('control', t('Send'), function () {}));

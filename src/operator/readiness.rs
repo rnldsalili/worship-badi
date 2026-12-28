@@ -45,9 +45,9 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
         match &e.item {
             Item::Song { .. } if song.is_none() => add(false, t!("The song was deleted").into()),
             Item::Song { arrangement: Some(name), .. } if gone(name) => add(false, missing_arrangement(name)),
-            Item::Passage { .. } if !e.available => add(false, t!("Its Bible translation was removed").into()),
+            Item::Passage { .. } if !e.available => add(false, t!("Its Bible translation was deleted").into()),
             &Item::Passage { second_bible_id: Some(id), .. } if !lookup.bibles.iter().any(|b| b.0 == id) => {
-                add(false, t!("Its second translation was removed: it shows in one language").into())
+                add(false, t!("Its second translation was deleted: it shows in one language").into())
             }
             Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
                 add(false, t!("No text, and its theme has no image or video: it shows a blank screen").into())
@@ -82,7 +82,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
                 add(false, t!("The file of its backing track \"%{name}\" is missing from the library folder", name = m.name).into());
             }
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
-                add(false, t!("Order: %{problem}", problem = problem).into());
+                add(false, t!("Arrangement: %{problem}", problem = problem).into());
             }
         }
         if let Some((theme, path)) = media.filter(|(_, path)| !(lookup.exists)(path)) {
@@ -462,13 +462,13 @@ mod tests {
         let texts: Vec<(usize, bool, String)> = found(&entries, None);
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
         assert_eq!(at(0), [
-            (false, "Order: Unknown section \"X\""),
+            (false, "Arrangement: Unknown section \"X\""),
         ]);
         assert_eq!(at(1), []);
         assert_eq!(at(10), [(false, "The file of its backing track \"M2\" is missing from the library folder")]);
         assert_eq!(at(2), [(false, "The song was deleted")]);
         assert_eq!(at(3), [
-            (false, "Its Bible translation was removed"),
+            (false, "Its Bible translation was deleted"),
             (false, "Theme \"T2\" is missing its background file \"gone.jpg\""),
         ]);
         assert_eq!(at(4), []);
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(at(6), []);
         assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
         let theme = (false, "Theme \"T2\" is missing its background file \"gone.jpg\"");
-        assert_eq!(at(8), [(false, "Its second translation was removed: it shows in one language"), theme]);
+        assert_eq!(at(8), [(false, "Its second translation was deleted: it shows in one language"), theme]);
         assert_eq!(at(9), [theme]);
     }
 
@@ -507,8 +507,8 @@ mod tests {
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
         // The default order (as written) is fine; the item's own order is the one checked.
         assert_eq!(at(0), []);
-        assert_eq!(at(1), [(false, "Order: Unknown section \"X\"")]);
-        assert_eq!(at(2), [(false, "The song has no arrangement \"Long\" any more: it plays in its default order")]);
+        assert_eq!(at(1), [(false, "Arrangement: Unknown section \"X\"")]);
+        assert_eq!(at(2), [(false, "The song has no arrangement \"Long\" any more: it plays its default one")]);
         assert_eq!(at(3), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
     }
 

@@ -474,7 +474,7 @@ _version: 2
   es: "Worship Badi no puede leer esta Biblia. Importa un zip de eBible.org (USFX), o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
   pt-BR: "Esta não é uma Bíblia que o Worship Badi consiga ler. Importe um zip do eBible.org (USFX), ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
   ko: "Worship Badi가 읽을 수 있는 성경이 아닙니다. eBible.org의 zip 파일(USFX) 또는 Zefania, OSIS, Beblia, OpenSong XML 파일을 가져오세요."
-  id: "Ini bukan Alkitab yang bisa dibaca Worship Badi. Impor zip dari eBible.org (USFX), atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+  id: "Ini bukan Alkitab yang bisa dibaca Worship Badi. Impor zip dari eBible.org (USFX), atau file XML Zefania, OSIS, Beblia, atau OpenSong."
 
 "This file is too big to be a Bible.":
   en: "This file is too big to be a Bible."
@@ -482,7 +482,7 @@ _version: 2
   es: "Este archivo es demasiado grande para ser una Biblia."
   pt-BR: "Este arquivo é grande demais para ser uma Bíblia."
   ko: "이 파일은 성경이라기에는 너무 큽니다."
-  id: "Berkas ini terlalu besar untuk sebuah Alkitab."
+  id: "File ini terlalu besar untuk sebuah Alkitab."
 
 "It was made by a newer version: what this version doesn't know was left out or shows as unavailable.":
   en: "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."
@@ -493,8 +493,8 @@ _version: 2
   id: "Dibuat oleh versi yang lebih baru: yang tidak dikenali versi ini dilewati atau tampil sebagai tidak tersedia."
 
 # inbox.rs: the sentence wrapped around a folder error (the error stays English).
-"%{error}. Check the inbox folder in Settings → Library.":
-  en: "%{error}. Check the inbox folder in Settings → Library."
+"%{error}. Check the Inbox folder in Settings → Library.":
+  en: "%{error}. Check the Inbox folder in Settings → Library."
   fil: "%{error}. Tingnan ang folder ng inbox sa Mga Setting → Library."
   es: "%{error}. Revisa la carpeta de la bandeja de entrada en Ajustes → Biblioteca."
   pt-BR: "%{error}. Verifique a pasta da caixa de entrada em Ajustes → Biblioteca."
@@ -527,13 +527,13 @@ _version: 2
   ko: "알 수 없는 섹션 \"%{section}\""
   id: "Bagian tidak dikenal \"%{section}\""
 
-"\"%{section}\" isn't in the order":
-  en: "\"%{section}\" isn't in the order"
-  fil: "Wala sa pagkakasunod-sunod ang \"%{section}\""
-  es: "\"%{section}\" no está en el orden"
-  pt-BR: "\"%{section}\" não está na ordem"
-  ko: "\"%{section}\"이(가) 순서에 없습니다"
-  id: "\"%{section}\" tidak ada dalam urutan"
+"\"%{section}\" is left out":
+  en: "\"%{section}\" is left out"
+  fil: "Hindi kasama ang \"%{section}\""
+  es: "\"%{section}\" queda fuera"
+  pt-BR: "\"%{section}\" ficou de fora"
+  ko: "\"%{section}\"이(가) 빠져 있습니다"
+  id: "\"%{section}\" tidak disertakan"
 
 # db.rs: what still uses a media file the operator tried to delete.
 "theme \"%{name}\"":
@@ -609,7 +609,7 @@ _version: 2
   ko: "파일 안의 %{name} 항목이 링크이거나 파일 밖을 가리켜서 열지 않았습니다."
   id: "File ini berisi %{name}, yang berupa tautan atau mengarah ke luar file, jadi tidak dibuka."
 
-# platform/linux.rs, platform/linux_pdf.rs: what the media bin needs installed
+# platform/linux.rs, platform/linux_pdf.rs: what Media needs installed
 "Videos and audio need GStreamer and its base plugins, which aren't installed on this system.":
   en: "Videos and audio need GStreamer and its base plugins, which aren't installed on this system."
   fil: "Kailangan ng mga video at audio ang GStreamer at ang mga base plugin nito, na hindi naka-install sa system na ito."
@@ -842,7 +842,7 @@ _version: 2
   es: "Los archivos vienen de %{site}. Worship Badi se conecta a internet solo cuando pulsas Descargar, solo para traer ese único archivo, y no envía nada sobre ti."
   pt-BR: "Os arquivos vêm de %{site}. O Worship Badi se conecta à internet só quando você clica em Baixar, só para buscar aquele único arquivo, e não envia nada sobre você."
   ko: "파일은 %{site}에 있습니다. Worship Badi는 다운로드를 누를 때만, 그 파일 하나를 받기 위해서만 인터넷에 연결하며, 사용자에 관한 정보는 아무것도 보내지 않습니다."
-  id: "Berkasnya berasal dari %{site}. Worship Badi terhubung ke internet hanya saat Anda menekan Unduh, hanya untuk mengambil satu berkas itu, dan tidak mengirim apa pun tentang Anda."
+  id: "Filenya berasal dari %{site}. Worship Badi terhubung ke internet hanya saat Anda menekan Unduh, hanya untuk mengambil satu file itu, dan tidak mengirim apa pun tentang Anda."
 
 "This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how.":
   en: "This computer isn't connected to the internet. Connect it and try again, or bring the file over from another computer: the download page shows how."
@@ -850,7 +850,7 @@ _version: 2
   es: "Este equipo no está conectado a internet. Conéctalo e inténtalo de nuevo, o trae el archivo desde otro equipo: la página de descarga explica cómo."
   pt-BR: "Este computador não está conectado à internet. Conecte-o e tente de novo, ou traga o arquivo de outro computador: a página de download mostra como."
   ko: "이 컴퓨터가 인터넷에 연결되어 있지 않습니다. 연결한 뒤 다시 시도하거나 다른 컴퓨터에서 파일을 가져오세요. 방법은 다운로드 페이지에 있습니다."
-  id: "Komputer ini tidak terhubung ke internet. Hubungkan lalu coba lagi, atau bawa berkasnya dari komputer lain: halaman unduhan menunjukkan caranya."
+  id: "Komputer ini tidak terhubung ke internet. Hubungkan lalu coba lagi, atau bawa filenya dari komputer lain: halaman unduhan menunjukkan caranya."
 
 "%{site} can't be reached right now. Try again in a few minutes.":
   en: "%{site} can't be reached right now. Try again in a few minutes."
@@ -874,7 +874,7 @@ _version: 2
   es: "Lo que llegó no es el archivo de la Biblia, así que no se agregó nada. Casi siempre es que respondió la página de acceso de una red Wi-Fi: abre un navegador, inicia sesión y vuelve a intentarlo."
   pt-BR: "O que chegou não é o arquivo da Bíblia, então nada foi adicionado. Em geral, quem respondeu foi a página de login do Wi-Fi: abra um navegador, entre e tente de novo."
   ko: "받은 것이 성경 파일이 아니어서 아무것도 추가하지 않았습니다. 대개 Wi-Fi 로그인 페이지가 대신 응답한 경우입니다. 웹 브라우저를 열어 로그인한 뒤 다시 시도하세요."
-  id: "Yang diterima bukan berkas Alkitab, jadi tidak ada yang ditambahkan. Biasanya halaman login Wi-Fi yang menjawab: buka peramban web, masuk, lalu coba lagi."
+  id: "Yang diterima bukan file Alkitab, jadi tidak ada yang ditambahkan. Biasanya halaman login Wi-Fi yang menjawab: buka peramban web, masuk, lalu coba lagi."
 
 "This system has no program to download with. Install curl or wget and try again, or get the file from the download page in a web browser.":
   en: "This system has no program to download with. Install curl or wget and try again, or get the file from the download page in a web browser."
@@ -882,7 +882,7 @@ _version: 2
   es: "Este sistema no tiene ningún programa para descargar. Instala curl o wget e inténtalo de nuevo, o baja el archivo de la página de descarga con un navegador."
   pt-BR: "Este sistema não tem um programa para baixar arquivos. Instale o curl ou o wget e tente de novo, ou pegue o arquivo na página de download com um navegador."
   ko: "이 시스템에는 다운로드에 쓸 프로그램이 없습니다. curl 또는 wget을 설치한 뒤 다시 시도하거나 웹 브라우저로 다운로드 페이지에서 파일을 받으세요."
-  id: "Sistem ini tidak punya program untuk mengunduh. Pasang curl atau wget lalu coba lagi, atau ambil berkasnya dari halaman unduhan dengan peramban web."
+  id: "Sistem ini tidak punya program untuk mengunduh. Pasang curl atau wget lalu coba lagi, atau ambil filenya dari halaman unduhan dengan peramban web."
 
 "This computer's disk is full, so nothing was added. Free some space, then try again.":
   en: "This computer's disk is full, so nothing was added. Free some space, then try again."

@@ -28,7 +28,7 @@ fn stage_screen(chosen: Option<&str>, output_on: Option<&str>, screens: &[(Optio
 
 fn stage_notice(chosen: &str, screens: &[(Option<String>, bool)]) -> SharedString {
     match screens.iter().any(|(u, _)| u.as_deref() == Some(chosen)) {
-        true => t!("Stage display hidden: its display now shows the audience output."),
+        true => t!("Stage display hidden: its display now shows the output."),
         false => t!("Stage display disconnected. It comes back when the display reconnects."),
     }
     .into()
@@ -389,7 +389,7 @@ impl Operator {
             let body = v_flex()
                 .gap_3()
                 .child(div().text_sm().child(words(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))))
-                .child(parts::field(&input, t!("Message for the stage"), parts::NORMAL).w_full())
+                .child(parts::field(&input, t!("Stage message"), parts::NORMAL).w_full())
                 .child(h_flex().flex_wrap().gap_2().children(presets));
             let (typed, this) = (input.clone(), this.clone());
             Dialog::new(t!("Stage message"), body)
@@ -466,10 +466,10 @@ impl Operator {
             menu.submenu(name, window, cx, move |menu, _, _| {
                 let keys = key_label("secondary-shift-t");
                 let (toggle, reset) = match (sermon, timer.since.is_some()) {
-                    (false, false) => (t!("Start service timer"), t!("Reset service timer")),
-                    (false, true) => (t!("Pause service timer"), t!("Reset service timer")),
-                    (true, false) => (t!("Start sermon timer (%{keys})", keys = keys), t!("Reset sermon timer")),
-                    (true, true) => (t!("Pause sermon timer (%{keys})", keys = keys), t!("Reset sermon timer")),
+                    (false, false) => (t!("Start the service timer"), t!("Reset the service timer")),
+                    (false, true) => (t!("Pause the service timer"), t!("Reset the service timer")),
+                    (true, false) => (t!("Start the sermon timer (%{keys})", keys = keys), t!("Reset the sermon timer")),
+                    (true, true) => (t!("Pause the sermon timer (%{keys})", keys = keys), t!("Reset the sermon timer")),
                 };
                 let menu = menu
                     .item(item(&on, toggle, Box::new(move |this, _, cx| this.toggle_timer(sermon, cx))))
@@ -538,7 +538,7 @@ impl Operator {
         if let Some(uuid) = &uuid
             && stage_screen(Some(uuid), output_on.as_deref(), &screens).is_none()
         {
-            let notice = t!("That display shows the audience output. Pick another one for the stage display.");
+            let notice = t!("That display shows the output. Pick another one for the stage display.");
             Notice::warning(notice).id::<StageNotice>().show(window, cx);
             return;
         }
@@ -698,7 +698,7 @@ impl Operator {
                     // The audience output's display is listed, so the reason is plain, but can't be picked.
                     let free = stage_screen(Some(&uuid), output_on.as_deref(), &screens).is_some();
                     let name = display_name(ix, d, primary);
-                    let label = if free { name } else { t!("%{name} · audience output", name = name).into_owned() };
+                    let label = if free { name } else { t!("%{name} · shows the output", name = name).into_owned() };
                     let entity = entity.clone();
                     let checked = chosen.as_deref() == Some(uuid.as_str());
                     menu.item(PopupMenuItem::new(label).checked(checked).disabled(!free).on_click(move |_, window, cx| {
