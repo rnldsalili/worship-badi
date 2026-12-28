@@ -154,9 +154,24 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(WINDOWS, &["secondary-,"], tk!("Settings"), &["OpenSettings", "ShowSettings"]),
     row(WINDOWS, &["secondary-w"], tk!("Close Settings"), &["CloseSettings"]),
     row(WINDOWS, &["secondary-/"], tk!("Keyboard shortcuts"), &["ShowShortcuts"]),
+    row_if(platform::MAC_CONVENTIONS, WINDOWS, &["cmd-m"], tk!("Minimize the window"), &["MinimizeWindow"]),
+    row_if(platform::MAC_CONVENTIONS, WINDOWS, &["ctrl-cmd-f"], tk!("Fill the screen with the window, or leave it"), &["ToggleFullScreen"]),
+    row_if(
+        platform::MAC_CONVENTIONS,
+        WINDOWS,
+        &["cmd-h"],
+        tk!("Hide the app; the output and the stage display stay on their screens"),
+        &["HideApp"],
+    ),
+    row_if(platform::MAC_CONVENTIONS, WINDOWS, &["alt-cmd-h"], tk!("Hide the other apps"), &["HideOthers"]),
     // Mac only: Ctrl+Q is too easy to hit mid-service; elsewhere the window's close button or Alt+F4 quits.
     row_if(platform::MAC_CONVENTIONS, WINDOWS, &["cmd-q"], tk!("Quit"), &["Quit"]),
 ];
+
+#[cfg(test)]
+pub(super) fn keys_of(action: &str) -> Vec<&'static str> {
+    SHORTCUTS.iter().filter(|s| s.actions.contains(&action)).flat_map(|s| s.keys.iter().copied()).collect()
+}
 
 fn key_text(key: &str) -> (String, String) {
     format_key(key, platform::MAC_CONVENTIONS)
@@ -351,7 +366,8 @@ mod tests {
         for (file, key, action, new) in &bound {
             // `KeyBinding::new` panics on `secondary-` at launch; ⌘ alone would mean the Windows key elsewhere.
             assert!(!(*new && key.contains("secondary-")), "src/{file}: bind \"{key}\" with `binding`, not KeyBinding::new");
-            let cmd = key.contains("cmd-") && action != "Quit";
+            let mac_only = ["Quit", "HideApp", "HideOthers", "MinimizeWindow", "ToggleFullScreen"].contains(&action.as_str());
+            let cmd = key.contains("cmd-") && !mac_only;
             assert!(!cmd, "src/{file}: write \"{key}\" with secondary- (⌘ on the Mac, Ctrl elsewhere)");
             assert!(
                 SHORTCUTS.iter().any(|s| s.keys.contains(&key.as_str()) && s.actions.contains(&action.as_str())),

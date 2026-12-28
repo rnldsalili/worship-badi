@@ -2,7 +2,7 @@ use super::DateStyle;
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument,
@@ -324,6 +324,20 @@ pub fn cover_screen(window: &Window) {
         ns_window.setStyleMask(NSWindowStyleMask::Borderless);
         ns_window.setFrame_display(screen.frame(), true);
     });
+}
+
+/// An output or the stage: Hide (⌘H) must not take it off its screen.
+pub fn audience_window(window: &Window) {
+    if let Some(ns_window) = ns_window(window) {
+        ns_window.setCanHide(false);
+    }
+}
+
+pub fn mend_window_menu(_window: &Window) {}
+
+pub fn show_about() {
+    let main = objc2::MainThreadMarker::new().expect("menu actions run on the main thread");
+    NSApplication::sharedApplication(main).orderFrontStandardAboutPanel(None);
 }
 
 /// The traffic lights: the left one's top left corner, from the window's.

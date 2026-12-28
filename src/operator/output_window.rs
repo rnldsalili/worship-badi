@@ -502,6 +502,7 @@ impl Operator {
         let sync = Self::output_sync(window, cx);
         let operator = window.window_handle();
         let task = cx.open_window(options, move |window, cx| {
+            crate::platform::audience_window(window);
             if covers {
                 crate::platform::cover_screen(window);
                 // macOS moves windows off a screen that goes away, maybe over the operator's controls. GPUI puts

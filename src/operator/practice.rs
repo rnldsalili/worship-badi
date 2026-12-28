@@ -29,7 +29,7 @@ impl Operator {
         let this = cx.entity().downgrade();
         let closes = t!("The output closes and its screen shows what is behind it.");
         let empty = t!("When practice ends, the screen starts empty.");
-        let question = Question::new(t!("Practice while the output is on?"), format!("{closes} {empty}"), t!("Practice"));
+        let question = Question::new(t!("Practice while the output is on?"), format!("{closes} {empty}"), t!("Close the output and practice"));
         ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.start_practice(window, cx)));
     }
 

@@ -8,6 +8,7 @@ mod glide;
 mod intel_mac;
 mod listener;
 mod media;
+mod menu_bar;
 mod order;
 mod output_layers;
 mod output_window;
@@ -29,10 +30,10 @@ mod songs;
 mod stage;
 
 pub use download::{CancelDownload, DownloadBible, ShowBibleList, bible_rows, press_download};
+pub use menu_bar::menus;
 pub use remote::ConnectDevices;
 pub use samples::{AddSamples, RemoveSamples, adding_samples};
 pub(crate) use service::unique_name;
-pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
@@ -126,6 +127,7 @@ const SLIDE_ROWS: &str = "SlideRows";
 const ESC_SPENT: Duration = Duration::from_millis(500);
 
 pub fn bind_keys(cx: &mut App) {
+    menu_bar::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("right", NextSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("down", NextSlide, Some(SLIDE_KEYS)),
@@ -375,6 +377,7 @@ impl Operator {
         App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
         let black = Self::from_outside(window, cx, |this, _, cx| this.toggle_black(cx));
         App::on_action(cx, move |_: &ToggleBlack, cx| cx.defer(black.clone()));
+        Self::hear_menu_bar(window, cx);
         Self::watch_keys(cx);
         // Quit (⌘Q, the menu) from any window, instead of `main`'s plain one, which runs after it unless stopped.
         let quit = Self::from_outside(window, cx, Self::ask_quit);
@@ -672,7 +675,8 @@ impl Operator {
         });
         let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
         let asked = self.quit_asked.clone();
-        let question = Question::new(title, description, t!("Quit")).on_leave(move |_, _| asked.set(false));
+        let act = if output { t!("Quit and close the output") } else { t!("Quit") };
+        let question = Question::new(title, description, act).on_leave(move |_, _| asked.set(false));
         ask_final(question, window, cx, |_, cx| cx.quit());
     }
 
@@ -1621,7 +1625,7 @@ impl Operator {
                     }))
                 };
                 let menu = match song_choice {
-                    Some(_) => item(menu, t!("Song default: %{theme}", theme = default_name).into(), None),
+                    Some(_) => item(menu, t!("Song default: %{theme}", theme = default_name).into(), None).separator(),
                     None => menu,
                 };
                 themes

@@ -352,14 +352,16 @@ fn send_to_running(name: &str, urls: &[String]) -> std::io::Result<()> {
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, MA_NOACTIVATE, PostMessageW,
-    RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    EnableMenuItem, GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsZoomed,
+    MA_NOACTIVATE, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, PostMessageW, RemovePropW, SC_KEYMENU, SC_MAXIMIZE, SC_MOVE,
+    SC_RESTORE, SC_SIZE, SM_CYCAPTION, TPM_RETURNCMD, TrackPopupMenu, WM_SETTINGCHANGE, WM_SYSCOMMAND, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
     WM_APP, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SIZING, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
     WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
@@ -367,6 +369,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const COVER: usize = 1;
 const ASPECT: usize = 2;
 const BADGE: usize = 3;
+const DARK: usize = 4;
+const MENU: usize = 5;
 const WM_COVER: u32 = WM_APP + 0x57;
 const WM_FIT: u32 = WM_APP + 0x58;
 
@@ -446,6 +450,77 @@ fn cover(hwnd: HWND) {
         }
     }
 }
+
+/// An output or the stage: a dark title bar, whatever the system's look, for a dark booth.
+pub fn audience_window(window: &Window) {
+    let Some(hwnd) = hwnd(window) else { return };
+    darken(hwnd);
+    // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
+    _ = unsafe { SetWindowSubclass(hwnd, Some(dark_proc), DARK, 0) };
+}
+
+fn darken(hwnd: HWND) {
+    let on = windows::core::BOOL(1);
+    // SAFETY: `on` outlives the call, with its size. A Windows that lacks the attribute refuses it.
+    _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const on).cast(), size_of_val(&on) as u32) };
+}
+
+unsafe extern "system" fn dark_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        // SAFETY: the subclass set in `audience_window`.
+        _ = unsafe { RemoveWindowSubclass(hwnd, Some(dark_proc), id) };
+    }
+    // SAFETY: hands the message on to GPUI's procedure.
+    let done = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    // GPUI gives the title bar the system's look when that changes.
+    if msg == WM_SETTINGCHANGE {
+        darken(hwnd);
+    }
+    done
+}
+
+/// Alt+Space: Windows' own handling keeps the window in menu mode after the Esc that closes the menu, and the next key
+/// is lost. Shown by hand, one Esc ends it.
+pub fn mend_window_menu(window: &Window) {
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
+        _ = unsafe { SetWindowSubclass(hwnd, Some(menu_proc), MENU, 0) };
+    }
+}
+
+unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
+    // The low four bits are the system's own.
+    if msg == WM_SYSCOMMAND && wparam.0 as u32 & 0xfff0 == SC_KEYMENU && lparam.0 == isize::from(b' ') {
+        show_window_menu(hwnd);
+        return LRESULT(0);
+    }
+    if msg == WM_NCDESTROY {
+        // SAFETY: the subclass set in `mend_window_menu`.
+        _ = unsafe { RemoveWindowSubclass(hwnd, Some(menu_proc), id) };
+    }
+    // SAFETY: hands the message on to GPUI's procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+fn show_window_menu(hwnd: HWND) {
+    // SAFETY: a live window of this thread and its own menu; the chosen command is posted, so it runs outside this one.
+    unsafe {
+        let menu = GetSystemMenu(hwnd, false);
+        let zoomed = IsZoomed(hwnd).as_bool();
+        for (command, on) in [(SC_RESTORE, zoomed), (SC_MOVE, !zoomed), (SC_SIZE, !zoomed), (SC_MAXIMIZE, !zoomed)] {
+            _ = EnableMenuItem(menu, command, MF_BYCOMMAND | if on { MF_ENABLED } else { MF_GRAYED });
+        }
+        let mut at = POINT { x: 0, y: GetSystemMetricsForDpi(SM_CYCAPTION, GetDpiForWindow(hwnd)) };
+        _ = ClientToScreen(hwnd, &mut at);
+        let chosen = TrackPopupMenu(menu, TPM_RETURNCMD, at.x, at.y, None, hwnd, None).0;
+        if chosen != 0 {
+            _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen as usize), LPARAM(0));
+        }
+    }
+}
+
+/// Only the Mac's menu bar asks for it.
+pub fn show_about() {}
 
 pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
 

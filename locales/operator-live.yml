@@ -1844,6 +1844,34 @@ _version: 2
   pt-BR: "Fechar Ajustes"
   ko: "설정 닫기"
   id: "Tutup Pengaturan"
+"Minimize the window":
+  en: "Minimize the window"
+  fil: "I-minimize ang window"
+  es: "Minimizar la ventana"
+  pt-BR: "Minimizar a janela"
+  ko: "창 최소화"
+  id: "Kecilkan jendela"
+"Fill the screen with the window, or leave it":
+  en: "Fill the screen with the window, or leave it"
+  fil: "Punuin ng window ang screen, o umalis dito"
+  es: "Llenar la pantalla con la ventana, o salir"
+  pt-BR: "Preencher a tela com a janela, ou sair"
+  ko: "창으로 화면 채우기 또는 나가기"
+  id: "Penuhi layar dengan jendela, atau keluar darinya"
+"Hide the app; the output and the stage display stay on their screens":
+  en: "Hide the app; the output and the stage display stay on their screens"
+  fil: "Itago ang app; mananatili sa kanilang screen ang output at stage display"
+  es: "Ocultar la aplicación; la salida y la pantalla de escenario siguen en sus pantallas"
+  pt-BR: "Ocultar o aplicativo; a saída e a tela de palco continuam em suas telas"
+  ko: "앱 가리기. 출력과 무대 화면은 각 화면에 그대로 남습니다"
+  id: "Sembunyikan aplikasi; output dan layar panggung tetap di layarnya"
+"Hide the other apps":
+  en: "Hide the other apps"
+  fil: "Itago ang ibang app"
+  es: "Ocultar las demás aplicaciones"
+  pt-BR: "Ocultar os outros aplicativos"
+  ko: "다른 앱 가리기"
+  id: "Sembunyikan aplikasi lain"
 "Keyboard shortcuts":
   en: "Keyboard shortcuts"
   fil: "Mga keyboard shortcut"
@@ -2899,6 +2927,13 @@ _version: 2
   pt-BR: "Ensaiar com a saída ligada?"
   ko: "출력이 켜져 있는데 연습할까요?"
   id: "Latihan saat output menyala?"
+"Close the output and practice":
+  en: "Close the output and practice"
+  fil: "Isara ang output at mag-ensayo"
+  es: "Cerrar la salida y ensayar"
+  pt-BR: "Fechar a saída e ensaiar"
+  ko: "출력을 닫고 연습"
+  id: "Tutup output dan berlatih"
 "When practice ends, the screen starts empty.":
   en: "When practice ends, the screen starts empty."
   fil: "Pagkatapos ng ensayo, magsisimulang walang laman ang screen."

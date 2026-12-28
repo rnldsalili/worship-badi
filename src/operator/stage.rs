@@ -625,6 +625,7 @@ impl Operator {
         let sync = Self::from_outside(window, cx, Self::sync_stage);
         let operator = window.window_handle();
         let task = cx.open_window(options, move |window, cx| {
+            crate::platform::audience_window(window);
             if cover {
                 crate::platform::cover_screen(window);
                 window.observe_window_display({

@@ -35,7 +35,7 @@ pub fn apply(cx: &mut App) {
     // The kit reads the same global today; set through its API too in case its rust-i18n ever differs.
     gpui_kit::component::set_locale(code);
     cx.set_global(Language);
-    cx.set_menus(crate::menus());
+    cx.set_menus(crate::operator::menus());
     cx.refresh_windows();
 }
 

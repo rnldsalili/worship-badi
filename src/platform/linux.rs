@@ -782,6 +782,13 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
 
 pub fn cover_screen(_window: &Window) {}
 
+pub fn audience_window(_window: &Window) {}
+
+pub fn mend_window_menu(_window: &Window) {}
+
+/// Only the Mac's menu bar asks for it.
+pub fn show_about() {}
+
 pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
 
 /// Neither Wayland nor GPUI's X11 windows take an aspect ratio; the capture window resizes freely.

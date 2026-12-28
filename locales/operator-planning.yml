@@ -1153,6 +1153,13 @@ _version: 2
   pt-BR: "Encerrar com a saída ligada?"
   ko: "출력이 켜져 있는데 종료할까요?"
   id: "Keluar saat output menyala?"
+"Quit and close the output":
+  en: "Quit and close the output"
+  fil: "Umalis at isara ang output"
+  es: "Salir y cerrar la salida"
+  pt-BR: "Encerrar e fechar a saída"
+  ko: "종료하고 출력 닫기"
+  id: "Keluar dan tutup output"
 
 "Quit without saving?":
   en: "Quit without saving?"

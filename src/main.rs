@@ -165,6 +165,7 @@ fn main() -> anyhow::Result<()> {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
+            platform::mend_window_menu(window);
             cx.set_global(library::OperatorWindow(window.window_handle()));
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
             look::first_picture(cx);
@@ -287,18 +288,6 @@ impl Render for StartupError {
                     .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
             )
     }
-}
-
-fn menus() -> Vec<Menu> {
-    vec![
-        Menu::new("Worship Badi").items([
-            MenuItem::action(t!("Settings…"), settings::ShowSettings),
-            MenuItem::action(t!("Connect a Phone or Screen…"), operator::ConnectDevices),
-            MenuItem::separator(),
-            MenuItem::action(t!("Quit"), Quit),
-        ]),
-        Menu::new(t!("Help")).items([MenuItem::action(t!("Keyboard Shortcuts"), operator::ShowShortcuts)]),
-    ]
 }
 
 #[cfg(test)]
