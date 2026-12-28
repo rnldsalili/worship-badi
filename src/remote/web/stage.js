@@ -68,7 +68,7 @@
   /* `layout`: how the page is laid out, Whole song with chords as without; `charts`: the layout picked has chords. */
   var stage = null, reloading = false, layout = null, charts = false;
   var song = null;
-  var drawn = { now: null, next: null, song: null, at: null, flashed: null };
+  var drawn = { now: null, next: null, song: null, room: null, whole: false, at: null, flashed: null };
 
   /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
      has it. `chords`: semitones this device moves the chords by. `size`: steps of Whole song's text size. */
@@ -116,7 +116,7 @@
     show(badge, !!next.badge);
     if (next.badge) {
       badge.className = next.badge;
-      setText(badge, t({ black: 'BLACK', logo: 'LOGO', cleared: 'CLEARED' }[next.badge]));
+      setText(badge, t({ black: 'BLACK', logo: 'LOGO', test: 'TEST PATTERN', cleared: 'CLEARED' }[next.badge]));
     }
     show($('on-screen'), !!next.on_screen);
     if (next.on_screen) setText($('on-screen'), t('On screen: %{text}', { text: next.on_screen }));
@@ -131,7 +131,7 @@
     widths = '';
     setText($('next-label'), t('NEXT'));
     setText($('next-section'), next.next_section);
-    show($('next-then'), !!next.next_item);
+    show($('next-then'), !!next.next_item && next.next_item !== next.next_section);
     setText($('next-then'), t('Then: %{item}', { item: next.next_item }));
     drawBanner(next.message);
     // The banner changes the slides' room: fit after it.
@@ -215,13 +215,25 @@
       });
     }
     // At least 14 px: 5% of the height is small on a phone held sideways.
-    box.style.fontSize = Math.max(14, innerHeight * 0.05 * Math.pow(1.15, own.size)) + 'px';
+    var size = Math.max(14, innerHeight * 0.05 * Math.pow(1.15, own.size));
+    var room = [key, size, box.clientWidth, box.clientHeight].join();
+    if (drawn.room !== room) {
+      drawn.room = room;
+      // Larger where all of it still fits, as the wired display draws it (`song_scale`).
+      var last = box.children[box.children.length - 1], larger = 1.6;
+      for (; larger > 1; larger *= 0.95) {
+        box.style.fontSize = size * larger + 'px';
+        if (last.offsetTop + last.offsetHeight <= box.clientHeight) break;
+      }
+      drawn.whole = larger > 1;
+      if (!drawn.whole) box.style.fontSize = size + 'px';
+    }
     var at = [stage.at[1], box.style.fontSize, box.clientWidth, box.clientHeight].join();
     if (drawn.at === at) return;
     drawn.at = at;
     for (var i = 0; i < box.children.length; i++) box.children[i].className = i === stage.at[1] ? 'verse on' : 'verse';
     var on = box.children[stage.at[1]];
-    box.scrollTop = on.offsetTop - Math.max(0, Math.min(box.clientHeight * 0.25, box.clientHeight - on.offsetHeight));
+    box.scrollTop = drawn.whole ? 0 : on.offsetTop - Math.max(0, Math.min(box.clientHeight * 0.25, box.clientHeight - on.offsetHeight));
     void box.scrollTop;
     box.style.scrollBehavior = '';
   }

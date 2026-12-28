@@ -216,7 +216,7 @@ impl Operator {
             self.lay_out(laid, &sizes, window, cx);
         }
 
-        let next = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        let next = match self.next_target() {
             Next::Slide(ix) if ix < self.slides.len() => Some(ix),
             _ => None,
         };

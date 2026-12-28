@@ -55,6 +55,7 @@ body {
 #practice { background: #fbbf24; color: #000; }
 #badge.black { background: #525252; color: #fff; }
 #badge.logo { background: #2563eb; color: #fff; }
+#badge.test { background: #525252; color: #fff; }
 #badge.cleared { background: #fbbf24; color: #000; }
 [data-pace=closing] { color: #fbbf24 !important; }
 [data-pace=over] { color: #f87171 !important; }

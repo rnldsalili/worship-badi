@@ -168,7 +168,7 @@ fn elapsed_text(elapsed: Duration) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Pace {
+pub(super) enum Pace {
     OnTime,
     Closing,
     Over,
@@ -497,16 +497,20 @@ impl Operator {
     }
 
     /// The service's time and the sermon's: None with neither.
-    pub(super) fn timer_readouts(&self) -> Option<(Option<SharedString>, Option<SharedString>)> {
+    pub(super) fn timer_readouts(&self) -> Option<(Option<SharedString>, Option<(SharedString, Pace)>)> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
-        (service.is_some() || sermon.is_some()).then(|| (service, sermon.map(|(time, _)| time)))
+        (service.is_some() || sermon.is_some()).then_some((service, sermon))
+    }
+
+    pub(super) fn sermon_running(&self) -> bool {
+        self.stage_controls.sermon.since.is_some()
     }
 
     pub(super) fn timers_label(&self) -> Option<String> {
         let (service, sermon) = self.timer_readouts()?;
         let parts = [
             service.map(|time| t!("Service %{time}", time = time).into_owned()),
-            sermon.map(|time| t!("Sermon %{time}", time = time).into_owned()),
+            sermon.map(|(time, _)| t!("Sermon %{time}", time = time).into_owned()),
         ];
         Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
     }
@@ -717,6 +721,11 @@ impl Operator {
 
     fn stage_info(&self, cx: &App) -> StageInfo {
         let live = self.live.read(cx);
+        // The band goes on under the audience's logo.
+        let words = match &self.over {
+            Some(controls::Override::Logo { under, .. }) => under,
+            _ => live,
+        };
         let entry = |id: Option<i64>| self.service.iter().find(|e| Some(e.id) == id).map(|e| e.label.clone());
         let with_length = |e: &service::Entry| match e.planned_minutes {
             Some(m) => t!("%{item} · %{minutes} min", item = e.label, minutes = m).into(),
@@ -732,9 +741,9 @@ impl Operator {
             Some(m) => Live { text: m.name.clone(), ..live },
             None => live,
         };
-        let (now, next) = (named(cleared_slide.unwrap_or_else(|| live.clone())), named(next));
+        let (now, next) = (named(cleared_slide.unwrap_or_else(|| words.clone())), named(next));
         let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
-        let target = next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1));
+        let target = self.next_target();
         let next_ix = match target {
             Next::Slide(ix) => Some(ix),
             // The following item's first slide shows its words without chords.
@@ -743,6 +752,16 @@ impl Operator {
         let next_counts = match target {
             Next::Slide(ix) => ix < self.slides.len() && matches!(self.custom, Some(Item::Countdown { .. })),
             Next::Item(ix) => matches!(self.service[ix].item, Item::Countdown { .. }),
+        };
+        // Of another item than the one on screen, the slide next is named by its item.
+        let next_section = match target {
+            Next::Item(ix) => with_length(&self.service[ix]),
+            Next::Slide(_) if self.live_ix.is_none() => self
+                .service
+                .iter()
+                .find(|e| Some(e.id) == self.loaded_item)
+                .map_or_else(|| self.item_title.clone(), with_length),
+            Next::Slide(_) => next_section,
         };
         let on_screen = self.item_on_screen();
         // In every layout: a wireless screen may be in the Chords layout by itself.
@@ -793,6 +812,7 @@ impl Operator {
             cleared: self.cleared,
             black: live.black,
             logo: self.logo_up(),
+            test_pattern: live.test_pattern,
             on_screen: (!live.black && !live.test_pattern)
                 .then(|| live.layers.message.as_ref().map(|m| m.text.clone()))
                 .flatten(),
@@ -917,6 +937,7 @@ fn badge(info: &StageInfo) -> Option<&'static str> {
     match (info.black, info.cleared) {
         (true, _) => Some("black"),
         _ if info.logo => Some("logo"),
+        _ if info.test_pattern => Some("test"),
         (false, true) => Some("cleared"),
         _ => None,
     }
@@ -936,6 +957,7 @@ struct StageInfo {
     cleared: bool,
     black: bool,
     logo: bool,
+    test_pattern: bool,
     on_screen: Option<SharedString>,
     captions: Option<Arc<crate::layers::Captions>>,
     next: Live,
@@ -1112,6 +1134,7 @@ impl Render for StageView {
         let badge = badge(info).map(|badge| match badge {
             "black" => (t!("BLACK"), rgb(0x525252), white()),
             "logo" => (t!("LOGO"), rgb(0x2563eb), white()),
+            "test" => (t!("TEST PATTERN"), rgb(0x525252), white()),
             _ => (t!("CLEARED"), rgb(0xfbbf24), black()),
         });
         let (timer, clock) = (info.layout == StageLayout::Timer, self.clock.clone());
@@ -1300,7 +1323,7 @@ impl Render for StageSlides {
                 .text_size(px(3. * vh))
                 .child(div().flex_none().font_weight(FontWeight::BOLD).child(t!("NEXT")))
                 .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
-                .when(!info.next_item.is_empty(), |d| {
+                .when(!info.next_item.is_empty() && info.next_item != info.next_section, |d| {
                     d.child(div().min_w_0().truncate().child(t!("Then: %{item}", item = info.next_item)))
                 })
         };
@@ -1345,8 +1368,10 @@ impl Render for StageSlides {
 }
 
 /// *Whole song*'s text, in hundredths of the window's height; a section's label is 0.7 of it, a row 1.25 of it. Smaller
-/// where a slide with its chords would not fit whole (`song_scale`).
+/// where a slide with its chords would not fit whole (`song_scale`), and up to `SONG_LARGER` times as large where all of
+/// it fits.
 const SONG_TEXT: f32 = 5.;
+const SONG_LARGER: f32 = 1.6;
 
 /// The slides of *Whole song* from a little before `at`, its slide bright and marked, in an area `height` hundredths of
 /// the window's height (`vh` points each) tall. Only what can be seen is laid out: Psalm 119 has 176 slides.
@@ -1354,14 +1379,14 @@ fn whole_song(slides: &[SongSlide], at: usize, width: Pixels, height: f32, vh: f
     let size = SONG_TEXT * vh;
     // Rows are estimated from an average letter's width: with very wide or narrow text the slide on screen stands a row
     // or two higher or lower than meant.
-    let rows_at = |smaller: f32| {
-        let letters = (f32::from(width) - 8. * vh) / (0.5 * size * smaller);
+    let rows_at = |scale: f32| {
+        let letters = (f32::from(width) - 8. * vh) / (0.5 * size * scale);
         slides.iter().map(move |slide| song_rows(slide, letters))
     };
     let seen = height / (SONG_TEXT * 1.25);
-    let smaller = song_scale(seen * 0.85, |smaller| rows_at(smaller).fold(0., f32::max));
-    let rows: Vec<f32> = rows_at(smaller).collect();
-    let (size, seen) = (size * smaller, seen / smaller);
+    let scale = song_scale(seen * 0.85, |scale| rows_at(scale).sum(), |scale| rows_at(scale).fold(0., f32::max));
+    let rows: Vec<f32> = rows_at(scale).collect();
+    let (size, seen) = (size * scale, seen / scale);
     // Some room to spare, or a wrong estimate would cut the song's last line.
     let first = first_shown(&rows, at, seen * 0.4, seen * 0.85);
     let mut room = seen * 1.5;
@@ -1403,10 +1428,18 @@ fn letter_width(c: char) -> f32 {
     if matches!(c, '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{a4cf}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}') { 2. } else { 1. }
 }
 
-/// How much smaller *Whole song*'s text is, for the tallest slide to fit in `seen` rows: one size for all of them, as no
-/// one can scroll this display. `tallest` is its height at a size, as smaller text wraps into fewer rows.
-fn song_scale(seen: f32, tallest: impl Fn(f32) -> f32) -> f32 {
-    let mut scale = 1.;
+/// How much larger *Whole song*'s text is, for `all` of it to fit in `seen` rows, or how much smaller for its `tallest`
+/// slide to: one size for all slides, as no one can scroll this display. Both are a height at a scale, as smaller text
+/// wraps into fewer rows.
+fn song_scale(seen: f32, all: impl Fn(f32) -> f32, tallest: impl Fn(f32) -> f32) -> f32 {
+    let mut scale = SONG_LARGER;
+    while scale > 1. && all(scale) * scale > seen {
+        scale *= 0.95;
+    }
+    if scale > 1. {
+        return scale;
+    }
+    scale = 1.;
     while tallest(scale) * scale > seen && scale > 0.1 {
         scale *= 0.95;
     }
@@ -1545,14 +1578,18 @@ mod tests {
         let slides: Vec<SongSlide> = (0..14).map(|n| slide(if n % 5 == 3 { &long } else { short })).collect();
         let rows: Vec<f32> = slides.iter().map(|s| song_rows(s, 40.)).collect();
         for seen in [10., 12.5, 30.] {
-            let seen = seen / song_scale(seen, |_| rows.iter().copied().fold(0., f32::max));
+            let seen = seen / song_scale(seen, |_| f32::MAX, |_| rows.iter().copied().fold(0., f32::max));
             for at in 0..slides.len() {
                 let end: f32 = rows[first_shown(&rows, at, seen * 0.4, seen)..=at].iter().sum();
                 assert!(end <= seen + 1e-3, "slide {at} ends {end} rows down of {seen}");
             }
         }
-        assert_eq!(song_scale(12., |_| 11.), 1.);
-        assert!((0.47..=0.5).contains(&song_scale(12., |_| 24.)) && (0.67..=0.71).contains(&song_scale(12., |scale| 24. * scale)));
+        let long = |_| 100.;
+        assert_eq!(song_scale(12., long, |_| 11.), 1.);
+        assert!((0.47..=0.5).contains(&song_scale(12., long, |_| 24.)) && (0.67..=0.71).contains(&song_scale(12., long, |scale| 24. * scale)));
+        // All of a short song fits: larger, but not without end.
+        assert_eq!(song_scale(12., |_| 4., |_| 2.), super::SONG_LARGER);
+        assert!((1.14..=1.2).contains(&song_scale(12., |_| 10., |_| 5.)));
     }
 
     #[test]

@@ -217,13 +217,13 @@ _version: 2
   pt-BR: "Para mostrar algo na tela:"
   ko: "화면에 띄우는 방법:"
   id: "Untuk menampilkan sesuatu di layar:"
-"Double-click an item in the Service tab.":
-  en: "Double-click an item in the Service tab."
-  fil: "I-double-click ang isang item sa tab na Serbisyo."
-  es: "Haz doble clic en un elemento de la pestaña Culto."
-  pt-BR: "Clique duas vezes em um item na aba Culto."
-  ko: "예배 탭에서 항목을 두 번 클릭하세요."
-  id: "Klik dua kali sebuah item di tab Ibadah."
+"Press Next for the first item, or double-click any item in the Service tab.":
+  en: "Press Next for the first item, or double-click any item in the Service tab."
+  fil: "Pindutin ang Susunod para sa unang item, o i-double-click ang kahit anong item sa tab na Serbisyo."
+  es: "Pulsa Siguiente para el primer elemento, o haz doble clic en cualquiera de la pestaña Culto."
+  pt-BR: "Pressione Próximo para o primeiro item, ou clique duas vezes em qualquer item na aba Culto."
+  ko: "다음을 눌러 첫 항목을 불러오거나, 예배 탭에서 아무 항목이나 두 번 클릭하세요."
+  id: "Tekan Berikutnya untuk item pertama, atau klik dua kali item mana pun di tab Ibadah."
 "Press → to show its first slide.":
   en: "Press → to show its first slide."
   fil: "Pindutin ang → para ipakita ang unang slide nito."
@@ -421,13 +421,13 @@ _version: 2
   pt-BR: "Aguardando o projetor. A saída volta em preto quando ele reconectar."
   ko: "프로젝터를 기다리는 중입니다. 다시 연결되면 출력은 검은 화면으로 돌아옵니다."
   id: "Menunggu proyektor. Output kembali hitam saat tersambung lagi."
-"Output window is hidden. Press %{keys} to show it.":
-  en: "Output window is hidden. Press %{keys} to show it."
-  fil: "Nakatago ang output window. Pindutin ang %{keys} para ipakita."
-  es: "La ventana de salida está oculta. Pulsa %{keys} para mostrarla."
-  pt-BR: "A janela de saída está oculta. Pressione %{keys} para mostrá-la."
-  ko: "출력 창이 숨겨져 있습니다. %{keys}를 눌러 표시하세요."
-  id: "Jendela output tersembunyi. Tekan %{keys} untuk menampilkannya."
+"Press %{keys} to show it.":
+  en: "Press %{keys} to show it."
+  fil: "Pindutin ang %{keys} para ipakita."
+  es: "Pulsa %{keys} para mostrarla."
+  pt-BR: "Pressione %{keys} para mostrá-la."
+  ko: "%{keys}를 눌러 표시하세요."
+  id: "Tekan %{keys} untuk menampilkannya."
 "Projector disconnected":
   en: "Projector disconnected"
   fil: "Naputol ang projector"
@@ -544,6 +544,20 @@ _version: 2
   pt-BR: "Desbloquear a saída (%{keys})"
   ko: "출력 잠금 해제 (%{keys})"
   id: "Buka kunci output (%{keys})"
+"Locked · Unlock":
+  en: "Locked · Unlock"
+  fil: "Naka-lock · I-unlock"
+  es: "Bloqueada · Desbloquear"
+  pt-BR: "Bloqueada · Desbloquear"
+  ko: "잠김 · 잠금 해제"
+  id: "Terkunci · Buka"
+"Locked":
+  en: "Locked"
+  fil: "Naka-lock"
+  es: "Bloqueada"
+  pt-BR: "Bloqueada"
+  ko: "잠김"
+  id: "Terkunci"
 "Lock the output: nothing but Black changes what the audience sees (%{keys})":
   en: "Lock the output: nothing but Black changes what the audience sees (%{keys})"
   fil: "I-lock ang output: Itim lang ang makapagbabago sa nakikita ng mga tao (%{keys})"
@@ -579,6 +593,13 @@ _version: 2
   pt-BR: "PADRÃO DE TESTE · Esc para sair"
   ko: "테스트 패턴 · Esc로 나가기"
   id: "POLA UJI · Esc untuk keluar"
+"TEST PATTERN":
+  en: "TEST PATTERN"
+  fil: "TEST PATTERN"
+  es: "PATRÓN DE PRUEBA"
+  pt-BR: "PADRÃO DE TESTE"
+  ko: "테스트 패턴"
+  id: "POLA UJI"
 
 # Messages, overlay, Clear background and Clear all (src/operator/output_layers.rs)
 

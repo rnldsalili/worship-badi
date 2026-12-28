@@ -395,10 +395,11 @@ impl Operator {
             _ if !live.shows_something() => tk!("Nothing on screen"),
             _ => tk!("On the screen"),
         };
-        Status { word, no_background: live.layers.hide_background && open && !waiting && !live.black }
+        let locked = self.output_locked;
+        Status { word, locked, no_background: live.layers.hide_background && open && !waiting && !live.black }
     }
 
-    pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_status(&self, small: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let status = self.screen_status(cx);
         let palette = look::palette(cx);
         let dot = match status.word {
@@ -422,19 +423,28 @@ impl Operator {
                     .gap_2()
                     .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                     .child(div().flex_none().size(px(9.)).rounded_full().bg(dot))
-                    .child(parts::heading(t!(status.word)).min_w_0().truncate())
+                    .child(parts::heading(t!(status.word)).flex_shrink(0.2).min_w_0().truncate())
                     .when(status.no_background, |d| {
-                        d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary))
+                        d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary)).when(
+                            !small && !status.locked,
+                            |d| d.child(div().min_w_0().text_sm().text_color(palette.secondary).truncate().child(t!("no background"))),
+                        )
                     }),
             )
-            .child(
+            .when(status.locked, |d| {
+                let lock = Icon::new(IconName::Lock).size(scaled(11.));
+                let word = parts::tag(t!("Locked"), Tag::Live, cx);
+                d.child(word.flex().items_center().flex_row_reverse().gap_1().child(lock))
+            })
+            // The slides beside it say the place too: there the lock and the words get its room.
+            .when(!(small && status.locked), |d| d.child(
                 div()
                     .flex_none()
                     .text_sm()
                     .text_color(palette.secondary)
                     .font_features(TABULAR.clone())
                     .children(position),
-            )
+            ))
     }
 
     pub(super) fn qa_look(&self, state: &mut crate::qa::State, window: &Window, cx: &mut App) {
@@ -457,12 +467,16 @@ impl Operator {
     /// At the foot of the right panel. Its own view: a running timer draws it each second, the clock each minute.
     pub(super) fn render_timers(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = look::palette(cx);
-        let small = Frame::of(window).small();
-        let readout = |name: Cow<'static, str>, time: SharedString| {
+        let frame = Frame::of(window);
+        let small = frame.small();
+        let readout = |name: Div, time: Div| {
             v_flex()
-                .child(div().text_size(scaled(12.)).line_height(relative(1.3)).font_medium().text_color(palette.secondary).child(name))
+                .min_w_0()
+                .child(name.text_size(scaled(12.)).line_height(relative(1.3)).font_medium().text_color(palette.secondary))
                 .child(
                     div()
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_size(scaled(if small { 17. } else { 22. }))
                         .line_height(relative(1.2))
                         .font_bold()
@@ -472,16 +486,42 @@ impl Operator {
         };
         let (service, sermon) = self.timer_readouts().unwrap_or_default();
         let target = self.sermon_length();
-        let sermon = sermon.unwrap_or_else(|| format!("{target}:00").into());
+        let (sermon, pace) = sermon.unwrap_or_else(|| ("0:00".into(), stage::Pace::OnTime));
         let name = self.timers_label().unwrap_or_else(|| t!("Sermon %{time}", time = sermon).into_owned());
+        let name = format!("{name} / {target}:00");
+        let colour = match pace {
+            stage::Pace::OnTime => palette.text,
+            stage::Pace::Closing => palette.warning,
+            stage::Pace::Over => palette.danger,
+        };
+        // Beside a clock and a service timer the smallest panel has no room for the length: the tooltip has it.
+        let length = (!(small && service.is_some())).then(|| {
+            div().pb(scaled(if small { 1. } else { 2.5 })).text_size(scaled(12.)).font_medium().text_color(palette.secondary)
+                .child(format!(" / {target}:00"))
+        });
+        let running = self.sermon_running();
+        // The kit's button is as wide as its words want to be: a long name gets what the other readouts leave.
+        let taken = |time: &str, name: Cow<'static, str>| {
+            let time = text_width(time, if small { 17. } else { 22. } / 16., FontWeight::BOLD, window, cx);
+            // 8 between them, and some for figures of equal width.
+            time.max(text_width(&name, 0.75, FontWeight::MEDIUM, window, cx)) + 16.
+        };
+        let others = taken(&self.clock, t!("Clock")) + service.as_ref().map_or(0., |time| taken(time, t!("Service")));
+        let label = h_flex()
+            .max_w(px(frame.right_w - 2. * frame.pad_x() - 2. - others - 8.))
+            .gap_1()
+            .child(Icon::new(if running { IconName::Pause } else { IconName::Play }).size(scaled(10.)).flex_none())
+            .child(div().min_w_0().truncate().child(t!("Sermon timer")));
+        let time = h_flex().items_end().child(div().text_color(colour).child(sermon)).children(length);
+        let plain = |name: Cow<'static, str>| div().child(name);
         let button = Button::new("stage-timers")
             .ghost()
             .h_auto()
+            .min_w_0()
             .px(px(8.))
-            .mr(px(-8.))
             .rounded(px(10.))
             .accessibility_label(name)
-            .child(readout(t!("Sermon timer"), sermon).items_end())
+            .child(readout(label, time).items_end())
             .tooltip(t!(
                 "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
                  its target is %{minutes} minutes",
@@ -489,15 +529,22 @@ impl Operator {
                 minutes = target
             ))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)));
-        let clock = readout(t!("Clock"), self.clock.clone());
-        h_flex()
-            .size_full()
+        let clock = readout(plain(t!("Clock")), div().child(self.clock.clone())).flex_none();
+        let readouts = h_flex()
+            .id("timers")
+            // The button's words end where the panel's do, and its fill goes past them.
+            .absolute()
+            .inset_0()
+            .right(px(-8.))
+            .overflow_x_scroll()
+            .track_scroll(&self.timers_scroll)
+            .gap_2()
             .items_start()
             .justify_between()
             .child(clock.id("clock").role(Role::Timer).aria_label(format!("{} {}", t!("Clock"), self.clock)))
-            .children(service.map(|time| readout(t!("Service"), time).items_center()))
-            .child(button)
-            .into_any_element()
+            .children(service.map(|time| readout(plain(t!("Service")), div().child(time)).flex_none().items_center()))
+            .child(button);
+        div().relative().size_full().child(readouts).into_any_element()
     }
 
     /// Ticks for as long as the operator is there. Only a new minute draws anything.
@@ -533,14 +580,13 @@ pub(super) struct Status {
     pub word: &'static str,
     /// *Clear background* is on where the audience can see it.
     pub no_background: bool,
+    pub locked: bool,
 }
 
 impl Status {
     fn label(self) -> SharedString {
-        match self.no_background {
-            true => format!("{} · {}", t!(self.word), t!("no background")).into(),
-            false => t!(self.word).into(),
-        }
+        let parts = [Some(t!(self.word)), self.no_background.then(|| t!("no background")), self.locked.then(|| t!("Locked"))];
+        parts.into_iter().flatten().collect::<Vec<_>>().join(" · ").into()
     }
 }
 

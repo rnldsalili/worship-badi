@@ -91,12 +91,13 @@ pub const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
 }
 
 /// Every key stage.js passes to `t`: unlike the remote's scripts, the stage page's isn't scanned for them.
-const PAGE_WORDS: [&str; 45] = [
+const PAGE_WORDS: [&str; 46] = [
     tk!("NEXT"),
     tk!("PRACTICE"),
     tk!("BLACK"),
     tk!("LOGO"),
     tk!("CLEARED"),
+    tk!("TEST PATTERN"),
     tk!("On screen: %{text}"),
     tk!("Countdown %{time}"),
     tk!("Then: %{item}"),

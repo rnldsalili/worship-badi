@@ -4903,6 +4903,18 @@ def s_screen_status(t: Run) -> None:
     t.do('item/1', 'next', 'black', status='Practice')
 
 
+def s_next_at_the_edges(t: Run) -> None:
+    """With nothing loaded Next loads the first item of the service and shows nothing yet. While the output is locked a
+    wide *Locked · Unlock* is in Next's place, and a double click on it doesn't also go to the next slide."""
+    t.start('service,window')
+    t.do('resize/1280/800', 'next', item=1, live_ix=None, cue_ix=0, text='')
+    t.do('click/left/1133/658', live_ix=0, text=VERSE[0])
+    t.do('lock', locked=True, status='Output hidden · Locked')
+    t.do('double_click/1133/658', locked=False, live_ix=0, text=VERSE[0])
+    time.sleep(0.6)
+    t.do('click/left/1133/658', live_ix=1, text=VERSE[1])
+
+
 def s_practice(t: Run) -> None:
     """Practice mode: nothing opens an output in it, and ⌘⇧O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
@@ -5703,6 +5715,24 @@ def s_stage_language(t: Run) -> None:
         t.do(f'stage_menu/language/{language}', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
         until(t, stream, 'stage', lambda s: s['language'] == language and s['now_slide']['lines'] == both)
     t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_language'") == 'first', 'not saved')
+
+
+def s_stage_under_logo(t: Run) -> None:
+    """The band keeps the words of the slide and of the next one while the audience sees the logo, and is told of the logo
+    and of the test pattern. Before another item, NEXT is named by the item."""
+    t.start('service,remote,logo')
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('item/1', 'next', text=VERSE[0])
+    up = until(t, stream, 'stage', lambda s: s['now_slide']['lines'])
+    t.do('logo', logo=True, text='')
+    under = until(t, stream, 'stage', lambda s: s['badge'] == 'logo')
+    t.check((under['now_slide'], under['next_slide']) == (up['now_slide'], up['next_slide']), f'under the logo: {under}')
+    t.do('logo', 'last', live_ix=2)
+    last = until(t, stream, 'stage', lambda s: s['next_section'] == 'Bilingual Hymn')
+    t.check(last['next_item'] == 'Bilingual Hymn', f'after it comes {last["next_item"]}')
+    t.do('action/operator::ShowTestPattern', test_pattern=True)
+    until(t, stream, 'stage', lambda s: s['badge'] == 'test')
 
 
 def s_stage_whole_song(t: Run) -> None:

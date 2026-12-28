@@ -34,6 +34,8 @@ pub(super) struct Places {
     saving: bool,
     /// Where the app stopped before this launch, until *Resume* goes there.
     pub offer: Option<Stopped>,
+    /// The window whose notice offers it.
+    offered_in: Option<AnyWindowHandle>,
     /// What was on screen, newest first. The first one is what is on screen, but for a song deleted since.
     recent: Vec<Recent>,
 }
@@ -128,6 +130,13 @@ impl Places {
     /// A slide of the loaded item is on screen: what was on air before it no longer is.
     pub fn shown_another(&mut self) {
         (self.on_air, self.deleted) = (None, None);
+    }
+
+    /// A slide went up, so the service goes on from there. *Resume* stays in the palette.
+    pub fn take_offer_down(&mut self, cx: &mut App) {
+        if let Some(window) = self.offered_in.take() {
+            cx.defer(move |cx| _ = window.update(cx, |_, window, cx| window.remove_notification::<ResumeOffer>(cx)));
+        }
     }
 
     /// Practice ended: only what really was on screen is kept, which practice never changes.
@@ -363,11 +372,16 @@ impl Operator {
         let saved = self.db.setting("resume").ok().flatten().and_then(|json| serde_json::from_str::<Stopped>(&json).ok());
         let Some(stopped) = saved.filter(|s| s.day == service::local_day()) else { return };
         let items = self.db.service_items(stopped.service).unwrap_or_default();
-        // Numbered as the service list numbers them.
-        let Some(ix) = items.iter().filter(|it| it.item.is_presentable()).position(|it| it.id == stopped.item) else { return };
+        let Some(item) = items.into_iter().find(|it| it.id == stopped.item && it.item.is_presentable()) else { return };
+        let song = match item.item {
+            Item::Song { song_id, .. } => self.db.song(song_id).ok().flatten().map(|song| (song_id, song)),
+            _ => None,
+        };
+        let title = self.entry(item, &song.into_iter().collect()).label;
         self.places.offer = Some(stopped);
+        self.places.offered_in = Some(window.window_handle());
         let this = cx.entity().downgrade();
-        let note = t!("You were at item %{item}, slide %{slide}.", item = ix + 1, slide = stopped.slide + 1);
+        let note = t!("You were at %{item}, slide %{slide}.", item = title, slide = stopped.slide + 1);
         let note = Notice::info(note).id::<ResumeOffer>().action(t!("Resume"), move |window, cx| {
             _ = this.update(cx, |this, cx| this.resume(&Resume, window, cx));
         });

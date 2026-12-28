@@ -908,7 +908,7 @@ impl Operator {
     }
 
     pub(super) fn next_note(&self) -> Option<SharedString> {
-        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        match self.next_target() {
             Next::Item(ix) => self.item_note(ix),
             Next::Slide(_) => None,
         }
@@ -981,7 +981,14 @@ impl Operator {
     /// Whether the loaded service item has nothing left for Next to show. A passage ends with
     /// its verses, not its chapter; an unavailable item has nothing at all.
     pub(super) fn at_item_end(&self) -> bool {
-        if !self.loaded_item.is_some_and(|id| self.of_service(id)) || self.cue.is_some() {
+        if self.cue.is_some() {
+            return false;
+        }
+        let Some(id) = self.loaded_item else {
+            // With nothing loaded, Next starts the service.
+            return self.slides.is_empty() && self.item_title.is_empty();
+        };
+        if !self.of_service(id) {
             return false;
         }
         let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));

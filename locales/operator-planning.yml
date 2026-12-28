@@ -32,13 +32,13 @@ _version: 2
 
 # Resuming after a restart (src/operator/place.rs)
 
-"You were at item %{item}, slide %{slide}.":
-  en: "You were at item %{item}, slide %{slide}."
-  fil: "Nasa item %{item}, slide %{slide} ka."
-  es: "Estabas en el elemento %{item}, diapositiva %{slide}."
-  pt-BR: "Você estava no item %{item}, slide %{slide}."
-  ko: "%{item}번 항목의 %{slide}번 슬라이드에 있었습니다."
-  id: "Anda berada di item %{item}, slide %{slide}."
+"You were at %{item}, slide %{slide}.":
+  en: "You were at %{item}, slide %{slide}."
+  fil: "Nasa %{item}, slide %{slide} ka."
+  es: "Estabas en %{item}, diapositiva %{slide}."
+  pt-BR: "Você estava em %{item}, slide %{slide}."
+  ko: "%{item}의 %{slide}번 슬라이드에 있었습니다."
+  id: "Anda berada di %{item}, slide %{slide}."
 "Resume":
   en: "Resume"
   fil: "Ipagpatuloy"

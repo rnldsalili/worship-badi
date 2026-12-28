@@ -343,6 +343,9 @@ pub struct Operator {
     /// The slides the preview laid out last, by text and theme: their lines and glyphs need no laying out ahead.
     preview_drew: VecDeque<(SharedString, Arc<Theme>)>,
     preview_scroll: ScrollHandle,
+    timers_scroll: ScrollHandle,
+    /// When *Unlock* in the place of Next was pressed.
+    unlocked: Option<Instant>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
     /// A query-only second connection to the library file for searches off the main thread
@@ -578,6 +581,8 @@ impl Operator {
             coming_in: None,
             preview_drew: VecDeque::new(),
             preview_scroll: ScrollHandle::new(),
+            timers_scroll: ScrollHandle::new(),
+            unlocked: None,
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
@@ -822,6 +827,7 @@ impl Operator {
         self.set_live_item(self.loaded_item);
         self.live_waits = false;
         self.places.shown_another();
+        self.places.take_offer_down(cx);
         self.cue = None;
         self.cleared = false;
         self.over = None;
@@ -891,8 +897,21 @@ impl Operator {
         (Live { theme: self.theme.clone(), ..Live::default() }, "".into())
     }
 
+    fn next_target(&self) -> Next {
+        next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1))
+    }
+
+    /// Whether Next would do something: load an item, or show a slide that isn't up already (`step`).
+    fn next_does(&self) -> bool {
+        match (self.next_target(), self.slides.len().checked_sub(1)) {
+            (Next::Item(_), _) => true,
+            (Next::Slide(ix), Some(last)) => ix <= last || self.over.is_some() || self.live_waits || self.audio_over(last),
+            (Next::Slide(_), None) => false,
+        }
+    }
+
     fn next_slide(&self, cx: &App) -> Option<(Live, SharedString)> {
-        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
             Next::Item(ix) => self.next_first_slide(ix, cx),
         }
@@ -1466,7 +1485,7 @@ impl Operator {
         } else if self.slides.is_empty() {
             let planned = self.service.iter().any(|e| e.available && e.item.is_presentable());
             let load = match planned {
-                true => t!("Double-click an item in the Service tab."),
+                true => t!("Press Next for the first item, or double-click any item in the Service tab."),
                 false => t!("Pick a song, or look up a Bible passage."),
             };
             let output = (self.practice.is_none() && !self.output_in_use(cx))
@@ -1679,7 +1698,7 @@ impl Operator {
     }
 
     fn slide_after_next(&self) -> Option<Live> {
-        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix + 1),
             Next::Item(_) => None,
         }
@@ -1695,7 +1714,8 @@ impl Operator {
         let live = self.live.read(cx).clone();
         let media_times = self.render_media_times(&live, cx);
         let frame = Frame::of(window);
-        let lines = hint as usize * 2 + media_times.is_some() as usize;
+        let hint_lines = if self.output_waiting() { 2 } else { 1 };
+        let lines = if hint { hint_lines } else { 0 } + media_times.is_some() as usize;
         let preview = self.preview_size(lines, self.timers_shown(window, cx), window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1726,7 +1746,7 @@ impl Operator {
             self.preview_drew.pop_front();
         }
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
-        let status = self.render_status(cx);
+        let status = self.render_status(frame.small(), cx);
         let outer_w = preview.width + px(2. * PREVIEW_LINE);
         let outlined = |el: Div, highlight: Option<Hsla>| {
             div()
@@ -1751,6 +1771,8 @@ impl Operator {
                 (false, false) => None,
             }
         };
+        // Never over words the audience is reading; the status above says it as well.
+        let words_up = !live.black && self.over.is_none() && live.shows_something();
         let live_name = preview_name(
             if self.practice.is_some() { t!("PRACTICE") } else { t!("LIVE") },
             overlay.clone(),
@@ -1761,6 +1783,7 @@ impl Operator {
         let [above_live, above_next, under_next, above_transport] = preview_gaps(frame);
         v_flex()
             .w_full()
+            .min_h_full()
             .px(px(frame.pad_x()))
             .py(px(frame.pad_y()))
             .child(div().pb(px(above_live)).child(status))
@@ -1770,7 +1793,7 @@ impl Operator {
                     .w(outer_w)
                     .mx_auto()
                     .child(outlined(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
-                    .when_some(overlay, |d, text| d.child(over_preview(text, cx)))
+                    .when_some(overlay.filter(|_| !words_up), |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
             .children(media_times.map(|times| small_line(div()).child(times)))
@@ -1782,7 +1805,7 @@ impl Operator {
                         .child(if self.output_waiting() {
                             t!("Waiting for the projector. The output comes back black when it reconnects.")
                         } else {
-                            t!("Output window is hidden. Press %{keys} to show it.", keys = key_label("secondary-shift-o"))
+                            t!("Press %{keys} to show it.", keys = key_label("secondary-shift-o"))
                         }),
                 )
             })
@@ -1822,12 +1845,14 @@ impl Operator {
                     })
                     .child(next_shield),
             )
+            // At the panel's foot: the buttons pressed most stay under the pointer whatever comes and goes above.
+            .child(div().flex_1())
             .child(div().pt(px(above_transport)).child(self.render_transport(window, cx)))
     }
 
     /// Beside *Next*: the section it is, or the item while nothing of that is on the screen.
     fn next_name(&self, section: SharedString) -> SharedString {
-        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        match self.next_target() {
             Next::Item(ix) => self.service[ix].label.clone(),
             Next::Slide(_) if self.live_ix.is_none() => self.item_title.clone(),
             Next::Slide(_) => section,
@@ -1852,8 +1877,23 @@ impl Operator {
 
     /// Through `step`, like the keys, so the output lock and the service run-through apply.
     fn render_transport(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let empty = self.slides.is_empty();
+        let (empty, locked) = (self.slides.is_empty(), self.output_locked);
         let height = Frame::of(window).transport();
+        let unlock = || {
+            Button::new("unlock")
+                .flex_1()
+                .min_w_0()
+                .h(px(height))
+                .rounded(px(height / 2.))
+                .accessibility_label(t!("Locked · Unlock"))
+                .child(Icon::new(IconName::Lock).size_5())
+                .child(div().text_base().font_extrabold().truncate().child(t!("Locked · Unlock")))
+                .tooltip(t!("Unlock the output (%{keys})", keys = key_label("secondary-l")))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.unlocked = Some(Instant::now());
+                    this.toggle_lock(window, cx);
+                }))
+        };
         h_flex()
             .gap(px(10.))
             .child(
@@ -1864,11 +1904,11 @@ impl Operator {
                     .border_0()
                     .icon(Icon::new(IconName::ArrowLeft).size_5())
                     .accessibility_label(t!("Previous"))
-                    .disabled(empty && self.places.on_air.is_none())
+                    .disabled(locked || empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.prev(&PrevSlide, window, cx))),
             )
-            .child(
+            .child(if locked { unlock() } else {
                 Button::new("next-slide")
                     .primary()
                     .flex_1()
@@ -1877,14 +1917,20 @@ impl Operator {
                     .accessibility_label(t!("Next"))
                     .child(div().text_base().font_extrabold().child(t!("Next")))
                     .child(Icon::new(IconName::ArrowRight).size_5())
-                    .disabled(empty)
+                    .disabled(!self.next_does())
                     .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.next(&NextSlide, window, cx))),
-            )
+                    .on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
+                        // The second press of a double click that unlocked, in the same place.
+                        let unlocked = this.unlocked.is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+                        if !(unlocked && crate::look::double_click::repeated(click)) {
+                            this.next(&NextSlide, window, cx);
+                        }
+                    }))
+            })
     }
 
     /// A preview's slide, inside its outline: as wide as the panel, but never so high that Next would leave the
-    /// window. `lines` of small text come between the two; `timers`: the clock and the timers are under them.
+    /// window. `lines` of small text come between the two, with room for one always: the output's hint comes and goes; `timers`: the clock and the timers are under them.
     fn preview_size(&self, lines: usize, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
         let line = |size: f32| (size * k * std::f32::consts::GOLDEN_RATIO).ceil();
@@ -1893,7 +1939,7 @@ impl Operator {
         let timers = if timers { above + 1. + readouts * k + below } else { 0. };
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
         let rest = 2. * frame.pad_y() + 2. * line(15.) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
-            + lines as f32 * (line(12.) + PREVIEW_GAP);
+            + lines.max(1) as f32 * (line(12.) + PREVIEW_GAP);
         let aspect = self.output_aspect(cx);
         let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let w = frame.preview_w().min(h * aspect).max(120.).floor();
