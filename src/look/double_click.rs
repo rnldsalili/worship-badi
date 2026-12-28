@@ -51,9 +51,19 @@ impl Render for SecondPress {
     }
 }
 
+/// Whether `click` is the second of a double click, or a later one. Its press says so: on Windows the release over a
+/// title bar always counts 1, and so does `ClickEvent::click_count`.
+pub fn repeated(click: &ClickEvent) -> bool {
+    match click {
+        ClickEvent::Mouse(click) => click.down.click_count > 1,
+        click => click.click_count() > 1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SecondPress;
+    use super::{SecondPress, repeated};
+    use gpui_kit::{ClickEvent, MouseClickEvent, MouseDownEvent, MouseUpEvent};
 
     #[test]
     fn only_a_dialog_opened_by_the_first_press_is_kept_from_the_next_ones() {
@@ -63,5 +73,18 @@ mod tests {
         // A new click on the open dialog, and a double click on its backdrop.
         assert!(!presses.stops(1, true) && !presses.stops(2, true));
         assert!(!presses.stops(1, false) && !presses.stops(2, false), "no dialog, nothing to keep it from");
+    }
+
+    #[test]
+    fn a_repeated_click_is_told_by_its_press() {
+        let click = |down, up| {
+            ClickEvent::Mouse(MouseClickEvent {
+                down: MouseDownEvent { click_count: down, ..Default::default() },
+                up: MouseUpEvent { click_count: up, ..Default::default() },
+            })
+        };
+        assert!(!repeated(&click(1, 1)) && repeated(&click(2, 2)));
+        assert!(repeated(&click(2, 1)), "a title bar's on Windows");
+        assert!(!repeated(&ClickEvent::Keyboard(Default::default())));
     }
 }

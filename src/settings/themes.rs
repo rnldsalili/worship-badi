@@ -1,5 +1,6 @@
 use super::{CONTROL, MARGIN, TITLE_H, about, icon_button, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
+use crate::look::double_click::repeated;
 use crate::look::parts::{Tag, bar_group, chip, panel, pill, tag};
 use crate::operator::ask;
 use crate::output::{Live, Motion, plays_video, progress, render_rounded, render_transition, transition};
@@ -872,7 +873,11 @@ impl ThemesPage {
                     .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
             )
             .child(
-                icon_button("duplicate", IconName::Copy, t!("Duplicate")).on_click(cx.listener(|this, _, window, cx| {
+                icon_button("duplicate", IconName::Copy, t!("Duplicate")).on_click(cx.listener(|this, click, window, cx| {
+                    // It would copy the copy, which is open by then.
+                    if repeated(click) {
+                        return;
+                    }
                     let Some(t) = this.theme(cx) else { return };
                     let copy = Theme { id: 0, name: t!("%{name} copy", name = t.name).into(), ..(*t).clone() };
                     this.add(copy, window, cx);

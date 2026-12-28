@@ -4238,7 +4238,7 @@ def s_theme_editor(t: Run) -> None:
     t.do('click/left/868/28' if sys.platform == 'darwin' else 'click/left/730/28', 'key/secondary-a', f'type/{long}', 'key/enter')
     t.check(names() == [*before, long], f'after the rename the themes are {names()}')
     # The second press of a double click neither goes to the system, which would zoom the window, nor closes the dialog.
-    rename, delete = (868, 932) if sys.platform == 'darwin' else (730, 794)
+    rename, duplicate, delete = (868, 900, 932) if sys.platform == 'darwin' else (730, 762, 794)
     for x in (rename, delete):
         for y in (28, 38):
             t.do(f'double_click/{x}/{y}', settings_dialog=True, press_left=False)
@@ -4252,6 +4252,14 @@ def s_theme_editor(t: Run) -> None:
     t.do(f'click/left/{delete}/28', settings_tab=0)
     t.do('key/enter', settings_page='themes', settings_tab=None)
     t.check(names() == before, f'after the delete the themes are {names()}')
+    # A double click on Duplicate makes one copy, and Enter on it one more.
+    time.sleep(0.5)
+    t.do(FIRST_THEME, settings_tab=0)
+    t.do(f'double_click/{duplicate}/28', settings_tab=0)
+    copies = [f'{before[0]} copy', f'{before[0]} copy copy']
+    t.check(names() == [*before, copies[0]], f'after a double click on Duplicate the themes are {names()}')
+    t.do('key/shift-tab', 'key/shift-tab', 'key/enter', settings_tab=0)
+    t.check(names() == [*before, *copies], f'after Enter on Duplicate the themes are {names()}')
     t.do('key/secondary-,', 'quiet/300', settings_page='general', windows=2)
     t.do('key/secondary-w', wait={'settings_open': False})
 
