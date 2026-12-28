@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -614,12 +614,6 @@ impl ThemesPage {
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(theme.name.clone()));
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) && this.rename_to(&input.read(cx).value(), window, cx) {
-                window.close_dialog(cx);
-            }
-        })
-        .detach();
         let this = cx.entity().downgrade();
         let commit = {
             let input = input.clone();
@@ -633,7 +627,13 @@ impl ThemesPage {
         let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let commit = commit.clone();
-            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).child(super::field(&input, 330., cx).w_full()).footer(
+            let enter = commit.clone();
+            let enter = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(window, cx);
+                false
+            };
+            let field = super::field(&input, 330., cx).w_full();
+            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()

@@ -1,7 +1,6 @@
 use super::output_window::{badge_size, badge_window};
 use super::*;
 use gpui_kit::component::button::ButtonCustomVariant;
-use gpui_kit::component::input::InputEvent;
 use std::time::Duration;
 
 actions!(operator, [QuickText, ToggleLock, ToggleLogo, IdentifyDisplays, ShowTestPattern]);
@@ -148,25 +147,25 @@ impl Operator {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Words to show now")));
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.submit_quick_text(&input.read(cx).value(), window, cx);
-            }
-        })
-        .detach();
         let this = cx.entity().downgrade();
         let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (this, field) = (this.clone(), input.clone());
-            dialog.title(t!("Quick text")).w(scaled_px(460., cx)).child(Input::new(&input)).footer(
+            let show = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let text = field.read(cx).value();
+                _ = this.update(cx, |this, cx| this.submit_quick_text(&text, window, cx));
+            };
+            let enter = show.clone();
+            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(event, window, cx);
+                false
+            };
+            dialog.title(t!("Quick text")).w(scaled_px(460., cx)).on_ok(enter).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("show").primary().label(t!("Show")).on_click(move |_, window, cx| {
-                        let text = field.read(cx).value();
-                        _ = this.update(cx, |this, cx| this.submit_quick_text(&text, window, cx));
-                    })),
+                    .child(Button::new("show").primary().label(t!("Show")).on_click(show)),
             )
         });
         field.update(cx, |s, cx| s.focus(window, cx));
