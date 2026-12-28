@@ -260,6 +260,7 @@ pub fn open(section: Section, cx: &mut App) {
         ..TitleBar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        crate::platform::mend_window_menu(window);
         // A second `open` while this one was pending only changes the section.
         let section = match cx.global::<SettingsWindow>().0 {
             Some(Open::Opening(section)) => section,
