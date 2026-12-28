@@ -520,7 +520,7 @@ impl Operator {
             .ghost()
             .h_auto()
             .min_w_0()
-            .px_2()
+            .px(px(8.))
             .rounded(px(parts::RADIUS))
             .accessibility_label(name)
             .child(readout(label, time).items_end())
