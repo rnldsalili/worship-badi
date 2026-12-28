@@ -1135,10 +1135,16 @@ impl Db {
 
     /// Insert when id == 0, else update.
     pub fn save_song(&self, song: &Song) -> Result<i64> {
+        // Words saved over with none stay among the deleted songs. Read before the savepoint, as `delete_song` does.
+        let emptied = match song.id != 0 && song.lyrics.trim().is_empty() {
+            true => self.song(song.id)?.filter(|was| !was.lyrics.trim().is_empty()),
+            false => None,
+        };
         // A savepoint, not a transaction: `add_songs` saves inside its own.
         self.conn.execute_batch("SAVEPOINT save_song")?;
-        let saved =
-            self.write_song(song.id, song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
+        let kept = emptied.map_or(Ok(()), |was| self.keep_version(&was).map(drop));
+        let saved = kept.and_then(|()| self.write_song(song.id, song));
+        let saved = saved.and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -3150,6 +3156,24 @@ mod tests {
         assert!(db.add_other_words(&other, Words::New).is_err());
         assert_eq!((db.song(mine.id)?, all_words(&db)), (Some(mine), before));
         assert!(db.search_songs("fixed")?.is_empty() && db.deleted_songs()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn words_saved_over_with_none_can_be_restored() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-emptied-song")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let mut a = Song { id: db.save_song(&song("A", "words"))?, ..song("A", "words") };
+        a.lyrics = "other words".into();
+        db.save_song(&a)?;
+        assert_eq!(db.deleted_songs()?, [], "an ordinary edit keeps nothing");
+        db.save_song(&Song { lyrics: " \n".into(), ..a.clone() })?;
+        let kept = db.deleted_songs()?;
+        assert_eq!(kept.iter().map(|s| (s.song_id, s.older)).collect::<Vec<_>>(), [(a.id, true)]);
+        // It has no words to lose any more.
+        db.save_song(&Song { lyrics: String::new(), ..a.clone() })?;
+        assert_eq!(db.deleted_songs()?.len(), 1);
+        assert_eq!(db.restore_song(kept[0].id)?.lyrics, "other words");
         Ok(())
     }
 

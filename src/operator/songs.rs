@@ -134,6 +134,10 @@ struct CleanedUp {
 }
 
 impl SongEditor {
+    fn untitled(&self, cx: &App) -> bool {
+        self.title.read(cx).value().trim().is_empty()
+    }
+
     pub(super) fn focus_tab(&self, window: &mut Window, cx: &mut App) {
         match self.tab {
             0 => self.lyrics.update(cx, |s, cx| s.focus(window, cx)),
@@ -563,13 +567,55 @@ impl Operator {
         });
     }
 
+    /// Saves what the open editor has, then does `then`. A song that loses all its words asks first. When it can't be
+    /// saved, the editor stays and says why.
+    pub(super) fn save_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.item_editor.is_some() {
+            if self.save_item(window, cx) {
+                then(self, window, cx);
+            }
+            return;
+        }
+        let Some(ed) = &mut self.editor else { return };
+        if ed.untitled(cx) {
+            ed.tab = 0;
+            ed.title.update(cx, |s, cx| s.focus(window, cx));
+            return cx.notify();
+        }
+        let empties = !ed.original.lyrics.trim().is_empty() && ed.lyrics.read(cx).value().trim().is_empty();
+        if !empties {
+            if self.save_song(window, cx) {
+                then(self, window, cx);
+            }
+            return;
+        }
+        let question = Question::new(
+            t!("Save \"%{name}\" without lyrics?", name = ed.title.read(cx).value().trim()),
+            t!("The song as it was stays for 30 days in Settings → Library → Recently deleted."),
+            t!("Save without lyrics"),
+        );
+        let (this, then) = (cx.entity().downgrade(), Cell::new(Some(then)));
+        ask(question.leave(t!("Keep editing")), window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                if this.save_song(window, cx) && let Some(then) = then.take() {
+                    then(this, window, cx);
+                }
+            });
+        });
+    }
+
     /// Saves the editor's song without taking over the next press. The loaded one is rebuilt in place, so corrected
     /// words on screen change at once (when unlocked, if the output is locked), also behind another item loaded since.
-    /// A new song is loaded; another saved one only while nothing is on screen.
-    pub(super) fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &self.editor else { return };
+    /// A new song is loaded; another saved one only while nothing is on screen. False when it failed.
+    fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(editor) = &self.editor else { return false };
         let song = editor.value(cx);
-        let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
+        let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return false };
         let new = song.id == 0;
         let song = Song { id, title: song.title.trim().into(), ..song };
         self.editor = None;
@@ -588,6 +634,7 @@ impl Operator {
             self.load_song(song, cx);
         }
         window.focus(&self.focus, cx);
+        true
     }
 
     fn transpose_song(&mut self, semitones: i32, window: &mut Window, cx: &mut Context<Self>) {
@@ -768,7 +815,7 @@ impl Operator {
         (song != editor.original).then_some(song.title)
     }
 
-    /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
+    /// Runs `then` now, or once the operator has saved or thrown away the editor's changes. A
     /// custom slide or countdown editor closes either way.
     pub(super) fn unless_unsaved(
         &mut self,
@@ -795,24 +842,36 @@ impl Operator {
         let open = Rc::new(());
         self.asking_to_discard = Rc::downgrade(&open);
         let what = match &self.item_editor {
-            Some(_) => tk!("Discard changes to this slide?"),
-            None => tk!("Discard changes to this song?"),
+            Some(_) => tk!("Save changes to this slide?"),
+            None => tk!("Save changes to this song?"),
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
         let heading = match title.trim() {
             "" => t!(what),
-            title => t!("Discard changes to \"%{name}\"?", name = title),
+            title => t!("Save changes to \"%{name}\"?", name = title),
         };
-        let question = Question::new(heading, t!("Your edits haven't been saved."), t!("Discard")).leave(t!("Keep editing"));
+        let (discard, discarded) = (this.clone(), then.clone());
+        let question = Question::new(heading, t!("Your edits haven't been saved."), t!("Save"))
+            .harmless()
+            .leave(t!("Keep editing"))
+            .other(t!("Discard"), move |window, cx| {
+                if let Some(then) = discarded.take() {
+                    _ = discard.update(cx, |this, cx| {
+                        this.editor = None;
+                        this.item_editor = None;
+                        then(this, window, cx);
+                    });
+                }
+            });
         ask(question, window, cx, move |window, cx| {
             // Kept as long as the question is open.
             _ = &open;
             if let Some(then) = then.take() {
                 _ = this.update(cx, |this, cx| {
-                    this.editor = None;
-                    this.item_editor = None;
-                    then(this, window, cx);
+                    // A song that can't be saved stays open, and Esc may ask again before this question has faded out.
+                    this.asking_to_discard = std::rc::Weak::new();
+                    this.save_editor(window, cx, then);
                 });
             }
         });
@@ -1255,7 +1314,9 @@ impl Operator {
                     this.confirm_delete(id, title, window, cx);
                 }))
         });
-        let header = editor_header(name, song_title, small, delete, true, cx);
+        let header = editor_header(name, song_title, small, delete, !ed.untitled(cx), cx);
+        let Some(ed) = &self.editor else { return div() };
+        let untitled = ed.untitled(cx) && song != ed.original;
 
         let tabs = parts::segmented(
             "song-editor-tab",
@@ -1339,7 +1400,8 @@ impl Operator {
                 .flex_1()
                 .gap_3()
                 .child(pair(
-                    entry(tk!("Title"), &ed.title),
+                    entry(tk!("Title"), &ed.title)
+                        .when(untitled, |d| d.child(dialog::problem(t!("A song needs a title to be saved.").into()))),
                     entry(tk!("Writers"), &ed.author),
                 ))
                 .child(
@@ -1522,10 +1584,7 @@ pub(super) fn editor_header(
                 // The pointer often rests here as the editor opens: keep the bubble off the preview.
                 .tooltip_placement(Placement::Left)
                 .disabled(!savable)
-                .on_click(cx.listener(|this, _, window, cx| match this.item_editor {
-                    Some(_) => this.save_item(window, cx),
-                    None => this.save_song(window, cx),
-                })),
+                .on_click(cx.listener(|this, _, window, cx| this.save_editor(window, cx, |_, _, _| {}))),
         );
     h_flex()
         .flex_wrap()

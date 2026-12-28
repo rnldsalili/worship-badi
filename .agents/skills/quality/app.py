@@ -2617,7 +2617,7 @@ def s_check_service(t: Run) -> None:
         t.eventually(lambda: app.state()['check'] is not None, 'the check never came')
         return app.state()['check']
 
-    items = ['1. Amazing Grace: No CCLI song number · No copyright', '2. Bilingual Hymn: No CCLI song number · No copyright']
+    items = ['2 songs have no CCLI number or copyright line: Amazing Grace, Bilingual Hymn']
     t.expect(check=None)
     found = check()
     t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
@@ -2640,8 +2640,8 @@ def s_check_service(t: Run) -> None:
     db.close()
     app.launch()
     found = check()
-    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected', 'The output is hidden',
-                          'Stage display disconnected. It comes back when the display reconnects.',
+    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected',
+                          'Stage display disconnected. It comes back when the display reconnects.', 'The output is hidden',
                           'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
             f'found {found}')
     t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
@@ -3806,7 +3806,9 @@ def s_clicker(t: Run) -> None:
 
 
 def s_draft_kept(t: Run) -> None:
-    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    """A Bible reference typed while a song has unsaved edits asks first: Esc keeps editing, *Discard* drops them, and
+    Enter saves them. Esc in the editor is Cancel, which asks too, and never clears the screen. A song without a title
+    can't be saved, and one that loses all its words asks and can be had back."""
     t.start('songs,bible')
     t.do('song/Amazing Grace', 'next', live_ix=0)
     t.do('key/secondary-n', 'type/Draft Song')
@@ -3814,8 +3816,23 @@ def s_draft_kept(t: Run) -> None:
     t.do('key/escape', item_title='Amazing Grace', songs=3)
     t.do('key/secondary-s', item_title='Draft Song', songs=4)
     t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
-    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do(*AT_LEFT(1), item_title='Psalms 23', cue_ix=0, songs=4, editor=None)
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', 'key/enter', item_title='Psalms 23', songs=5, editor=None)
     t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+    # Esc: from a field, and with nothing typed.
+    t.do('next', live_ix=0, cleared=False)
+    t.do('key/secondary-n', 'key/escape', editor=None, dialog=False, cleared=False)
+    t.do('key/secondary-n', 'type/Third', 'key/escape', editor='song', dialog=True, cleared=False)
+    t.do('key/escape', editor='song', dialog=False, cleared=False)
+    # Without its title it stays, however it is saved.
+    t.do(*['key/backspace'] * 5, *['key/tab'] * LYRICS_TABS, 'type/words', 'key/secondary-s', editor='song', songs=5)
+    t.do('key/escape', 'key/enter', editor='song', dialog=False, songs=5)
+    t.do('key/escape', *AT_LEFT(1), editor=None, songs=5, cleared=False)
+    t.do('song/Doxology', 'action/operator::EditSlide', editor='song', slides=1)
+    t.do('key/secondary-a', 'key/backspace', 'key/secondary-s', editor='song', dialog=True)
+    t.do('key/escape', editor='song', dialog=False)
+    t.do('key/secondary-s', 'key/enter', editor=None, dialog=False, slides=0)
+    t.do('restore_song/Doxology', 'song/Doxology', slides=1)
 
 
 def s_keys_after_a_dialog(t: Run) -> None:
@@ -3847,11 +3864,11 @@ def s_link_while_typing(t: Run) -> None:
     t.do('next', live_ix=0)
     t.do('key/secondary-1', 'song/Amazing Grace', 'type/lc1', item_title='Amazing Grace', live_ix=None, logo=False)
     t.do('edit/3', 'type/zz', *['item/1'] * 3, editor='item', item=None, dialog=True)
-    t.do('key/enter', editor=None, item=1, dialog=False)
+    t.do(*AT_LEFT(1), editor=None, item=1, dialog=False)
 
 
 def s_quit_asks(t: Run) -> None:
-    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    """Quit asks while an output is open, then about unsaved edits, once however often it is pressed; otherwise it
     quits at once."""
     app = t.start('songs,window')
     quit = 'action/app::Quit'
@@ -4567,8 +4584,10 @@ def s_editor_keys(t: Run) -> None:
         for y in range(90, 790, 80):
             for x in range(350, 930, 140):
                 if y > 130 or x < 600:  # not Cancel and Save
-                    # Esc: out of a menu, or of a question.
-                    typed(f'click/left/{x}/{y}', 'key/escape')
+                    typed(f'click/left/{x}/{y}')
+                    # Esc: out of a menu, else the question about what was typed, which another keeps editing from.
+                    if t.do('key/escape', live_ix=0, cleared=False)['dialog']:
+                        t.do('key/escape')
 
     def beside() -> None:
         # The library's empty part, a row, its header's name, another tab's list, the gap between panels, the title bar.
@@ -4579,6 +4598,7 @@ def s_editor_keys(t: Run) -> None:
         typed('key/secondary-k', 'key/escape')
         t.do('key/secondary-3')
 
+    discard = ['click/left/766/112', *AT_LEFT(1)]
     lyrics, details = 'click/left/372/170', 'click/left/444/170'
     t.do('edit/1', editor='song')
     typed(details)
@@ -4587,11 +4607,11 @@ def s_editor_keys(t: Run) -> None:
     typed(lyrics)
     everywhere()
     beside()
-    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do(*discard, editor=None, live_ix=0)
     t.do('edit/3', editor='item')
     everywhere()
     beside()
-    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do(*discard, editor=None, live_ix=0)
     t.do('edit/1', 'click/left/1098/210', 'type/2', editor='song', live_ix=1)
     t.do('type/.', black=True)
 

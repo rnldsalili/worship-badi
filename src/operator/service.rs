@@ -1189,11 +1189,11 @@ impl Operator {
     /// Saves the editor's item without taking over the next press: the loaded item is rebuilt in
     /// place, another one is only selected while a slide is on screen, else it is loaded. A custom
     /// slide's corrected words are on screen at once, like a song's (`save_song`); for a countdown
-    /// or a song's choices the output keeps what it shows until the next slide.
-    pub(super) fn save_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ed) = &self.item_editor else { return };
+    /// or a song's choices the output keeps what it shows until the next slide. False when it can't be saved.
+    pub(super) fn save_item(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ed) = &self.item_editor else { return false };
         if ed.error(cx).is_some() {
-            return;
+            return false;
         }
         let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
         let notes = ed.notes.then(|| ed.text.read(cx).value().to_string());
@@ -1210,7 +1210,7 @@ impl Operator {
             Some(false) => self.add_item(ServiceItem { note, ..self.as_taken_out(edited, item.clone()) }, window, cx),
             None => None,
         };
-        let Some(id) = id else { return };
+        let Some(id) = id else { return false };
         self.item_editor = None;
         // Added back with a new id (Undo may still bring the one taken out): it is the loaded item or the one on screen
         // if that one was.
@@ -1277,6 +1277,7 @@ impl Operator {
         }
         window.focus(&self.focus, cx);
         cx.notify();
+        true
     }
 
     pub(super) fn item_slides(&self, item: &Item, cx: &App) -> Vec<SlideItem> {

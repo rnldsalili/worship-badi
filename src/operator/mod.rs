@@ -118,6 +118,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("end", LastSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("escape", ToggleClear, Some(SLIDE_KEYS)),
+        KeyBinding::new("escape", Escape, Some("Editor && !Input && !PopupMenu")),
         // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
         KeyBinding::new("pagedown", NextSlide, None),
         KeyBinding::new("pageup", PrevSlide, None),
@@ -598,10 +599,11 @@ impl Operator {
             .ok()
     }
 
-    /// Quits; asks first while an output is open (its display would show the desktop) or an edit isn't saved.
+    /// Quits; asks first while an output is open (its display would show the desktop), then about an edit that isn't
+    /// saved.
     fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (output, draft) = (self.output_open(cx), self.draft(cx));
-        if !output && draft.is_none() {
+        let output = self.output_open(cx);
+        if !output && self.draft(cx).is_none() {
             return cx.quit();
         }
         // Asked from Settings, perhaps in front of this window.
@@ -611,17 +613,20 @@ impl Operator {
         if self.quit_asked.get() && window.has_active_dialog(cx) {
             return;
         }
+        if !output {
+            return self.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+        }
         self.quit_asked.set(true);
-        let title = if output { t!("Quit while the output is on?") } else { t!("Quit without saving?") };
-        let closes = output.then(|| t!("The output closes and its screen shows what is behind it."));
-        let unsaved = draft.map(|title| match title.trim() {
-            "" => t!("Your edits haven't been saved."),
-            title => t!("Your edits to \"%{name}\" haven't been saved.", name = title),
+        let closes = t!("The output closes and its screen shows what is behind it.");
+        let (asked, this) = (self.quit_asked.clone(), cx.entity().downgrade());
+        let question =
+            Question::new(t!("Quit while the output is on?"), closes, t!("Quit")).on_leave(move |_, _| asked.set(false));
+        ask_final(question, window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                this.quit_asked.set(false);
+                this.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+            });
         });
-        let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
-        let asked = self.quit_asked.clone();
-        let question = Question::new(title, description, t!("Quit")).on_leave(move |_, _| asked.set(false));
-        ask_final(question, window, cx, |_, cx| cx.quit());
     }
 
     fn reset_position(&mut self) {
@@ -1134,6 +1139,8 @@ impl Operator {
                 .size_full()
                 .track_focus(&self.editor_focus)
                 .key_context("Editor")
+                // Esc is Cancel: from a field, which passes it on, and from anything else in the editor.
+                .on_action(cx.listener(|this, _: &Escape, window, cx| this.cancel_edit(window, cx)))
                 .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
                     if !this.editor_focus.contains_focused(window, cx) {
                         this.rest_focus(window, cx);
@@ -1787,10 +1794,7 @@ impl Render for Operator {
                     this.edit_slide(ix, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
-                Some(_) => this.save_item(window, cx),
-                None => this.save_song(window, cx),
-            }))
+            .on_action(cx.listener(|this, _: &SaveSong, window, cx| this.save_editor(window, cx, |_, _, _| {})))
             .on_action(cx.listener(|this, _: &ShowSongs, window, cx| this.set_tab(0, window, cx)))
             .on_action(cx.listener(|this, _: &ShowBible, window, cx| this.set_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &ShowService, window, cx| this.set_tab(2, window, cx)))

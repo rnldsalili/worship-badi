@@ -242,6 +242,7 @@ pub struct Question {
     width: f32,
     small_print: Option<SharedString>,
     on_leave: Option<Act>,
+    other: Option<(SharedString, Act)>,
 }
 
 impl Question {
@@ -249,7 +250,7 @@ impl Question {
     pub fn new(title: impl Into<SharedString>, text: impl Into<SharedString>, main: impl Into<SharedString>) -> Self {
         let (title, text, main) = (title.into(), text.into(), main.into());
         let (leave, variant) = (t!("Cancel").into(), ButtonVariant::Danger);
-        Question { title, text, leave, main, variant, width: 420., small_print: None, on_leave: None }
+        Question { title, text, leave, main, variant, width: 420., small_print: None, on_leave: None, other: None }
     }
 
     /// Nothing is lost by it.
@@ -263,6 +264,11 @@ impl Question {
 
     pub fn on_leave(self, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         Question { on_leave: Some(Rc::new(act)), ..self }
+    }
+
+    /// A third answer, at the left of the footer.
+    pub fn other(self, label: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Question { other: Some((label.into(), Rc::new(act))), ..self }
     }
 
     pub fn small_print(self, text: impl Into<SharedString>) -> Self {
@@ -300,18 +306,26 @@ fn open_question(
             .text_color(quiet)
             .child(LiveRegion::new("question", question.text.clone()))
             .children(question.small_print.clone().map(|text| div().text_xs().child(words(text))));
-        let (act, own) = (act.clone(), own.clone());
-        let mut dialog = Dialog::new(question.title.clone(), body)
-            .width(question.width)
-            .leave(question.leave.clone())
-            .stays_when_pressed_beside()
-            // Gone before it acts, which may open another.
-            .main(question.main.clone(), move |window, cx| {
+        // Gone before it acts, which may open another.
+        let answer = |act: Act| {
+            let own = own.clone();
+            move |window: &mut Window, cx: &mut App| {
                 if let Some(id) = own.take() {
                     window.close_dialog_by_id(id, cx);
                     act(window, cx);
                 }
-            });
+            }
+        };
+        let mut dialog = Dialog::new(question.title.clone(), body)
+            .width(question.width)
+            .leave(question.leave.clone())
+            .stays_when_pressed_beside()
+            .main(question.main.clone(), answer(act.clone()));
+        if let Some((label, act)) = question.other.clone() {
+            let answer = answer(act);
+            let button = Button::new("dialog-other").ghost().label(label).on_click(move |_, window, cx| answer(window, cx));
+            dialog = dialog.extra(button);
+        }
         dialog.main.iter_mut().for_each(|main| main.variant = question.variant);
         dialog.leave.act = question.on_leave.clone();
         if last {

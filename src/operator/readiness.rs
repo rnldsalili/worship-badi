@@ -4,6 +4,7 @@ use super::*;
 use anyhow::Context as _;
 use crate::song::arrangement_problems;
 use crate::theme::Background;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,12 +84,6 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
                 add(false, t!("Order: %{problem}", problem = problem).into());
             }
-            if song.ccli.trim().is_empty() {
-                add(true, t!("No CCLI song number").into());
-            }
-            if song.copyright.trim().is_empty() {
-                add(true, t!("No copyright").into());
-            }
         }
         if let Some((theme, path)) = media.filter(|(_, path)| !(lookup.exists)(path)) {
             let file = path.file_name().map_or(path.display().to_string(), |f| f.to_string_lossy().into_owned());
@@ -96,6 +91,23 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
         }
     }
     found
+}
+
+/// One row for all of them: a hymn anyone may use has neither, and a row each would bury what is really wrong.
+fn unsigned_songs(entries: &[Entry], songs: &HashMap<i64, Song>) -> Option<Row> {
+    const NAMED: usize = 6;
+    let mut seen = HashSet::new();
+    let ids = entries.iter().filter_map(|e| if let Item::Song { song_id, .. } = e.item { Some(song_id) } else { None });
+    let unsigned = ids.filter(|id| seen.insert(*id)).filter_map(|id| songs.get(&id));
+    let unsigned: Vec<&Song> = unsigned.filter(|s| s.ccli.trim().is_empty() || s.copyright.trim().is_empty()).collect();
+    let item = match unsigned.len() {
+        0 => return None,
+        1 => t!("1 song has no CCLI number or copyright line"),
+        n => t!("%{count} songs have no CCLI number or copyright line", count = n),
+    };
+    let more = (unsigned.len() > NAMED).then_some("…");
+    let names = unsigned.iter().take(NAMED).map(|s| s.title.as_str()).chain(more).collect::<Vec<_>>().join(", ");
+    Some(Row { item: Some(item.into()), text: names.into(), warning: true, button: None })
 }
 
 fn shown_theme(item: &Item, song: Option<&Song>, prefs: &Prefs) -> Option<Arc<Theme>> {
@@ -222,8 +234,14 @@ impl Operator {
             });
             // The setting, never the backup folder: that may be an unplugged or slow drive.
             let (themes, last_backup) = (themes.collect(), db.setting("last_backup")?);
-            let room = room_problems(&Room { themes, fonts: fonts.all_font_names(), last_backup, ..room }, &prefs);
-            anyhow::Ok((room, item_rows(&entries, &problems(&entries, &lookup)), item_numbers(&entries).iter().flatten().count()))
+            let mut room = room_problems(&Room { themes, fonts: fonts.all_font_names(), last_backup, ..room }, &prefs);
+            let mut rows = item_rows(&entries, &problems(&entries, &lookup));
+            rows.extend(unsigned_songs(&entries, &songs));
+            // What will go wrong before what may.
+            for rows in [&mut room, &mut rows] {
+                rows.sort_by_key(|row| row.warning);
+            }
+            anyhow::Ok((room, rows, item_numbers(&entries).iter().flatten().count()))
         });
         cx.spawn_in(window, async move |this, cx| {
             let checked = checked.await;
@@ -243,35 +261,56 @@ impl Operator {
     fn show_check(&mut self, name: &str, room: Vec<Row>, rows: Vec<Row>, items: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (name, room, rows) = (SharedString::from(name.to_string()), Rc::new(room), Rc::new(rows));
         let this = cx.entity().downgrade();
-        dialog::open(None, window, cx, move |_, cx| {
+        let scroll = ScrollHandle::new();
+        let handles: Vec<FocusHandle> = room.iter().chain(&*rows).map(|_| cx.focus_handle()).collect();
+        let focused = Cell::new(None);
+        dialog::open(None, window, cx, move |window, cx| {
             let theme = cx.theme();
             let heading = |text: SharedString| parts::section(text, cx).pt_1();
-            let lines = |id: &'static str, rows: &[Row]| {
-                let rows = rows.iter().enumerate().map(|(ix, row)| render_row((id, ix), row, &this, cx));
-                v_flex().gap_2().children(rows.collect::<Vec<_>>())
+            let lines = |id: &'static str, rows: &[Row], handles: &[FocusHandle]| {
+                let row = |(ix, (row, handle)): (usize, (&Row, &FocusHandle))| {
+                    div().track_focus(handle).child(render_row((id, ix), row, &this, cx)).into_any_element()
+                };
+                rows.iter().zip(handles).enumerate().map(row).collect::<Vec<_>>()
             };
+            let (in_room, in_service) = handles.split_at(room.len());
             let service = if rows.is_empty() {
                 let text = match items {
                     0 => t!("This service has no items yet."),
                     1 => t!("Ready: nothing to fix in its 1 item."),
                     n => t!("Ready: nothing to fix in its %{count} items.", count = n),
                 };
-                h_flex()
+                let ready = h_flex()
                     .gap_2()
                     .py_2()
                     .child(Icon::new(IconName::CircleCheck).text_color(theme.success))
-                    .child(div().text_sm().child(words(text)))
+                    .child(div().text_sm().child(words(text)));
+                vec![ready.into_any_element()]
             } else {
-                lines("item-problem", &rows)
+                lines("item-problem", &rows, in_service)
             };
+            // A button Tab went to comes into view, once: the wheel may leave it again.
+            let now = handles.iter().position(|handle| handle.contains_focused(window, cx));
+            if let Some(ix) = now.filter(|_| focused.replace(now) != now) {
+                let headings = if room.is_empty() { 0 } else if ix < room.len() { 1 } else { 2 };
+                scroll.scroll_to_item(ix + headings);
+            }
             let body = v_flex()
+                .id("check-rows")
                 .gap_2()
+                .pr(px(14.))
+                .max_h(window.viewport_size().height * 0.55)
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
                 .when(!room.is_empty(), |d| {
                     d.child(heading(t!("This room").into()))
-                        .child(lines("room-problem", &room))
+                        .children(lines("room-problem", &room, in_room))
                         .child(heading(t!("Service").into()))
                 })
-                .child(service);
+                .children(service);
+            // Always shown: macOS hides the scroll bar, and a row cut off at the edge looks like the last one.
+            let more = Scrollbar::vertical(&scroll).id("check-scroll").mode(ScrollbarMode::Always);
+            let body = div().relative().child(body).child(div().absolute().inset_0().child(more));
             Dialog::done(t!("Check \"%{name}\"", name = name), body).width(480.)
         });
     }
@@ -343,7 +382,7 @@ fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>,
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
-    use super::{Act, Background, Entry, Item, Lookup, Path, Prefs, Room, Section, Song, Theme, problems, room_problems};
+    use super::{Act, Background, Entry, Item, Lookup, Path, Prefs, Room, Section, Song, Theme, problems, room_problems, unsigned_songs};
     use crate::db::{Media, MediaKind};
     use std::sync::Arc;
 
@@ -424,8 +463,6 @@ mod tests {
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
         assert_eq!(at(0), [
             (false, "Order: Unknown section \"X\""),
-            (true, "No CCLI song number"),
-            (true, "No copyright"),
         ]);
         assert_eq!(at(1), []);
         assert_eq!(at(10), [(false, "The file of its backing track \"M2\" is missing from the library folder")]);
@@ -442,6 +479,21 @@ mod tests {
         let theme = (false, "Theme \"T2\" is missing its background file \"gone.jpg\"");
         assert_eq!(at(8), [(false, "Its second translation was removed: it shows in one language"), theme]);
         assert_eq!(at(9), [theme]);
+    }
+
+    #[test]
+    fn songs_without_their_rights_are_one_row() {
+        let song = |id: i64, ccli: &str, copyright: &str| {
+            (id, Song { id, title: format!("S{id}"), ccli: ccli.into(), copyright: copyright.into(), ..Song::default() })
+        };
+        let songs = [song(1, "", "© A"), song(2, "12", "© B"), song(3, "12", " ")].into();
+        let row = |ids: &[i64]| {
+            let entries: Vec<Entry> = ids.iter().map(|id| entry(Item::song(*id, "".into()), true)).collect();
+            unsigned_songs(&entries, &songs).map(|row| (row.item.unwrap().to_string(), row.text.to_string()))
+        };
+        assert_eq!(row(&[2, 9]), None);
+        assert_eq!(row(&[1, 2, 1]), Some(("1 song has no CCLI number or copyright line".into(), "S1".into())));
+        assert_eq!(row(&[3, 1]), Some(("2 songs have no CCLI number or copyright line".into(), "S3, S1".into())));
     }
 
     #[test]

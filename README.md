@@ -1442,6 +1442,7 @@ field.
 | ← → · Home / End | with the focus on the tabs: another tab |
 | ⇧F10 · Menu key | the menu of the selected row or the live slide (the first one while none is live), as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
+| Esc | in an editor: close it; asks first if something changed |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
 | ⌘Q | quit (Mac); asks first while an output is open or an edit isn't saved |

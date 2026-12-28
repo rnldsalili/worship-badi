@@ -100,6 +100,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     ),
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
+    row(LIBRARY, &["escape"], tk!("Close an editor; asks first if something changed"), &["Escape"]),
     row(LIBRARY, &["secondary-k"], tk!("Command palette"), &["TogglePalette"]),
     // Shift+F10 is the kit's own key, for any menu a right click opens; `open_row_menu` finds the selected row's or the
     // slide's.

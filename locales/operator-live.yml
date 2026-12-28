@@ -1682,6 +1682,13 @@ _version: 2
   pt-BR: "Salvar a música"
   ko: "곡 저장"
   id: "Simpan lagu"
+"Close an editor; asks first if something changed":
+  en: "Close an editor; asks first if something changed"
+  fil: "Isara ang editor; magtatanong muna kung may nabago"
+  es: "Cerrar un editor; pregunta antes si algo cambió"
+  pt-BR: "Fechar um editor; pergunta antes se algo mudou"
+  ko: "편집기 닫기, 바뀐 것이 있으면 먼저 물어봄"
+  id: "Tutup editor; bertanya dulu jika ada yang berubah"
 "Command palette":
   en: "Command palette"
   fil: "Command palette"

@@ -1122,29 +1122,29 @@ _version: 2
   ko: "%{count}곡의 테마를 바꿈"
   id: "Tema %{count} lagu diubah"
 
-"Discard changes to this slide?":
-  en: "Discard changes to this slide?"
-  fil: "Itapon ang mga pagbabago sa slide na ito?"
-  es: "¿Descartar los cambios de esta diapositiva?"
-  pt-BR: "Descartar as alterações neste slide?"
-  ko: "이 슬라이드의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada slide ini?"
+"Save changes to this slide?":
+  en: "Save changes to this slide?"
+  fil: "I-save ang mga pagbabago sa slide na ito?"
+  es: "¿Guardar los cambios de esta diapositiva?"
+  pt-BR: "Salvar as alterações neste slide?"
+  ko: "이 슬라이드의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada slide ini?"
 
-"Discard changes to this song?":
-  en: "Discard changes to this song?"
-  fil: "Itapon ang mga pagbabago sa kantang ito?"
-  es: "¿Descartar los cambios de esta canción?"
-  pt-BR: "Descartar as alterações nesta música?"
-  ko: "이 곡의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada lagu ini?"
+"Save changes to this song?":
+  en: "Save changes to this song?"
+  fil: "I-save ang mga pagbabago sa kantang ito?"
+  es: "¿Guardar los cambios de esta canción?"
+  pt-BR: "Salvar as alterações nesta música?"
+  ko: "이 곡의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada lagu ini?"
 
-"Discard changes to \"%{name}\"?":
-  en: "Discard changes to \"%{name}\"?"
-  fil: "Itapon ang mga pagbabago sa \"%{name}\"?"
-  es: "¿Descartar los cambios de \"%{name}\"?"
-  pt-BR: "Descartar as alterações em \"%{name}\"?"
-  ko: "\"%{name}\"의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada \"%{name}\"?"
+"Save changes to \"%{name}\"?":
+  en: "Save changes to \"%{name}\"?"
+  fil: "I-save ang mga pagbabago sa \"%{name}\"?"
+  es: "¿Guardar los cambios de \"%{name}\"?"
+  pt-BR: "Salvar as alterações em \"%{name}\"?"
+  ko: "\"%{name}\"의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada \"%{name}\"?"
 
 "Your edits haven't been saved.":
   en: "Your edits haven't been saved."
@@ -1154,14 +1154,6 @@ _version: 2
   ko: "편집한 내용이 저장되지 않았습니다."
   id: "Suntingan Anda belum disimpan."
 
-"Your edits to \"%{name}\" haven't been saved.":
-  en: "Your edits to \"%{name}\" haven't been saved."
-  fil: "Hindi pa na-save ang mga binago mo sa \"%{name}\"."
-  es: "Tus cambios en \"%{name}\" no se han guardado."
-  pt-BR: "Suas alterações em \"%{name}\" não foram salvas."
-  ko: "\"%{name}\"에서 편집한 내용이 저장되지 않았습니다."
-  id: "Suntingan Anda pada \"%{name}\" belum disimpan."
-
 "Quit while the output is on?":
   en: "Quit while the output is on?"
   fil: "Umalis habang naka-on ang output?"
@@ -1169,14 +1161,6 @@ _version: 2
   pt-BR: "Encerrar com a saída ligada?"
   ko: "출력이 켜져 있는데 종료할까요?"
   id: "Keluar saat output menyala?"
-
-"Quit without saving?":
-  en: "Quit without saving?"
-  fil: "Umalis nang hindi nagse-save?"
-  es: "¿Salir sin guardar?"
-  pt-BR: "Encerrar sem salvar?"
-  ko: "저장하지 않고 종료할까요?"
-  id: "Keluar tanpa menyimpan?"
 
 "The output closes and its screen shows what is behind it.":
   en: "The output closes and its screen shows what is behind it."
@@ -1201,6 +1185,38 @@ _version: 2
   pt-BR: "Continuar editando"
   ko: "계속 편집"
   id: "Lanjutkan mengedit"
+
+"Save \"%{name}\" without lyrics?":
+  en: "Save \"%{name}\" without lyrics?"
+  fil: "I-save ang \"%{name}\" nang walang liriko?"
+  es: "¿Guardar \"%{name}\" sin letra?"
+  pt-BR: "Salvar \"%{name}\" sem letra?"
+  ko: "\"%{name}\"을(를) 가사 없이 저장할까요?"
+  id: "Simpan \"%{name}\" tanpa lirik?"
+
+"The song as it was stays for 30 days in Settings → Library → Recently deleted.":
+  en: "The song as it was stays for 30 days in Settings → Library → Recently deleted."
+  fil: "Mananatili ang kanta gaya ng dati sa loob ng 30 araw sa Mga Setting → Library → Kamakailang na-delete."
+  es: "La canción como estaba se guarda 30 días en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "A música como estava fica por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "이전 곡은 30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에 남아 있습니다."
+  id: "Lagu sebelumnya tersimpan selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
+
+"Save without lyrics":
+  en: "Save without lyrics"
+  fil: "I-save nang walang liriko"
+  es: "Guardar sin letra"
+  pt-BR: "Salvar sem letra"
+  ko: "가사 없이 저장"
+  id: "Simpan tanpa lirik"
+
+"A song needs a title to be saved.":
+  en: "A song needs a title to be saved."
+  fil: "Kailangan ng pamagat ang kanta para ma-save."
+  es: "La canción necesita un título para guardarse."
+  pt-BR: "A música precisa de um título para ser salva."
+  ko: "곡을 저장하려면 제목이 필요합니다."
+  id: "Lagu perlu judul agar bisa disimpan."
 
 "New song (%{keys})":
   en: "New song (%{keys})"
@@ -1978,21 +1994,21 @@ _version: 2
   ko: "순서: %{problem}"
   id: "Urutan: %{problem}"
 
-"No CCLI song number":
-  en: "No CCLI song number"
-  fil: "Walang numero ng kanta sa CCLI"
-  es: "Sin número de canción CCLI"
-  pt-BR: "Sem número da música na CCLI"
-  ko: "CCLI 곡 번호 없음"
-  id: "Tidak ada nomor lagu CCLI"
+"1 song has no CCLI number or copyright line":
+  en: "1 song has no CCLI number or copyright line"
+  fil: "1 kanta ang walang numero sa CCLI o linya ng copyright"
+  es: "1 canción no tiene número CCLI o línea de copyright"
+  pt-BR: "1 música não tem número CCLI ou linha de direitos autorais"
+  ko: "CCLI 번호나 저작권 표시가 없는 곡 1개"
+  id: "1 lagu tidak punya nomor CCLI atau baris hak cipta"
 
-"No copyright":
-  en: "No copyright"
-  fil: "Walang copyright"
-  es: "Sin copyright"
-  pt-BR: "Sem direitos autorais"
-  ko: "저작권 정보 없음"
-  id: "Tidak ada hak cipta"
+"%{count} songs have no CCLI number or copyright line":
+  en: "%{count} songs have no CCLI number or copyright line"
+  fil: "%{count} kanta ang walang numero sa CCLI o linya ng copyright"
+  es: "%{count} canciones no tienen número CCLI o línea de copyright"
+  pt-BR: "%{count} músicas não têm número CCLI ou linha de direitos autorais"
+  ko: "CCLI 번호나 저작권 표시가 없는 곡 %{count}개"
+  id: "%{count} lagu tidak punya nomor CCLI atau baris hak cipta"
 
 "Theme \"%{theme}\" is missing its background file \"%{file}\"":
   en: "Theme \"%{theme}\" is missing its background file \"%{file}\""
