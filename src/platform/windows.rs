@@ -52,6 +52,8 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
 }
 
+/// Under *Transition*, naming the system's own setting for less movement.
+pub const TRANSITION_NOTE: &str = tk!("How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
 pub const MAIN_BUTTON_FIRST: bool = true;
 /// The look draws minimise, maximise and close as this system does; elsewhere the system or the kit draws them.
@@ -374,6 +376,29 @@ fn hwnd(window: &Window) -> Option<HWND> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
     Some(HWND(handle.hwnd.get() as *mut _))
+}
+
+/// The person asked the system for more contrast or less see-through: the look then draws solid panels.
+pub fn wants_solid() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut contrast = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: SPI_GETHIGHCONTRAST writes one HIGHCONTRASTW, of the size it states, into `contrast`.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            Some((&raw mut contrast).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// How much larger than usual the system draws text.
+pub fn text_scale(_cx: &App) -> f32 {
+    let scale = windows::UI::ViewManagement::UISettings::new().and_then(|settings| settings.TextScaleFactor());
+    scale.map_or(1., |scale| scale as f32)
 }
 
 pub fn enter_down() -> bool {

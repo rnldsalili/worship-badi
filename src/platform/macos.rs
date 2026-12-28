@@ -31,6 +31,9 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
 }
 
+/// Under *Transition*, naming the system's own setting for less movement.
+pub const TRANSITION_NOTE: &str =
+    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
 /// Mac key labels (⌘⇧O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 /// The system's order in a dialog: Windows has *Cancel* after the main button, macOS and GNOME before it.
@@ -278,6 +281,17 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
     let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
     view.window()
+}
+
+/// The person asked the system for more contrast or less see-through: the look then draws solid panels.
+pub fn wants_solid() -> bool {
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    workspace.accessibilityDisplayShouldIncreaseContrast() || workspace.accessibilityDisplayShouldReduceTransparency()
+}
+
+/// How much larger than usual the system draws text.
+pub fn text_scale(cx: &App) -> f32 {
+    cx.text_scale_factor()
 }
 
 pub fn enter_down() -> bool {

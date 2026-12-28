@@ -16,6 +16,9 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
 }
 
+/// Under *Transition*, naming the system's own setting for less movement.
+pub const TRANSITION_NOTE: &str =
+    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
 pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
@@ -109,6 +112,16 @@ pub fn microphone_denied() -> bool {
 
 pub fn microphones() -> Vec<String> {
     vec![]
+}
+
+/// The person asked the system for more contrast or less see-through: the look then draws solid panels.
+pub fn wants_solid() -> bool {
+    false
+}
+
+/// How much larger than usual the system draws text.
+pub fn text_scale(cx: &App) -> f32 {
+    cx.text_scale_factor()
 }
 
 pub fn places_windows(_cx: &App) -> bool {

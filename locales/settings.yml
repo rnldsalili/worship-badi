@@ -2102,6 +2102,13 @@ _version: 2
   pt-BR: "Como os slides mudam: Subir traz as linhas uma após a outra. Com Reduzir movimento ativado, nada se move: todos os estilos viram uma dissolução."
   ko: "슬라이드가 바뀌는 방식입니다. 떠오르기는 줄을 하나씩 차례로 들여옵니다. 동작 줄이기를 켜면 아무것도 움직이지 않고 모든 방식이 디졸브됩니다."
   id: "Cara slide berganti: Naik memunculkan baris satu per satu. Jika Kurangi Gerakan menyala, tidak ada yang bergerak: semua gaya menjadi larutan."
+"How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades.":
+  en: "How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades."
+  fil: "Kung paano nagpapalit ang mga slide: sa Pag-angat, isa-isang pumapasok ang mga linya. Kapag naka-off ang Animation effects sa Windows, walang gumagalaw: crossfade ang bawat istilo."
+  es: "Cómo cambian las diapositivas: Subir hace entrar las líneas una tras otra. Con los efectos de animación de Windows desactivados, nada se mueve: todos los estilos se funden."
+  pt-BR: "Como os slides mudam: Subir traz as linhas uma após a outra. Com os efeitos de animação do Windows desativados, nada se move: todos os estilos viram uma dissolução."
+  ko: "슬라이드가 바뀌는 방식입니다. 떠오르기는 줄을 하나씩 차례로 들여옵니다. Windows에서 애니메이션 효과를 끄면 아무것도 움직이지 않고 모든 방식이 디졸브됩니다."
+  id: "Cara slide berganti: Naik memunculkan baris satu per satu. Jika Efek animasi di Windows mati, tidak ada yang bergerak: semua gaya menjadi larutan."
 
 "Transition":
   en: "Transition"

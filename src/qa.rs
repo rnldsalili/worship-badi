@@ -47,6 +47,7 @@
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `reduce_motion/<on or off>` | The system's *Reduce motion* setting, as the app sees it from now on |
+//! | `solid/<on or off>` | The system's setting for more contrast or less see-through, as the app sees it from now on: solid panels |
 //! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
 //! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/tab` and `key/enter` answer |
@@ -330,6 +331,7 @@ enum Command {
     Hear(String),
     SlowSearch(Duration),
     ReduceMotion(bool),
+    Solid(bool),
     /// A place in `download::BIBLES`.
     Download(usize),
     DownloadFrom(String),
@@ -456,6 +458,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "solid" => Command::Solid(match arg {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
         "reduce_motion" => Command::ReduceMotion(match arg {
             "on" => true,
             "off" => false,
@@ -590,6 +597,10 @@ impl Channel {
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::Solid(on) => {
+                cx.update(|cx| crate::look::qa_solid(on, cx));
+                true
+            }
             Command::ReduceMotion(on) => {
                 cx.update(|cx| cx.set_reduce_motion(on));
                 true
@@ -1211,6 +1222,7 @@ mod tests {
         let server = "http://127.0.0.1:8123/";
         assert_eq!(parse(&format!("download_from/{server}")), Some(Command::DownloadFrom(server.into())));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
+        assert_eq!(parse("solid/off"), Some(Command::Solid(false)));
         assert_eq!(parse("reduce_motion/on"), Some(Command::ReduceMotion(true)));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
         assert_eq!(parse("service/Sunday 1/2"), Some(Command::Service("Sunday 1/2".into())));

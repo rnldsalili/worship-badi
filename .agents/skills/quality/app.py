@@ -4391,8 +4391,9 @@ def s_theme_editor(t: Run) -> None:
     time.sleep(0.5)
     t.do(f'click/left/{delete}/28', settings_page='themes', settings_tab=None, settings_dialog=False)
     t.check(names() == before, f'after the delete the themes are {names()}')
+    t.do('resize/960/680')  # the notice slides in as the window is drawn, which a covered one is only then
     time.sleep(0.5)
-    t.do(undo)
+    t.do('resize/960/680', undo)
     t.check(names() == [*before, 'Short'], f'after Undo the themes are {names()}')
     t.do('double_click/360/310', settings_tab=0)
     t.do(f'double_click/{delete}/28', 'key/escape', settings_tab=None)
@@ -4781,6 +4782,10 @@ def s_window_look(t: Run) -> None:
     state = settled_renders(app, 'output_text')
     t.check(state['output_renders'] == drawn['output_renders'], 'the output drew again for a change of the app\'s own windows')
     wash = state['window_wash']
+    t.do('solid/on', wait={'window_wash': 1, 'window_settled': True}, **chosen)
+    state = settled_renders(app, 'output_text')
+    t.check(state['output_texts'] == drawn['output_texts'], 'the output changed with the system\'s contrast')
+    t.do('solid/off', wait={'window_wash': wash, 'window_settled': True}, **chosen)
     app.stop()
     app.launch()
     t.step = 'after a restart'

@@ -843,7 +843,7 @@ The display menu also has:
 
 Each theme sets how its slides come in (*Settings → Themes → Effects → Transition*): Fade, Cut,
 Slide, Zoom, or Rise, line by line. *Preview* plays it. *Length* sets how long it takes; 0 is a
-hard cut. With Reduce Motion on, every style crossfades.
+hard cut. With Reduce Motion on (in Windows, *Animation effects* off), every style crossfades.
 
 #### If the projector disconnects
 
@@ -1216,12 +1216,15 @@ Bahasa Indonesia. The translations are machine-made, so wording may be rough.
 - *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to the least.
 - *Blur*: how soft the picture is. The words stay readable at any setting.
 
+While the system is set to a contrast theme (Windows), or to *Increase contrast* or *Reduce transparency* (Mac),
+the panels are solid, with clear edges and no picture.
+
 #### Text size
 
 *Settings → General → Text size* sets how large the words, buttons and lists in Worship Badi's own
 windows are, at once: *Small* is an eighth smaller than *Normal* and shows more at a time, *Large* is
 a quarter larger. What the audience, the stage display and the phones show and what you print stay
-the same.
+the same. Until you choose one, a Windows or Linux computer set to larger text starts with *Large*.
 
 In a small window some buttons show only their icon, more of them with *Large*; point at one to read
 what it does. A larger window brings the words back.

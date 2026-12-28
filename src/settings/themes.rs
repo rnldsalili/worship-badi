@@ -1037,8 +1037,7 @@ impl ThemesPage {
                             .child(preview),
                     )
                     .into_any_element(),
-                    t!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing \
-                        moves: every style crossfades."),
+                    t!(crate::platform::TRANSITION_NOTE),
                     cx,
                 ));
                 // Cut has no length.

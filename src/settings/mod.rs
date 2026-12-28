@@ -358,6 +358,22 @@ pub fn follow_system_appearance(window: &Window) {
         .detach();
 }
 
+/// What a person can change in the system's settings and come back from: movement, contrast and the size of text. Not
+/// every system says when it changes. Attach it to each of the app's own windows.
+pub fn follow_system_settings<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+    cx.observe_window_activation(window, |_, window, cx| {
+        if !window.is_window_active() || crate::qa::on() {
+            return;
+        }
+        gpui_kit::base::apply_system_reduce_motion(cx);
+        look::follow_system(cx);
+        if cx.theme().font_size != TextSize::load(cx).rem() {
+            apply_text_size(cx);
+        }
+    })
+    .detach();
+}
+
 /// Only the app's own windows: outputs, the stage display, phones and print don't use the kit's root, which reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TextSize {
@@ -369,10 +385,13 @@ enum TextSize {
 impl TextSize {
     const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Normal, TextSize::Large];
 
-    fn parse(value: Option<&str>) -> TextSize {
+    /// `system`: how much larger than usual the system draws text, which counts until a size is chosen here.
+    fn parse(value: Option<&str>, system: f32) -> TextSize {
         match value {
             Some("small") => TextSize::Small,
             Some("large") => TextSize::Large,
+            None if system >= 1.15 => TextSize::Large,
+            None if system <= 0.9 => TextSize::Small,
             _ => TextSize::Normal,
         }
     }
@@ -402,7 +421,8 @@ impl TextSize {
     }
 
     fn load(cx: &App) -> TextSize {
-        TextSize::parse(library(cx).0.setting("text_size").ok().flatten().as_deref())
+        let system = if crate::qa::on() { 1. } else { crate::platform::text_scale(cx) };
+        TextSize::parse(library(cx).0.setting("text_size").ok().flatten().as_deref(), system)
     }
 }
 
@@ -544,6 +564,7 @@ impl SettingsView {
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it; ⌘W needs a focused window.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        follow_system_settings(window, cx);
         let mut this = Self {
             focus,
             page: Section::General,
@@ -1138,10 +1159,12 @@ mod tests {
     #[test]
     fn text_size_setting_round_trips() {
         for s in TextSize::ALL {
-            assert_eq!(TextSize::parse(Some(s.key())), s);
+            assert_eq!(TextSize::parse(Some(s.key()), 1.), s);
         }
-        assert_eq!(TextSize::parse(None), TextSize::Normal);
-        assert_eq!(TextSize::parse(Some("huge")), TextSize::Normal);
+        assert_eq!(TextSize::parse(None, 1.), TextSize::Normal);
+        assert_eq!([TextSize::parse(None, 1.5), TextSize::parse(None, 0.85)], [TextSize::Large, TextSize::Small]);
+        assert_eq!(TextSize::parse(Some("normal"), 2.), TextSize::Normal);
+        assert_eq!(TextSize::parse(Some("huge"), 1.), TextSize::Normal);
     }
 
     #[test]
