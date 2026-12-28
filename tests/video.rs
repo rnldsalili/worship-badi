@@ -193,9 +193,11 @@ fn parts(dir: &Path) {
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at once at {} s", once.position());
     drop(once);
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        // macOS now and then never says that one is at its start, where it waited for good: one of 25 or so.
+        // macOS now and then never says that one is at its start, where it waited for good: one of 25 or so. Windows now
+        // and then never hands over the picture there.
+        let limit = Duration::from_secs(if cfg!(windows) { 20 } else { 5 });
         let mut short: Vec<_> = (0..10).map(|_| open(1000, 1200, false)).collect();
         for round in 0..6 {
             short.iter_mut().for_each(Player::play);
@@ -205,7 +207,10 @@ fn parts(dir: &Path) {
                     player.poll().unwrap();
                     green(player);
                 }
-                assert!(asked.elapsed() < Duration::from_secs(5), "round {round}: {:?}", short.iter().map(Player::ended).collect::<Vec<_>>());
+                assert!(asked.elapsed() < limit, "round {round}: {:?}", short.iter().map(Player::ended).collect::<Vec<_>>());
+                #[cfg(target_os = "windows")]
+                pump();
+                #[cfg(target_os = "macos")]
                 // SAFETY: reads an immutable CoreFoundation constant.
                 CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.005, false);
             }
@@ -512,23 +517,29 @@ fn stills(dir: &Path, clip: &Path, garbage: &Path) {
 /// About each frame of a 120 Hz display, handling the thread's window messages as GPUI's main loop would.
 #[cfg(target_os = "windows")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT};
     let start = Instant::now();
     while start.elapsed() < time {
         player.poll()?;
         if !each(player) {
             break;
         }
-        let mut msg = MSG::default();
-        // SAFETY: plain Win32 calls on this thread's own message queue.
-        unsafe {
-            MsgWaitForMultipleObjects(None, false, 8, QS_ALLINPUT);
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&msg);
-            }
-        }
+        pump();
     }
     Ok(())
+}
+
+/// Waits 8 ms or for a message, and handles what came.
+#[cfg(target_os = "windows")]
+fn pump() {
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT};
+    let mut msg = MSG::default();
+    // SAFETY: plain Win32 calls on this thread's own message queue.
+    unsafe {
+        MsgWaitForMultipleObjects(None, false, 8, QS_ALLINPUT);
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&msg);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]

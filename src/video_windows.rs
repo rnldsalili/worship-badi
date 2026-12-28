@@ -43,9 +43,9 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
-    IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFMediaType, IMFSourceReader,
-    IMFSourceResolver, MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR,
-    MF_MEDIA_ENGINE_FORCEMUTE, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
+    IMFMediaEngineEx, IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFMediaType,
+    IMFSourceReader, IMFSourceResolver, MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER,
+    MF_MEDIA_ENGINE_ERR, MF_MEDIA_ENGINE_FORCEMUTE, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
     MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
     MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_PIXEL_ASPECT_RATIO,
@@ -1135,6 +1135,8 @@ pub(crate) struct Player {
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
+    /// `poll_part` had to step to the frame it was last sent to.
+    stepped: bool,
     length: Option<f64>,
     /// Holds there until `play`.
     ended: bool,
@@ -1185,6 +1187,7 @@ impl Player {
             clip: Clip::default(),
             part: None,
             held: false,
+            stepped: false,
             length: None,
             ended: false,
             frames: 0,
@@ -1284,7 +1287,18 @@ impl Player {
                 }
             }
             if self.held {
+                // Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands
+                // the frame over, even when sent there again: a step to it does.
+                let arrived = self.engine.IsPaused().as_bool() && !self.engine.IsSeeking().as_bool();
+                if new.is_none() && arrived && !self.stepped {
+                    self.stepped = true;
+                    self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
+                }
                 return Ok(());
+            }
+            // A step pauses the engine when it completes, a moment after its frame: maybe after a `Play`.
+            if self.stepped && !self.paused && !self.ended && self.engine.IsPaused().as_bool() {
+                self.engine.Play()?;
             }
             let past = new.is_some_and(|at| at >= part.to);
             // Mid-seek the engine may still report the end it is leaving.
@@ -1311,6 +1325,7 @@ impl Player {
     /// Sends the engine to the frame at `at` on its clock; until it is there, `held`.
     fn go(&mut self, at: f64) -> windows::core::Result<()> {
         self.held = true;
+        self.stepped = false;
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         unsafe { self.engine.SetCurrentTime(at + LATER) }
     }
