@@ -13,13 +13,13 @@ _version: 2
   pt-BR: "Buscar músicas"
   ko: "곡 검색"
   id: "Cari lagu"
-"John 3:16, or words to find":
-  en: "John 3:16, or words to find"
-  fil: "Juan 3:16, o mga salitang hahanapin"
-  es: "Juan 3:16, o palabras para buscar"
-  pt-BR: "João 3:16, ou palavras para buscar"
-  ko: "요한복음 3:16 또는 찾을 단어"
-  id: "Yohanes 3:16, atau kata yang dicari"
+"John 3:16 or words":
+  en: "John 3:16 or words"
+  fil: "Juan 3:16 o mga salita"
+  es: "Juan 3:16 o palabras"
+  pt-BR: "João 3:16 ou palavras"
+  ko: "요한복음 3:16 또는 단어"
+  id: "Yohanes 3:16 atau kata"
 "Service name":
   en: "Service name"
   fil: "Pangalan ng serbisyo"
@@ -788,13 +788,13 @@ _version: 2
   pt-BR: "Aba Ouvir"
   ko: "듣기 탭"
   id: "Tab Dengar"
-"Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded.":
-  en: "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded."
-  fil: "Caption: ang sinasabi ng nangangaral, sa output (⌘⇧C). Gawa ng makina sa Mac na ito, kaya puwedeng mali; walang nire-record."
-  es: "Subtítulos: lo que dice el predicador, en la salida (⌘⇧C). Los genera esta Mac, así que pueden tener errores; no se graba nada."
-  pt-BR: "Legendas: o que o pregador diz, na saída (⌘⇧C). Geradas neste Mac, então podem ter erros; nada é gravado."
-  ko: "자막: 설교자의 말을 출력에 표시합니다 (⌘⇧C). 이 Mac에서 기계가 만들기 때문에 틀릴 수 있으며, 아무것도 녹음하지 않습니다."
-  id: "Subtitel: ucapan pengkhotbah, di output (⌘⇧C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
+"Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so they can be wrong; nothing is recorded.":
+  en: "Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so they can be wrong; nothing is recorded."
+  fil: "Caption: ang sinasabi ng nangangaral, sa output (⇧⌘C). Gawa ng makina sa Mac na ito, kaya puwedeng mali; walang nire-record."
+  es: "Subtítulos: lo que dice el predicador, en la salida (⇧⌘C). Los genera esta Mac, así que pueden tener errores; no se graba nada."
+  pt-BR: "Legendas: o que o pregador diz, na saída (⇧⌘C). Geradas neste Mac, então podem ter erros; nada é gravado."
+  ko: "자막: 설교자의 말을 출력에 표시합니다 (⇧⌘C). 이 Mac에서 기계가 만들기 때문에 틀릴 수 있으며, 아무것도 녹음하지 않습니다."
+  id: "Subtitel: ucapan pengkhotbah, di output (⇧⌘C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
 "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener.":
   en: "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener."
   fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Tagapakinig."
@@ -816,13 +816,13 @@ _version: 2
   pt-BR: "Este sistema não reconhece fala, então o Ouvinte do sermão e as legendas não podem começar."
   ko: "이 시스템에서는 음성을 인식할 수 없어 설교 리스너와 자막을 시작할 수 없습니다."
   id: "Ucapan tidak dapat dikenali di sistem ini, jadi Pendengar Khotbah dan subtitel tidak dapat dimulai."
-"Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again.":
-  en: "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again."
-  fil: "Hindi pinapayagang makinig ang Worship Badi. Payagan ito sa System Settings → Privacy & Security → Microphone at → Speech Recognition, saka pindutin muli ang ⌘⇧L."
-  es: "Worship Badi no tiene permiso para escuchar. Permítelo en Ajustes del Sistema → Privacidad y seguridad → Micrófono y → Reconocimiento de voz, y vuelve a pulsar ⌘⇧L."
-  pt-BR: "O Worship Badi não tem permissão para ouvir. Permita em Ajustes do Sistema → Privacidade e Segurança → Microfone e → Reconhecimento de Fala, e pressione ⌘⇧L de novo."
-  ko: "Worship Badi에 듣기 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크와 → 음성 인식에서 허용한 다음 ⌘⇧L을 다시 누르세요."
-  id: "Worship Badi tidak diizinkan mendengarkan. Izinkan di Pengaturan Sistem → Privasi & Keamanan → Mikrofon dan → Pengenalan Ucapan, lalu tekan ⌘⇧L lagi."
+"Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⇧⌘L again.":
+  en: "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⇧⌘L again."
+  fil: "Hindi pinapayagang makinig ang Worship Badi. Payagan ito sa System Settings → Privacy & Security → Microphone at → Speech Recognition, saka pindutin muli ang ⇧⌘L."
+  es: "Worship Badi no tiene permiso para escuchar. Permítelo en Ajustes del Sistema → Privacidad y seguridad → Micrófono y → Reconocimiento de voz, y vuelve a pulsar ⇧⌘L."
+  pt-BR: "O Worship Badi não tem permissão para ouvir. Permita em Ajustes do Sistema → Privacidade e Segurança → Microfone e → Reconhecimento de Fala, e pressione ⇧⌘L de novo."
+  ko: "Worship Badi에 듣기 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크와 → 음성 인식에서 허용한 다음 ⇧⌘L을 다시 누르세요."
+  id: "Worship Badi tidak diizinkan mendengarkan. Izinkan di Pengaturan Sistem → Privasi & Keamanan → Mikrofon dan → Pengenalan Ucapan, lalu tekan ⇧⌘L lagi."
 "Microphone level":
   en: "Microphone level"
   fil: "Lakas ng mikropono"
@@ -879,20 +879,20 @@ _version: 2
   pt-BR: "Não está na %{version}"
   ko: "%{version}에 없음"
   id: "Tidak ada di %{version}"
-"Sermon Listener: queue the Bible references the preacher says (⌘⇧L)":
-  en: "Sermon Listener: queue the Bible references the preacher says (⌘⇧L)"
-  fil: "Tagapakinig ng Sermon: ipila ang mga sanggunian sa Bibliya na binabanggit ng nangangaral (⌘⇧L)"
-  es: "Oyente del sermón: pone en cola las referencias bíblicas que dice el predicador (⌘⇧L)"
-  pt-BR: "Ouvinte do sermão: põe na fila as referências bíblicas que o pregador diz (⌘⇧L)"
-  ko: "설교 리스너: 설교자가 말하는 성경 장절을 대기열에 넣습니다 (⌘⇧L)"
-  id: "Pendengar Khotbah: antrekan referensi Alkitab yang diucapkan pengkhotbah (⌘⇧L)"
-"Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.":
-  en: "Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop."
-  fil: "Nakikinig sa %{language}, sa Mac na ito lang. I-click o ⌘⇧L para huminto."
-  es: "Escuchando en %{language}, solo en esta Mac. Haz clic o pulsa ⌘⇧L para detener."
-  pt-BR: "Ouvindo em %{language}, só neste Mac. Clique ou pressione ⌘⇧L para parar."
-  ko: "%{language}(으)로 듣는 중, 이 Mac에서만 처리합니다. 멈추려면 클릭하거나 ⌘⇧L을 누르세요."
-  id: "Mendengarkan dalam %{language}, hanya di Mac ini. Klik atau ⌘⇧L untuk berhenti."
+"Sermon Listener: queue the Bible references the preacher says (⇧⌘L)":
+  en: "Sermon Listener: queue the Bible references the preacher says (⇧⌘L)"
+  fil: "Tagapakinig ng Sermon: ipila ang mga sanggunian sa Bibliya na binabanggit ng nangangaral (⇧⌘L)"
+  es: "Oyente del sermón: pone en cola las referencias bíblicas que dice el predicador (⇧⌘L)"
+  pt-BR: "Ouvinte do sermão: põe na fila as referências bíblicas que o pregador diz (⇧⌘L)"
+  ko: "설교 리스너: 설교자가 말하는 성경 장절을 대기열에 넣습니다 (⇧⌘L)"
+  id: "Pendengar Khotbah: antrekan referensi Alkitab yang diucapkan pengkhotbah (⇧⌘L)"
+"Listening in %{language}, on this Mac only. Click or ⇧⌘L to stop.":
+  en: "Listening in %{language}, on this Mac only. Click or ⇧⌘L to stop."
+  fil: "Nakikinig sa %{language}, sa Mac na ito lang. I-click o ⇧⌘L para huminto."
+  es: "Escuchando en %{language}, solo en esta Mac. Haz clic o pulsa ⇧⌘L para detener."
+  pt-BR: "Ouvindo em %{language}, só neste Mac. Clique ou pressione ⇧⌘L para parar."
+  ko: "%{language}(으)로 듣는 중, 이 Mac에서만 처리합니다. 멈추려면 클릭하거나 ⇧⌘L을 누르세요."
+  id: "Mendengarkan dalam %{language}, hanya di Mac ini. Klik atau ⇧⌘L untuk berhenti."
 "Listening. Stop listening":
   en: "Listening. Stop listening"
   fil: "Nakikinig. Ihinto ang pakikinig"
@@ -928,13 +928,13 @@ _version: 2
   pt-BR: "Começar a ouvir"
   ko: "듣기 시작"
   id: "Mulai mendengarkan"
-"Start or stop the Sermon Listener (⌘⇧L)":
-  en: "Start or stop the Sermon Listener (⌘⇧L)"
-  fil: "Simulan o ihinto ang Tagapakinig ng Sermon (⌘⇧L)"
-  es: "Inicia o detiene el Oyente del sermón (⌘⇧L)"
-  pt-BR: "Inicia ou para o Ouvinte do sermão (⌘⇧L)"
-  ko: "설교 리스너 시작 또는 중지 (⌘⇧L)"
-  id: "Mulai atau hentikan Pendengar Khotbah (⌘⇧L)"
+"Start or stop the Sermon Listener (⇧⌘L)":
+  en: "Start or stop the Sermon Listener (⇧⌘L)"
+  fil: "Simulan o ihinto ang Tagapakinig ng Sermon (⇧⌘L)"
+  es: "Inicia o detiene el Oyente del sermón (⇧⌘L)"
+  pt-BR: "Inicia ou para o Ouvinte do sermão (⇧⌘L)"
+  ko: "설교 리스너 시작 또는 중지 (⇧⌘L)"
+  id: "Mulai atau hentikan Pendengar Khotbah (⇧⌘L)"
 "Captions on the output":
   en: "Captions on the output"
   fil: "Caption sa output"
@@ -949,6 +949,27 @@ _version: 2
   pt-BR: "Limpar a fila"
   ko: "대기열 지우기"
   id: "Bersihkan antrean"
+"References heard":
+  en: "References heard"
+  fil: "Mga narinig na sanggunian"
+  es: "Referencias escuchadas"
+  pt-BR: "Referências ouvidas"
+  ko: "들은 장절"
+  id: "Referensi yang terdengar"
+"Cleared 1 reference":
+  en: "Cleared 1 reference"
+  fil: "Na-clear ang 1 sanggunian"
+  es: "Se borró 1 referencia"
+  pt-BR: "1 referência removida"
+  ko: "장절 1개를 지웠습니다"
+  id: "1 referensi dibersihkan"
+"Cleared %{count} references":
+  en: "Cleared %{count} references"
+  fil: "Na-clear ang %{count} sanggunian"
+  es: "Se borraron %{count} referencias"
+  pt-BR: "%{count} referências removidas"
+  ko: "장절 %{count}개를 지웠습니다"
+  id: "%{count} referensi dibersihkan"
 "Captions are on the output. They are machine-made and can be wrong.":
   en: "Captions are on the output. They are machine-made and can be wrong."
   fil: "Nasa output ang caption. Gawa ito ng makina at puwedeng mali."
@@ -1078,16 +1099,16 @@ _version: 2
   pt-BR: "Mídia · %{count} slides"
   ko: "미디어 · 슬라이드 %{count}개"
   id: "Media · %{count} slide"
-"Can't play “%{name}”: %{error}":
-  en: "Can't play “%{name}”: %{error}"
-  fil: "Hindi ma-play ang “%{name}”: %{error}"
+"Can't play \"%{name}\": %{error}":
+  en: "Can't play \"%{name}\": %{error}"
+  fil: "Hindi ma-play ang \"%{name}\": %{error}"
   es: "No se puede reproducir «%{name}»: %{error}"
-  pt-BR: "Não foi possível tocar “%{name}”: %{error}"
+  pt-BR: "Não foi possível tocar \"%{name}\": %{error}"
   ko: "“%{name}”을(를) 재생할 수 없습니다: %{error}"
-  id: "Tidak dapat memutar “%{name}”: %{error}"
-"Not added: %{names}. The media bin takes images, videos, audio and PDFs.":
-  en: "Not added: %{names}. The media bin takes images, videos, audio and PDFs."
-  fil: "Hindi naidagdag: %{names}. Larawan, video, audio at PDF lang ang tinatanggap ng media bin."
+  id: "Tidak dapat memutar \"%{name}\": %{error}"
+"Not added: %{names}. Media takes images, videos, audio and PDFs.":
+  en: "Not added: %{names}. Media takes images, videos, audio and PDFs."
+  fil: "Hindi naidagdag: %{names}. Larawan, video, audio at PDF lang ang tinatanggap ng Media."
   es: "No se agregó: %{names}. La galería multimedia admite imágenes, videos, audio y PDF."
   pt-BR: "Não adicionado: %{names}. A galeria de mídia aceita imagens, vídeos, áudio e PDFs."
   ko: "추가하지 않음: %{names}. 미디어 보관함에는 이미지, 동영상, 오디오, PDF만 넣을 수 있습니다."
@@ -1106,23 +1127,23 @@ _version: 2
   pt-BR: "Não adicionado: %{names}. %{reason}"
   ko: "추가하지 않음: %{names}. %{reason}"
   id: "Tidak ditambahkan: %{names}. %{reason}"
-"Added 1 file to the media bin.":
-  en: "Added 1 file to the media bin."
-  fil: "Naidagdag ang 1 file sa media bin."
+"Added 1 file to Media.":
+  en: "Added 1 file to Media."
+  fil: "Naidagdag ang 1 file sa Media."
   es: "Se agregó 1 archivo a la galería multimedia."
   pt-BR: "1 arquivo adicionado à galeria de mídia."
   ko: "미디어 보관함에 파일 1개를 추가했습니다."
   id: "1 file ditambahkan ke koleksi media."
-"Added %{count} files to the media bin.":
-  en: "Added %{count} files to the media bin."
-  fil: "Naidagdag ang %{count} file sa media bin."
+"Added %{count} files to Media.":
+  en: "Added %{count} files to Media."
+  fil: "Naidagdag ang %{count} file sa Media."
   es: "Se agregaron %{count} archivos a la galería multimedia."
   pt-BR: "%{count} arquivos adicionados à galeria de mídia."
   ko: "미디어 보관함에 파일 %{count}개를 추가했습니다."
   id: "%{count} file ditambahkan ke koleksi media."
-"It is removed from the media bin, and its copy from the library folder. This can't be undone.":
-  en: "It is removed from the media bin, and its copy from the library folder. This can't be undone."
-  fil: "Aalisin ito sa media bin, at ang kopya nito sa folder ng library. Hindi na ito maibabalik."
+"It is removed from Media, and its copy from the library folder. This can't be undone.":
+  en: "It is removed from Media, and its copy from the library folder. This can't be undone."
+  fil: "Aalisin ito sa Media, at ang kopya nito sa folder ng library. Hindi na ito maibabalik."
   es: "Se quita de la galería multimedia, y su copia de la carpeta de la biblioteca. No se puede deshacer."
   pt-BR: "Ela é removida da galeria de mídia, e sua cópia da pasta da biblioteca. Não é possível desfazer."
   ko: "미디어 보관함에서 제거되고, 라이브러리 폴더의 사본도 삭제됩니다. 되돌릴 수 없습니다."
@@ -2523,6 +2544,14 @@ _version: 2
   pt-BR: "Experimentar um culto de exemplo"
   ko: "샘플 예배 사용해 보기"
   id: "Coba contoh ibadah"
+
+"Get a Bible":
+  en: "Get a Bible"
+  fil: "Kumuha ng Bibliya"
+  es: "Obtener una Biblia"
+  pt-BR: "Obter uma Bíblia"
+  ko: "성경 받기"
+  id: "Dapatkan Alkitab"
 
 "Rename media":
   en: "Rename media"

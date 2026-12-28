@@ -939,6 +939,22 @@ _version: 2
   ko: "%{count}곡은 그대로 둠"
   id: "%{count} lagu dibiarkan seperti semula"
 
+"Kept your words for 1 song":
+  en: "Kept your words for 1 song"
+  fil: "Napanatili ang liriko mo para sa 1 kanta"
+  es: "Se conservó tu letra en 1 canción"
+  pt-BR: "Sua letra foi mantida em 1 música"
+  ko: "곡 1개의 기존 가사를 유지했습니다"
+  id: "Lirik Anda dipertahankan untuk 1 lagu"
+
+"Kept your words for %{count} songs":
+  en: "Kept your words for %{count} songs"
+  fil: "Napanatili ang liriko mo para sa %{count} kanta"
+  es: "Se conservó tu letra en %{count} canciones"
+  pt-BR: "Sua letra foi mantida em %{count} músicas"
+  ko: "곡 %{count}개의 기존 가사를 유지했습니다"
+  id: "Lirik Anda dipertahankan untuk %{count} lagu"
+
 "too big for notes":
   en: "too big for notes"
   fil: "masyadong malaki para sa notes"

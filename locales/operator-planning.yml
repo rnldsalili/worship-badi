@@ -1306,21 +1306,13 @@ _version: 2
   ko: "곡 %{count}개"
   id: "%{count} lagu"
 
-"1 song · right-click to add to the service":
-  en: "1 song · right-click to add to the service"
-  fil: "1 kanta · i-right-click para idagdag sa serbisyo"
-  es: "1 canción · clic derecho para agregarla al culto"
-  pt-BR: "1 música · clique com o botão direito para adicionar ao culto"
-  ko: "곡 1개 · 오른쪽 클릭하여 예배에 추가"
-  id: "1 lagu · klik kanan untuk menambahkan ke ibadah"
-
-"%{count} songs · right-click to add to the service":
-  en: "%{count} songs · right-click to add to the service"
-  fil: "%{count} kanta · i-right-click para idagdag sa serbisyo"
-  es: "%{count} canciones · clic derecho para agregar al culto"
-  pt-BR: "%{count} músicas · clique com o botão direito para adicionar ao culto"
-  ko: "곡 %{count}개 · 오른쪽 클릭하여 예배에 추가"
-  id: "%{count} lagu · klik kanan untuk menambahkan ke ibadah"
+"Add %{name} to the service":
+  en: "Add %{name} to the service"
+  fil: "Idagdag ang %{name} sa serbisyo"
+  es: "Agregar %{name} al culto"
+  pt-BR: "Adicionar %{name} ao culto"
+  ko: "%{name}을(를) 예배에 추가"
+  id: "Tambahkan %{name} ke ibadah"
 
 "Stop filtering by this tag":
   en: "Stop filtering by this tag"
@@ -1962,17 +1954,17 @@ _version: 2
   ko: "예정 길이가 없습니다. 이후 시간은 이 항목을 0분으로 계산합니다"
   id: "Tidak ada durasi rencana: waktu sesudahnya menganggapnya tidak memakan waktu"
 
-"Its file was deleted from the media bin":
-  en: "Its file was deleted from the media bin"
-  fil: "Na-delete ang file nito sa media bin"
+"Its file was deleted from Media":
+  en: "Its file was deleted from Media"
+  fil: "Na-delete ang file nito sa Media"
   es: "Su archivo se eliminó de la galería multimedia"
   pt-BR: "O arquivo foi apagado da galeria de mídia"
   ko: "파일이 미디어 보관함에서 삭제되었습니다"
   id: "Berkasnya dihapus dari koleksi media"
 
-"%{n} of its %{total} files were deleted from the media bin":
-  en: "%{n} of its %{total} files were deleted from the media bin"
-  fil: "%{n} sa %{total} file nito ang na-delete sa media bin"
+"%{n} of its %{total} files were deleted from Media":
+  en: "%{n} of its %{total} files were deleted from Media"
+  fil: "%{n} sa %{total} file nito ang na-delete sa Media"
   es: "Se eliminaron %{n} de sus %{total} archivos de la galería multimedia"
   pt-BR: "%{n} dos %{total} arquivos foram apagados da galeria de mídia"
   ko: "파일 %{total}개 중 %{n}개가 미디어 보관함에서 삭제되었습니다"
@@ -2230,13 +2222,13 @@ _version: 2
   ko: "나중에 파일을 다시 가져올 수 있습니다."
   id: "Anda dapat mengimpor berkasnya lagi nanti."
 
-"No reference or verse matches \"%{input}\"":
-  en: "No reference or verse matches \"%{input}\""
-  fil: "Walang sanggunian o talatang tugma sa \"%{input}\""
-  es: "Ninguna referencia ni versículo coincide con \"%{input}\""
-  pt-BR: "Nenhuma referência ou versículo corresponde a \"%{input}\""
-  ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
-  id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
+"No verse matches \"%{input}\"":
+  en: "No verse matches \"%{input}\""
+  fil: "Walang talatang tugma sa \"%{input}\""
+  es: "Ningún versículo coincide con \"%{input}\""
+  pt-BR: "Nenhum versículo corresponde a \"%{input}\""
+  ko: "\"%{input}\"와(과) 일치하는 구절이 없습니다"
+  id: "Tidak ada ayat yang cocok dengan \"%{input}\""
 
 "Closest matches for \"%{words}\"":
   en: "Closest matches for \"%{words}\""
@@ -2285,14 +2277,6 @@ _version: 2
   pt-BR: "%{place} não tem versículo %{verse}"
   ko: "%{place}에는 %{verse}절이 없습니다"
   id: "%{place} tidak memiliki ayat %{verse}"
-
-"Type a reference, or words to search for":
-  en: "Type a reference, or words to search for"
-  fil: "Mag-type ng sanggunian, o mga salitang hahanapin"
-  es: "Escribe una referencia o palabras para buscar"
-  pt-BR: "Digite uma referência ou palavras para buscar"
-  ko: "장절이나 검색할 단어를 입력하세요"
-  id: "Ketik referensi, atau kata yang ingin dicari"
 
 "Search for \"%{input}\"":
   en: "Search for \"%{input}\""

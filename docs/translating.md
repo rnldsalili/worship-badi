@@ -14,7 +14,7 @@ The app's own text shows in English, Filipino (fil), Spanish (es), Brazilian Por
 - **One English word, two meanings:** the key adds a note after `|`, as in `"Slide|transition style"`. Translate the meaning the note gives, and leave the note out.
 - **Placeholders** look like `%{count}`. Every language keeps the same ones, spelled the same way, and may move them where its grammar needs them.
 - **Plurals** have two keys, one for one thing and one for many (`"Imported 1 song"`, `"Imported %{count} songs"`).
-- **Keyboard keys** in a sentence come from a placeholder such as `%{keys}`, which shows ⌘⇧O on a Mac and Ctrl+Shift+O elsewhere. Never type ⌘, ⌥ or ⇧ into a translation. The Sermon Listener's sentences are the exception: they only show on a Mac.
+- **Keyboard keys** in a sentence come from a placeholder such as `%{keys}`, which shows ⇧⌘O on a Mac and Ctrl+Shift+O elsewhere. Never type ⌘, ⌥ or ⇧ into a translation. The Sermon Listener's sentences are the exception: they only show on a Mac.
 - **Mac words** ("this Mac", "Open in Preview") have a neutral twin ("this computer", "Open in PDF viewer") for Windows and Linux. Translate both.
 - **Keep it short.** Spanish, Portuguese and Filipino run about 30% longer than English, and many labels sit in narrow places: library tabs, the toolbar, the slide list's LIVE and NEXT tags, Settings' sidebar, the theme editor's row labels. The stage display is read from across a room: keep its words shortest of all.
 - **"CCLI"** and licence numbers stay exactly as they are.
@@ -66,7 +66,7 @@ One term per idea per language.
 | test pattern | test pattern | patrón de prueba | padrão de teste | 테스트 패턴 | pola uji |
 | practice (mode) | ensayo | ensayo | ensaio | 연습 | latihan |
 | quick text | mabilis na teksto | texto rápido | texto rápido | 빠른 텍스트 | teks cepat |
-| media bin | media bin | galería multimedia | galeria de mídia | 미디어 보관함 | koleksi media |
+| Media (the tab and its files) | Media | galería multimedia | galeria de mídia | 미디어 보관함 | koleksi media |
 | slide show | slide show | presentación | apresentação | 슬라이드 쇼 | slideshow |
 | sermon | sermon | sermón | sermão | 설교 | khotbah |
 | timer | timer | temporizador | cronômetro | 타이머 | timer |

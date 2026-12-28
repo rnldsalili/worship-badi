@@ -173,13 +173,13 @@ fn format_key(key: &str, mac: bool) -> (String, String) {
         })
         .collect();
     let (mut shown, mut spoken) = (String::new(), vec![]);
-    // ⌘ before ⇧, as the README and the app's tooltips write it; Windows writes Ctrl+Alt+Shift+.
+    // As the system's own menus and the kit's write them.
     let modifiers = if mac {
         [
             ("ctrl", "⌃", tk!("Control")),
             ("alt", "⌥", tk!("Option")),
-            ("cmd", "⌘", tk!("Command")),
             ("shift", "⇧", tk!("Shift")),
+            ("cmd", "⌘", tk!("Command")),
         ]
     } else {
         [
@@ -365,8 +365,8 @@ mod tests {
     #[test]
     fn keys_read_aloud_and_shown() {
         let mac = |key| format_key(key, true);
-        assert_eq!(mac("secondary-shift-o"), ("⌘⇧O".into(), "Command Shift O".into()));
-        assert_eq!(mac("cmd-shift-o"), ("⌘⇧O".into(), "Command Shift O".into()));
+        assert_eq!(mac("secondary-shift-o"), ("⇧⌘O".into(), "Shift Command O".into()));
+        assert_eq!(mac("cmd-shift-o"), ("⇧⌘O".into(), "Shift Command O".into()));
         assert_eq!(mac("shift-escape"), ("⇧Esc".into(), "Shift Escape".into()));
         assert_eq!(mac("alt-up"), ("⌥↑".into(), "Option Up Arrow".into()));
         assert_eq!(mac("secondary-,"), ("⌘,".into(), "Command Comma".into()));

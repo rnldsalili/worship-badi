@@ -134,7 +134,7 @@ Three words you will see everywhere:
 
 Nothing goes live on its own. You always press a key or click a slide.
 
-This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift, so ⌘⇧O
+This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift, so ⇧⌘O
 is Ctrl+Shift+O.
 
 **New here? Try it first.** On an empty library, the middle of the window offers *Try a sample service*.
@@ -146,15 +146,15 @@ samples in [*Settings → Library → Samples*](#samples).
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
 2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* beside a translation (1.3 to 1.5 MB),
    or *Import Bible…* for one you have ([formats](#bible)).
-3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
+3. **Plan the service.** Point at a song and press *Add to service*, the button at its end. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
-4. **Open the output.** Pick the projector in the toolbar's display menu, then press ⌘⇧O.
+4. **Open the output.** Pick the projector in the toolbar's display menu, then press ⇧⌘O.
 5. **Run it.** Double-click the first item to load it. Press → or Space to show the first slide,
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
-7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+7. **When you finish:** hide the output (⇧⌘O) and quit. Quitting or closing the main window while
    an output is open asks first.
 
 At the top are the tabs of your library (*Songs*, *Bible*, *Service*, *Listen*, *Media*) and the
@@ -264,7 +264,7 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
 - When nothing matches, the list shows the *Closest matches*: a small spelling mistake
   (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
 - Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
-  read its first lines.
+  read its first lines. Songs with the same title and writers show their first line, to tell them apart.
 - Click a tag above the list to see only songs with it. Click *All* to see every song again.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
@@ -408,8 +408,8 @@ new custom slide, split so that no slide is too long to read. Change what you li
 
 #### Add items
 
-- **From Songs or Bible:** right-click a song, a verse in the search results, or a chapter. The
-  item goes after the selected item.
+- **From Songs or Bible:** press *Add to service* at the end of a song's row, or right-click a song, a verse
+  in the search results, or a chapter. The item goes after the selected item.
 - **What is loaded now:** press *Add to service* in the slide header.
 - **With *+* in the Service tab:** go to Songs or Bible to find one, or add one of these:
 
@@ -490,7 +490,7 @@ closes it.
   and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
   and for a video stream stay empty.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
-- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
+- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⇧⌘O) ends it and
   opens the output, empty. What you practised never appears there.
 - Ending it clears what you loaded and showed, messages, the corner overlay, the lock, and timers
   you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
@@ -544,7 +544,7 @@ Problems:
 - song orders with problems
 - arrangements a song no longer has
 - missing background files
-- media files deleted from the media bin, or missing, and missing backing tracks
+- media files deleted from *Media*, or missing, and missing backing tracks
 - empty custom slides without an image or video
 - *Until* countdowns already past on the service day
 
@@ -681,7 +681,7 @@ Drop files from Finder, File Explorer or your file manager onto the window to im
 | PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
-| Pictures, videos, audio, PDFs | Added to the media bin. |
+| Pictures, videos, audio, PDFs | Added to *Media*. |
 | Anything else | Left alone, with a notice naming it. |
 
 ### Command palette
@@ -760,9 +760,9 @@ The output is what the audience sees.
 
 #### Open it
 
-Pick the display in the toolbar, then press ⌘⇧O. A borderless window covers that display. On
+Pick the display in the toolbar, then press ⇧⌘O. A borderless window covers that display. On
 your own screen it opens as a normal window. With more than one output
-([More outputs](#more-outputs)), ⌘⇧O and *Show output* show or hide all of them together.
+([More outputs](#more-outputs)), ⇧⌘O and *Show output* show or hide all of them together.
 
 On some Linux desktops (GNOME, and any X11 session) the app can't put a window on a display
 itself, and says so when you show the output. The output then opens as a window with a bar
@@ -923,7 +923,7 @@ The other way captures an output's window:
 
 1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
    *Lower third on green*.
-2. Turn on the outputs (⌘⇧O).
+2. Turn on the outputs (⇧⌘O).
 3. In OBS, add a *Window Capture* source (on a Mac, *macOS Screen Capture* works too) and pick the
    Worship Badi window with the output's name.
 4. Add a *Chroma Key* filter to it, with the key colour type set to the look's colour (Green by
@@ -939,7 +939,7 @@ window from your computer.
 
 ### Stage display
 
-The stage display (⌘⇧M) is a plain black screen for the band and singers. Nothing it does
+The stage display (⇧⌘M) is a plain black screen for the band and singers. Nothing it does
 changes what the audience sees.
 
 It shows:
@@ -962,7 +962,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
   audience output is listed but can't be picked.
 - On another display the stage covers the whole screen. On your own screen it opens as a normal
   window, and closing that window turns it off.
-- ⌘⇧M turns it off, or on. It turns on on a display that is neither yours nor the output's, or
+- ⇧⌘M turns it off, or on. It turns on on a display that is neither yours nor the output's, or
   on yours if there is no such display.
 - The choice is remembered: it comes back on its display at the next launch.
 - If its display disconnects, the stage closes at once and reopens when the display comes back.
@@ -1003,7 +1003,7 @@ The song itself doesn't change, and the transpose starts at none at each launch.
 *Stage → Timers* has a *Service* and a *Sermon* timer. Both count up (12:34, then 1:02:03 past
 an hour). Start, pause and reset them there.
 
-- ⌘⇧T starts or pauses the sermon timer. So does clicking it at the bottom right of the window.
+- ⇧⌘T starts or pauses the sermon timer. So does clicking it at the bottom right of the window.
 - Pick the *Sermon length* (30 minutes unless you change it). On the stage the sermon timer
   turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
 - Running timers show beside the stage's clock. The window has the time of day and the sermon timer at the
@@ -1127,8 +1127,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 The Sermon Listener hears the Bible references the preacher says and lists them for you. It needs a
 Mac: on Windows and Linux the app hides it, and [Captions](#captions) too.
 
-**Turn it on** with ⌘⇧L, or *Listen* in the toolbar (it works while typing too). *Listen* turns
-red while it is on, and its tooltip names the language. Press ⌘⇧L or click it to stop. It is off
+**Turn it on** with ⇧⌘L, or *Listen* in the toolbar (it works while typing too). *Listen* turns
+red while it is on, and its tooltip names the language. Press ⇧⌘L or click it to stop. It is off
 at every launch and never starts by itself.
 
 **What you see.** References such as "John three sixteen", "Romans 8:28" or "First Corinthians
@@ -1147,7 +1147,8 @@ God so loved the world, that he…"), the verse is listed too, marked *Quoted*. 
 Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
 passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
 
-The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
+The same reference heard again within two minutes stays one row. *Clear queue*, the bin above
+the list, empties it; *Undo* or ⌘Z brings the references back.
 
 #### Microphone, language and privacy
 
@@ -1171,7 +1172,7 @@ Captions (Mac only) show what the preacher says, as they say it. The last lines 
 in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
 spaces, break into lines between characters.
 
-**Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
+**Turn them on** with ⇧⌘C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
 
 - Turning captions on starts listening if needed. Stopping listening takes them down.
@@ -1404,7 +1405,7 @@ field.
   A clicker button that sends another key, such as `.` or F5, can't do that.
 - Keys with ⌘ work while you type in a field of the main window. All other keys are text while
   you type, and belong to the dialog while one is open.
-- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
+- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⇧⌘O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
 
@@ -1428,17 +1429,17 @@ field.
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘Z | put back the service item removed last |
-| ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
-| ⌘⇧M | turn the stage display on or off |
+| ⇧⌘O | show or hide every output that is on; in practice, end it and show the output empty |
+| ⇧⌘M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
-| ⌘⇧T | start or pause the sermon timer |
+| ⇧⌘T | start or pause the sermon timer |
 | ⌘T | quick text: show a line typed now |
 | ⌘L | lock or unlock the output |
 | ⌘J | messages for the audience |
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
-| ⌘⇧L | start or stop the Sermon Listener |
-| ⌘⇧C | captions of the sermon on the output, on or off |
+| ⇧⌘L | start or stop the Sermon Listener |
+| ⇧⌘C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ← → · Home / End | with the focus on the tabs: another tab |
@@ -1470,7 +1471,7 @@ drive it.
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
 | `worshipbadi://clearall` | clear text, background, message, overlay and captions, like ⇧Esc |
-| `worshipbadi://captions` | turn captions of the sermon on or off, like ⌘⇧C |
+| `worshipbadi://captions` | turn captions of the sermon on or off, like ⇧⌘C |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |

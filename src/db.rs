@@ -99,6 +99,8 @@ pub struct OtherWords {
     pub id: i64,
     pub title: String,
     pub song: Song,
+    /// The first line that differs, here and in the import; either is empty where those words ended before.
+    pub differs: Option<(String, String)>,
     pub loses_chords: bool,
     /// The import has other sections, and an order here stays: it may leave some out, or everything.
     pub check_order: bool,
@@ -122,6 +124,8 @@ impl OtherWords {
             id: mine.id,
             title: mine.title.clone(),
             song: song.clone(),
+            differs: crate::find::first_difference(&mine.lyrics, &song.lyrics)
+                .zip(crate::find::first_difference(&song.lyrics, &mine.lyrics)),
             loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
             check_order: (keeps_order || !mine.arrangements.is_empty()) && !was.keys().eq(now.keys()),
             check_translation: !mine.translation.trim().is_empty() && song.translation.trim().is_empty() && was != now,
@@ -2454,9 +2458,8 @@ impl Db {
         Ok(())
     }
 
-    /// Unless a theme shows the file, a song plays it or a service holds it: then nothing is deleted and those are
-    /// returned, named for the operator.
-    pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
+    /// The themes that show the file, the songs that play it and the services that hold it, named for the operator.
+    pub fn media_users(&self, id: i64) -> Result<Vec<String>> {
         let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
         let mut users: Vec<String> = self
             .themes()?
@@ -2482,6 +2485,13 @@ impl Db {
                 users.push(name);
             }
         }
+        Ok(users)
+    }
+
+    /// Unless it has `media_users`: then nothing is deleted and those are returned.
+    pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
+        let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
+        let users = self.media_users(id)?;
         if users.is_empty() {
             let tx = write_tx(&self.conn)?;
             // As `delete_theme` does: a song restored later must not name a file that is gone or has taken its id.
@@ -2998,6 +3008,7 @@ mod tests {
         db.delete_theme(theme)?;
         db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
+        assert_eq!(db.media_users(track)?, ["song \"Amazing Grace\""]);
         assert_eq!(db.delete_media(track)?, ["song \"Amazing Grace\""]);
         let row = db.delete_song(grace.id)?.unwrap();
         assert!(db.delete_media(track)?.is_empty());
@@ -3043,6 +3054,7 @@ mod tests {
             let (added, other) = db.add_songs(&batch)?;
             assert_eq!((added, other.len()), (1, 1), "the new one goes in at once");
             assert_eq!((other[0].id, other[0].title.as_str(), &other[0].song), (mine.id, "Amazing Grace", &batch[0]));
+            assert_eq!(other[0].differs, Some(("".into(), "Twas grace that taught".into())));
             assert!(other[0].loses_chords && other[0].check_order && other[0].check_translation);
             assert_eq!(db.song(mine.id)?, Some(mine.clone()), "nothing changed before the answer");
             db.conn.execute("UPDATE songs SET changed = 7 WHERE id = ?1", [mine.id])?;

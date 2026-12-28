@@ -119,6 +119,7 @@ impl Operator {
                 }
                 // Enter sends a Change too.
                 self.suggestion.take_if(|suggestion| suggestion.typed != text);
+                self.found_nothing.take_if(|typed| *typed != text);
                 self.refresh_hint(cx);
                 cx.notify();
             }
@@ -168,6 +169,7 @@ impl Operator {
         self.browse_book = None;
         self.verse_hits.clear();
         self.suggestion = None;
+        self.found_nothing = None;
         self.close_search = None;
     }
 
@@ -353,7 +355,7 @@ impl Operator {
         let nothing = hits.is_empty() && self.suggestion.is_none();
         self.show_hits(hits, None, cx);
         if nothing {
-            self.find_close_verses(bible, input, window, cx);
+            self.find_close_verses(bible, input, cx);
         }
     }
 
@@ -366,8 +368,8 @@ impl Operator {
     }
 
     /// Off this thread: the words of the Bibles may have to be read first.
-    fn find_close_verses(&mut self, bible: i64, input: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (query, window) = (input.clone(), window.window_handle());
+    fn find_close_verses(&mut self, bible: i64, input: String, cx: &mut Context<Self>) {
+        let query = input.clone();
         let search = move |db: &crate::db::Db| db.close_verses(bible, &query, 200);
         self.close_search = self.search_library(false, search, move |this, found, cx| {
             this.close_search = None;
@@ -378,10 +380,11 @@ impl Operator {
             }
             match found.inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
                 Some((meant, hits)) => this.show_hits(hits, Some(meant.into()), cx),
-                None => cx.defer(move |cx| {
-                    let none = t!("No reference or verse matches \"%{input}\"", input = input);
-                    _ = window.update(cx, |_, window, cx| Notice::warning(none).show(window, cx));
-                }),
+                None => {
+                    this.found_nothing = Some(this.reference.read(cx).value());
+                    this.refresh_hint(cx);
+                    cx.notify();
+                }
             }
         }, cx);
     }
@@ -603,7 +606,10 @@ impl Operator {
         let input = self.reference.read(cx).value();
         let input = input.trim();
         if input.is_empty() {
-            return t!("Type a reference, or words to search for").into();
+            return String::new();
+        }
+        if self.found_nothing.is_some() {
+            return t!("No verse matches \"%{input}\"", input = input).into();
         }
         if let Some(suggestion) = &self.suggestion {
             return format!("↵  {}", t!("Did you mean %{reference}?", reference = suggestion.label));
@@ -737,16 +743,18 @@ impl Operator {
                 menu.separator().item(licence.accessibility_label(copyright.clone()).disabled(true))
             });
 
+        let hint = self.reference_hint.clone();
         let back = cx.entity();
-        let recent = parts::round(Button::new("recent-passages"), false)
+        let recent = parts::round(Button::new("recent-passages"), true)
             .icon(IconName::Clock)
             .accessibility_label(t!("Recent passages"))
             .tooltip(t!("Recent passages"))
             .dropdown_menu(move |menu, _, cx| {
                 // Read as it opens: the tab isn't drawn again when a slide goes up.
+                let menu = menu.label(t!("Recent passages"));
                 let passages = back.read(cx).recent_passages();
                 if passages.is_empty() {
-                    return menu.label(t!("No passage was on screen before"));
+                    return menu.item(PopupMenuItem::new(t!("No passage was on screen before")).disabled(true));
                 }
                 passages.into_iter().fold(menu, |menu, (passage, name)| {
                     let back = back.clone();
@@ -781,18 +789,29 @@ impl Operator {
                     .child(
                         h_flex()
                             .pt_2()
-                            .gap_2()
+                            .gap_1()
                             .child(div().flex_1().child(parts::search_field(&self.reference, t!("Bible reference or words"), parts::LARGE).w_full()))
                             .child(recent),
                     )
                     .child(
                         div()
+                            .id("reference-hint")
                             .px(px(ROW_PAD))
                             .py(px(11.))
                             .text_xs()
+                            .line_height(scaled(16.))
+                            // Kept while it is empty: the list under it stays where it is.
+                            .min_h(scaled_px(16., cx) + px(22.))
                             .text_color(crate::look::secondary(false, cx))
-                            .truncate()
-                            .child(self.reference_hint.clone()),
+                            .map(|d| if hint.starts_with('↵') { d.truncate() } else { d.line_clamp(2) })
+                            .when(!hint.is_empty(), |d| {
+                                let hint = hint.clone();
+                                d.tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+                            })
+                            .map(|d| match self.found_nothing.is_some() {
+                                true => d.child(gpui_kit::component::live_region::LiveRegion::new("found-nothing", hint)),
+                                false => d.child(hint),
+                            }),
                     ),
             )
             .child(div().mx(px(LIST_PAD)).h_px().flex_none().bg(theme.border))
@@ -930,7 +949,7 @@ impl Operator {
             )
             .child(div().text_xs().text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
-        let row = self.with_menu(row, key, name, is_open, menu, cx);
+        let row = self.with_menu(row, (key, name), is_open, None, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
         div().w_full().pt_0p5().child(row).into_any_element()
     }

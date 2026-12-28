@@ -31,7 +31,7 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
 }
 
-/// Mac key labels (⌘⇧O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
+/// Mac key labels (⇧⌘O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 /// The system's order in a dialog: Windows has *Cancel* after the main button, macOS and GNOME before it.
 pub const MAIN_BUTTON_FIRST: bool = false;

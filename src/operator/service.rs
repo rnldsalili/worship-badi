@@ -17,6 +17,8 @@ const MAX_MINUTES: u32 = 999;
 pub(super) enum Removed {
     Item(RemovedItem),
     Service(DeletedService),
+    /// The Listen tab's queue, and the entry selected in it.
+    Heard(Vec<crate::listener::Entry>, Option<u64>),
 }
 
 pub(super) struct RemovedItem {
@@ -31,6 +33,7 @@ impl Removed {
         match self {
             Removed::Item(removed) => std::slice::from_mut(&mut removed.item),
             Removed::Service(gone) => &mut gone.items,
+            Removed::Heard(..) => &mut [],
         }
     }
 }
@@ -773,7 +776,7 @@ impl Operator {
         self.offer_undo(Removed::Item(removed), message, window, cx)
     }
 
-    fn offer_undo(&mut self, removed: Removed, message: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Undo {
+    pub(super) fn offer_undo(&mut self, removed: Removed, message: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Undo {
         let this = cx.entity().downgrade();
         let undo = Undo(Rc::new(Cell::new(Some(removed))));
         let pressed = undo.clone();
@@ -800,6 +803,7 @@ impl Operator {
         match removed {
             Removed::Item(removed) => self.restore_item(removed, window, cx),
             Removed::Service(gone) => self.restore_service(&gone, window, cx),
+            Removed::Heard(heard, selected) => self.put_back_heard(heard, selected),
         }
         cx.notify();
         true
@@ -1933,7 +1937,7 @@ impl Operator {
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
             }));
-        let row = self.with_menu(row, key, e.label.clone(), is_sel, menu, cx);
+        let row = self.with_menu(row, (key, e.label.clone()), is_sel, None, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
         div().w_full().when(header, |d| d.pt(px(if small { 7. } else { 9. }))).child(row).into_any_element()
     }

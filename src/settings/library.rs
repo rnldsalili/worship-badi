@@ -675,8 +675,16 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         n => t!("%{count} songs are already here with other words", count = n),
     };
     let heading = SharedString::from(heading);
-    let titles: Vec<SharedString> = songs.iter().map(|s| s.title.clone().into()).collect();
-    let mut about = vec![t!("Use the new words changes only the words and what comes with them. The theme, tags and \
+    let rows: Vec<(SharedString, Vec<SharedString>)> = songs
+        .iter()
+        .map(|s| {
+            let line = |label: &'static str, line: &str| (!line.is_empty()).then(|| t!(label, line = line).into());
+            let differs = s.differs.as_ref();
+            let lines = differs.map(|(mine, new)| [line(tk!("Yours: \"%{line}\""), mine), line(tk!("New: \"%{line}\""), new)]);
+            (s.title.clone().into(), lines.into_iter().flatten().flatten().collect())
+        })
+        .collect();
+    let mut about = vec![t!("\"Use the new words\" changes only the words and what comes with them. The theme, tags and \
         notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in \
         Settings → Library → Recently deleted.")];
     let names = |which: fn(&OtherWords) -> bool| {
@@ -710,8 +718,11 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         let both = Button::new("words-both").label(t!("Keep both")).on_click(move |_, window, cx| both(window, cx));
         let mine = reply(Some(Words::Mine));
         let mine = Button::new("words-mine").label(t!("Keep mine")).on_click(move |_, window, cx| mine(window, cx));
-        let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1();
-        let list = list.children(titles.iter().enumerate().map(|(ix, title)| div().id(ix).child(words(title.clone()))));
+        let list = v_flex().id("other-words").max_h(px(190.)).overflow_y_scroll().text_sm().gap_2();
+        let list = list.children(rows.iter().enumerate().map(|(ix, (title, lines))| {
+            let lines = lines.iter().map(|line| div().text_color(muted).child(words(line.clone())));
+            v_flex().id(ix).flex_none().child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(words(title.clone()))).children(lines)
+        }));
         let about = about.iter().map(|about| div().text_sm().text_color(muted).child(words(about.clone())));
         Dialog::new(heading.clone(), v_flex().gap_3().child(list).children(about))
             .width(520.)

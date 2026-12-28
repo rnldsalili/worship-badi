@@ -66,11 +66,11 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             let files: Vec<_> = ids.iter().filter_map(|id| (lookup.media)(*id)).collect();
             match ids.len() - files.len() {
                 0 => {}
-                _ if ids.len() == 1 => add(false, t!("Its file was deleted from the media bin").into()),
+                _ if ids.len() == 1 => add(false, t!("Its file was deleted from Media").into()),
                 // Only more than one file reaches here, so "of its %{total} files" is always plural.
                 n => {
                     let total = ids.len();
-                    add(false, t!("%{n} of its %{total} files were deleted from the media bin", n = n, total = total).into())
+                    add(false, t!("%{n} of its %{total} files were deleted from Media", n = n, total = total).into())
                 }
             }
             for m in files.iter().filter(|m| !(lookup.exists)(&m.path)) {
@@ -531,8 +531,8 @@ mod tests {
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
         assert_eq!(at(0), []);
         assert_eq!(at(1), [(false, "The file of \"M2\" is missing from the library folder")]);
-        assert_eq!(at(2), [(false, "Its file was deleted from the media bin")]);
-        assert_eq!(at(3), [(false, "2 of its 3 files were deleted from the media bin")]);
+        assert_eq!(at(2), [(false, "Its file was deleted from Media")]);
+        assert_eq!(at(3), [(false, "2 of its 3 files were deleted from Media")]);
     }
 
     #[test]

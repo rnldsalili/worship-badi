@@ -158,6 +158,13 @@ pub struct Imported {
 }
 
 pub fn import_summary(Imported { added, changed, kept, duplicates }: Imported, failed: &[String]) -> String {
+    if (added, changed, duplicates) == (0, 0, 0) && kept > 0 && failed.is_empty() {
+        return match kept {
+            1 => t!("Kept your words for 1 song"),
+            n => t!("Kept your words for %{count} songs", count = n),
+        }
+        .into_owned();
+    }
     let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
     if changed > 0 {
         parts.push(match changed {
@@ -1602,6 +1609,8 @@ CCLI License # 1234567
 
     #[test]
     fn summary_and_file_names() {
+        assert_eq!(import_summary(Imported { kept: 1, ..Imported::default() }, &[]), "Kept your words for 1 song");
+        assert_eq!(import_summary(Imported { added: 1, kept: 2, ..Imported::default() }, &[]), "Imported 1 song, kept 2 songs as they were");
         assert_eq!(import_summary(Imported { added: 1, duplicates: 0, ..Imported::default() }, &[]), "Imported 1 song");
         assert_eq!(
             import_summary(Imported { added: 42, duplicates: 3, ..Imported::default() }, &["a.txt".into(), "b.xml".into()]),

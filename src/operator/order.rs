@@ -207,6 +207,7 @@ impl Operator {
         dialog::open(Some(list.focus_handle(cx)), window, cx, move |window, cx| {
             let (this, text) = (this.clone(), list.clone());
             let hint = t!("Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.");
+            let empty = !text.read(cx).value().contains(char::is_alphanumeric);
             let body = v_flex()
                 .gap_2()
                 .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(words(hint)))
@@ -218,6 +219,7 @@ impl Operator {
                     _ = this.update(cx, |this, cx| this.read_order(text, window, cx));
                 })
                 .main_tooltip(key_label("secondary-enter"))
+                .main_off(empty)
         });
     }
 

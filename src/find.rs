@@ -142,9 +142,30 @@ pub fn first_lines(lyrics: &str, max: usize) -> Vec<String> {
     lyric_lines(lyrics).map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).take(max).collect()
 }
 
+/// The first line of `lyrics` with other words than `other` has there; empty where `lyrics` ended before.
+pub fn first_difference(lyrics: &str, other: &str) -> Option<String> {
+    let (lines, others) = (first_lines(lyrics, usize::MAX), first_lines(other, usize::MAX));
+    let none = String::new();
+    (0..lines.len().max(others.len())).find_map(|ix| {
+        let line = lines.get(ix).unwrap_or(&none);
+        (words(line) != words(others.get(ix).unwrap_or(&none))).then(|| line.clone())
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Typed, first_lines, matching_line, words};
+    use super::{Typed, first_difference, first_lines, matching_line, words};
+
+    #[test]
+    fn the_first_other_words_tell_two_versions_apart() {
+        let mine = "[Verse 1]\n[G]Amazing grace\nThat saved a wretch\nI once was lost";
+        let theirs = "[V1]\nAmazing grace!\n\nThat saved a soul";
+        assert_eq!(first_difference(mine, theirs).as_deref(), Some("That saved a wretch"));
+        assert_eq!(first_difference(theirs, mine).as_deref(), Some("That saved a soul"));
+        assert_eq!(first_difference("One", "One\nTwo").as_deref(), Some(""));
+        assert_eq!(first_difference("One\nTwo", "One").as_deref(), Some("Two"));
+        assert_eq!(first_difference("[Chorus]\nOne", "[Verse]\none!"), None);
+    }
     use crate::db::Song;
 
     #[test]

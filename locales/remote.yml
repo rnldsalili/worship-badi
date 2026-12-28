@@ -278,6 +278,14 @@ _version: 2
   ko: "요한복음 3:16 같은 장절이나 찾을 단어를 입력하세요."
   id: "Ketik referensi seperti Yohanes 3:16, atau kata yang dicari."
 
+"No reference or verse matches \"%{input}\"":
+  en: "No reference or verse matches \"%{input}\""
+  fil: "Walang sanggunian o talatang tugma sa \"%{input}\""
+  es: "Ninguna referencia ni versículo coincide con \"%{input}\""
+  pt-BR: "Nenhuma referência ou versículo corresponde a \"%{input}\""
+  ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
+  id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
+
 # ---- Tools tab
 "Tools":
   en: "Tools"

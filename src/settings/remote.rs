@@ -51,7 +51,7 @@ fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     };
     if report(added(), window, cx).is_some() {
         cx.set_global(MediaAdded);
-        Notice::success(t!("Added 1 file to the media bin.")).show(window, cx);
+        Notice::success(t!("Added 1 file to Media.")).show(window, cx);
     }
 }
 
@@ -277,8 +277,8 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
                         .child(
                             pill(Button::new("remote-words-code"), true)
-                                .label(t!("Add to the media bin"))
-                                .tooltip(t!("Add the code to the media bin"))
+                                .label(t!("Add to Media"))
+                                .tooltip(t!("Add the code to Media"))
                                 .on_click(move |_, window, cx| add_code(&code, window, cx)),
                         )
                 });

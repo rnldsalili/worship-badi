@@ -539,7 +539,7 @@ impl Operator {
         if let Err(e) = audio.player.poll() {
             log::error!("can't play {}: {e:#}", audio.path.display());
             // The reason is the system's: on Windows it says what to do (convert the file, install codecs).
-            let message = t!("Can't play “%{name}”: %{error}", name = audio.name, error = format!("{e:#}"));
+            let message = t!("Can't play \"%{name}\": %{error}", name = audio.name, error = format!("{e:#}"));
             Notice::error(message).show(window, cx);
             self.bin.audio = None;
             cx.notify();
@@ -615,7 +615,7 @@ impl Operator {
         };
         let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| MediaKind::of(p).is_some());
         if !other.is_empty() {
-            let message = t!("Not added: %{names}. The media bin takes images, videos, audio and PDFs.", names = names(&other));
+            let message = t!("Not added: %{names}. Media takes images, videos, audio and PDFs.", names = names(&other));
             Notice::warning(message).show(window, cx);
         }
         // Refused now rather than added and never shown.
@@ -665,8 +665,8 @@ impl Operator {
                 this.reload_media(window, cx);
                 if added > 0 {
                     let message = match added {
-                        1 => t!("Added 1 file to the media bin."),
-                        _ => t!("Added %{count} files to the media bin.", count = added),
+                        1 => t!("Added 1 file to Media."),
+                        _ => t!("Added %{count} files to Media.", count = added),
                     };
                     Notice::success(message).show(window, cx);
                 }
@@ -763,19 +763,29 @@ impl Operator {
 
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some((name, path)) = self.media_file(id).map(|m| (m.name.clone(), m.path.clone())) else { return };
+        let used = {
+            let name = name.clone();
+            move |users: Vec<String>, window: &mut Window, cx: &mut App| {
+                let users = users.join(", ");
+                let message = t!("\"%{name}\" is still used by %{users}. Remove it there first.", name = name, users = users);
+                Notice::warning(message).show(window, cx);
+            }
+        };
+        let Some(users) = self.report(self.db.media_users(id), window, cx) else { return };
+        if !users.is_empty() {
+            return used(users, window, cx);
+        }
         let this = cx.entity().downgrade();
         let question = Question::new(
             t!("Delete \"%{name}\"?", name = name),
-            t!("It is removed from the media bin, and its copy from the library folder. This can't be undone."),
+            t!("It is removed from Media, and its copy from the library folder. This can't be undone."),
             t!("Delete"),
         );
         ask_final(question, window, cx, move |window, cx| {
             _ = this.update(cx, |this, cx| {
                 let Some(users) = this.report(this.db.delete_media(id), window, cx) else { return };
                 if !users.is_empty() {
-                    let users = users.join(", ");
-                    let message = t!("\"%{name}\" is still used by %{users}. Remove it there first.", name = name, users = users);
-                    Notice::warning(message).show(window, cx);
+                    used(users, window, cx);
                 } else {
                     crate::media::forget(&path, cx);
                     this.places.media_deleted(id);
@@ -1282,7 +1292,7 @@ impl Operator {
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
-        let row = self.with_menu(row, key, m.name.clone().into(), is_sel, menu, cx);
+        let row = self.with_menu(row, (key, m.name.clone().into()), is_sel, None, menu, cx);
         div().w_full().h(scaled(62.)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 }

@@ -27,6 +27,8 @@ pub(super) struct Palette {
     query: String,
     /// Each with the lyric line it was found by, if its lyrics did.
     songs: Vec<(SongHead, Option<SharedString>)>,
+    /// The line that tells each of them from another with its title and writers.
+    telling_lines: HashMap<i64, SharedString>,
     /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
     close: bool,
     pub guessed: Option<(Guess, Asked)>,
@@ -166,7 +168,9 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
                 }
                 End::Key(key) => d.child(h_flex().justify_end().child(Kbd::label(*key))),
                 End::Binding(action, focus) => {
-                    d.child(h_flex().justify_end().children(Kbd::binding_for_action_in(&**action, focus, window)))
+                    let bound = window.highest_precedence_binding_for_action_in(&**action, focus);
+                    let key = bound.and_then(|bound| Some(key_label(&bound.keystrokes().first()?.unparse(cx.platform_info().os))));
+                    d.child(h_flex().justify_end().children(key.map(Kbd::label)))
                 }
             }))
     })
@@ -203,6 +207,7 @@ impl Operator {
             focus,
             query: String::new(),
             songs: vec![],
+            telling_lines: HashMap::new(),
             close: false,
             guessed: None,
             passages: vec![],
@@ -272,6 +277,8 @@ impl Operator {
         if close {
             songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         }
+        let alike = songs::alike(&songs).into_iter();
+        let telling_lines = alike.filter_map(|id| Some((id, self.telling_line(id, &songs)?))).collect();
         let songs = songs.into_iter().map(|song| {
             let line = self.found_line(&song, query, close);
             (song, line)
@@ -279,6 +286,7 @@ impl Operator {
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
             p.songs = songs;
+            p.telling_lines = telling_lines;
             p.close = close;
             p.guessed = guessed;
             p.passages = passages;
@@ -385,7 +393,8 @@ impl Operator {
         });
         groups.push((t!("Recent").into(), recent.collect()));
         let songs = p.songs.iter().map(|(s, line)| {
-            let more = End::Words(line.clone().unwrap_or_else(|| s.author.clone().into()), line.is_some());
+            let words = line.as_ref().or(p.telling_lines.get(&s.id));
+            let more = End::Words(words.cloned().unwrap_or_else(|| s.author.clone().into()), words.is_some());
             (palette_row(Some(IconName::Music), s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
         });
         let songs: Vec<_> = songs.collect();

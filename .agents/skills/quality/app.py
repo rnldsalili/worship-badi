@@ -2198,6 +2198,10 @@ def s_bible_passage(t: Run) -> None:
     t.do('key/secondary-2', 'type/jn 3:16', live_ix=1, item_title='Psalms 23',
          bible_hint='↵  John 3:16 · For God so loved the world, that he gave his only begotten Son.')
     t.do('type/0', bible_hint='John 3 has no verse 160')
+    t.do('key/secondary-a', 'type/zzqx vvv', bible_hint='↵  Search for "zzqx vvv"')
+    t.do('key/enter', wait={'bible_hint': 'No verse matches "zzqx vvv"'}, live_ix=1)
+    t.do('type/v', bible_hint='↵  Search for "zzqx vvvv"')
+    t.do('key/secondary-a', 'key/backspace', bible_hint='')
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
@@ -2344,7 +2348,7 @@ def s_bible_close_words(t: Run) -> None:
         data = answer.get('data', {})
         t.check(data.get('close') == close and len(data.get('verses', [])) == found, f'{typed}: {status} {answer}')
     t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', dialog=True, bibles=2)
-    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
+    t.do(*DO_IT, wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
     t.do('key/secondary-2', 'type/redeemar', 'key/enter', verse_hits=0)
     time.sleep(0.3)
     t.expect(verse_hits=0, verse_hits_for=None)
@@ -2402,6 +2406,9 @@ def s_listener(t: Run) -> None:
     text = 'Turn with me to John three sixteen please and Psalm 23 verse 2 says. Back to John 3 16 and verse 17 says'
     t.do(f'hear/{text}', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'], caption='Psalms 23:2 (QAV)')
     t.do(f'hear/{text} so, and the next verse says', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
+    # The bin over the list.
+    t.do('click/left/260/260', heard=[], caption='Psalms 23:2 (QAV)')
+    t.do('key/secondary-z', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
 
 
 def s_listener_loaded(t: Run) -> None:
@@ -4891,6 +4898,14 @@ def s_service_list_keys(t: Run) -> None:
     t.do('key/.', black=True)
 
 
+def s_add_from_row(t: Run) -> None:
+    """The button at the end of a song's row adds that song to the service and loads nothing."""
+    t.start('songs,service')
+    # The third row's: Lantern Road's is under it, and Doxology is loaded.
+    t.do('key/secondary-1', 'song/Doxology', 'next', item_title='Doxology', live_ix=0)
+    t.do('click/left/225/275', item_title='Doxology', service_items=5, live_ix=0, live_item=None)
+
+
 def s_item_options(t: Run) -> None:
     """What goes for an item in this service only: a passage has its notes there, a song its choices too, and nothing on
     the screen or in the library changes."""
@@ -4909,7 +4924,7 @@ def s_item_options(t: Run) -> None:
 
 
 def s_practice(t: Run) -> None:
-    """Practice mode: nothing opens an output in it, and ⌘⇧O ends it with an output
+    """Practice mode: nothing opens an output in it, and ⇧⌘O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
     the lock, a countdown. Nothing practised counts as used or is offered to resume; phones and screens are told."""
     app = t.start('service,window,overlay,logo,remote')
@@ -4927,7 +4942,7 @@ def s_practice(t: Run) -> None:
              'key/secondary-shift-t', overlay=True, hide_background=True, message='Practised', sermon_timer='running')
         t.check(phone(address, {'cmd': 'stage_message', 'text': 'Faster'}) == (200, {'ok': True}), 'no stage message')
         t.app.wait({'stage_message': 'Faster'})
-        # The logo over a quick text, black, all of it locked: ⌘⇧O is still the way out.
+        # The logo over a quick text, black, all of it locked: ⇧⌘O is still the way out.
         t.do('key/secondary-t', 'type/Testing', 'key/enter', 'logo', 'black', 'lock', quick_text=False, logo=True,
              black=True, locked=True)
         clean = dict(practice=False, text='', item=None, item_title='', live_ix=None, live_item=None, cue_ix=None, logo=False,
@@ -6298,7 +6313,7 @@ def s_remote_songs(t: Run) -> None:
 
 
 def s_remote_tools(t: Run) -> None:
-    """A phone's Tools tab: it starts and pauses the sermon timer as ⌘⇧T does,
+    """A phone's Tools tab: it starts and pauses the sermon timer as ⇧⌘T does,
     sends and clears the stage message; it has no command for an audience message; the output lock refuses the
     overlay and leaves the timers and the stage message alone."""
     t.start('remote')
