@@ -179,7 +179,7 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let button = button
             .accessibility_label(spoken)
-            .tooltip(t!("New service packages, songs and Bibles in the inbox folder"))
+            .tooltip(t!("New service packages, songs and Bibles in the Inbox folder"))
             .dropdown_menu(move |menu, window, cx| {
                 let menu = files.iter().fold(menu.scrollable(true), |menu, file| {
                     let (entity, file) = (entity.clone(), file.clone());
@@ -194,14 +194,14 @@ impl Operator {
                             let (entity, file) = &import;
                             _ = entity.update(cx, |this, cx| this.import_inbox(file.clone(), window, cx));
                         }))
-                        .item(PopupMenuItem::new(t!("Dismiss")).on_click(move |_, window, cx| {
+                        .item(PopupMenuItem::new(t!("Don't import")).on_click(move |_, window, cx| {
                             let (entity, file) = &dismiss;
                             _ = entity.update(cx, |this, cx| this.report(inbox::remember(file, cx), window, cx));
                         }))
                     })
                 });
                 let menu = if files.is_empty() { menu.label(t!("Nothing new")) } else { menu.separator() };
-                menu.item(PopupMenuItem::new(t!("Check inbox")).on_click(|_, _, cx| inbox::check(cx)))
+                menu.item(PopupMenuItem::new(t!("Check the Inbox folder")).on_click(|_, _, cx| inbox::check(cx)))
             });
         Some(Badge::new().count(inbox.files.len()).color(cx.theme().primary).child(button))
     }

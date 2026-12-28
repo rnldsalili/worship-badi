@@ -300,7 +300,7 @@ impl Operator {
             }
             Item::Passage { bible_id, label, .. } => match self.bibles.iter().find(|b| b.0 == *bible_id) {
                 Some((_, name)) => (label.clone(), name.clone(), true),
-                None => (label.clone(), t!("Translation removed").into(), false),
+                None => (label.clone(), t!("Translation deleted").into(), false),
             },
             Item::Custom { title, .. } => (named(title, &t!("Custom slide")), t!("Custom slide").into(), true),
             Item::Countdown { label, minutes, until, .. } => {
@@ -1405,7 +1405,7 @@ impl Operator {
                     Button::new("list-first-service")
                         .icon(IconName::ListOrdered)
                         .on_click(cx.listener(|this, _, window, cx| this.new_from_list(window, cx))),
-                    t!("From a list…").into(),
+                    t!("New service from a list…").into(),
                 ),
                 (
                     Button::new("import-first-service")
@@ -2093,7 +2093,7 @@ impl Operator {
             };
             v_flex()
                 .gap_3()
-                .child(entry(tk!("Caption|countdown"), "", &ed.title))
+                .child(entry(tk!("Text beside the clock"), "", &ed.title))
                 .child(
                     h_flex()
                         .flex_wrap()

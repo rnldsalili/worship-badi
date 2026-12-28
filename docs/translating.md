@@ -59,7 +59,8 @@ One term per idea per language.
 | library | library | biblioteca | biblioteca | 라이브러리 | pustaka |
 | delete / remove | i-delete / alisin | eliminar / quitar | apagar / remover | 삭제 / 제거 | hapus / hapus |
 | audience | mga tao | público | público | 회중 | jemaat |
-| message (to the audience) | mensahe | mensaje | mensagem | 메시지 | pesan |
+| message (for the audience) | mensahe | mensaje | mensagem | 메시지 | pesan |
+| stage message (for the band) | mensahe sa stage | mensaje al escenario | mensagem ao palco | 무대 메시지 | pesan panggung |
 | overlay | overlay | superposición | sobreposição | 오버레이 | overlay |
 | logo | logo | logo | logo | 로고 | logo |
 | lock (the output) | i-lock / naka-lock | bloquear / bloqueada | bloquear / bloqueada | 잠금 / 잠김 | kunci / terkunci |
@@ -71,7 +72,7 @@ One term per idea per language.
 | sermon | sermon | sermón | sermão | 설교 | khotbah |
 | timer | timer | temporizador | cronômetro | 타이머 | timer |
 | countdown | countdown | cuenta regresiva | contagem regressiva | 카운트다운 | hitung mundur |
-| cued (ready, not yet shown) | naka-cue | en espera | em espera | 대기 | siap tayang |
+| ready (loaded, not yet shown) | handa | listo | pronto | 준비 | siap |
 | header (service divider) | header | encabezado | cabeçalho | 머리글 | judul bagian |
 | arrangement (named song order) | areglo | arreglo | arranjo | 구성 | aransemen |
 | note (operator's, on an item) | tala | nota | nota | 메모 | catatan |

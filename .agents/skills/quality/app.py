@@ -4587,7 +4587,7 @@ def s_duplicate_songs(t: Run) -> None:
 
 
 def s_palette(t: Run) -> None:
-    """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
+    """⌘K finds a song by typed text and cues it; nothing goes live by itself."""
     t.start('songs')
     # Nothing to go back to yet: Enter by habit takes no action, also in a box emptied again.
     t.do('key/secondary-k', 'key/enter', 'type/bla', 'key/backspace', 'key/backspace', 'key/backspace', 'key/enter', black=False, cleared=False, outputs_open=0)

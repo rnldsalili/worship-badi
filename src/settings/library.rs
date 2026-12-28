@@ -693,7 +693,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         about.push(t!("The new words have no chords, yours do: %{songs}.", songs = names));
     }
     if let Some(names) = names(|s| s.check_order) {
-        about.push(t!("The new words have other sections, so check the section order afterwards: %{songs}.", songs = names));
+        about.push(t!("The new words have other sections, so check the arrangement afterwards: %{songs}.", songs = names));
     }
     if let Some(names) = names(|s| s.check_translation) {
         about.push(t!("The new words have other lines, so check the translation under them afterwards: %{songs}.", songs = names));

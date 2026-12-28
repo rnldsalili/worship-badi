@@ -65,7 +65,7 @@ pub fn arrangement_problems(lyrics: &str, arrangement: &str) -> Vec<String> {
         let (label, key) = (&section[0].label, norm(&section[0].label));
         // A label written out twice (e.g. a repeated [Chorus]) counts as used if either copy is.
         if !label.is_empty() && !used.contains(&key) {
-            problems.push(t!("\"%{section}\" isn't in the order", section = label).into_owned());
+            problems.push(t!("\"%{section}\" is left out", section = label).into_owned());
             used.push(key);
         }
     }
@@ -502,7 +502,7 @@ mod tests {
         assert!(arrangement_problems(SONG, "V1 C V2 C B C").is_empty());
         assert_eq!(
             arrangement_problems(SONG, "V1 C X9 V1 X9"),
-            ["Unknown section \"X9\"", "\"Verse 2\" isn't in the order", "\"Bridge\" isn't in the order"]
+            ["Unknown section \"X9\"", "\"Verse 2\" is left out", "\"Bridge\" is left out"]
         );
         assert!(arrangement_problems("intro\n[Chorus]\na\n[V]\nb\n[Chorus]\nc", "C V").is_empty());
         assert_eq!(arrangement_problems("", "Verse 1"), ["Unknown section \"Verse 1\""]);

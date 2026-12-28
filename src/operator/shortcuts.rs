@@ -59,18 +59,18 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         &["ClearAll"],
     ),
     row(LIVE, &[".", "secondary-shift-b"], tk!("Fade to black; press again to bring it back"), &["ToggleBlack"]),
-    row(LIVE, &["l"], tk!("Show the logo; press again to leave it"), &["ToggleLogo"]),
+    row(LIVE, &["l"], tk!("Show the logo; press again to hide it"), &["ToggleLogo"]),
     row(LIVE, &["secondary-t"], tk!("Quick text: show a line typed now"), &["QuickText"]),
     row(LIVE, &["secondary-l"], tk!("Lock or unlock the output"), &["ToggleLock"]),
-    row(LIVE, &["secondary-j"], tk!("Messages for the audience"), &["OpenMessages"]),
+    row(LIVE, &["secondary-j"], tk!("Message for the audience"), &["OpenMessages"]),
     row_if(
         platform::SPEECH,
         LIVE,
         &["secondary-shift-c"],
-        tk!("Captions of the sermon on the output, on or off"),
+        tk!("Show or hide captions"),
         &["ToggleCaptions"],
     ),
-    row(LIVE, &["secondary-shift-o"], tk!("Show or hide every output that is on"), &["ToggleOutput"]),
+    row(LIVE, &["secondary-shift-o"], tk!("Show or hide the output"), &["ToggleOutput"]),
     // Read in `output::ByHand`, in the output or stage window itself.
     row_if(
         platform::BY_HAND,
@@ -84,10 +84,10 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(MOVING, &["home"], tk!("First slide"), &["FirstSlide"]),
     row(MOVING, &["end"], tk!("Last slide"), &["LastSlide"]),
     row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]),
-    row(MOVING, &["1–9"], tk!("Verse n"), &[]),
+    row(MOVING, &["1–9"], tk!("The verse with that number"), &[]),
     row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]),
     row(MOVING, &["-"], tk!("Add the verse before to the passage on screen"), &[]),
-    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide cued"), &[]),
+    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide ready"), &[]),
     row(LIBRARY, &["secondary-f"], tk!("Jump to the search box, or search everything on a tab without one"), &["FindFocus"]),
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),
@@ -98,20 +98,20 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(
         LIBRARY,
         &["left", "right", "home", "end"],
-        tk!("With the focus on the tabs: another tab"),
+        tk!("On the tabs: go to another tab"),
         &["PrevTab", "NextTab", "FirstTab", "LastTab"],
     ),
     row(
         LIBRARY,
         &["down", "up"],
-        tk!("With the focus on the service list or the slides: select another"),
+        tk!("In the service list or the slides: select another"),
         &["SelectNext", "SelectPrev"],
     ),
-    row(LIBRARY, &["enter"], tk!("With the focus on the slides: show the selected one"), &["ShowSelected"]),
+    row(LIBRARY, &["enter"], tk!("In the slides: show the selected one"), &["ShowSelected"]),
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
     row(LIBRARY, &["escape"], tk!("Close an editor; asks first if something changed"), &["Escape"]),
-    row(LIBRARY, &["secondary-k"], tk!("Command palette"), &["TogglePalette"]),
+    row(LIBRARY, &["secondary-k"], tk!("Search everything: songs, Bible, service items and actions"), &["TogglePalette"]),
     // Shift+F10 is the kit's own key, for any menu a right click opens; `open_row_menu` finds the selected row's or the
     // slide's.
     row(
@@ -120,8 +120,8 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         tk!("The menu of the selected row or the live slide, as a right click opens it"),
         &["ShowContextMenu"],
     ),
-    row(SERVICES, &["]", "secondary-right"], tk!("Load the next service item, first slide cued"), &["NextItem"]),
-    row(SERVICES, &["[", "secondary-left"], tk!("Load the previous service item, first slide cued"), &["PrevItem"]),
+    row(SERVICES, &["]", "secondary-right"], tk!("Next service item, with its first slide ready"), &["NextItem"]),
+    row(SERVICES, &["[", "secondary-left"], tk!("Previous service item, with its first slide ready"), &["PrevItem"]),
     row(SERVICES, &["alt-up"], tk!("Move the selected service item up"), &["MoveItemUp"]),
     row(SERVICES, &["alt-down"], tk!("Move the selected service item down"), &["MoveItemDown"]),
     row(
@@ -135,7 +135,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         &["LoadItem"],
     ),
     row(SERVICES, &["backspace", "delete"], tk!("Remove the selected service item"), &["RemoveItem"]),
-    row(SERVICES, &["secondary-z"], tk!("Put back the service item removed last"), &["PutBackItem"]),
+    row(SERVICES, &["secondary-z"], tk!("Put back the service item or service removed last"), &["PutBackItem"]),
     row_if(
         platform::PRINT,
         SERVICES,
@@ -143,7 +143,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         tk!("Print a run sheet or lyric sheets, or save a PDF"),
         &["Print"],
     ),
-    row(WINDOWS, &["secondary-shift-m"], tk!("Turn the stage display on or off"), &["ToggleStage"]),
+    row(WINDOWS, &["secondary-shift-m"], tk!("Show or hide the stage display"), &["ToggleStage"]),
     row(WINDOWS, &["secondary-shift-t"], tk!("Start or pause the sermon timer"), &["ToggleSermonTimer"]),
     row_if(
         platform::SPEECH,
@@ -316,7 +316,7 @@ impl Operator {
             query: query.clone(),
         });
         let field = query.focus_handle(cx);
-        dialog::open(Some(field), window, cx, move |_, _| Dialog::done(t!("Keyboard Shortcuts"), sheet.clone()).width(560.));
+        dialog::open(Some(field), window, cx, move |_, _| Dialog::done(t!("Keyboard shortcuts"), sheet.clone()).width(560.));
     }
 }
 
@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn search_by_action_or_key() {
         let hits = |q: &str| SHORTCUTS.iter().filter(|s| row_matches(q, s)).map(|s| s.what).collect::<Vec<_>>();
-        assert_eq!(hits(&key_label("secondary-k")), ["Command palette"]);
+        assert_eq!(hits(&key_label("secondary-k")), ["Search everything: songs, Bible, service items and actions"]);
         assert_eq!(hits("black"), ["Fade to black; press again to bring it back"]);
         assert!(hits("esc").len() >= 2);
         assert!(hits("services").len() >= 7, "a group name finds its rows");

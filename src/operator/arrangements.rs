@@ -279,7 +279,7 @@ pub(super) fn song_item_choices(e: &Entry, themes: &[Arc<Theme>]) -> (Vec<String
 }
 
 pub(super) fn missing_arrangement(name: &str) -> String {
-    t!("The song has no arrangement \"%{name}\" any more: it plays in its default order", name = name).into()
+    t!("The song has no arrangement \"%{name}\" any more: it plays its default one", name = name).into()
 }
 
 fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>; 4] {
@@ -292,7 +292,7 @@ fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>
     };
     let chosen = |name: &str| arrangement.as_ref().is_some_and(|a| a.to_lowercase() == name.to_lowercase());
     let arrangements =
-        std::iter::once((t!("Default order").into(), arrangement.is_none(), song(None, theme_id, max_lines, hide)))
+        std::iter::once((t!("Default").into(), arrangement.is_none(), song(None, theme_id, max_lines, hide)))
             .chain(names.iter().map(|n| (n.clone().into(), chosen(n), song(Some(n.clone()), theme_id, max_lines, hide))))
             .collect();
     let own_theme = (t!("The song's theme").into(), theme_id.is_none(), song(arrangement.clone(), None, max_lines, hide));

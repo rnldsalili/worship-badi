@@ -429,7 +429,7 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
         Err(e) => {
             if !std::mem::replace(&mut inbox.warned, true) {
                 log::error!("inbox: {e:#}");
-                let message = t!("%{error}. Check the inbox folder in Settings → Library.", error = format!("{e:#}"));
+                let message = t!("%{error}. Check the Inbox folder in Settings → Library.", error = format!("{e:#}"));
                 notify(Notice::warning(message.into_owned()), cx);
             }
             vec![]

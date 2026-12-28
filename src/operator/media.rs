@@ -829,7 +829,7 @@ impl Operator {
         let label: SharedString = match advance {
             Some(s) => t!("Every %{seconds} s", seconds = s).into(),
             None if fill => t!("Fill").into(),
-            None => t!("Letterbox").into(),
+            None => t!("Fit").into(),
         };
         Some(
             button("media-options", IconName::Settings2, Some(label.clone()))
@@ -843,7 +843,7 @@ impl Operator {
                         }))
                     };
                     let with = |fill: bool, advance: Option<u32>, repeat: bool| Item::Media { ids: ids.clone(), name: name.clone(), fill, advance, repeat };
-                    let menu = choose(menu, t!("Letterbox").into(), !fill, with(false, advance, repeat));
+                    let menu = choose(menu, t!("Fit, with black bars").into(), !fill, with(false, advance, repeat));
                     let mut menu = choose(menu, t!("Fill the screen").into(), fill, with(true, advance, repeat));
                     if pictures {
                         menu = choose(menu.separator(), advance_label(None), advance.is_none(), with(fill, None, repeat));

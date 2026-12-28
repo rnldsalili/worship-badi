@@ -163,7 +163,7 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
             .child(div().flex_1().min_w_0().text_right().truncate().map(|d| match &end {
                 End::Words(more, _) if more.is_empty() => d,
                 End::Words(more, quoted) => {
-                    let more = if *quoted { format!("“{more}”").into() } else { more.clone() };
+                    let more = if *quoted { format!("\"{more}\"").into() } else { more.clone() };
                     d.text_size(scaled(13.)).font_normal().text_color(quiet).child(lit(&more, &query))
                 }
                 End::Key(key) => d.child(h_flex().justify_end().child(Kbd::label(*key))),
@@ -440,7 +440,7 @@ impl Operator {
             (shortcut("secondary-2"), Some(Box::new(ShowBible))),
             (shortcut("secondary-3"), Some(Box::new(ShowService))),
             (tk!("Media tab"), Some(Box::new(ShowMedia))),
-            (tk!("Open settings"), Some(Box::new(OpenSettings))),
+            (tk!("Open Settings"), Some(Box::new(OpenSettings))),
             (shortcut("secondary-/"), Some(Box::new(shortcuts::ShowShortcuts))),
             (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
             (
@@ -451,19 +451,19 @@ impl Operator {
         ];
         // What the audience or the band sees changes with these.
         let live: [Row; 13] = [
-            (on(self.cleared, tk!("Clear"), tk!("Show the text again")), Some(Box::new(ToggleClear))),
+            (on(self.cleared, tk!("Clear text"), tk!("Show the text again")), Some(Box::new(ToggleClear))),
             (on(live.black, tk!("Black|screen"), tk!("Back from black")), None),
-            (on(logo, tk!("Show the logo"), tk!("Leave the logo")), None),
-            (tk!("Quick text"), Some(Box::new(controls::QuickText))),
+            (on(logo, tk!("Show the logo"), tk!("Hide the logo")), None),
+            (tk!("Quick text…"), Some(Box::new(controls::QuickText))),
             (on(self.output_locked, tk!("Lock the output"), tk!("Unlock the output")), Some(Box::new(controls::ToggleLock))),
-            (on(shown, tk!("Show the outputs"), tk!("Hide the outputs")), Some(Box::new(ToggleOutput))),
+            (on(shown, tk!("Show output"), tk!("Hide output")), Some(Box::new(ToggleOutput))),
             (
                 on(self.stage_display.is_some(), tk!("Show the stage display"), tk!("Hide the stage display")),
                 Some(Box::new(ToggleStage)),
             ),
             (tk!("Show test pattern"), Some(Box::new(controls::ShowTestPattern))),
             (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
-            (tk!("Messages"), Some(Box::new(output_layers::OpenMessages))),
+            (tk!("Message for the audience…"), Some(Box::new(output_layers::OpenMessages))),
             (tk!("Hide message"), Some(Box::new(output_layers::HideMessage))),
             (on(layers.overlay.is_some(), tk!("Show the overlay"), tk!("Hide the overlay")), Some(Box::new(output_layers::ToggleOverlay))),
             (
@@ -528,7 +528,7 @@ impl Operator {
         let (groups, targets) = self.palette_groups(cx);
         let picks = self.palette.as_ref()?.picks;
         let placeholder = match picks {
-            Picks::Open => t!("Search songs, Bible, service items and actions"),
+            Picks::Open => t!("Search everything: songs, Bible, service items and actions"),
             Picks::Replace(id) => {
                 let name = self.ix_of(Some(id)).map_or(String::new(), |ix| excerpt(&self.service[ix].label, NAME));
                 t!("Replace \"%{name}\" with…", name = name)

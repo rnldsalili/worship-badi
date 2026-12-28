@@ -216,7 +216,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         let control = h_flex()
             .gap_3()
             .child(div().text_2xl().font_extrabold().child(parts::words(remote::grouped(&pin))))
-            .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN")).on_click(|_, window, cx| new_pin(window, cx)));
+            .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN…")).on_click(|_, window, cx| new_pin(window, cx)));
         let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
                        every phone out.");
         rows.push(setting_row(t!("PIN for phones"), help, control, cx).into_any_element());
