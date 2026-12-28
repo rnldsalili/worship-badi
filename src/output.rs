@@ -1022,13 +1022,8 @@ impl Motion {
     }
 }
 
-/// Everything is a proportion of `size`, so the operator's small previews look exactly like the output.
-pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
-    render_rounded(live, size, motion, Pixels::ZERO, window, cx)
-}
-
-/// `render_slide_as` with round corners, for the operator window: GPUI clips to rectangles only, so each layer that
-/// reaches a corner is drawn round.
+/// Everything is a proportion of `size`, so the operator's small previews look exactly like the output. GPUI clips to
+/// rectangles only, so each layer that reaches a corner is drawn round.
 pub fn render_rounded(live: &Live, size: Size<Pixels>, motion: Motion, radius: Pixels, window: &mut Window, cx: &mut App) -> Div {
     let slide = div().size_full().relative().overflow_hidden();
     // Only black is built, and its videos play on, as on the output.

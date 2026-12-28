@@ -13,14 +13,91 @@ use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::time_field::{TimeField, TimeFieldState};
-use gpui_kit::component::{ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+
+/// What a text is, which says how large, how heavy and how far apart its lines are: the same in every window. The sizes are
+/// the kit's own, for its menus, tooltips and buttons.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Type {
+    Tag,
+    /// Help, a row's second line, times and counts.
+    Small,
+    /// Over a field or a part of a list, and on a chip.
+    Label,
+    Body,
+    /// Of a row, a setting or a card, and on a button.
+    Name,
+    /// Of a dialog, a panel or a group.
+    Heading,
+    /// Of a page.
+    Title,
+    /// Of what is open in the middle.
+    Large,
+}
+
+impl Type {
+    #[cfg(test)]
+    pub const ALL: [Type; 8] =
+        [Type::Tag, Type::Small, Type::Label, Type::Body, Type::Name, Type::Heading, Type::Title, Type::Large];
+
+    /// In points at the Normal text size.
+    pub const fn size(self) -> f32 {
+        match self {
+            Type::Tag | Type::Small | Type::Label => 12.,
+            Type::Body | Type::Name => 14.,
+            Type::Heading => 16.,
+            Type::Title => 22.,
+            Type::Large => 30.,
+        }
+    }
+
+    pub const fn weight(self) -> FontWeight {
+        match self {
+            Type::Small | Type::Body => FontWeight::MEDIUM,
+            Type::Label | Type::Name | Type::Heading => FontWeight::SEMIBOLD,
+            Type::Tag => FontWeight::BOLD,
+            Type::Title | Type::Large => FontWeight::EXTRA_BOLD,
+        }
+    }
+
+    const fn leading(self) -> f32 {
+        match self {
+            Type::Tag => 1.2,
+            Type::Small | Type::Label | Type::Body | Type::Name => 1.5,
+            Type::Heading | Type::Title | Type::Large => 1.25,
+        }
+    }
+
+    /// How high a line of it is, in points at the Normal text size.
+    pub const fn line(self) -> f32 {
+        self.size() * self.leading()
+    }
+}
+
+pub trait Typed: Styled {
+    fn typed(self, what: Type) -> Self {
+        self.text_size(scaled(what.size())).font_weight(what.weight()).line_height(relative(what.leading()))
+    }
+}
+
+impl<T: Styled> Typed for T {}
+
+/// Of a tag, a key and a small picture in a row, which is `RADIUS` round itself.
+pub const TIGHT: Pixels = px(7.);
+/// Of a slide's picture, whatever its size.
+pub const PICTURE: Pixels = px(RADIUS);
+/// Of a card of rows.
+pub const GROUP: Pixels = px(20.);
+pub const PANEL: Pixels = px(24.);
+/// Of a button: half circles at its ends, however high it is.
+pub const FULL: Pixels = px(100.);
 
 /// A see-through sheet on the backdrop. Nothing see-through goes on it but rows, fields and buttons.
 pub fn panel(cx: &App) -> Div {
     let p = palette(cx);
-    div().rounded(px(24.)).bg(p.panel).border_1().border_color(p.line).overflow_hidden()
+    div().rounded(PANEL).bg(p.panel).border_1().border_color(p.line).overflow_hidden()
 }
 
 /// Controls in the title bar. Their clicks stop here, so a quick second press never reaches
@@ -106,7 +183,7 @@ pub fn words(text: impl Into<SharedString>) -> Text {
 
 #[track_caller]
 pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(scaled(15.)).font_semibold().child(as_heading(text.into(), 2))
+    div().typed(Type::Heading).child(as_heading(text.into(), 2))
 }
 
 /// `level` 1 names a page, 2 a part of it.
@@ -119,14 +196,13 @@ pub fn as_heading(text: SharedString, level: usize) -> Stateful<Div> {
 
 /// Over the middle part and its editors: the name of what is open, large, with `under` below it.
 pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, cx: &App) -> Div {
-    let size = if small { 21. } else { 30. };
     v_flex()
         .flex_1()
         .min_w(px(60.))
-        .child(div().text_size(scaled(size)).line_height(relative(1.25)).font_extrabold().truncate().child(name))
+        .child(div().typed(if small { Type::Title } else { Type::Large }).truncate().child(name))
         // Never what makes the whole as wide as it is.
         .children(under.map(|under| {
-            div().w_0().min_w_full().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))
+            div().w_0().min_w_full().typed(Type::Body).text_color(super::secondary(false, cx)).truncate().child(words(under))
         }))
 }
 
@@ -141,13 +217,13 @@ pub const SMALL: f32 = 28.;
 /// A button with words.
 pub fn pill(button: Button, small: bool) -> Button {
     let height = scaled(if small { NORMAL } else { LARGE });
-    button.h(height).px(scaled(if small { 13. } else { 15. })).rounded(px(30.)).font_semibold()
+    button.h(height).px(scaled(if small { 13. } else { 15. })).rounded(FULL).typed(Type::Name)
 }
 
 /// `pill` with only an icon.
 pub fn round(button: Button, small: bool) -> Button {
     let side = scaled(if small { NORMAL } else { LARGE });
-    button.w(side).h(side).p_0().rounded(px(30.))
+    button.w(side).h(side).p_0().rounded(FULL)
 }
 
 /// An icon in a row, `name` being its tooltip and what a screen reader says.
@@ -159,7 +235,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<Icon>, name: impl I
 /// `icon_button` without the tooltip.
 pub fn quiet_icon(id: impl Into<ElementId>, icon: impl Into<Icon>, name: impl Into<SharedString>) -> Button {
     let side = scaled(SMALL);
-    Button::new(id).small().ghost().w(side).h(side).p_0().rounded(px(20.)).icon(icon.into()).accessibility_label(name)
+    Button::new(id).small().ghost().w(side).h(side).p_0().rounded(FULL).icon(icon.into()).accessibility_label(name)
 }
 
 /// Round what has the keys.
@@ -175,7 +251,7 @@ pub fn quiet_danger(cx: &App) -> ButtonCustomVariant {
 
 /// One of the choices that narrow a list. The kit's `selected` would dim the one that is on.
 pub fn chip(button: Button, on: bool) -> Button {
-    button.map(|b| if on { b.primary() } else { b }).h(scaled(28.)).px_3().rounded(px(20.)).border_0().text_xs().font_semibold()
+    button.map(|b| if on { b.primary() } else { b }).h(scaled(SMALL)).px_3().rounded(FULL).border_0().typed(Type::Label)
 }
 
 /// The fill and edge of what is typed or picked in: a line, and one outline of 2 pt while it has the keys. The kit's own
@@ -231,7 +307,7 @@ impl RenderOnce for Field {
         match self.search {
             true => {
                 let glass = Icon::new(IconName::Search).small().text_color(super::secondary(false, cx));
-                input.rounded(px(30.)).prefix(glass).cleanable(true)
+                input.rounded(FULL).prefix(glass).cleanable(true)
             }
             false => input,
         }
@@ -252,7 +328,7 @@ fn edit_menu(menu: NativeMenu, can: InputContextMenuCapabilities) -> NativeMenu 
 pub fn text_area(state: &Entity<TextareaState>, name: impl Into<SharedString>, window: &Window, cx: &App) -> Textarea {
     let focused = state.focus_handle(cx).is_focused(window);
     let room = inset(6., focused);
-    let area = edge(Textarea::new(state).bordered(false).aria_label(name), focused, cx).px(room).py(room);
+    let area = edge(Textarea::new(state).bordered(false).aria_label(name), focused, cx).px(room).py(room).typed(Type::Body).line_height(relative(1.6));
     let state = state.clone();
     match crate::i18n::kit_speaks() {
         true => area,
@@ -323,7 +399,7 @@ pub fn picker(id: impl Into<ElementId>, name: impl Into<SharedString>, value: im
         .border_1()
         .border_color(p.field_line)
         .bg(p.field)
-        .font_semibold()
+        .typed(Type::Name)
         .accessibility_label(format!("{name}, {value}"))
         .label(value)
         .dropdown_caret(true)
@@ -417,7 +493,7 @@ pub fn slider(state: &Entity<SliderState>, name: impl Into<SharedString>, value:
         .w(scaled(260.))
         .gap_3()
         .child(div().flex_1().on_children_prepainted(|track, _, _| note_track(&track)).child(track))
-        .child(div().w(scaled(54.)).whitespace_nowrap().text_sm().font_semibold().text_right().font_features(tabular_digits()).child(value))
+        .child(div().w(scaled(54.)).whitespace_nowrap().typed(Type::Name).text_right().font_features(tabular_digits()).child(value))
 }
 
 /// Digits of one width, so a value doesn't jiggle as its slider moves.
@@ -433,8 +509,8 @@ fn note_track(track: &[Bounds<Pixels>]) {
 /// `input` under its name.
 #[track_caller]
 pub fn labeled(label: impl Into<SharedString>, input: impl IntoElement) -> Div {
-    let label = div().px(px(6.)).text_size(scaled(12.5)).font_bold().child(words(label));
-    v_flex().gap(px(7.)).min_w_0().child(label).child(input)
+    let label = div().px_2().typed(Type::Label).child(words(label));
+    v_flex().gap_2().min_w_0().child(label).child(input)
 }
 
 /// A row of a library list (Songs, Bible results, Service, Listen, Media) or of a dialog's. Not a button to a screen
@@ -450,9 +526,6 @@ pub fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful<Div> {
 
 /// Beside what a list's row says.
 pub const ROW_PAD: f32 = 13.;
-
-/// Of a tag's words, in points at the Normal text size.
-pub const TAG_TEXT: f32 = 11.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tag {
@@ -471,7 +544,7 @@ pub const TAG_ICON_W: f32 = 26.;
 
 /// `tag` where its word has no room. The row's tooltip has the word.
 pub fn tag_icon(icon: impl Into<Icon>, kind: Tag, cx: &App) -> Div {
-    tag_of(icon.into().size(scaled(TAG_TEXT)), kind, cx).w(scaled(TAG_ICON_W)).py(px(2.)).flex().justify_center()
+    tag_of(icon.into().size(scaled(Type::Tag.size())), kind, cx).w(scaled(TAG_ICON_W)).py(px(2.)).flex().justify_center()
 }
 
 fn tag_of(content: impl IntoElement, kind: Tag, cx: &App) -> Div {
@@ -486,12 +559,10 @@ fn tag_of(content: impl IntoElement, kind: Tag, cx: &App) -> Div {
         .flex_none()
         .px(px(6.))
         .py(px(1.))
-        .rounded(px(7.))
+        .rounded(TIGHT)
         .border_1()
         .border_color(line)
-        .text_size(scaled(TAG_TEXT))
-        .line_height(relative(1.2))
-        .font_bold()
+        .typed(Type::Tag)
         .bg(bg)
         .text_color(fg)
         .child(content)
@@ -500,7 +571,36 @@ fn tag_of(content: impl IntoElement, kind: Tag, cx: &App) -> Div {
 /// The name of a part of a list or a form.
 #[track_caller]
 pub fn section(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_xs().font_bold().text_color(super::secondary(false, cx)).child(words(text))
+    div().typed(Type::Label).text_color(super::secondary(false, cx)).child(words(text))
+}
+
+/// Round a `segmented`'s choices, which makes it `NORMAL` high.
+pub const SEGMENTS_PAD: f32 = (NORMAL - SMALL) / 2.;
+pub const SEGMENT: Pixels = px(RADIUS - SEGMENTS_PAD);
+
+/// A key as it is written on the keyboard.
+pub fn key_cap(key: impl Into<SharedString>, cx: &App) -> Div {
+    let p = palette(cx);
+    h_flex()
+        .flex_none()
+        .justify_center()
+        .min_w(scaled(KEY_CAP))
+        .h(scaled(KEY_CAP))
+        .px(px(6.))
+        .rounded(TIGHT)
+        .bg(p.raised)
+        .typed(Type::Label)
+        .text_color(p.text)
+        .child(key.into())
+}
+
+pub const KEY_CAP: f32 = 22.;
+
+/// On a picture that is chosen.
+pub fn chosen_mark(cx: &App) -> Div {
+    let p = palette(cx);
+    let check = Icon::new(IconName::Check).xsmall();
+    div().absolute().p_1().rounded_full().bg(p.primary).text_color(p.primary_text).child(check)
 }
 
 /// A few choices side by side, one of them on. `name` is what they choose.
@@ -512,12 +612,12 @@ pub fn segmented<L: Into<SharedString> + Clone>(
     on_click: impl Fn(&usize, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
-    let tabs = labels.iter().map(|label| Tab::new().h(scaled(SMALL)).rounded(px(10.)).font_semibold().label(label.clone()));
+    let tabs = labels.iter().map(|label| Tab::new().h(scaled(SMALL)).rounded(SEGMENT).typed(Type::Name).label(label.clone()));
     let bar = TabBar::new(id)
         .pill()
         .flex_none()
-        .p(px(3.))
-        .rounded(px(13.))
+        .p(px(SEGMENTS_PAD))
+        .rounded(px(RADIUS))
         .bg(palette(cx).raised)
         .selected_index(chosen)
         .children(tabs)

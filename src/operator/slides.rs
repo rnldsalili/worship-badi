@@ -10,7 +10,6 @@ struct Sizes {
     pad_x: f32,
     pad_y: f32,
     large_pad_y: f32,
-    label: f32,
     /// Of the column with a slide's name, and the gap after it; at the smallest size the name is over the words.
     column: f32,
     gap: f32,
@@ -22,28 +21,28 @@ struct Sizes {
 }
 
 const WIDE: Sizes = Sizes {
-    small: false, pad_x: 24., pad_y: 8., large_pad_y: 16., label: 13., column: 66., gap: 20., words: 16., words_line: 1.42,
+    small: false, pad_x: 24., pad_y: 8., large_pad_y: 16., column: 66., gap: 20., words: 16., words_line: 1.42,
     large: 19., large_line: 1.52, radius: 24.,
 };
 const SMALL: Sizes = Sizes {
-    small: true, pad_x: 16., pad_y: 8., large_pad_y: 13., label: 12., column: 0., gap: 0., words: 14.5, words_line: 1.42,
+    small: true, pad_x: 16., pad_y: 8., large_pad_y: 13., column: 0., gap: 0., words: 14.5, words_line: 1.42,
     large: 15., large_line: 1.52, radius: 20.,
 };
 
 /// Over the words at the smallest size, with the space under it.
 const LABEL_LINE: f32 = 21.;
 /// Holds a slide's name with its tag under it, inside the outline at the Small text size too, whose pads are not smaller.
-const LEAST_ROW: f32 = 58.;
+const LEAST_ROW: f32 = 60.;
 /// From the top of a slide's words to its name beside them, while they are small and while they are large.
 const NAME_DOWN: (f32, f32) = (3., 5.);
 /// Between a slide's name and the tag under it.
-const TAG_GAP: f32 = 5.;
+const TAG_GAP: f32 = 4.;
 const OUTLINE: f32 = 2.;
 const BELOW: f32 = 8.;
 
 /// A thumbnail's outline, and between it and the next.
 const THUMB_LINE: f32 = 3.;
-const THUMB_RADIUS: f32 = 16.;
+const THUMB_RADIUS: Pixels = px(parts::RADIUS + THUMB_LINE);
 const THUMB_GAP: f32 = 15.;
 const THUMB_ROW_GAP: f32 = 18.;
 const CAPTION: f32 = 27.;
@@ -482,9 +481,7 @@ impl Operator {
         let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
         let label = (!slide.label.is_empty() && (starts || sizes.small)).then(|| {
             div()
-                .text_size(px(sizes.label * k))
-                .line_height(relative(1.3))
-                .font_bold()
+                .typed(Type::Label)
                 .text_color(mix_color(palette.secondary, palette.text, lit.large))
                 .truncate()
                 .child(slide.label.clone())
@@ -498,7 +495,7 @@ impl Operator {
                 .gap_2()
                 .children(label.map(|label| label.min_w_0()))
                 .children(part.map(|(n, of)| {
-                    div().flex_none().text_xs().text_color(palette.secondary).child(format!("{n}/{of}"))
+                    div().flex_none().typed(Type::Small).text_color(palette.secondary).child(format!("{n}/{of}"))
                 }))
                 .children(tags),
             false => v_flex()
@@ -582,7 +579,7 @@ impl Operator {
                     .top(px(framed(tops, pose.row).0))
                     .w(px(w))
                     .h(picture.height + px(2. * THUMB_LINE))
-                    .rounded(px(THUMB_RADIUS))
+                    .rounded(THUMB_RADIUS)
                     .border(px(THUMB_LINE))
                     .border_color(frame_color(pose.red, palette))
                     .opacity(pose.shown * self.slide_pane.glide.opacity),
@@ -600,8 +597,7 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let radius = px(THUMB_RADIUS - THUMB_LINE);
-        let slide = render_rounded(&self.slide_live(ix).unwrap_or_default(), picture, Motion::Still, radius, window, cx);
+                let slide = render_rounded(&self.slide_live(ix).unwrap_or_default(), picture, Motion::Still, parts::PICTURE, window, cx);
         let palette = crate::look::palette(cx);
         let (goal, lit) = (self.slide_pane.glide.goal(), self.slide_pane.glide.pose.lit(ix));
         // The frame itself is on it when nothing of this item is live.
@@ -614,7 +610,7 @@ impl Operator {
             .child(
                 div()
                     .h(picture.height + px(2. * THUMB_LINE))
-                    .rounded(px(THUMB_RADIUS))
+                    .rounded(THUMB_RADIUS)
                     .border(px(THUMB_LINE))
                     .border_color(outline)
                     .when(next == 0., |d| d.hover(move |d| d.border_color(hover)))
@@ -623,15 +619,14 @@ impl Operator {
             .child(
                 h_flex()
                     .h(scaled(CAPTION))
-                    .pt(px(7.))
-                    .px(px(5.))
-                    .gap(px(7.))
-                    .text_size(scaled(13.))
-                    .font_bold()
+                    .pt_2()
+                    .px_1()
+                    .gap_2()
+                    .typed(Type::Label)
                     .child(div().flex_none().text_color(palette.secondary).child((ix + 1).to_string()))
                     .child(div().min_w_0().truncate().child(self.slides[ix].label.clone()))
                     .children(part.map(|(n, of)| {
-                        div().flex_none().text_xs().text_color(palette.secondary).child(format!("{n}/{of}"))
+                        div().flex_none().typed(Type::Small).text_color(palette.secondary).child(format!("{n}/{of}"))
                     }))
                     .child(div().flex_1())
                     .when(small, |d| d.child(small_text_icon(ix, cx)))
@@ -703,14 +698,14 @@ fn thumb_height(laid: &Laid, sizes: &Sizes) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_THUMB, NAME_DOWN, OUTLINE, TAG_GAP, THUMB_GAP, WIDE, grid_layout, least_rows};
+    use super::{MIN_THUMB, NAME_DOWN, OUTLINE, TAG_GAP, THUMB_GAP, Type, WIDE, grid_layout, least_rows};
 
     #[test]
     fn a_name_and_its_tag_fit_beside_one_line() {
         // At the Small, Normal and Large text sizes.
         for k in [0.875, 1., 1.25] {
-            // `parts::tag`: 10.5 points of text, a point of padding and a border.
-            let name_and_tag = WIDE.label * 1.3 * k + TAG_GAP + 10.5 * 1.3 * k + 4.;
+            // `parts::tag`: its text, a point of padding and a border.
+            let name_and_tag = Type::Label.line() * k + TAG_GAP + Type::Tag.line() * k + 4.;
             let (small, large) = least_rows(&WIDE, k);
             for (row, pad, down) in [(small, WIDE.pad_y, NAME_DOWN.0), (large, WIDE.large_pad_y, NAME_DOWN.1)] {
                 let left = row - OUTLINE - (pad + down * k + name_and_tag);

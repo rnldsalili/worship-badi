@@ -1,14 +1,14 @@
 use crate::look::notice::Notice;
 use super::{group, library, page, report, scaled, section, setting_row};
 use crate::look::dialog::{self, Dialog, Question, ask_final};
-use crate::look::parts::{self, field, heading, pill, switch};
+use crate::look::parts::{self, Type, Typed, field, heading, pill, switch};
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
 use crate::remote::{self, Status};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -215,7 +215,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         let pin = library(cx).1.read(cx).remote_pin.clone();
         let control = h_flex()
             .gap_3()
-            .child(div().text_2xl().font_extrabold().child(parts::words(remote::grouped(&pin))))
+            .child(div().typed(Type::Title).child(parts::words(remote::grouped(&pin))))
             .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN…")).on_click(|_, window, cx| new_pin(window, cx)));
         let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
                        every phone out.");
@@ -300,26 +300,26 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         .min_w_0()
                         .gap_2()
                         .p_4()
-                        .rounded(px(18.))
+                        .rounded(parts::GROUP)
                         .border_1()
                         .border_color(cx.theme().border)
                         .child(heading(title))
                 };
-                let small = |text: SharedString| div().text_sm().text_color(muted).child(parts::words(text));
+                let small = |text: SharedString| div().typed(Type::Body).text_color(muted).child(parts::words(text));
                 let phone = card(t!("Phone remote").into())
                     .child(qr(&remote::remote_qr(&ip, port, &pin)))
-                    .child(div().text_sm().child(parts::words(t!("Scan the code with the phone's camera: it signs in by itself."))))
+                    .child(div().typed(Type::Body).child(parts::words(t!("Scan the code with the phone's camera: it signs in by itself."))))
                     .child(small(t!("or open %{address} and type the PIN", address = format!("{typed}/remote")).into()))
-                    .child(div().text_3xl().font_extrabold().child(parts::words(remote::grouped(&pin))));
+                    .child(div().typed(Type::Large).child(parts::words(remote::grouped(&pin))));
                 let stage = card(t!("Stage display").into())
                     .child(qr(&remote::stage_qr(&ip, port)))
-                    .child(div().text_sm().child(parts::words(t!("Scan the code, or on the screen's browser, type:"))))
-                    .child(div().map(|d| if words { d.text_lg() } else { d.text_2xl() }).font_bold().child(parts::words(typed.clone())))
+                    .child(div().typed(Type::Body).child(parts::words(t!("Scan the code, or on the screen's browser, type:"))))
+                    .child(div().typed(if words { Type::Heading } else { Type::Title }).child(parts::words(typed.clone())))
                     .when_some(local, |d, local| d.child(small(t!("or %{address}", address = local).into())));
                 let readers = words.then(|| {
                     card(t!("People's phones").into())
                         .child(qr(&remote::words_qr(&ip, port)))
-                        .child(div().text_sm().child(parts::words(t!("Scan the code to read the words along, without a PIN."))))
+                        .child(div().typed(Type::Body).child(parts::words(t!("Scan the code to read the words along, without a PIN."))))
                         .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
                 });
                 let connected = status.phones + status.screens + status.readers > 0;
@@ -330,7 +330,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .text_sm()
+                            .typed(Type::Body)
                             .child(div().size_2().rounded_full().bg(if connected { cx.theme().success } else { muted }))
                             .child(LiveRegion::new("devices", devices_text(&status)))
                             .child(div().text_color(muted).child(parts::words(t!("Phones and screens must be on the same Wi-Fi as this computer.")))),

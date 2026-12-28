@@ -4,12 +4,14 @@ use crate::bible::Reference;
 use crate::db::ServiceItem;
 use crate::duplicates::{fold_words, normalize_title};
 use crate::find::Typed;
+use crate::look::parts::Typed as _;
 use crate::listener::{self, BookNames, Hit};
 use gpui_kit::component::input::TextareaState;
 
 actions!(operator, [NewServiceFromList]);
 
 const MAX_NAMED: usize = 5;
+const LIST_H: Pixels = px(280.);
 /// Words that say a line is a song, in the app's languages: "Opening song: …", "Hymn 245 …". Not "awit", a psalm too.
 const SONG_WORDS: [&str; 18] = [
     "song", "songs", "hymn", "hymns", "kanta", "himno", "cancion", "canto", "cantico", "hino", "louvor", "musica", "찬양", "찬송",
@@ -210,8 +212,8 @@ impl Operator {
             let empty = !text.read(cx).value().contains(char::is_alphanumeric);
             let body = v_flex()
                 .gap_2()
-                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(words(hint)))
-                .child(parts::text_area(&list, t!("Order of service"), window, cx).h(px(280.)));
+                .child(div().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(words(hint)))
+                .child(parts::text_area(&list, t!("Order of service"), window, cx).h(LIST_H));
             Dialog::new(t!("New service from a list"), body)
                 .width(520.)
                 .main(t!("Create"), move |window, cx| {

@@ -3,7 +3,7 @@
 //! `open` shows a `Dialog`, `ask` a question whose act can be taken back, `ask_final` one whose act can't, and `ask_text`
 //! a single field.
 use super::double_click;
-use super::parts::{self, words};
+use super::parts::{self, Type, Typed, words};
 use crate::settings::scaled_px;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::{Root, RootPlugin};
@@ -302,10 +302,10 @@ fn open_question(
         let quiet = super::secondary(false, cx);
         let body = v_flex()
             .gap_2()
-            .text_sm()
+            .typed(Type::Body)
             .text_color(quiet)
             .child(LiveRegion::new("question", question.text.clone()))
-            .children(question.small_print.clone().map(|text| div().text_xs().child(words(text))));
+            .children(question.small_print.clone().map(|text| div().typed(Type::Small).child(words(text))));
         // Gone before it acts, which may open another.
         let answer = |act: Act| {
             let own = own.clone();
@@ -401,7 +401,7 @@ struct Problem(SharedString);
 
 impl RenderOnce for Problem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().text_sm().text_color(cx.theme().danger).child(LiveRegion::new("problem", self.0).assertive())
+        div().typed(Type::Body).text_color(cx.theme().danger).child(LiveRegion::new("problem", self.0).assertive())
     }
 }
 

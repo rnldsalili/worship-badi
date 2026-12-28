@@ -16,13 +16,13 @@ use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
 use crate::look;
-use crate::look::parts::{self, OpensMenu, as_heading, field, heading, number, panel, picker, segmented, words};
+use crate::look::parts::{self, OpensMenu, Type, Typed, as_heading, field, heading, number, panel, picker, segmented, words};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -912,7 +912,7 @@ impl SettingsView {
                     cx,
                 ),
                 v_flex()
-                    .gap(px(10.))
+                    .gap_3()
                     .child(over_group(
                         Some(t!("Captions").into()),
                         Some(t!("What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made \
@@ -941,16 +941,16 @@ impl SettingsView {
             Button::new(("settings-nav", icon as usize))
                 .ghost()
                 .w_full()
-                .h(px(36.))
-                .px(px(13.))
-                .rounded(px(13.))
+                .h(scaled(parts::NORMAL))
+                .px_3()
+                .rounded(px(parts::RADIUS))
                 .role(Role::Tab)
                 .aria_selected(open)
                 .accessibility_label(section.title())
                 // Its fill stays while the pointer that picked it is still on it.
                 .when(open, |b| b.selected(true).bg(look::palette(cx).selection))
                 .child(
-                    h_flex().w_full().gap(px(12.)).child(Icon::new(icon).size_4()).child(div().flex_1().min_w_0().truncate().font_semibold().child(section.title())),
+                    h_flex().w_full().gap_3().child(Icon::new(icon)).child(div().flex_1().min_w_0().truncate().typed(Type::Name).child(section.title())),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
         });
@@ -958,7 +958,7 @@ impl SettingsView {
             .id("settings-nav")
             .role(Role::TabList)
             .aria_label(t!("Settings"))
-            .gap(px(3.))
+            .gap_1()
             .children(items.collect::<Vec<_>>())
             .into_any_element()
     }
@@ -1016,7 +1016,7 @@ impl Render for SettingsView {
                     .when(!whole, |d| {
                         d.child(
                             div().flex_none().h_full().px(px(MARGIN)).pb(px(MARGIN)).child(
-                                panel(cx).w(nav_w(cx)).h_full().p(px(10.)).child(self.render_sidebar(cx)),
+                                panel(cx).w(nav_w(cx)).h_full().p_2().child(self.render_sidebar(cx)),
                             ),
                         )
                     })
@@ -1026,7 +1026,7 @@ impl Render for SettingsView {
 }
 
 fn page_title(name: impl Into<SharedString>) -> Div {
-    div().flex_1().min_w_0().text_size(scaled(24.)).font_extrabold().child(as_heading(name.into(), 1))
+    div().flex_1().min_w_0().typed(Type::Title).child(as_heading(name.into(), 1))
 }
 
 /// Its `children`, scrolled so that the control Tab reaches is in view.
@@ -1051,7 +1051,7 @@ fn scrolled(id: &'static str, list: Div, cx: &App) -> AnyElement {
 
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> AnyElement {
     let title = title.into();
-    v_flex().id(title.clone()).gap(px(10.)).child(over_group(Some(title), None, None, cx)).child(body).into_any_element()
+    v_flex().id(title.clone()).gap_3().child(over_group(Some(title), None, None, cx)).child(body).into_any_element()
 }
 
 fn over_group(title: Option<SharedString>, help: Option<SharedString>, add: Option<AnyElement>, cx: &App) -> Div {
@@ -1060,12 +1060,12 @@ fn over_group(title: Option<SharedString>, help: Option<SharedString>, add: Opti
         .min_w(scaled(300.))
         .gap_1()
         .children(title.map(|title| heading(title)))
-        .children(help.map(|help| div().text_xs().text_color(look::secondary(false, cx)).child(words(help))));
-    h_flex().pt_1p5().px(px(6.)).gap_x_5().gap_y_2().flex_wrap().items_end().child(texts).children(add)
+        .children(help.map(|help| div().typed(Type::Small).text_color(look::secondary(false, cx)).child(words(help))));
+    h_flex().pt_1().px_2().gap_x_5().gap_y_2().flex_wrap().items_end().child(texts).children(add)
 }
 
 fn about(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div().px_5().py(px(14.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(text)).into_any_element()
+    div().px_5().py_3().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(words(text)).into_any_element()
 }
 
 /// `row`, which tells the QA channel how far one of its children is past its ends.
@@ -1090,7 +1090,7 @@ fn slider_least(cx: &App) -> Pixels {
 pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let border = cx.theme().border;
     v_flex()
-        .rounded(px(20.))
+        .rounded(parts::GROUP)
         .border_1()
         .border_color(border)
         .bg(look::palette(cx).panel)
@@ -1102,7 +1102,7 @@ fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, co
         h_flex()
             .flex_wrap()
             .px_5()
-            .py(px(14.))
+            .py_3()
             .gap_x_5()
             .gap_y_2()
             .child(row_title(title, help, cx).flex_1().min_w(scaled(180.)))
@@ -1113,17 +1113,25 @@ fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, co
 fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: &App) -> Div {
     v_flex()
         .min_w_0()
-        .gap_0p5()
-        .child(div().text_sm().font_bold().child(words(title)))
-        .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(help)))
+        .gap_1()
+        .child(div().typed(Type::Name).child(words(title)))
+        .child(div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(words(help)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Appearance, TextSize, Unsaved, look, parse_lines, scaled, write_unsaved};
+    use super::{Appearance, TextSize, Type, Unsaved, look, parse_lines, scaled, write_unsaved};
     use crate::db::Db;
     use crate::library::Prefs;
     use gpui_kit::px;
+
+    #[test]
+    fn no_text_is_under_ten_points() {
+        let small = f32::from(TextSize::Small.rem()) / 16.;
+        for what in Type::ALL {
+            assert!(what.size() * small >= 10., "{what:?} is {} points at Small", what.size() * small);
+        }
+    }
 
     #[test]
     fn a_held_write_skips_a_deleted_theme_and_keeps_what_failed() -> anyhow::Result<()> {

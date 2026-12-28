@@ -5,7 +5,7 @@ use crate::look::double_click::repeated;
 use crate::db::DeletedTheme;
 use crate::look::dialog::{self, Dialog, Question, TextQuestion, ask_final};
 use crate::look::parts::{
-    self, OpensMenu, Tag, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
+    self, OpensMenu, Tag, Type, Typed, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
 };
 use crate::output::{Live, Motion, plays_video, progress, render_rounded, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
@@ -19,7 +19,7 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -29,12 +29,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-const RADIUS: Pixels = px(14.);
+const RADIUS: Pixels = parts::PICTURE;
 /// Around a theme's picture on the page, which its card fills when the pointer is on it, and between cards.
 const CARD_PAD: f32 = 8.;
 const CARD_GAP: f32 = 4.;
 /// A card is no narrower, unless only two fit.
 const CARD_LEAST: f32 = 224.;
+/// One of the nine places of the text.
+const CELL: Size<Pixels> = size(px(28.), px(24.));
 const LABEL_W: f32 = 132.;
 const FONT_W: f32 = 150.;
 /// Room for the longest names, whatever the field has.
@@ -760,7 +762,7 @@ impl ThemesPage {
                     .id(("theme-card", id as u64))
                     .min_w_0()
                     .p(px(CARD_PAD))
-                    .gap_1p5()
+                    .gap_2()
                     .rounded(RADIUS + px(CARD_PAD))
                     .hover(|d| d.bg(hover))
                     .cursor_pointer()
@@ -785,15 +787,15 @@ impl ThemesPage {
                     .child(
                         h_flex()
                             .gap_1()
-                            .px_0p5()
-                            .child(div().flex_1().min_w_0().text_sm().font_semibold().truncate().child(words(t.name.clone())))
+                            .px_1()
+                            .child(div().flex_1().min_w_0().typed(Type::Name).truncate().child(words(t.name.clone())))
                             .when(prefs.song_theme == Some(id), |d| d.child(tag(t!("Songs"), Tag::Quiet, cx)))
                             .when(prefs.bible_theme == Some(id), |d| d.child(tag(t!("Bible"), Tag::Quiet, cx))),
                     ),
             )
         });
         let cards = cards.collect::<Vec<_>>();
-        let cards = div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y(px(10.)).children(cards);
+        let cards = div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y_3().children(cards);
         super::scrolled("theme-cards", cards, cx)
     }
 
@@ -880,7 +882,7 @@ impl ThemesPage {
         let (id, name, quiet) = (t.id, SharedString::from(t.name.clone()), crate::look::secondary(false, cx));
         let in_use = |label: Cow<'static, str>| {
             let check = Icon::new(IconName::Check).small();
-            h_flex().h(scaled(34.)).gap_1().text_sm().font_semibold().text_color(quiet).child(check).child(words(label))
+            h_flex().h(scaled(parts::NORMAL)).gap_1().typed(Type::Name).text_color(quiet).child(check).child(words(label))
         };
         let songs = pill(Button::new("song_theme"), true)
             .label(t!("Use for songs…"))
@@ -895,16 +897,16 @@ impl ThemesPage {
         };
         let on_screen = self.on_screen.then(|| {
             crate::qa::settings_fit(|fit| fit.theme_live = true);
-            div().text_sm().font_semibold().text_center().child(words(t!("On the screen now: changes show straight away.")))
+            div().typed(Type::Name).text_center().child(words(t!("On the screen now: changes show straight away.")))
         });
         let samples = SAMPLES.into_iter().enumerate().map(|(ix, name)| {
-            wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample == ix, px(10.), cx)
+            wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample == ix, parts::SEGMENT, cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.show_sample(ix, cx)))
         });
         let samples = tab_group("sample", cx).children(samples.collect::<Vec<_>>());
         v_flex()
             .items_center()
-            .gap(px(12.))
+            .gap_3()
             .child(div().id("samples").role(Role::Group).aria_label(t!("What the preview shows")).max_w_full().child(samples))
             .children(on_screen)
             .child(
@@ -931,7 +933,7 @@ impl ThemesPage {
         let least = slider_least(cx);
         let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t, least);
         let color = |paint: Paint, label: Cow<'static, str>| {
-            let picker = ColorPicker::new(self.color_picker(paint)).with_size(px(28.)).accessibility_label(label.clone());
+            let picker = ColorPicker::new(self.color_picker(paint)).with_size(px(parts::SMALL)).accessibility_label(label.clone());
             row(label, picker).into_any_element()
         };
         match self.tab {
@@ -945,6 +947,7 @@ impl ThemesPage {
                         .border_1()
                         .border_color(crate::look::palette(cx).field_line)
                         .bg(crate::look::palette(cx).field)
+                        .typed(Type::Name)
                         .accessibility_label(t!("Font"))
                         .search_placeholder(t!("Search fonts"))
                         .placeholder(t.font_family.clone()),
@@ -1085,7 +1088,7 @@ impl ThemesPage {
                 let plays = crate::platform::video_plays();
                 let kinds = [t!("Colour"), t!("Image"), t!("Video")].into_iter().enumerate().map(|(ix, label)| {
                     let missing = ix == 2 && !plays;
-                    let tab = wrapping_tab(("background-kind", ix), label.into(), (ix, 3), kind == ix, px(10.), cx).disabled(missing);
+                    let tab = wrapping_tab(("background-kind", ix), label.into(), (ix, 3), kind == ix, parts::SEGMENT, cx).disabled(missing);
                     if missing {
                         let tip = crate::platform::video_missing().unwrap_or_else(|| t!("Videos can't play on this system yet.").into());
                         let tip = SharedString::from(tip);
@@ -1103,7 +1106,7 @@ impl ThemesPage {
                             .flex_wrap()
                             .gap_2()
                             // All of it, on more lines if need be: "(missing)" is its end.
-                            .child(div().max_w_full().text_sm().child(name))
+                            .child(div().max_w_full().typed(Type::Body).child(name))
                             .child(pill(button, true).flex_none()),
                     )
                     .into_any_element()
@@ -1140,9 +1143,9 @@ impl ThemesPage {
                 .checked(on)
                 .accessibility_label(t!(POSITION_NAMES[cell]))
                 .set_position(cell + 1, 9)
-                .w(px(28.))
-                .h(px(24.))
-                .rounded(px(7.))
+                .w(CELL.width)
+                .h(CELL.height)
+                .rounded(parts::TIGHT)
                 .border_1()
                 .border_color(edge)
                 .bg(if on { theme.primary } else { p.field.into() })
@@ -1170,10 +1173,10 @@ impl ThemesPage {
                     this.place_text(to, window, cx);
                 }
             }))
-            .p(px(6.))
-            .rounded(px(13.))
+            .p(px(8.))
+            .rounded(px(parts::RADIUS))
             .bg(p.raised)
-            .w(px(28. * 3. + 4. * 2. + 12.))
+            .w(CELL.width * 3. + px(2. * 4. + 2. * 8.))
             .flex()
             .flex_wrap()
             .gap(px(4.))
@@ -1202,14 +1205,14 @@ impl ThemesPage {
         let preview = preview_size(window.viewport_size(), cx);
         let line = cx.theme().border;
         let tabs = TABS.into_iter().enumerate().map(|(ix, label)| {
-            wrapping_tab(("theme-tab", ix), t!(label).into(), (ix, TABS.len()), self.tab == ix, px(20.), cx).on_click(cx.listener(
+            wrapping_tab(("theme-tab", ix), t!(label).into(), (ix, TABS.len()), self.tab == ix, parts::FULL, cx).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.tab = ix;
                     cx.notify();
                 },
             ))
         });
-        let tabs = Tabs::new("theme-tabs").flex().flex_wrap().gap(px(2.)).p(px(10.)).children(tabs.collect::<Vec<_>>());
+        let tabs = Tabs::new("theme-tabs").flex().flex_wrap().gap_1().p_2().children(tabs.collect::<Vec<_>>());
         let shown = div()
             .relative()
             .w(preview.width)
@@ -1223,7 +1226,7 @@ impl ThemesPage {
             v_flex()
                 .flex_1()
                 .min_h_0()
-                .pb(px(10.))
+                .pb_2()
                 .children(rows)
                 .overflow_y_scrollbar()
                 .id(("theme-controls", self.tab)),
@@ -1243,7 +1246,7 @@ impl ThemesPage {
 
 /// Choices in one box, as `wrapping_tab`s.
 fn tab_group(id: &'static str, cx: &App) -> Tabs {
-    Tabs::new(id).flex().flex_wrap().p(px(3.)).rounded(px(13.)).bg(crate::look::palette(cx).raised)
+    Tabs::new(id).flex().flex_wrap().p(px(parts::SEGMENTS_PAD)).rounded(px(parts::RADIUS)).bg(crate::look::palette(cx).raised)
 }
 
 /// For a `Tabs` that wraps. The kit's `TabBar` is one line: in the smallest window its last tabs are out of sight.
@@ -1260,11 +1263,10 @@ fn wrapping_tab(
         .selected(open)
         .set_position(ix + 1, of)
         .accessibility_label(label.clone())
-        .h(scaled(29.))
-        .px(px(10.))
+        .h(scaled(parts::SMALL))
+        .px_2()
         .rounded(radius)
-        .text_sm()
-        .font_semibold()
+        .typed(Type::Name)
         .map(|tab| if open { tab.bg(theme.primary).text_color(theme.primary_foreground) } else { tab.hover(|tab| tab.bg(hover)) })
         .focus_visible(|tab| tab.shadow(vec![BoxShadow { inset: true, ..focus_ring(px(2.), cx) }]))
         .child(label)
@@ -1422,7 +1424,7 @@ impl Render for SongsFor {
                 count = ids.len()
             ),
         };
-        v_flex().gap_3().child(h_flex().flex_wrap().gap_2().child(which).children(tag)).child(div().text_sm().child(words(text)))
+        v_flex().gap_3().child(h_flex().flex_wrap().gap_2().child(which).children(tag)).child(div().typed(Type::Body).child(words(text)))
     }
 }
 
@@ -1490,7 +1492,7 @@ fn filled_row(label: impl Into<SharedString>, least: Pixels, control: impl IntoE
 fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, control: impl IntoElement) -> Div {
     let written = Rc::new(Cell::new(Bounds::default()));
     let drawn = written.clone();
-    let name = name(div().flex_none().max_w_full().text_sm().font_semibold())
+    let name = name(div().flex_none().max_w_full().typed(Type::Name))
         .on_children_prepainted(move |words, _, _| drawn.set(words[0]))
         .child(words(label));
     let place = place.on_children_prepainted(move |control, _, _| {
@@ -1499,12 +1501,12 @@ fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, contr
             crate::qa::settings_fit(|fit| fit.label_over = fit.label_over.max(f32::from(over.size.width)));
         }
     });
-    let row = h_flex().flex_wrap().justify_between().min_h(scaled(48.)).px_5().py_1p5().gap_x_3().gap_y_1p5();
+    let row = h_flex().flex_wrap().justify_between().min_h(scaled(48.)).px_5().py_2().gap_x_3().gap_y_2();
     super::in_card(row.child(name).child(place.child(control)))
 }
 
 fn noted(row: AnyElement, note: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let note = div().px_5().pb_3().text_xs().text_color(crate::look::secondary(false, cx)).child(words(note));
+    let note = div().px_5().pb_3().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(words(note));
     v_flex().child(row).child(note).into_any_element()
 }
 

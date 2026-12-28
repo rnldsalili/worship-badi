@@ -141,7 +141,7 @@ impl Operator {
                 let keyed = |label: &'static str, key: &'static str, act: Act| {
                     let this = this.clone();
                     let row = move |_: &mut Window, cx: &mut App| {
-                        let key = div().text_xs().text_color(cx.theme().muted_foreground).child(key_label(key));
+                        let key = div().typed(Type::Small).text_color(cx.theme().muted_foreground).child(key_label(key));
                         h_flex().w_full().gap_4().child(div().flex_1().child(t!(label))).child(key)
                     };
                     PopupMenuItem::element(row).accessibility_label(t!(label)).on_click(move |_, window, cx| {
@@ -345,8 +345,8 @@ impl Render for MessagesPanel {
                 .tab_index(0)
                 .focus_visible(|d| d.shadow(vec![ring]))
                 .py_1()
-                .child(div().w_full().text_sm().font_medium().truncate().child(s.name.clone()))
-                .child(div().w_full().text_xs().text_color(quiet).truncate().child(s.text.clone()))
+                .child(div().w_full().typed(Type::Name).truncate().child(s.name.clone()))
+                .child(div().w_full().typed(Type::Small).text_color(quiet).truncate().child(s.text.clone()))
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx)));
             let bin = parts::icon_button(("delete-message", ix), IconName::Trash, t!("Delete the saved message %{name}", name = s.name))
                 .custom(parts::quiet_danger(cx))
@@ -362,12 +362,12 @@ impl Render for MessagesPanel {
             .id("saved-messages")
             .role(Role::List)
             .aria_label(t!("Saved messages"))
-            .gap_0p5()
+            .gap_1()
             // Room for a row's focus ring, which the list would cut off.
             .p(px(2.))
             .children(rows)
             .when(self.saved.is_empty(), |d| {
-                d.child(div().text_sm().text_color(muted).child(words(t!("No saved messages yet."))))
+                d.child(div().typed(Type::Body).text_color(muted).child(words(t!("No saved messages yet."))))
             });
         let style = self.style;
         let position = parts::segmented(
@@ -379,7 +379,7 @@ impl Render for MessagesPanel {
             cx,
         );
         let labelled = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(scaled(136.)).text_sm().child(words(t!(label)))).child(div().flex_1().child(control))
+            h_flex().gap_3().child(div().w(scaled(136.)).typed(Type::Body).child(words(t!(label)))).child(div().flex_1().child(control))
         };
         let size = parts::slider(&self.size, t!("Text size"), format!("{:.0}%", style.size), false);
         let speed = parts::segmented(
@@ -431,7 +431,7 @@ impl Render for MessagesPanel {
                 ),
             )
             .when(self.look, |d| {
-                d.child(div().text_xs().text_color(muted).child(words(t!("Changes apply the next time a message is shown."))))
+                d.child(div().typed(Type::Small).text_color(muted).child(words(t!("Changes apply the next time a message is shown."))))
                     .child(labelled(tk!("Position"), position.into_any_element()))
                     .child(labelled(tk!("Text size"), size.w_full().into_any_element()))
                     .child(labelled(tk!("Scrolling text"), ticker.into_any_element()))
@@ -442,7 +442,7 @@ impl Render for MessagesPanel {
                             .gap_2()
                             .on_action(|_: &Enter, _, _| {})
                             .child(parts::number(&self.minutes, t!("Auto-hide minutes"), parts::NORMAL))
-                            .child(div().text_xs().text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
+                            .child(div().typed(Type::Small).text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
                             .into_any_element(),
                     ))
             })

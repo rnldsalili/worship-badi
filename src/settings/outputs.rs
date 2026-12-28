@@ -3,14 +3,14 @@ use crate::library::OperatorWindow;
 use crate::look::double_click::repeated;
 use crate::look::dialog::{self, Question, TextQuestion, ask_final};
 use crate::look::notice::Notice;
-use crate::look::parts::{self, OpensMenu, Tag, icon_button, picker, pill, quiet_danger, switch, tag, words};
+use crate::look::parts::{self, OpensMenu, Tag, Type, Typed, icon_button, picker, pill, quiet_danger, switch, tag, words};
 use crate::operator::{ToggleOutput, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{StyledExt, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -43,7 +43,7 @@ fn in_columns(window: &Window, cx: &App) -> bool {
 }
 
 fn column_name(text: Cow<'static, str>, cx: &App) -> Div {
-    div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(text))
+    div().typed(Type::Label).text_color(crate::look::secondary(false, cx)).truncate().child(words(text))
 }
 
 const LOOK_LABEL_W: f32 = 112.;
@@ -183,7 +183,7 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
     let looks_open = window.use_keyed_state("looks-open", cx, |_, _| false);
     let folded = !*looks_open.read(cx);
     let section = |title: Option<Cow<'static, str>>, help: Cow<'static, str>, add: AnyElement, body: Div| {
-        v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body).into_any_element()
+        v_flex().gap_3().child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body).into_any_element()
     };
     let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|click, window, cx| {
         if repeated(click) {
@@ -199,7 +199,7 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
     let builtin_rows = looks.iter().filter(|l| outputs::built_in(&l.name)).map(|l| {
         let texts = row_title(outputs::look_label(&l.name).into_owned(), describe(l, &prefs.themes), cx).flex_1();
         let built_in = tag(t!("Built in"), Tag::Quiet, cx);
-        h_flex().px_5().py(px(14.)).gap_5().child(texts).child(built_in).into_any_element()
+        h_flex().px_5().py_3().gap_5().child(texts).child(built_in).into_any_element()
     });
     let own_rows: Vec<AnyElement> = prefs.looks.iter().enumerate().map(|(ix, l)| look_row(ix, l, &prefs.themes, cx)).collect();
     let copy_from: Vec<String> = looks.iter().map(|l| l.name.clone()).collect();
@@ -239,17 +239,14 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
             group(columns.then(|| output_header(cx)).into_iter().chain(output_rows), cx),
         ),
         v_flex()
-            .gap(px(10.))
+            .gap_3()
             .child(
-                Button::new("looks")
+                parts::pill(Button::new("looks"), true)
                     .ghost()
                     .self_start()
-                    .h(scaled(parts::NORMAL))
-                    .rounded(px(20.))
                     .icon(if folded { IconName::ChevronRight } else { IconName::ChevronDown })
                     .aria_expanded(!folded)
                     .label(t!("For streaming and extra screens"))
-                    .font_semibold()
                     .on_click(move |_, _, cx| looks_open.update(cx, |open, cx| {
                         *open = !*open;
                         cx.notify();
@@ -262,7 +259,7 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
                         stream, OBS or a video mixer can take a plain green background away. The built-in looks can't be \
                         changed; copy one to change it."),
                     new_look.into_any_element(),
-                    v_flex().gap(px(10.)).child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
+                    v_flex().gap_3().child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
                 ))
             })
             .into_any_element(),
@@ -339,7 +336,7 @@ fn output_row(
             },
         ),
     );
-    let title = div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(words(o.name.clone()));
+    let title = div().flex_1().min_w(px(NAME_MIN_W)).typed(Type::Name).truncate().child(words(o.name.clone()));
     let actions = h_flex()
         .flex_none()
         .w(scaled(ACTIONS_W))
@@ -374,7 +371,7 @@ fn output_row(
         .gap(px(GAP))
         .child(below(t!("Where it shows"), target.into_any_element()))
         .child(below(t!("Look"), look.into_any_element()));
-    v_flex().px(x).py(y).gap(px(10.)).child(in_card(line.child(actions))).child(in_card(menus)).into_any_element()
+    v_flex().px(x).py(y).gap_3().child(in_card(line.child(actions))).child(in_card(menus)).into_any_element()
 }
 
 fn output_header(cx: &App) -> AnyElement {
@@ -460,19 +457,19 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     let field = |label: Cow<'static, str>, control: AnyElement| {
         h_flex()
             .gap_3()
-            .child(div().w(px(LOOK_LABEL_W)).flex_shrink_0().text_xs().text_color(muted).child(words(label)))
+            .child(div().w(px(LOOK_LABEL_W)).flex_shrink_0().typed(Type::Label).text_color(muted).child(words(label)))
             .child(control)
     };
     let (rename_from, delete_name) = (name.clone(), name.clone());
     v_flex()
         .id(("look", ix))
         .px_5()
-        .py(px(14.))
-        .gap(px(10.))
+        .py_3()
+        .gap_3()
         .child(
             h_flex()
                 .gap_1()
-                .child(div().flex_1().min_w_0().text_sm().font_bold().truncate().child(words(name.clone())))
+                .child(div().flex_1().min_w_0().typed(Type::Name).truncate().child(words(name.clone())))
                 .child(icon_button(id("look-rename"), IconName::Pencil, t!("Rename %{name}…", name = l.name)).on_click(move |_, window, cx| {
                     let old = rename_from.clone();
                     ask_name(t!("Rename look"), &rename_from, window, cx, move |new, window, cx| {
@@ -516,7 +513,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 .gap_3()
                 .child(background)
                 .when(l.background == Backdrop::Chroma, |d| {
-                    d.child(div().text_xs().text_color(muted).child(words(t!("Colour")))).child(key)
+                    d.child(div().typed(Type::Label).text_color(muted).child(words(t!("Colour")))).child(key)
                 })
                 .into_any_element(),
         ))

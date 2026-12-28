@@ -647,12 +647,12 @@ impl Operator {
                         .gap_1()
                         .text_center()
                         .child(Icon::new(IconName::BookOpen).size_8().text_color(muted))
-                        .child(div().font_semibold().child(t!("No Bibles yet")))
-                        .child(div().text_sm().text_color(muted).child(t!("Download one here, or import a Bible you have.")))
+                        .child(div().typed(Type::Heading).child(t!("No Bibles yet")))
+                        .child(div().typed(Type::Body).text_color(muted).child(t!("Download one here, or import a Bible you have.")))
                         .child(parts::pill(import, true).mt_1()),
                 )
                 .child(settings::group(bible_rows(&self.bibles, cx), cx))
-                .child(div().text_xs().text_color(muted).child(download::about()));
+                .child(div().typed(Type::Small).text_color(muted).child(download::about()));
             return v_flex().flex_1().min_h_0().child(div().id("no-bibles").size_full().overflow_y_scroll().child(page));
         }
 
@@ -671,14 +671,14 @@ impl Operator {
         let second_translation = Button::new("second-translation")
             .ghost()
             .h(scaled(parts::SMALL))
-            .px(px(6.))
+            .px_2()
             .w_full()
             .accessibility_label(format!("{}, {second_name}", t!("Second translation")))
             .child(
                 h_flex()
                     .w_full()
-                    .gap_1p5()
-                    .text_xs()
+                    .gap_1()
+                    .typed(Type::Small)
                     .text_color(crate::look::secondary(false, cx))
                     .child(Icon::new(IconName::Languages).xsmall().flex_none())
                     .child(name(&second_name))
@@ -694,15 +694,16 @@ impl Operator {
                     }))
                 })
             });
-        let translation = Button::new("translation")
+        let translation = parts::pill(Button::new("translation"), true)
             .ghost()
+            .px_2()
             .w_full()
             .accessibility_label(format!("{}, {current_name}", t!("Bible")))
             .child(
                 h_flex()
                     .w_full()
                     .gap_2()
-                    .child(name(&current_name).text_size(scaled(18.)).line_height(relative(1.3)).font_extrabold())
+                    .child(name(&current_name).typed(Type::Heading))
                     .child(caret()),
             )
             .dropdown_menu(move |menu, window, _| {
@@ -738,14 +739,14 @@ impl Operator {
                 // keeps to one line; last, so that the commands are in sight when it is long.
                 let line = copyright.clone();
                 let licence = PopupMenuItem::element(move |_, _| {
-                    div().w(rems(24.)).py_1().text_xs().whitespace_normal().child(line.clone())
+                    div().w(rems(24.)).py_1().typed(Type::Small).whitespace_normal().child(line.clone())
                 });
                 menu.separator().item(licence.accessibility_label(copyright.clone()).disabled(true))
             });
 
         let hint = self.reference_hint.clone();
         let back = cx.entity();
-        let recent = parts::round(Button::new("recent-passages"), true)
+        let recent = parts::round(Button::new("recent-passages"), false)
             .icon(IconName::Clock)
             .accessibility_label(t!("Recent passages"))
             .tooltip(t!("Recent passages"))
@@ -784,12 +785,12 @@ impl Operator {
                     .children(download_status(true, cx).map(|status| status.px(px(ROW_PAD)).pb_2()))
                     // The words start where the rows' do: a button has its own space before them. Blocks, not rows: only in
                     // one is the button as wide as the panel, so that a long name gives way to its arrow.
-                    .child(div().ml(px(2.)).child(translation))
-                    .when(self.bibles.len() > 1, |d| d.child(div().ml(px(7.)).child(second_translation)))
+                    .child(div().ml(px(ROW_PAD - 8.)).child(translation))
+                    .when(self.bibles.len() > 1, |d| d.child(div().ml(px(ROW_PAD - 8.)).child(second_translation)))
                     .child(
                         h_flex()
                             .pt_2()
-                            .gap_1()
+                            .gap_2()
                             .child(div().flex_1().child(parts::search_field(&self.reference, t!("Bible reference or words"), parts::LARGE).w_full()))
                             .child(recent),
                     )
@@ -797,11 +798,10 @@ impl Operator {
                         div()
                             .id("reference-hint")
                             .px(px(ROW_PAD))
-                            .py(px(11.))
-                            .text_xs()
-                            .line_height(scaled(16.))
+                            .py_3()
+                            .typed(Type::Small)
                             // Kept while it is empty: the list under it stays where it is.
-                            .min_h(scaled_px(16., cx) + px(22.))
+                            .min_h(scaled_px(Type::Small.line() + 24., cx))
                             .text_color(crate::look::secondary(false, cx))
                             .map(|d| if hint.starts_with('↵') { d.truncate() } else { d.line_clamp(2) })
                             .when(!hint.is_empty(), |d| {
@@ -823,13 +823,13 @@ impl Operator {
             v_flex()
                 .gap_2()
                 .child(parts::section(t!(title), cx).px(px(ROW_PAD - 3.)))
-                .child(div().grid().grid_cols(5).gap(px(6.)).children(books.into_iter().map(|b| {
+                .child(div().grid().grid_cols(5).gap_2().children(books.into_iter().map(|b| {
                     let short = (b.number as usize)
                         .checked_sub(1)
                         .and_then(|i| BOOK_ABBREVIATIONS.get(i))
                         .map_or(b.name.clone(), |s| s.to_string());
                     let n = b.number;
-                    grid_cell(("book", n), short, false, cx).h(scaled(34.)).rounded(px(11.)).text_xs()
+                    grid_cell(("book", n), short, false, cx).h(scaled(parts::NORMAL)).typed(Type::Label)
                         .aria_label(b.name.clone())
                         .tooltip({
                             let name = b.name.clone();
@@ -870,9 +870,9 @@ impl Operator {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_size(scaled(15.)).font_bold().truncate().child(self.book_name(book).to_string())),
+                    .child(div().typed(Type::Name).truncate().child(self.book_name(book).to_string())),
             )
-            .child(div().grid().grid_cols(5).gap(px(7.)).children((1..=count).map(|c| {
+            .child(div().grid().grid_cols(5).gap_2().children((1..=count).map(|c| {
                 grid_cell(("chapter", c), c.to_string(), current == Some(c), cx)
                     .aria_label(t!("Chapter %{n}", n = c))
                     .aria_toggled(if current == Some(c) { Toggled::True } else { Toggled::False })
@@ -904,10 +904,10 @@ impl Operator {
     fn render_suggestion(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let row = self.suggestion.as_ref().map(|s| {
             parts::list_row(v_flex().id("suggestion"), false, cx)
-                .py(px(9.))
+                .py_2()
                 .aria_label(s.label.clone())
-                .child(div().text_sm().font_semibold().child(s.label.clone()))
-                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).line_clamp(2).text_ellipsis().child(s.words.clone()))
+                .child(div().typed(Type::Name).child(s.label.clone()))
+                .child(div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).line_clamp(2).text_ellipsis().child(s.words.clone()))
                 .on_click(cx.listener(|this, _, window, cx| this.open_suggestion(window, cx)))
         });
         v_flex().px(px(LIST_PAD)).py_2().gap_1().child(self.found_header(t!("Did you mean").into(), cx)).children(row)
@@ -942,12 +942,12 @@ impl Operator {
         let name = SharedString::from(reference.clone());
         let (key, menu) = (("hit", ix as u64), add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)));
         let row = parts::list_row(v_flex().id(key), is_open, cx)
-            .py(px(9.))
+            .py_2()
             .aria_label(reference.clone())
             .child(
-                div().text_size(scaled(13.)).font_bold().truncate().child(reference),
+                div().typed(Type::Name).truncate().child(reference),
             )
-            .child(div().text_xs().text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
+            .child(div().typed(Type::Small).text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
         let row = self.with_menu(row, (key, name), is_open, None, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
@@ -979,13 +979,12 @@ fn grid_cell(id: impl Into<ElementId>, label: String, active: bool, cx: &App) ->
         .id(id)
         .role(Role::Button)
         .min_w_0()
-        .h(scaled(42.))
+        .h(scaled(parts::LARGE))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(13.))
-        .text_sm()
-        .font_semibold()
+        .rounded(px(parts::RADIUS))
+        .typed(Type::Name)
         .cursor_pointer()
         .bg(if active { theme.primary } else { theme.secondary })
         .text_color(if active { theme.primary_foreground } else { theme.secondary_foreground })

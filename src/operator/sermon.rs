@@ -35,7 +35,7 @@ impl Operator {
             });
             let body = v_flex()
                 .gap_2()
-                .text_sm()
+                .typed(Type::Body)
                 .child(words(t!("A sermon opens as slides that you can change before you save them. A song goes into your library.")))
                 .when(slides, |d| {
                     d.child(div().text_color(crate::look::secondary(false, cx)).child(words(t!(

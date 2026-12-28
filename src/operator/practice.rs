@@ -13,7 +13,7 @@ pub(super) struct Practice {
     listening: bool,
 }
 
-pub(super) const STRIP_H: f32 = 40.;
+pub(super) const STRIP_H: f32 = parts::LARGE;
 
 impl Operator {
     pub(super) fn toggle_practice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,24 +94,22 @@ impl Operator {
                 .role(Role::Status)
                 .aria_label(t!("PRACTICE · The audience sees nothing"))
                 .flex_none()
-                .h(px(STRIP_H))
+                .h(scaled(STRIP_H))
                 .mx(px(margin))
                 .mb(px(margin))
-                .pl(px(18.))
-                .pr(px(5.))
+                .pl_4()
+                .pr_1()
                 .gap_3()
-                .rounded(px(STRIP_H / 2.))
+                .rounded(parts::FULL)
                 .bg(palette.primary)
                 .text_color(palette.primary_text)
-                .text_sm()
-                .child(div().flex_none().font_bold().child(t!("PRACTICE · The audience sees nothing")))
+                .typed(Type::Body)
+                .child(div().flex_none().typed(Type::Name).child(t!("PRACTICE · The audience sees nothing")))
                 .child(
                     div().flex_1().min_w_0().truncate().child(t!("%{keys} ends practice and shows an empty output.", keys = keys)),
                 )
                 .child(
-                    Button::new("end-practice")
-                        .h(px(STRIP_H - 10.))
-                        .rounded(px(STRIP_H / 2. - 5.))
+                    parts::pill(Button::new("end-practice"), true)
                         .border_0()
                         .bg(palette.popup)
                         .label(t!("End practice"))

@@ -284,7 +284,7 @@ impl Operator {
                     .gap_2()
                     .py_2()
                     .child(Icon::new(IconName::CircleCheck).text_color(theme.success))
-                    .child(div().text_sm().child(words(text)));
+                    .child(div().typed(Type::Body).child(words(text)));
                 vec![ready.into_any_element()]
             } else {
                 lines("item-problem", &rows, in_service)
@@ -298,7 +298,7 @@ impl Operator {
             let body = v_flex()
                 .id("check-rows")
                 .gap_2()
-                .pr(px(14.))
+                .pr_4()
                 .max_h(window.viewport_size().height * 0.55)
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
@@ -363,9 +363,9 @@ fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>,
     };
     let text = v_flex().flex_1().min_w_0().map(|d| match &row.item {
         Some(item) => d
-            .child(div().text_sm().font_medium().truncate().child(words(item.clone())))
-            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(row.text.clone()))),
-        None => d.child(div().text_sm().child(words(row.text.clone()))),
+            .child(div().typed(Type::Name).truncate().child(words(item.clone())))
+            .child(div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(words(row.text.clone()))),
+        None => d.child(div().typed(Type::Body).child(words(row.text.clone()))),
     });
     let button = row.button.map(|(label, act)| {
         let this = this.clone();

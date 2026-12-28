@@ -9,6 +9,7 @@ use std::rc::Rc;
 pub(super) const MAX_SONG_LINES: u32 = 10;
 
 const TOOLTIP_LINES: usize = 4;
+const CHIP_GAP: Pixels = px(8.);
 
 #[derive(Default)]
 pub(super) struct SongList {
@@ -683,6 +684,13 @@ impl Operator {
         cx.notify();
     }
 
+    fn show_translation(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(ed) = &mut self.editor {
+            ed.show_translation = on;
+        }
+        cx.notify();
+    }
+
     /// The Lyrics box's *Clean up*: pasted text into the app's syntax (`songfile::clean_up`), and a
     /// trailing CCLI footer into the empty writers, copyright and CCLI fields. Recorded in each box's
     /// undo history (⌘Z); Revert undoes all of it at once.
@@ -903,7 +911,7 @@ impl Operator {
             .child(
                 h_flex()
                     .px(px(LIST_PAD))
-                    .when(tag_chips.is_none(), |d| d.pb(px(8.)))
+                    .when(tag_chips.is_none(), |d| d.pb_2())
                     .gap_2()
                     .child(
                         div()
@@ -932,8 +940,7 @@ impl Operator {
                     div()
                         .px(px(LIST_PAD + ROW_PAD))
                         .pt_1()
-                        .text_xs()
-                        .font_bold()
+                        .typed(Type::Label)
                         .text_color(crate::look::secondary(false, cx))
                         .child(words(t!("Closest matches"))),
                 )
@@ -968,7 +975,7 @@ impl Operator {
                             div()
                                 .px(px(ROW_PAD))
                                 .py_2()
-                                .text_sm()
+                                .typed(Type::Body)
                                 .text_color(crate::look::secondary(false, cx))
                                 .child(words(t!("No songs match your search"))),
                         )
@@ -991,9 +998,9 @@ impl Operator {
                 div()
                     .id("song-count")
                     .px(px(LIST_PAD + ROW_PAD))
-                    .pt_1p5()
-                    .pb(px(14.))
-                    .text_xs()
+                    .pt_2()
+                    .pb_3()
+                    .typed(Type::Small)
                     .text_color(crate::look::secondary(false, cx))
                     .truncate()
                     .child(words(count))
@@ -1049,30 +1056,30 @@ impl Operator {
         });
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
         let quiet = crate::look::secondary(is_selected, cx);
-        let second = watched(h_flex()).w_full().text_xs().text_color(quiet);
+        let second = watched(h_flex()).w_full().typed(Type::Small).text_color(quiet);
         let second = match (line, song.author.is_empty(), shown) {
             (Some(line), ..) => Some(second.child(div().min_w_0().truncate().child(line))),
             (None, true, None) => None,
             (None, false, None) => Some(second.child(div().min_w_0().truncate().child(song.author.clone()))),
             (None, no_author, Some(day)) => {
                 let after_writers = format!("\u{a0}· {day}");
-                let width = |text: &str, size: f32, weight| match text {
+                let width = |text: &str, what: Type| match text {
                     "" => 0.,
-                    text => text_width(text, size / 16., weight, window, cx),
+                    text => typed_width(text, what, window, cx),
                 };
-                let beside = [(song.key.as_str(), 12., FontWeight::SEMIBOLD, 8.), (tag_words.as_ref(), parts::TAG_TEXT, FontWeight::BOLD, 22.)]
+                let beside = [(song.key.as_str(), Type::Label, 8.), (tag_words.as_ref(), Type::Tag, 22.)]
                     .into_iter()
                     .filter(|part| !part.0.is_empty())
-                    .map(|(text, size, weight, space)| width(text, size, weight) + space)
+                    .map(|(text, what, space)| width(text, what) + space)
                     .sum::<f32>();
                 let dots = self.has_dots(key, is_selected);
                 let room = self.row_room(dots, cx)
                     - if dots { f32::from(scaled_px(row_menu::ROOM, cx)) } else { 0. }
                     - beside
-                    - width(&after_writers, 12., FontWeight::NORMAL)
+                    - width(&after_writers, Type::Small)
                     - 1.;
                 // The writers give way: the day is what is looked for.
-                let writers = !no_author && room >= width(&song.author, 12., FontWeight::NORMAL).min(40.);
+                let writers = !no_author && room >= width(&song.author, Type::Small).min(40.);
                 let day = if writers { after_writers.into() } else { day };
                 Some(
                     second
@@ -1090,18 +1097,18 @@ impl Operator {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().w_full().text_sm().line_height(relative(1.35)).font_semibold().truncate().child(song.title.clone()))
+                    .child(div().w_full().typed(Type::Name).truncate().child(song.title.clone()))
                     .children(second),
             )
             .when(!song.key.is_empty(), |d| {
-                d.child(div().flex_none().text_xs().font_semibold().text_color(quiet).child(song.key.clone()))
+                d.child(div().flex_none().typed(Type::Label).text_color(quiet).child(song.key.clone()))
             })
             .children(tally.map(|tally| tally.tag(cx).flex_none()))
             .when(!self.row_menu_open(), |d| {
                 d.tooltip(move |window, cx| {
                     let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
                     Tooltip::element(move |_, _| {
-                        let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
+                        let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.typed(Type::Name)).child(line.clone());
                         v_flex().max_w(scaled(360.)).children(lines.iter().enumerate().map(line))
                     })
                     .build(window, cx)
@@ -1128,11 +1135,11 @@ impl Operator {
             .id("song-tags")
             .flex_none()
             .px(px(LIST_PAD))
-            .py_2()
+            .py(CHIP_GAP)
             .flex()
             .flex_wrap()
-            .gap_1p5()
-            .max_h(scaled(3. * 28. + 2. * 6. + 16.))
+            .gap(CHIP_GAP)
+            .max_h(scaled_px(3. * parts::SMALL, cx) + 4. * CHIP_GAP)
             .content_start()
             .overflow_y_scroll()
             .child(all)
@@ -1220,7 +1227,7 @@ impl Operator {
                     theme: slide_theme.clone(),
                     ..Live::default()
                 };
-                render_slide_as(&live, card, Motion::Still, window, cx)
+                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
             })
             .collect();
 
@@ -1357,7 +1364,7 @@ impl Operator {
                 )
             });
             let column = |state: &Entity<TextareaState>, label: &'static str| {
-                let area = parts::text_area(state, t!(label), window, cx).text_size(scaled(14.5)).line_height(relative(1.66));
+                let area = parts::text_area(state, t!(label), window, cx);
                 ed.view.follow(state, area.h_full(), TYPING_H).flex_1().min_w_0()
             };
             v_flex()
@@ -1369,7 +1376,7 @@ impl Operator {
                     entry(tk!("Writers"), &ed.author),
                 ))
                 .child(
-                    v_flex().flex_1().gap_1p5().child(said).child(
+                    v_flex().flex_1().gap_2().child(said).child(
                         div()
                             .flex()
                             .when(ed.width.get() - beside - card_w < scaled_px(400., cx), |d| d.flex_col())
@@ -1440,24 +1447,23 @@ impl Operator {
                 ))
                 .into_any_element()
         };
+        let shown = ed.show_translation;
         let tools = (ed.tab == 0).then(|| {
             h_flex()
                 .gap_2()
                 .child(
                     parts::switch("show-translation", t!("Translation"), ed.show_translation)
-                        .small()
-                        .label(SharedString::from(t!("Translation")))
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            if let Some(ed) = &mut this.editor {
-                                ed.show_translation = *on;
-                            }
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|this, on: &bool, _, cx| this.show_translation(*on, cx))),
+                )
+                .child(
+                    div()
+                        .id("translation-label")
+                        .typed(Type::Name)
+                        .on_click(cx.listener(move |this, _, _, cx| this.show_translation(!shown, cx)))
+                        .child(t!("Translation")),
                 )
                 .child(
                     parts::chip(Button::new("clean-up-lyrics"), false)
-                        .ghost()
-                        .px_1p5()
                         .icon(IconName::Sparkles)
                         .label(t!("Clean up"))
                         .tooltip(t!(
@@ -1499,10 +1505,10 @@ pub(super) fn library_empty(
     let buttons = actions.into_iter().enumerate().map(|(ix, (button, name))| {
         parts::pill(if ix == 0 { button.primary() } else { button }, true)
             .h_auto()
-            .min_h(scaled(34.))
+            .min_h(scaled(parts::NORMAL))
             .max_w_full()
             .accessibility_label(name.clone())
-            .child(div().min_w_0().py_1().whitespace_normal().line_height(relative(1.25)).child(name))
+            .child(div().min_w_0().py_1().whitespace_normal().child(name))
     });
     empty_state(icon, title, body, cx)
         .w_full()
@@ -1541,9 +1547,9 @@ fn mark_lyrics(input: &Entity<TextareaState>, cx: &mut Context<Operator>) {
 }
 
 /// The room beside an editor's form and between it and the preview, in points.
-pub(super) const EDITOR_GAP: f32 = 18.;
+pub(super) const EDITOR_GAP: f32 = 16.;
 /// How wide the slides of an editor's preview are at most.
-pub(super) const PREVIEW_W: f32 = 204.;
+pub(super) const PREVIEW_W: f32 = 176.;
 
 pub(super) fn editor_pad(small: bool) -> f32 {
     if small { 16. } else { 24. }
@@ -1599,7 +1605,7 @@ pub(super) fn pair(a: Div, b: Div) -> Div {
 /// What a field of an editor is for, under it.
 #[track_caller]
 pub(super) fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(text))
+    div().px_2().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(words(text))
 }
 
 /// A text field of an editor is at least so high: five lines of lyrics and its edge.
@@ -1711,21 +1717,21 @@ pub(super) fn preview_column(
         .flex_none()
         .gap_3()
         .overflow_y_scroll()
-        .child(parts::section(title, cx).font_semibold())
+        .child(parts::section(title, cx))
         .children(problems.iter().map(|problem| {
             h_flex()
                 .items_start()
                 .gap_1()
-                .text_xs()
+                .typed(Type::Small)
                 .text_color(cx.theme().warning)
                 .child(Icon::new(IconName::CircleAlert).xsmall().flex_none().mt_0p5())
                 .child(div().flex_1().min_w_0().child(problem.clone()))
         }))
         .children(slides.map(|(label, slide)| {
             v_flex()
-                .gap_1p5()
-                .when(!label.is_empty(), |d| d.child(div().text_xs().font_bold().child(label)))
-                .child(div().w(card.width).h(card.height).flex_none().rounded(px(12.)).overflow_hidden().child(slide))
+                .gap_2()
+                .when(!label.is_empty(), |d| d.child(div().typed(Type::Label).child(label)))
+                .child(div().w(card.width).h(card.height).flex_none().child(slide))
         }))
 }
 

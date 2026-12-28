@@ -131,7 +131,7 @@ impl Render for BibleList {
         v_flex()
             .track_focus(&self.focus)
             .gap_3()
-            .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(download::about()))
+            .child(div().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(download::about()))
             .child(group(rows, cx))
     }
 }
@@ -178,13 +178,13 @@ pub fn bible_rows(library: &[(i64, String)], cx: &App) -> Vec<AnyElement> {
 
 fn here(cx: &App) -> Div {
     let muted = crate::look::secondary(true, cx);
-    h_flex().gap_1().text_xs().text_color(muted).child(Icon::new(IconName::Check).xsmall()).child(t!("In your library"))
+    h_flex().gap_1().typed(Type::Small).text_color(muted).child(Icon::new(IconName::Check).xsmall()).child(t!("In your library"))
 }
 
 fn bible_row(bible: &'static Bible, control: Option<AnyElement>, status: Option<Div>, cx: &App) -> Div {
     let line = |text: std::borrow::Cow<'static, str>| div().child(text);
     let about = v_flex()
-        .text_xs()
+        .typed(Type::Small)
         .text_color(crate::look::secondary(true, cx))
         .child(format!("{} · {}", t!(bible.language), bible.size()))
         .child(line(bible.about()))
@@ -194,10 +194,12 @@ fn bible_row(bible: &'static Bible, control: Option<AnyElement>, status: Option<
         .py_2()
         .gap_1()
         .child(
+            // A name that has no room beside the button goes over it: beside it, its words broke.
             h_flex()
-                .items_start()
+                .flex_wrap()
+                .justify_between()
                 .gap_2()
-                .child(div().flex_1().min_w_0().text_sm().font_medium().child(bible.name))
+                .child(div().flex_none().max_w_full().typed(Type::Name).child(bible.name))
                 .children(control.map(|control| div().flex_none().child(control))),
         )
         // Where the button was pressed: under the rest it could be out of sight in a small window.
@@ -212,7 +214,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
     let place = download.bible()?;
     let name = BIBLES[place].name;
     let muted = crate::look::secondary(false, cx);
-    let line = |text: std::borrow::Cow<'static, str>| div().text_xs().text_color(muted).child(text);
+    let line = |text: std::borrow::Cow<'static, str>| div().typed(Type::Small).text_color(muted).child(text);
     let cancel = |button: Button| button.small().on_click(|_, window, cx| window.dispatch_action(Box::new(CancelDownload), cx));
     let status = v_flex().w_full().gap_2();
     Some(match download {
@@ -240,7 +242,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
             let failed = v_flex()
                 .flex_1()
                 .min_w_0()
-                .when(alone, |d| d.child(div().text_xs().font_medium().child(t!("%{name} wasn't downloaded.", name = name))))
+                .when(alone, |d| d.child(div().typed(Type::Label).child(t!("%{name} wasn't downloaded.", name = name))))
                 .child(line(problem.text()));
             status
                 .child(h_flex().items_start().gap_2().child(failed).child(close))

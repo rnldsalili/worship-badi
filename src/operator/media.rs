@@ -726,7 +726,7 @@ impl Operator {
                 .gap_3()
                 .child(times)
                 .children(refused.read(cx).clone().map(dialog::problem))
-                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(words(note)));
+                .child(div().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(words(note)));
             let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
             Dialog::new(t!("Start and end"), body).width(380.).main(t!("Save"), move |window, cx| {
                 match typed_times(&start.read(cx).value(), &end.read(cx).value(), length) {
@@ -892,7 +892,7 @@ impl Operator {
         let volume = self.render_video_volume(live, cx);
         let times = self.media_times(cx);
         let times = (!times.is_empty()).then(|| {
-            div().text_xs().text_color(crate::look::secondary(false, cx)).child(SharedString::from(times.join(" · ")))
+            div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(SharedString::from(times.join(" · ")))
         });
         // On one line: with audio playing too, a small window has no room under LIVE for another.
         (times.is_some() || volume.is_some())
@@ -993,8 +993,8 @@ impl Operator {
         // Zeros: the widest digits, so nothing moves as the time runs. The time is whole; the volume gives way to it, and
         // goes beside the position when nothing worth having is left.
         let digits: String = times.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
-        let times_w = text_width(&digits, 0.75, FontWeight::NORMAL, window, cx).ceil();
-        let room = f32::from(self.library_inner(cx)) - 4. * LIST_PAD - 38. - f32::from(scaled_px(24., cx)) - 3. * 9. - times_w;
+        let times_w = typed_width(&digits, Type::Small, window, cx).ceil();
+        let room = f32::from(self.library_inner(cx)) - 4. * LIST_PAD - f32::from(scaled_px(parts::NORMAL + parts::SMALL + 3. * 8., cx)) - times_w;
         let volume = |w: f32| volume_row(&audio.volume, t!("Audio volume"), cx).flex_none().w(px(w));
         let above = room >= 62.;
         Some(
@@ -1006,19 +1006,16 @@ impl Operator {
                 .mx(px(LIST_PAD))
                 .px(px(LIST_PAD))
                 .pt_3()
-                .pb(px(14.))
-                .gap(px(10.))
+                .pb_3()
+                .gap_2()
                 .border_t_1()
                 .border_color(theme.border)
                 .child(
                     watched(h_flex())
-                        .gap(px(9.))
+                        .gap_2()
                         .child(
-                            Button::new("audio-play")
+                            parts::round(Button::new("audio-play"), true)
                                 .primary()
-                                .size(px(38.))
-                                .p_0()
-                                .rounded(px(19.))
                                 .icon(if playing { IconName::Pause } else { IconName::Play })
                                 .accessibility_label(if playing { t!("Pause") } else { t!("Play") })
                                 .tooltip(if playing { t!("Pause") } else { t!("Play") })
@@ -1029,8 +1026,8 @@ impl Operator {
                                 .id("audio-name")
                                 .flex_1()
                                 .min_w(px(times_w))
-                                .child(div().text_size(scaled(13.)).font_semibold().truncate().child(name.clone()))
-                                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).whitespace_nowrap().child(times))
+                                .child(div().typed(Type::Name).truncate().child(name.clone()))
+                                .child(div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).whitespace_nowrap().child(times))
                                 .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
                         )
                         .when(above, |d| d.child(volume(room.min(78.))))
@@ -1045,7 +1042,7 @@ impl Operator {
                 )
                 .child(
                     h_flex()
-                        .gap(px(14.))
+                        .gap_4()
                         .child(div().flex_1().child(Slider::new(&audio.position).accessibility_label(t!("Audio position"))))
                         .when(!above, |d| d.child(volume(78.))),
                 ),
@@ -1067,7 +1064,7 @@ impl Operator {
             .child(
                 h_flex()
                     .px(px(LIST_PAD))
-                    .pb(px(8.))
+                    .pb_2()
                     .gap_2()
                     .child(div().flex_1().child(parts::search_field(&self.bin.search, t!("Search media"), parts::LARGE).w_full()))
                     .child(
@@ -1080,7 +1077,7 @@ impl Operator {
             )
             .when(copying > 0, |d| {
                 let text = if copying == 1 { t!("Copying 1 file…") } else { t!("Copying %{count} files…", count = copying) };
-                d.child(div().px(px(LIST_PAD + ROW_PAD)).py_1().text_xs().text_color(crate::look::secondary(false, cx)).child(text))
+                d.child(div().px(px(LIST_PAD + ROW_PAD)).py_1().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(text))
             })
             .child(
                 v_flex()
@@ -1118,7 +1115,7 @@ impl Operator {
                         d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
                     .when(!empty && none_match, |d| {
-                        d.child(div().px(px(LIST_PAD + ROW_PAD)).py_2().text_sm().text_color(crate::look::secondary(false, cx)).child(t!("No media matches your search")))
+                        d.child(div().px(px(LIST_PAD + ROW_PAD)).py_2().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(t!("No media matches your search")))
                     }),
             )
             .when_some(picked_item.filter(|_| !picked.is_empty()), |d, show| {
@@ -1127,11 +1124,11 @@ impl Operator {
                 d.child(
                     h_flex()
                         .flex_wrap()
-                        .gap_1p5()
+                        .gap_2()
                         .pl(px(LIST_PAD + ROW_PAD))
                         .pr(px(LIST_PAD))
                         .py_2()
-                        .child(div().flex_1().text_xs().text_color(crate::look::secondary(false, cx)).child(t!("%{count} picked", count = count)))
+                        .child(div().flex_1().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(t!("%{count} picked", count = count)))
                         .child(
                             parts::chip(Button::new("load-picked"), false)
                                 .label(t!("Load"))
@@ -1207,16 +1204,7 @@ impl Operator {
             false => format!("{}, {}", m.name, detail(m)),
         };
         // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
-        let check = is_picked.then(|| {
-            div()
-                .absolute()
-                .top_1()
-                .right_1()
-                .rounded_full()
-                .bg(theme.primary)
-                .p_0p5()
-                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
-        });
+        let check = is_picked.then(|| parts::chosen_mark(cx).top_1().right_1());
         // One selected row for "⋯" and the keyboard: the file picked last, else the loaded item's first.
         let first = match (&self.custom, self.bin.picked.last()) {
             (_, Some(&picked)) => Some(picked),
@@ -1226,16 +1214,16 @@ impl Operator {
         let (key, is_sel) = (("media", id as u64), first == Some(id));
         let row = parts::list_row(h_flex().id(key), is_loaded || is_picked, cx)
             .h_full()
-            .pl(px(7.))
+            .pl(px(THUMB_PAD))
             .gap_3()
             .aria_label(spoken)
             .child(
                 div()
                     .relative()
-                    .w(px(80.))
-                    .h(px(45.))
+                    .w(THUMB.width)
+                    .h(THUMB.height)
                     .flex_none()
-                    .rounded(px(THUMB_RADIUS))
+                    .rounded(parts::TIGHT)
                     .overflow_hidden()
                     .bg(theme.secondary)
                     .child(thumb)
@@ -1248,8 +1236,7 @@ impl Operator {
                     // File-style names differ at the end ("…_001_720p-2"): keep both ends.
                     .child(
                         div()
-                            .text_sm()
-                            .font_semibold()
+                            .typed(Type::Name)
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis_middle()
@@ -1257,7 +1244,7 @@ impl Operator {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .typed(Type::Small)
                             .text_color(crate::look::secondary(is_loaded || is_picked, cx))
                             .truncate()
                             .child(detail(m)),
@@ -1270,7 +1257,7 @@ impl Operator {
                     Tooltip::element(move |_, cx| {
                         v_flex().max_w(scaled(360.)).child(name.clone()).child(
                             div()
-                                .text_xs()
+                                .typed(Type::Small)
                                 .text_color(crate::look::secondary(false, cx))
                                 .child(t!(
                                     "Click to load, %{keys}-click to pick for a slide show",
@@ -1293,7 +1280,7 @@ impl Operator {
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
         let row = self.with_menu(row, (key, m.name.clone().into()), is_sel, None, menu, cx);
-        div().w_full().h(scaled(62.)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
+        div().w_full().h(scaled(ROW_H)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 }
 
@@ -1304,7 +1291,11 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
     }
 }
 
-const THUMB_RADIUS: f32 = 10.;
+/// A thumbnail in its padding, and the gap to the next row.
+const ROW_H: f32 = 62.;
+const THUMB: Size<Pixels> = size(px(80.), px(45.));
+/// Round a thumbnail in its row, whose corners go round it.
+const THUMB_PAD: f32 = 7.;
 
 fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
     let icon = |icon: IconName| {
@@ -1315,7 +1306,7 @@ fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
         MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, Some(window), cx),
         MediaKind::Video => {
             let still = crate::media::video_still(&m.path, window, cx);
-            let still = still.map(|still| crate::media::picture_file(still, ObjectFit::Cover, px(THUMB_RADIUS)));
+            let still = still.map(|still| crate::media::picture_file(still, ObjectFit::Cover, parts::TIGHT));
             let on_still = still.is_some();
             return div()
                 .size_full()
@@ -1326,7 +1317,7 @@ fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
         MediaKind::Audio => return icon(IconName::Music).into_any_element(),
     };
     match made {
-        Some(png) => crate::media::picture(png, ObjectFit::Contain).rounded(px(THUMB_RADIUS)).into_any_element(),
+        Some(png) => crate::media::picture(png, ObjectFit::Contain).rounded(parts::TIGHT).into_any_element(),
         None => div().into_any_element(),
     }
 }

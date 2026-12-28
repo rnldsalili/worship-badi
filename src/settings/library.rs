@@ -5,7 +5,7 @@ use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
 use crate::look::dialog::{self, Dialog, Question, ask_final};
 use crate::look::double_click::{self, repeated};
-use crate::look::parts::{self, number, pill, switch, words};
+use crate::look::parts::{self, Type, Typed, number, pill, switch, words};
 use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, bible_rows};
 use crate::songfile::{self, Imported};
 use crate::{backup, download, samples};
@@ -148,7 +148,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
 fn bibles(cx: &App) -> Div {
     let here = library(cx).0.bibles().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
     // The rows are the Bible tab's too, where they have less room.
-    let rows = bible_rows(&here, cx).into_iter().map(|row| div().px_2().py_1p5().child(row).into_any_element());
+    let rows = bible_rows(&here, cx).into_iter().map(|row| div().px_2().py_2().child(row).into_any_element());
     group([about(download::about(), cx)].into_iter().chain(rows), cx)
 }
 
@@ -272,7 +272,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> [AnyElement; 3] {
             h_flex()
                 .gap_2()
                 .max_w(relative(0.65))
-                .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(folder)))
+                .child(div().min_w_0().typed(Type::Small).truncate().text_color(crate::look::secondary(false, cx)).child(words(folder)))
                 .child(
                     pill(Button::new("auto-backup-show"), true)
                         .label(t!("Show"))
@@ -373,7 +373,7 @@ fn inbox_rows(cx: &App) -> Div {
         h_flex()
             .gap_2()
             .max_w(relative(0.65))
-            .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(chosen)))
+            .child(div().min_w_0().typed(Type::Small).truncate().text_color(crate::look::secondary(false, cx)).child(words(chosen)))
             .child(
                 pill(Button::new("inbox-folder"), true)
                     .label(t!("Choose…"))
@@ -716,12 +716,12 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         let both = Button::new("words-both").label(t!("Keep both")).on_click(move |_, window, cx| both(window, cx));
         let mine = reply(Some(Words::Mine));
         let mine = Button::new("words-mine").label(t!("Keep mine")).on_click(move |_, window, cx| mine(window, cx));
-        let list = v_flex().id("other-words").max_h(px(190.)).overflow_y_scroll().text_sm().gap_2();
+        let list = v_flex().id("other-words").max_h(px(190.)).overflow_y_scroll().typed(Type::Body).gap_2();
         let list = list.children(rows.iter().enumerate().map(|(ix, (title, lines))| {
             let lines = lines.iter().map(|line| div().text_color(muted).child(words(line.clone())));
-            v_flex().id(ix).flex_none().child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(words(title.clone()))).children(lines)
+            v_flex().id(ix).flex_none().child(div().typed(Type::Name).child(words(title.clone()))).children(lines)
         }));
-        let about = about.iter().map(|about| div().text_sm().text_color(muted).child(words(about.clone())));
+        let about = about.iter().map(|about| div().typed(Type::Body).text_color(muted).child(words(about.clone())));
         Dialog::new(heading.clone(), v_flex().gap_3().child(list).children(about))
             .width(520.)
             .stays_when_pressed_beside()
