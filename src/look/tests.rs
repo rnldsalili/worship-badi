@@ -378,6 +378,13 @@ fn controls_dialogs_and_notices_are_the_shared_ones() {
         ("(Input::new(", "parts::field or search_field"),
         ("Textarea::new(", "parts::text_area"),
     ];
+    let found = outside_look(|_, line| INSTEAD.iter().find(|(kit, _)| line.contains(kit)).map(|(_, part)| part.to_string()));
+    assert!(found.is_empty(), "the kit's own control, dialog or notice outside src/look/:\n{}", found.join("\n"));
+}
+
+/// The lines of the app outside `src/look/` for which `instead`, given the file under `src/` and the line, names what
+/// belongs there.
+fn outside_look(instead: impl Fn(&str, &str) -> Option<String>) -> Vec<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (mut dirs, mut files, mut found) = (vec![root.clone()], 0, vec![]);
     while let Some(dir) = dirs.pop() {
@@ -393,15 +400,57 @@ fn controls_dialogs_and_notices_are_the_shared_ones() {
                 continue;
             }
             files += 1;
+            let file = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             for (ix, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
-                if let Some((_, part)) = INSTEAD.iter().find(|(kit, _)| line.contains(kit)) {
-                    found.push(format!("{}:{}: use {part}: {}", path.display(), ix + 1, line.trim()));
+                if let Some(part) = instead(&file, line) {
+                    found.push(format!("src/{file}:{}: use {part}: {}", ix + 1, line.trim()));
                 }
             }
         }
     }
     assert!(files > 50, "looked at only {files} files");
-    assert!(found.is_empty(), "the kit's own control, dialog or notice outside src/look/:\n{}", found.join("\n"));
+    found
+}
+
+#[test]
+fn text_and_control_sizes_are_the_shared_ones() {
+    /// Drawn for the audience, the band or paper, at the size of that picture.
+    const PICTURES: [&str; 5] = ["output.rs", "layers.rs", "operator/stage.rs", "operator/chord_chart.rs", "operator/print/"];
+    /// What Identify shows across a screen.
+    const LINES: [(&str, &str); 3] = [
+        ("operator/controls.rs", "text_size(px(96.)"),
+        ("operator/controls.rs", "self.label"),
+        ("operator/controls.rs", "self.outputs"),
+    ];
+    const TEXT: [&str; 15] = [
+        ".text_size(", ".text_xs(", ".text_sm(", ".text_base(", ".text_lg(", ".text_xl(", ".text_2xl(", ".text_3xl(",
+        ".font_weight(", ".font_normal(", ".font_medium(", ".font_semibold(", ".font_bold(", ".font_extrabold(", ".line_height(relative",
+    ];
+    // A number written into one of these: `.h(px(33.))` and `.h(scaled(33.))`, not `.h(scaled(parts::NORMAL))`.
+    const SIZES: [(&str, &str); 4] = [
+        (".rounded(", "parts::TIGHT, PICTURE, GROUP, PANEL, FULL or RADIUS"),
+        (".h(", "parts::SMALL, NORMAL or LARGE, or a named constant"),
+        (".gap(", "gap_1 to gap_6"),
+        (".size(", "a part, an icon size of the kit or a named constant"),
+    ];
+    let number = |line: &str, call: &str| {
+        line.match_indices(call).any(|(at, _)| {
+            let value = &line[at + call.len()..];
+            let value = value.strip_prefix("px(").or_else(|| value.strip_prefix("scaled(")).unwrap_or("");
+            // Hairlines and dots.
+            value.split(')').next().and_then(|n| n.trim_end_matches('.').parse::<f32>().ok()).is_some_and(|n| n > 9.)
+        })
+    };
+    let found = outside_look(|file, line| {
+        if PICTURES.iter().any(|picture| file.starts_with(picture)) || LINES.iter().any(|(f, l)| file == *f && line.contains(l)) {
+            return None;
+        }
+        if TEXT.iter().any(|call| line.contains(call)) {
+            return Some("parts::Typed::typed with a Type".into());
+        }
+        SIZES.iter().find(|(call, _)| number(line, call)).map(|(_, part)| part.to_string())
+    });
+    assert!(found.is_empty(), "a size of its own outside src/look/:\n{}", found.join("\n"));
 }
 
 #[test]
