@@ -52,7 +52,7 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/tab` and `key/enter` answer |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
-//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/tab` and `key/enter` answer |
+//! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
 //! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
@@ -143,6 +143,7 @@
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
 //! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over` | The tab of the theme editor (0 to 4) while Settings shows one, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, and how far something is past the edge of its card |
+//! | `settings_theme_live` | The theme editor, as drawn last, says that its theme is on the screen now |
 //! | `settings_dialog` | A dialog or question is open in the Settings window |
 //! | `press_left` | The app left the last mouse press to the system. Over a title bar or a dialog's backdrop, Windows then moves the window, or zooms it for the second press of a double click |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
@@ -724,6 +725,7 @@ impl Channel {
             let tenths = |points: f32| (points * 10.).round() / 10.;
             (state.settings_track, state.settings_label_over, state.settings_card_over) =
                 (settings.track, tenths(settings.label_over), tenths(settings.card_over));
+            state.settings_theme_live = settings.theme_live;
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
@@ -862,6 +864,7 @@ pub struct State {
     pub settings_track: Option<f32>,
     pub settings_label_over: f32,
     pub settings_card_over: f32,
+    pub settings_theme_live: bool,
     pub output_themes: Vec<String>,
     pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
@@ -982,6 +985,7 @@ pub struct SettingsFit {
     pub track: Option<f32>,
     pub label_over: f32,
     pub card_over: f32,
+    pub theme_live: bool,
 }
 
 thread_local! {
@@ -1282,7 +1286,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",

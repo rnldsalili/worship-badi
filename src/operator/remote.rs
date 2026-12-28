@@ -545,6 +545,12 @@ impl Operator {
         self.outputs.get(i).and_then(|w| w.handle).is_some_and(|handle| cx.windows().contains(&handle))
     }
 
+    /// The audience sees this theme: at least its background.
+    pub fn shows_theme(&self, id: i64, cx: &App) -> bool {
+        let started = *self.live.read(cx) != Live::default();
+        started && self.output_shown(cx) && self.qa_outputs(cx).any(|live| live.theme.id == id && !wire::hidden(live))
+    }
+
     fn off_air(&self, cx: &App) -> Option<wire::Off> {
         let (live, prefs) = (self.live.read(cx), self.prefs.read(cx));
         let phones = prefs.remote_words && prefs.remote_words_hidden;

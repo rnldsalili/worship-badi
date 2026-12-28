@@ -1667,8 +1667,7 @@ def s_video_item(t: Run) -> None:
 def show_photos(app: App) -> None:
     """Gives every song each photo theme in turn, and shows a slide of it."""
     for name in PHOTOS:
-        app.send(f'song_themes/{name}', wait={'dialog': True})
-        app.send(*DO_IT, wait={'dialog': False})
+        app.send(f'song_themes/{name}')
         app.send('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         time.sleep(0.7)  # its decode and the fade
 
@@ -1691,8 +1690,7 @@ def s_photo_backgrounds(t: Run) -> None:
     show_photos(app)
     for name in [list(PHOTOS)[-1], list(PHOTOS)[0]]:
         if app.state()['output_themes'] != [name]:
-            t.do(f'song_themes/{name}', wait={'dialog': True})
-            t.do(*DO_IT, wait={'dialog': False})
+            t.do(f'song_themes/{name}')
             t.do('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform == 'darwin':
             app._poll(lambda _: shows(PHOTOS[name]), 20, f'{name}: the output does not show {PHOTOS[name]} behind the words')
@@ -1707,7 +1705,7 @@ def s_photo_waits(t: Run) -> None:
     app = t.start('window,songs,cut_photos')
     t.do('output', wait={'outputs_open': 1})
     for name in list(PHOTOS)[:4]:
-        t.do(f'song_themes/{name}', *DO_IT, 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        t.do(f'song_themes/{name}', 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform != 'darwin':
             continue
         seen = [grab(app, 'photo-waits')[4] for _ in range(5)]  # above the text
@@ -1836,8 +1834,7 @@ def s_gif_background(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
     before = footprint(app.pid)
-    t.do('song_themes/GIF', wait={'dialog': True})
-    t.do(*DO_IT, wait={'dialog': False})
+    t.do('song_themes/GIF')
     t.do('song/Amazing Grace', 'next', wait={'output_themes': ['GIF']})
     if sys.platform == 'darwin':
         app._poll(lambda _: max(grab(app, 'gif')[4]) > 60, 20, 'the output shows no GIF behind the words')
@@ -2970,7 +2967,7 @@ def s_corrected_song(t: Run) -> None:
     t.do('previous', 'next', **on_air, slides=3, text=VERSE[1])
     t.do(corrected(t), wait={'dialog': True})
     t.do('key/enter', wait={'slides': 4}, dialog=False, **on_air, text=VERSE[1])
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', **on_air, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', **on_air, text=VERSE[1])
     t.do('previous', 'next', **on_air, text=new)
     t.do(corrected(t, 'shewed'), wait={'dialog': True})
     t.do('key/enter', dialog=False)
@@ -3332,11 +3329,11 @@ def s_choices_wait(t: Run) -> None:
     first, second = VERSE[1].split('\n')
     t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
     t.do('lines/1/1', slides=6, live_ix=2, text=VERSE[1])
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=2, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', live_ix=2, text=VERSE[1])
     t.do('delete_song/Bilingual Hymn', 'key/enter', 'restore_song/Bilingual Hymn', live_ix=2, text=VERSE[1])
     t.do('next', live_ix=3, text=second)
     t.do('previous', 'lines/1/0', 'item/2', item=2, live_ix=None, text=first)
-    t.do('song_themes/', *DO_IT, theme_name='Default', item=2, text=first)
+    t.do('song_themes/', theme_name='Default', item=2, text=first)
     t.do('lock', 'lock', text=first)
     t.do('previous', item=1, slides=3, live_ix=1, text=first)
     t.do('lines/1/1', 'edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', live_ix=2, text=first)
@@ -3345,20 +3342,38 @@ def s_choices_wait(t: Run) -> None:
 
 
 def s_song_themes(t: Run) -> None:
-    """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
-    songs the search leaves out keep theirs."""
-    t.start('songs')
+    """One theme for many songs: the live song changes look at once and not its words or place, and songs that aren't
+    meant keep theirs. Settings gives it to all songs, or those with a tag, and *Undo* gives each its own back."""
+    app = t.start('songs,window')
     t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
-    t.do('song_themes/Light', 'key/escape', theme_name='Default')
-    t.do('song_themes/Light', 'key/enter', dialog=False, theme_name='Default')
-    t.do('song_themes/Light', 'key/space', dialog=True, theme_name='Default', live_ix=1)
-    t.do('key/escape', dialog=False)
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=1, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', live_ix=1, text=VERSE[1])
     t.do('key/secondary-f', 'type/al', wait={'songs': 2})
-    listed = t.do('song_themes/', *DO_IT, theme_name='Default', live_ix=1, text=VERSE[1])
+    listed = t.do('song_themes/', theme_name='Default', live_ix=1, text=VERSE[1])
     t.check(listed['songs'] == 2, 'the search changed')
     t.do('song/Lantern Road', 'next', theme_name='Light')
     t.do('song/Doxology', 'next', theme_name='Default')
+    t.step = 'from Settings'
+    themes = lambda: query(app.library, 'SELECT group_concat(ifnull(theme_id, 0)) FROM (SELECT * FROM songs ORDER BY id)')
+    before = themes()
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1}, theme_name='Default')
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, wait={'settings_theme_live': True})
+    t.do(ALL_THEMES, 'click/left/600/140', settings_tab=0, settings_theme_live=False)
+    t.do('click/left/210/419', settings_dialog=True)
+    time.sleep(0.5)  # it is still sliding in
+    # Default, All songs: the second of the two.
+    t.do('click/left/380/133', 'key/enter', settings_dialog=False, wait={'theme_name': 'Lower third'})
+    t.do('resize/960/680', settings_theme_live=True)
+    t.check(themes() == '2,2,2', f'the songs have the themes {themes()}')
+    time.sleep(0.5)
+    t.do('click/left/593/598', wait={'theme_name': 'Default'})
+    t.do('resize/960/680', settings_theme_live=False)
+    t.check(themes() == before, f'after Undo the songs have the themes {themes()}, not {before}')
+    t.step = 'delete one on the screen'
+    t.do(ALL_THEMES, FIRST_THEME, 'click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_dialog=True)
+    t.do(*DO_IT, wait={'theme_name': 'Lower third'}, settings_tab=None)
+    time.sleep(0.5)
+    t.do('click/left/593/577', wait={'theme_name': 'Default'})
 
 
 def s_media_image(t: Run) -> None:
@@ -4255,7 +4270,7 @@ def s_settings_window(t: Run) -> None:
 
 # In Settings at 960x680: the first theme's picture, the way back to every theme, and the editor's tabs.
 FIRST_THEME, ALL_THEMES = 'click/left/360/140', f'click/left/{140 if sys.platform == "darwin" else 70}/28'
-THEME_TABS = [f'click/left/{x}/82' for x in (585, 644, 714, 786, 876)]
+THEME_TABS = [f'click/left/{x}/82' for x in (577, 636, 705, 786, 882)]
 
 
 def s_settings_pages(t: Run) -> None:
@@ -4362,19 +4377,26 @@ def s_theme_editor(t: Run) -> None:
     t.check(names() == [*before, long], f'after the rename the themes are {names()}')
     # The second press of a double click neither goes to the system, which would zoom the window, nor closes the dialog.
     rename, duplicate, delete = (868, 900, 932) if sys.platform == 'darwin' else (730, 762, 794)
-    for x in (rename, delete):
-        for y in (28, 38):
-            t.do(f'double_click/{x}/{y}', settings_dialog=True, press_left=False)
-            t.do('key/escape', settings_dialog=False)
-            time.sleep(0.5)  # a dialog fading out still takes the clicks
+    for y in (28, 38):
+        t.do(f'double_click/{rename}/{y}', settings_dialog=True, press_left=False)
+        t.do('key/escape', settings_dialog=False)
+        time.sleep(0.5)  # a dialog fading out still takes the clicks
     # Over an open dialog the bar still zooms the window.
     t.do(f'click/left/{rename}/28', settings_dialog=True)
     t.do('double_click/500/28', settings_dialog=True, press_left=True)
     t.do('key/escape', settings_dialog=False)
     time.sleep(0.5)
-    t.do(f'click/left/{delete}/28', 'key/enter', 'quiet/500', settings_tab=0, settings_dialog=False)
-    t.do(f'click/left/{delete}/28', *DO_IT, settings_page='themes', settings_tab=None)
+    undo = 'click/left/593/598'
+    t.do(f'click/left/{rename}/28', 'key/secondary-a', 'type/Short', 'key/enter', settings_dialog=False)
+    time.sleep(0.5)
+    t.do(f'click/left/{delete}/28', settings_page='themes', settings_tab=None, settings_dialog=False)
     t.check(names() == before, f'after the delete the themes are {names()}')
+    time.sleep(0.5)
+    t.do(undo)
+    t.check(names() == [*before, 'Short'], f'after Undo the themes are {names()}')
+    t.do('double_click/360/310', settings_tab=0)
+    t.do(f'double_click/{delete}/28', 'key/escape', settings_tab=None)
+    t.check(names() == before, f'after a double click on Delete the themes are {names()}')
     # A double click on Duplicate makes one copy, and Enter on it one more.
     time.sleep(0.5)
     t.do(FIRST_THEME, settings_tab=0)
@@ -6055,13 +6077,13 @@ def s_countdown_runs_on(t: Run) -> None:
     time.sleep(2.2)
     runs = lambda state: t.check(countdown_left(state) < 299, f'the countdown started over: {state["text"]}')
     t.do('service/QA Service', 'item/1', item_title='Amazing Grace', live_ix=None)
-    runs(t.do('previous', 'song_themes/Light', *DO_IT, item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/Light', item_title='Doors', live_ix=0))
     t.step = 'it ticks on'
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
     t.do('service/Doors', item=1, live_item=1)
     t.do('item/1', 'key/backspace', 'item/1', item_title='Notice', live_ix=None)
-    runs(t.do('previous', 'song_themes/', *DO_IT, item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/', item_title='Doors', live_ix=0))
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
 
@@ -6082,7 +6104,7 @@ def s_countdown_restart(t: Run) -> None:
     t.do('logo', logo=True, text='')
     t.do('header/restart', logo=True, text='')
     full(t.do('logo', logo=False, live_item=1, live_ix=0))
-    full(t.do('song_themes/Light', *DO_IT, 'header/restart', live_ix=0))
+    full(t.do('song_themes/Light', 'header/restart', live_ix=0))
     t.do('edit/1', *['key/tab'] * 2, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
     full(t.do('header/restart', live_ix=0), 480)
 
@@ -6833,8 +6855,7 @@ def suite_app(release: bool = True) -> dict:
         marks = [footprint(app.pid)]
         show_photos(app)
         marks.append(footprint(app.pid))
-        app.send('song_themes/', wait={'dialog': True})
-        app.send(*DO_IT, wait={'dialog': False})
+        app.send('song_themes/')
         for i in range(15):
             app.send(f'song/Long {i:02}')
             for _ in range(4):

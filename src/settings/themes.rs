@@ -2,7 +2,8 @@ use crate::look::notice::Notice;
 use super::{MARGIN, PICKER_W, TITLE_H, about, library, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
 use crate::look::double_click::repeated;
-use crate::look::dialog::{self, Question, TextQuestion, ask_final};
+use crate::db::DeletedTheme;
+use crate::look::dialog::{self, Dialog, Question, TextQuestion, ask_final};
 use crate::look::parts::{
     self, OpensMenu, Tag, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
 };
@@ -18,7 +19,7 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -40,11 +41,11 @@ const FONT_W: f32 = 150.;
 const FONT_LIST_W: f32 = 280.;
 /// The font list's entry for an empty `font_family`: the system UI font.
 const SYSTEM_FONT: &str = tk!("System");
-const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
+const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Reference"), tk!("Background")];
 
 /// The editor's options, beside its preview.
 fn options_w(cx: &App) -> Pixels {
-    px(126.) + scaled_px(270., cx)
+    px(134.) + scaled_px(270., cx)
 }
 
 fn preview_size(viewport: Size<Pixels>, cx: &App) -> Size<Pixels> {
@@ -190,9 +191,8 @@ impl Knob {
         match self {
             Knob::LineSpacing => format!("{v:.2}×"),
             Knob::ShadowOpacity | Knob::Dim => format!("{:.0}%", v * 100.),
-            Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
             Knob::Transition if v < 1.0 => t!("Cut").into_owned(),
-            Knob::Transition => format!("{v:.0} ms"),
+            Knob::Transition => t!("%{seconds} s", seconds = format!("{:.2}", v / 1000.)).into_owned(),
             Knob::SecondarySize => format!("{v:.0}%"),
             _ => format!("{v:.1}%"),
         }
@@ -325,6 +325,9 @@ const TRANSITION_STYLES: [(TransitionStyle, &str); 5] = [
     (TransitionStyle::Zoom, tk!("Zoom")),
     (TransitionStyle::Rise, tk!("Rise")),
 ];
+/// How far the shadow falls from the words and how soft its edge is, as shares of the screen height.
+const SHADOW_SIZES: [((f32, f32), &str); 3] =
+    [((0.1, 0.), tk!("Small")), ((0.2, 0.), tk!("Medium")), ((0.4, 0.4), tk!("Large"))];
 const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] = [
     (None, tk!("Like text")),
     (Some(HAlign::Left), tk!("Left")),
@@ -334,6 +337,12 @@ const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] = [
 
 const COLUMNS: [HAlign; 3] = [HAlign::Left, HAlign::Center, HAlign::Right];
 const ROWS: [VAlign; 3] = [VAlign::Top, VAlign::Middle, VAlign::Bottom];
+
+/// The size nearest to a shadow made before there were three.
+fn shadow_size(shadow: Shadow) -> usize {
+    let off = |((offset, blur), _): &((f32, f32), &str)| (offset - shadow.offset).abs() + (blur - shadow.blur).abs();
+    (0..SHADOW_SIZES.len()).min_by(|a, b| off(&SHADOW_SIZES[*a]).total_cmp(&off(&SHADOW_SIZES[*b]))).unwrap_or(1)
+}
 
 fn position_cell(align: HAlign, position: VAlign) -> usize {
     let col = COLUMNS.iter().position(|a| *a == align).unwrap_or(1);
@@ -429,6 +438,8 @@ pub struct ThemesPage {
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
     copying: Option<String>,
+    /// The theme in the editor is on an open output.
+    on_screen: bool,
     /// The places text can have, row by row.
     position: [FocusHandle; 9],
     _subscriptions: Vec<Subscription>,
@@ -472,12 +483,23 @@ impl ThemesPage {
             subscriptions.push(cx.subscribe_in(picker, window, move |this, _, event, window, cx| {
                 let ColorPickerEvent::Change(Some(color)) = event else { return };
                 let rgb = to_rgb(*color);
+                // Colours are saved without the kit's alpha: its slider goes back instead of seeming to do something.
+                if color.a < 1. {
+                    this.color_picker(paint).update(cx, |p, cx| p.set_value(Hsla { a: 1., ..*color }, window, cx));
+                }
                 this.drag(window, cx, |t| paint.set(t, rgb));
             }));
         }
 
         let prefs = library(cx).1;
         subscriptions.push(cx.observe_in(&prefs, window, |this, _, window, cx| this.prefs_changed(window, cx)));
+        if let Some(operator) = super::operator(cx) {
+            subscriptions.push(cx.observe(&operator, |_, _, cx| {
+                // The outputs take what the operator changed after this.
+                let this = cx.entity();
+                cx.defer(move |cx| this.update(cx, |this, cx| this.see_screen(cx)));
+            }));
+        }
         let mut this = Self {
             focus: cx.focus_handle(),
             editing: false,
@@ -491,11 +513,20 @@ impl ThemesPage {
             sliders,
             colors,
             copying: None,
+            on_screen: false,
             position: std::array::from_fn(|_| cx.focus_handle()),
             _subscriptions: subscriptions,
         };
         this.prefs_changed(window, cx);
         this
+    }
+
+    fn see_screen(&mut self, cx: &mut Context<Self>) {
+        let operator = super::operator(cx).filter(|_| self.editing);
+        let shows = operator.zip(self.selected).is_some_and(|(operator, id)| operator.read(cx).shows_theme(id, cx));
+        if std::mem::replace(&mut self.on_screen, shows) != shows {
+            cx.notify();
+        }
     }
 
     fn theme(&self, cx: &App) -> Option<Arc<Theme>> {
@@ -510,6 +541,7 @@ impl ThemesPage {
     pub fn open(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         self.select(Some(id), window, cx);
         self.editing = self.selected == Some(id);
+        self.see_screen(cx);
         // What had the keys is gone with the page it was on.
         window.focus(&self.focus, cx);
     }
@@ -610,11 +642,6 @@ impl ThemesPage {
         self.load_widgets(window, cx);
     }
 
-    fn use_for(&mut self, key: &str, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let (db, prefs) = library(cx);
-        report(crate::library::use_theme(&db, &prefs, key, id, cx), window, cx);
-    }
-
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
         let (value, this) = (theme.name.clone(), cx.entity().downgrade());
@@ -627,30 +654,18 @@ impl ThemesPage {
         });
     }
 
-    fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Asks first if the audience sees it.
+    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
-        let (id, name) = (theme.id, theme.name.clone());
-        let this = cx.entity().downgrade();
+        if !self.on_screen {
+            return delete_theme(theme.id, window, cx);
+        }
         let question = Question::new(
-            t!("Delete \"%{name}\"?", name = name),
-            t!("Songs that use it go back to the default song theme. This can't be undone."),
+            t!("Delete \"%{name}\"?", name = theme.name),
+            t!("It is on the screen now: the slide changes its look at once."),
             t!("Delete"),
         );
-        ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.delete(id, window, cx)));
-    }
-
-    fn delete(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let (db, prefs) = library(cx);
-        if report(db.delete_theme(id), window, cx).is_none() {
-            return;
-        }
-        // Deleting moves songs and the default themes off it: reload all of it from the library.
-        if let Some(loaded) = report(Prefs::load(&db), window, cx) {
-            prefs.update(cx, |p, cx| {
-                *p = loaded;
-                cx.notify();
-            });
-        }
+        ask_final(question, window, cx, move |window, cx| delete_theme(theme.id, window, cx));
     }
 
     fn set_background_kind(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -726,7 +741,7 @@ impl ThemesPage {
         filled_row(label, least, slider.w_full()).into_any_element()
     }
 
-    fn picker(&self, paint: Paint) -> &Entity<ColorPickerState> {
+    fn color_picker(&self, paint: Paint) -> &Entity<ColorPickerState> {
         &self.colors.iter().find(|(p, _)| *p == paint).expect("a picker per paint").1
     }
 
@@ -847,7 +862,7 @@ impl ThemesPage {
                     .custom(quiet_danger(cx))
                     .disabled(last)
                     .tooltip(if last { t!("The last theme can't be deleted") } else { t!("Delete") })
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
             );
         h_flex()
             .flex_1()
@@ -862,38 +877,26 @@ impl ThemesPage {
     /// Under the preview: what it shows, and what the theme is used for.
     fn render_under(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let prefs = library(cx).1.read(cx).clone();
-        let id = t.id;
-        let (songs, bible) = (prefs.song_theme == Some(id), prefs.bible_theme == Some(id));
-        let in_use = |key: &'static str, label: Cow<'static, str>, tip: Cow<'static, str>, cx: &App| {
-            let tip = SharedString::from(tip);
-            h_flex()
-                .id(key)
-                .h(scaled(34.))
-                .gap_1()
-                .text_sm()
-                .font_semibold()
-                .text_color(crate::look::secondary(false, cx))
-                .child(Icon::new(IconName::Check).small())
-                .child(label)
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        let (id, name, quiet) = (t.id, SharedString::from(t.name.clone()), crate::look::secondary(false, cx));
+        let in_use = |label: Cow<'static, str>| {
+            let check = Icon::new(IconName::Check).small();
+            h_flex().h(scaled(34.)).gap_1().text_sm().font_semibold().text_color(quiet).child(check).child(words(label))
+        };
+        let songs = pill(Button::new("song_theme"), true)
+            .label(t!("Use for songs…"))
+            .on_click(move |_, window, cx| ask_songs(id, name.clone(), window, cx));
+        let bible = if prefs.bible_theme == Some(id) {
+            in_use(t!("Used for Bible")).into_any_element()
+        } else {
+            pill(Button::new("bible_theme"), true)
+                .label(t!("Use for Bible"))
+                .on_click(move |_, window, cx| _ = use_theme("bible_theme", id, window, cx))
                 .into_any_element()
         };
-        let use_for = |key: &'static str, label: Cow<'static, str>, cx: &mut Context<Self>| {
-            pill(Button::new(key), true)
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| this.use_for(key, id, window, cx)))
-                .into_any_element()
-        };
-        let songs = if songs {
-            in_use("song_theme", t!("Used for songs"), t!("In use for songs: changes show on the output straight away."), cx)
-        } else {
-            use_for("song_theme", t!("Use for songs"), cx)
-        };
-        let bible = if bible {
-            in_use("bible_theme", t!("Used for Bible"), t!("In use for Bible passages: changes show on the output straight away."), cx)
-        } else {
-            use_for("bible_theme", t!("Use for Bible"), cx)
-        };
+        let on_screen = self.on_screen.then(|| {
+            crate::qa::settings_fit(|fit| fit.theme_live = true);
+            div().text_sm().font_semibold().text_center().child(words(t!("On the screen now: changes show straight away.")))
+        });
         let samples = SAMPLES.into_iter().enumerate().map(|(ix, name)| {
             wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample == ix, px(10.), cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.show_sample(ix, cx)))
@@ -903,7 +906,17 @@ impl ThemesPage {
             .items_center()
             .gap(px(12.))
             .child(div().id("samples").role(Role::Group).aria_label(t!("What the preview shows")).max_w_full().child(samples))
-            .child(h_flex().flex_wrap().justify_center().gap_x_4().gap_y_1().child(songs).child(bible))
+            .children(on_screen)
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap_x_4()
+                    .gap_y_1()
+                    .when(prefs.song_theme == Some(id), |d| d.child(in_use(t!("Default for songs"))))
+                    .child(songs)
+                    .child(bible),
+            )
             .into_any_element()
     }
 
@@ -918,7 +931,7 @@ impl ThemesPage {
         let least = slider_least(cx);
         let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t, least);
         let color = |paint: Paint, label: Cow<'static, str>| {
-            let picker = ColorPicker::new(self.picker(paint)).with_size(px(28.)).accessibility_label(label.clone());
+            let picker = ColorPicker::new(self.color_picker(paint)).with_size(px(28.)).accessibility_label(label.clone());
             row(label, picker).into_any_element()
         };
         match self.tab {
@@ -978,12 +991,19 @@ impl ThemesPage {
                 let mut rows = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
                     t.shadow = on.then(Shadow::default)
                 }, cx)];
-                if t.shadow.is_some() {
+                if let Some(shadow) = t.shadow {
+                    let size = choice(
+                        "shadow-size",
+                        t!("Shadow size"),
+                        shadow_size(shadow),
+                        SHADOW_SIZES.map(|(_, label)| label).to_vec(),
+                        |t, ix| t.shadow.iter_mut().for_each(|s| (s.offset, s.blur) = SHADOW_SIZES[ix].0),
+                        cx,
+                    );
                     rows.extend([
                         color(Paint::Shadow, t!("Shadow colour")),
                         slider(Knob::ShadowOpacity, t!("Opacity")),
-                        slider(Knob::ShadowOffset, t!("Offset")),
-                        slider(Knob::ShadowBlur, t!("Blur")),
+                        row(t!("Shadow size"), size).into_any_element(),
                     ]);
                 }
                 rows.push(switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
@@ -1251,6 +1271,193 @@ fn wrapping_tab(
         .child(label)
 }
 
+fn use_theme(key: &str, id: i64, window: &mut Window, cx: &mut App) -> bool {
+    let (db, prefs) = library(cx);
+    let used = crate::library::use_theme(&db, &prefs, key, id, cx);
+    report(used, window, cx).is_some()
+}
+
+/// Gives songs `ids` the theme `theme` (None = the default song theme), with *Undo*.
+pub fn give_theme(ids: Vec<i64>, theme: Option<i64>, window: &mut Window, cx: &mut App) {
+    let Some(before) = report(library(cx).0.songs_by_theme(&ids), window, cx) else { return };
+    let Some(operator) = super::operator(cx) else { return };
+    if !operator.update(cx, |operator, cx| operator.set_song_themes(&ids, theme, window, cx)) {
+        return;
+    }
+    let done = match ids.len() {
+        1 => t!("Changed the theme of 1 song"),
+        count => t!("Changed the theme of %{count} songs", count = count),
+    };
+    Notice::undo(done, move |window, cx| {
+        operator.update(cx, |operator, cx| {
+            before.iter().all(|(theme, ids)| operator.set_song_themes(ids, *theme, window, cx));
+        })
+    })
+    .show(window, cx);
+}
+
+fn delete_theme(id: i64, window: &mut Window, cx: &mut App) {
+    if report(super::write_held(cx), window, cx).is_none() {
+        return;
+    }
+    let (db, prefs) = library(cx);
+    let Some(deleted) = report(db.delete_theme(id), window, cx) else { return };
+    reload(window, cx);
+    let default = prefs.read(cx).themes.iter().find(|t| t.id == deleted.other).map(|t| t.name.clone()).unwrap_or_default();
+    Notice::undo(deleted_text(&deleted, &default), move |window, cx| {
+        if report(library(cx).0.restore_theme(&deleted), window, cx).is_some() {
+            reload(window, cx);
+        }
+    })
+    .show(window, cx);
+}
+
+/// What a theme deleted or brought back changes in the library, seen by the whole app.
+fn reload(window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    if let Some(loaded) = report(Prefs::load(&db), window, cx) {
+        prefs.update(cx, |p, cx| {
+            *p = loaded;
+            cx.notify();
+        });
+    }
+}
+
+/// `default`: the theme that takes its place where it was one.
+fn deleted_text(deleted: &DeletedTheme, default: &str) -> String {
+    let mut text = t!("Deleted \"%{name}\"", name = deleted.name).into_owned();
+    let moved = match deleted.defaults.as_slice() {
+        [] => None,
+        ["song_theme"] => Some(t!("Songs use \"%{theme}\" now.", theme = default)),
+        ["bible_theme"] => Some(t!("Bible passages use \"%{theme}\" now.", theme = default)),
+        _ => Some(t!("Songs and Bible passages use \"%{theme}\" now.", theme = default)),
+    };
+    let back = match deleted.songs.len() {
+        0 => None,
+        1 => Some(t!("1 song goes back to the default song theme.")),
+        count => Some(t!("%{count} songs go back to the default song theme.", count = count)),
+    };
+    if moved.is_some() || back.is_some() {
+        text.push('.');
+    }
+    for sentence in moved.into_iter().chain(back) {
+        text = format!("{text} {sentence}");
+    }
+    text
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Songs {
+    /// Those without a theme of their own.
+    Default,
+    All,
+    Tagged,
+}
+
+/// Which songs a theme is given to.
+struct SongsFor {
+    choices: Vec<(Songs, &'static str)>,
+    chosen: usize,
+    all: Vec<i64>,
+    tags: Rc<[(String, Vec<i64>)]>,
+    tag: usize,
+}
+
+impl SongsFor {
+    fn new(is_default: bool, cx: &App) -> anyhow::Result<Self> {
+        let db = library(cx).0;
+        let (all, tags) = (db.song_ids()?, db.songs_by_tag()?);
+        let mut choices = vec![];
+        if !is_default {
+            choices.push((Songs::Default, tk!("Default")));
+        }
+        choices.push((Songs::All, tk!("All songs")));
+        if !tags.is_empty() {
+            choices.push((Songs::Tagged, tk!("With a tag")));
+        }
+        Ok(SongsFor { choices, chosen: 0, all, tags: tags.into(), tag: 0 })
+    }
+
+    fn songs(&self) -> Songs {
+        self.choices[self.chosen].0
+    }
+
+    /// None for the default, which is no song's own.
+    fn ids(&self) -> Option<&Vec<i64>> {
+        match self.songs() {
+            Songs::Default => None,
+            Songs::All => Some(&self.all),
+            Songs::Tagged => self.tags.get(self.tag).map(|(_, ids)| ids),
+        }
+    }
+}
+
+impl Render for SongsFor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let labels: Vec<_> = self.choices.iter().map(|(_, label)| t!(*label)).collect();
+        let pick = cx.listener(|this, ix: &usize, _, cx| {
+            this.chosen = *ix;
+            cx.notify();
+        });
+        let which = parts::segmented("songs-for", t!("Which songs"), &labels, self.chosen, pick, cx);
+        let tag = (self.songs() == Songs::Tagged).then(|| {
+            let (this, tags, chosen) = (cx.entity().downgrade(), self.tags.clone(), self.tag);
+            picker("songs-tag", t!("Tag"), tags[chosen].0.clone(), parts::NORMAL, cx).dropdown_menu(move |menu, _, _| {
+                tags.iter().enumerate().fold(menu.scrollable(true), |menu, (ix, (tag, _))| {
+                    let this = this.clone();
+                    menu.item(PopupMenuItem::new(tag.clone()).checked(ix == chosen).on_click(move |_, _, cx| {
+                        _ = this.update(cx, |this, cx| {
+                            this.tag = ix;
+                            cx.notify();
+                        });
+                    }))
+                })
+            })
+        });
+        let text = match self.ids() {
+            None => t!("Every song without a theme of its own, new songs too."),
+            Some(ids) => t!(
+                "Songs: %{count}. It replaces the theme a song has of its own, and a song on the screen changes at once.",
+                count = ids.len()
+            ),
+        };
+        v_flex().gap_3().child(h_flex().flex_wrap().gap_2().child(which).children(tag)).child(div().text_sm().child(words(text)))
+    }
+}
+
+fn ask_songs(id: i64, name: SharedString, window: &mut Window, cx: &mut App) {
+    let was = library(cx).1.read(cx).song_theme;
+    let Some(songs) = report(SongsFor::new(was == Some(id), cx), window, cx) else { return };
+    let songs = cx.new(|_| songs);
+    dialog::open(None, window, cx, move |_, cx| {
+        let chosen = songs.clone();
+        let use_it = move |window: &mut Window, cx: &mut App| {
+            window.close_dialog(cx);
+            match chosen.read(cx).ids().cloned() {
+                Some(ids) => give_theme(ids, Some(id), window, cx),
+                None => make_default(id, was, window, cx),
+            }
+        };
+        Dialog::new(t!("Use \"%{name}\" for songs", name = name), songs.clone())
+            .width(480.)
+            .main(t!("Use theme"), use_it)
+            .main_off(songs.read(cx).ids().is_some_and(Vec::is_empty))
+    });
+}
+
+fn make_default(id: i64, was: Option<i64>, window: &mut Window, cx: &mut App) {
+    let name = library(cx).1.read(cx).themes.iter().find(|t| t.id == id).map(|t| t.name.clone()).unwrap_or_default();
+    if !use_theme("song_theme", id, window, cx) {
+        return;
+    }
+    let done = t!("Songs use \"%{theme}\" now.", theme = name);
+    match was {
+        Some(was) => Notice::undo(done, move |window, cx| _ = use_theme("song_theme", was, window, cx)),
+        None => Notice::success(done),
+    }
+    .show(window, cx);
+}
+
 /// New when its id is 0.
 fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
     let id = report(library(cx).0.save_theme(&theme), window, cx)?;
@@ -1350,8 +1557,9 @@ fn switch_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{Knob, Media, Paint, cell_position, clamp, clean_name, position_cell, to_rgb};
-    use crate::theme::{Background, HAlign, Outline, Theme, VAlign};
+    use super::{Knob, Media, Paint, SHADOW_SIZES, cell_position, clamp, clean_name, deleted_text, position_cell, shadow_size, to_rgb};
+    use crate::db::Db;
+    use crate::theme::{Background, HAlign, Outline, Shadow, Theme, VAlign};
     use gpui_kit::{Hsla, rgb};
     use std::path::Path;
 
@@ -1383,6 +1591,30 @@ mod tests {
             let (lo, hi, step) = knob.range();
             assert!(lo < hi && step > 0.0, "{knob:?}");
         }
+    }
+
+    #[test]
+    fn a_shadow_has_the_nearest_of_three_sizes() {
+        assert_eq!(shadow_size(Shadow::default()), 1);
+        for (ix, ((offset, blur), _)) in SHADOW_SIZES.into_iter().enumerate() {
+            assert_eq!(shadow_size(Shadow { offset, blur, ..Shadow::default() }), ix);
+        }
+        assert_eq!(shadow_size(Shadow { offset: 0., blur: 0., ..Shadow::default() }), 0);
+        assert_eq!(shadow_size(Shadow { offset: 1.5, blur: 3., ..Shadow::default() }), 2);
+        assert_eq!(Knob::Transition.format(350.), "0.35 s");
+    }
+
+    #[test]
+    fn deleting_a_theme_says_what_takes_its_place() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db.save_theme(&Theme { id: 0, name: "Mine".into(), ..Theme::default() }).unwrap();
+        assert_eq!(deleted_text(&db.delete_theme(id).unwrap(), "Default"), "Deleted \"Mine\"");
+        let id = db.save_theme(&Theme { id: 0, name: "Mine".into(), ..Theme::default() }).unwrap();
+        db.set_setting("song_theme", &id.to_string()).unwrap();
+        let song = crate::db::Song { title: "A".into(), theme_id: Some(id), ..Default::default() };
+        db.save_song(&song).unwrap();
+        let text = "Deleted \"Mine\". Songs use \"Default\" now. 1 song goes back to the default song theme.";
+        assert_eq!(deleted_text(&db.delete_theme(id).unwrap(), "Default"), text);
     }
 
     #[test]

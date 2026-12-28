@@ -1668,13 +1668,6 @@ _version: 2
   ko: "\"%{name}\"을(를) 삭제할까요?"
   id: "Hapus \"%{name}\"?"
 
-"Songs that use it go back to the default song theme. This can't be undone.":
-  en: "Songs that use it go back to the default song theme. This can't be undone."
-  fil: "Babalik sa default na tema ng kanta ang mga kantang gumagamit nito. Hindi na ito maibabalik."
-  es: "Las canciones que lo usan vuelven al tema predeterminado de canciones. No se puede deshacer."
-  pt-BR: "As músicas que o usam voltam ao tema padrão de músicas. Não é possível desfazer."
-  ko: "이 테마를 쓰는 곡은 기본 곡 테마로 돌아갑니다. 되돌릴 수 없습니다."
-  id: "Lagu yang memakainya kembali ke tema lagu bawaan. Tindakan ini tidak bisa dibatalkan."
 
 "The last theme can't be deleted":
   en: "The last theme can't be deleted"
@@ -1684,21 +1677,119 @@ _version: 2
   ko: "마지막 테마는 삭제할 수 없습니다"
   id: "Tema terakhir tidak bisa dihapus"
 
-"Use for songs":
-  en: "Use for songs"
-  fil: "Gamitin sa mga kanta"
-  es: "Usar para canciones"
-  pt-BR: "Usar para músicas"
-  ko: "곡에 사용"
-  id: "Pakai untuk lagu"
 
-"Used for songs":
-  en: "Used for songs"
-  fil: "Gamit sa mga kanta"
-  es: "Usado para canciones"
-  pt-BR: "Usado para músicas"
-  ko: "곡에 사용 중"
-  id: "Dipakai untuk lagu"
+"Use for songs…":
+  en: "Use for songs…"
+  fil: "Gamitin sa mga kanta…"
+  es: "Usar para canciones…"
+  pt-BR: "Usar para músicas…"
+  ko: "곡에 사용…"
+  id: "Pakai untuk lagu…"
+"Default for songs":
+  en: "Default for songs"
+  fil: "Default sa mga kanta"
+  es: "Predeterminado para canciones"
+  pt-BR: "Padrão para músicas"
+  ko: "곡 기본 테마"
+  id: "Default untuk lagu"
+"Use \"%{name}\" for songs":
+  en: "Use \"%{name}\" for songs"
+  fil: "Gamitin ang \"%{name}\" sa mga kanta"
+  es: "Usar \"%{name}\" para canciones"
+  pt-BR: "Usar \"%{name}\" para músicas"
+  ko: "곡에 \"%{name}\" 사용"
+  id: "Pakai \"%{name}\" untuk lagu"
+"Use theme":
+  en: "Use theme"
+  fil: "Gamitin ang tema"
+  es: "Usar tema"
+  pt-BR: "Usar tema"
+  ko: "테마 사용"
+  id: "Pakai tema"
+"Which songs":
+  en: "Which songs"
+  fil: "Aling mga kanta"
+  es: "Qué canciones"
+  pt-BR: "Quais músicas"
+  ko: "어떤 곡"
+  id: "Lagu yang mana"
+"All songs":
+  en: "All songs"
+  fil: "Lahat ng kanta"
+  es: "Todas las canciones"
+  pt-BR: "Todas as músicas"
+  ko: "모든 곡"
+  id: "Semua lagu"
+"With a tag":
+  en: "With a tag"
+  fil: "May tag"
+  es: "Con una etiqueta"
+  pt-BR: "Com uma tag"
+  ko: "태그가 있는 곡"
+  id: "Dengan tag"
+"Tag":
+  en: "Tag"
+  fil: "Tag"
+  es: "Etiqueta"
+  pt-BR: "Tag"
+  ko: "태그"
+  id: "Tag"
+"Every song without a theme of its own, new songs too.":
+  en: "Every song without a theme of its own, new songs too."
+  fil: "Bawat kantang walang sariling tema, pati ang mga bagong kanta."
+  es: "Cada canción sin tema propio, también las nuevas."
+  pt-BR: "Cada música sem tema próprio, também as novas."
+  ko: "자체 테마가 없는 모든 곡과 새로 추가하는 곡에 적용됩니다."
+  id: "Setiap lagu tanpa tema sendiri, juga lagu baru."
+"Songs: %{count}. It replaces the theme a song has of its own, and a song on the screen changes at once.":
+  en: "Songs: %{count}. It replaces the theme a song has of its own, and a song on the screen changes at once."
+  fil: "Mga kanta: %{count}. Pinapalitan nito ang sariling tema ng kanta, at nagbabago agad ang kantang nasa screen."
+  es: "Canciones: %{count}. Reemplaza el tema propio de cada canción, y una canción en pantalla cambia al instante."
+  pt-BR: "Músicas: %{count}. Substitui o tema próprio de cada música, e uma música na tela muda na hora."
+  ko: "곡 수: %{count}. 곡의 자체 테마를 대신하며, 화면에 나온 곡은 바로 바뀝니다."
+  id: "Lagu: %{count}. Ini menggantikan tema milik lagu itu sendiri, dan lagu di layar langsung berubah."
+"Songs use \"%{theme}\" now.":
+  en: "Songs use \"%{theme}\" now."
+  fil: "\"%{theme}\" na ang gamit ng mga kanta."
+  es: "Las canciones usan ahora \"%{theme}\"."
+  pt-BR: "As músicas agora usam \"%{theme}\"."
+  ko: "이제 곡에 \"%{theme}\"을(를) 사용합니다."
+  id: "Lagu kini memakai \"%{theme}\"."
+"Bible passages use \"%{theme}\" now.":
+  en: "Bible passages use \"%{theme}\" now."
+  fil: "\"%{theme}\" na ang gamit ng mga sipi ng Bibliya."
+  es: "Los pasajes bíblicos usan ahora \"%{theme}\"."
+  pt-BR: "As passagens bíblicas agora usam \"%{theme}\"."
+  ko: "이제 성경 본문에 \"%{theme}\"을(를) 사용합니다."
+  id: "Bacaan Alkitab kini memakai \"%{theme}\"."
+"Songs and Bible passages use \"%{theme}\" now.":
+  en: "Songs and Bible passages use \"%{theme}\" now."
+  fil: "\"%{theme}\" na ang gamit ng mga kanta at sipi ng Bibliya."
+  es: "Las canciones y los pasajes bíblicos usan ahora \"%{theme}\"."
+  pt-BR: "As músicas e as passagens bíblicas agora usam \"%{theme}\"."
+  ko: "이제 곡과 성경 본문에 \"%{theme}\"을(를) 사용합니다."
+  id: "Lagu dan bacaan Alkitab kini memakai \"%{theme}\"."
+"1 song goes back to the default song theme.":
+  en: "1 song goes back to the default song theme."
+  fil: "1 kanta ang babalik sa default na tema ng kanta."
+  es: "1 canción vuelve al tema predeterminado de canciones."
+  pt-BR: "1 música volta ao tema padrão das músicas."
+  ko: "곡 1개가 곡 기본 테마로 돌아갑니다."
+  id: "1 lagu kembali ke tema lagu default."
+"%{count} songs go back to the default song theme.":
+  en: "%{count} songs go back to the default song theme."
+  fil: "%{count} kanta ang babalik sa default na tema ng kanta."
+  es: "%{count} canciones vuelven al tema predeterminado de canciones."
+  pt-BR: "%{count} músicas voltam ao tema padrão das músicas."
+  ko: "%{count}곡이 곡 기본 테마로 돌아갑니다."
+  id: "%{count} lagu kembali ke tema lagu default."
+"It is on the screen now: the slide changes its look at once.":
+  en: "It is on the screen now: the slide changes its look at once."
+  fil: "Nasa screen ito ngayon: magbabago agad ang itsura ng slide."
+  es: "Está en pantalla ahora: la diapositiva cambia de aspecto al instante."
+  pt-BR: "Está na tela agora: o slide muda de aparência na hora."
+  ko: "지금 화면에 나와 있습니다. 슬라이드의 모양이 바로 바뀝니다."
+  id: "Sedang tampil di layar: tampilan slide langsung berubah."
 
 "Use for Bible":
   en: "Use for Bible"
@@ -1732,21 +1823,14 @@ _version: 2
   ko: "선택했을 때의 테마로 되돌립니다"
   id: "Kembalikan tema seperti saat Anda memilihnya"
 
-"In use for songs: changes show on the output straight away.":
-  en: "In use for songs: changes show on the output straight away."
-  fil: "Ginagamit para sa mga kanta: lumalabas agad sa output ang mga pagbabago."
-  es: "En uso para canciones: los cambios se ven en la salida al instante."
-  pt-BR: "Em uso para músicas: as mudanças aparecem na saída na hora."
-  ko: "곡에 사용 중: 변경 사항이 출력에 바로 나타납니다."
-  id: "Dipakai untuk lagu: perubahan langsung tampil di output."
+"On the screen now: changes show straight away.":
+  en: "On the screen now: changes show straight away."
+  fil: "Nasa screen ngayon: makikita agad ang mga pagbabago."
+  es: "En pantalla ahora: los cambios se ven al instante."
+  pt-BR: "Na tela agora: as mudanças aparecem na hora."
+  ko: "지금 화면에 나와 있습니다. 변경 사항이 바로 보입니다."
+  id: "Sedang di layar: perubahan langsung terlihat."
 
-"In use for Bible passages: changes show on the output straight away.":
-  en: "In use for Bible passages: changes show on the output straight away."
-  fil: "Ginagamit para sa mga sipi ng Bibliya: lumalabas agad sa output ang mga pagbabago."
-  es: "En uso para pasajes bíblicos: los cambios se ven en la salida al instante."
-  pt-BR: "Em uso para passagens bíblicas: as mudanças aparecem na saída na hora."
-  ko: "성경 본문에 사용 중: 변경 사항이 출력에 바로 나타납니다."
-  id: "Dipakai untuk bacaan Alkitab: perubahan langsung tampil di output."
 
 "Layout":
   en: "Layout"
@@ -1764,8 +1848,8 @@ _version: 2
   ko: "효과"
   id: "Efek"
 
-"Caption":
-  en: "Caption"
+"Reference":
+  en: "Reference"
   fil: "Sanggunian"
   es: "Referencia"
   pt-BR: "Referência"
@@ -1963,14 +2047,21 @@ _version: 2
   pt-BR: "Cor da sombra"
   ko: "그림자 색상"
   id: "Warna bayangan"
+"Shadow size":
+  en: "Shadow size"
+  fil: "Laki ng anino"
+  es: "Tamaño de la sombra"
+  pt-BR: "Tamanho da sombra"
+  ko: "그림자 크기"
+  id: "Ukuran bayangan"
+"Medium":
+  en: "Medium"
+  fil: "Katamtaman"
+  es: "Mediano"
+  pt-BR: "Médio"
+  ko: "보통"
+  id: "Sedang"
 
-"Offset":
-  en: "Offset"
-  fil: "Offset"
-  es: "Desplazamiento"
-  pt-BR: "Deslocamento"
-  ko: "오프셋"
-  id: "Offset"
 
 "Blur":
   en: "Blur"
@@ -2067,6 +2158,13 @@ _version: 2
   pt-BR: "Duração"
   ko: "길이"
   id: "Durasi"
+"%{seconds} s":
+  en: "%{seconds} s"
+  fil: "%{seconds} s"
+  es: "%{seconds} s"
+  pt-BR: "%{seconds} s"
+  ko: "%{seconds}초"
+  id: "%{seconds} dtk"
 
 "The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen.":
   en: "The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen."

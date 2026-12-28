@@ -32,6 +32,7 @@ use themes::ThemesPage;
 
 pub use library::{ask_other_words, backup_folder_chosen, check_auto_backup, import_song_files, import_songs, restore_song, start_auto_backups, wrote_songs};
 pub use remote::open_connect_dialog;
+pub use themes::give_theme;
 pub use usage::export as export_song_usage;
 
 actions!(settings, [ShowSettings, CloseSettings]);

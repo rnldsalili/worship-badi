@@ -699,7 +699,7 @@ impl Operator {
     /// Gives songs `ids` the theme `theme` (None = the default song theme), the loaded one included: only the theme is
     /// written, never the loaded copy of the song, whose words may have changed in the library since. False when it
     /// failed.
-    pub(super) fn set_song_themes(
+    pub fn set_song_themes(
         &mut self,
         ids: &[i64],
         theme: Option<i64>,
@@ -724,32 +724,12 @@ impl Operator {
         true
     }
 
-    fn confirm_song_themes(&mut self, ids: Rc<[i64]>, theme: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, name)) = song_theme_choices(self.prefs.read(cx)).into_iter().find(|c| c.0 == theme) else { return };
-        let this = cx.entity().downgrade();
-        let question = Question::new(
-            t!("Change the theme of %{count} songs?", count = ids.len()),
-            t!("They will use \"%{theme}\" instead of the theme each has now. A song on the screen \
-                changes at once. This can't be undone.", theme = name),
-            t!("Change theme"),
-        );
-        ask_final(question, window, cx, move |window, cx| {
-            _ = this.update(cx, |this, cx| {
-                if this.set_song_themes(&ids, theme, window, cx) {
-                    Notice::success(t!("Changed the theme of %{count} songs", count = ids.len())).show(window, cx);
-                }
-            });
-        });
-    }
-
-    fn listed_ids(&self) -> Rc<[i64]> {
-        self.songs.iter().map(|s| s.id).collect()
-    }
-
     pub fn qa_song_themes(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.prefs.read(cx).themes.iter().find(|t| t.name == name).map(|t| t.id);
         if theme.is_some() || name.is_empty() {
-            self.confirm_song_themes(self.listed_ids(), theme, window, cx);
+            let ids: Vec<_> = self.songs.iter().map(|s| s.id).collect();
+            // It is given through the operator, which is being changed here.
+            window.defer(cx, move |window, cx| settings::give_theme(ids, theme, window, cx));
         }
     }
 
@@ -957,9 +937,9 @@ impl Operator {
         };
         let entity = cx.entity().downgrade();
         let operator = entity.clone();
-        let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
-            let menu = menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
                 _ = e1.update(cx, |this, cx| {
                     if let Some(s) = this.listed_song(id) {
                         this.add_to_service(Item::song(id, s.title.clone()), window, cx);
@@ -980,8 +960,7 @@ impl Operator {
                         this.confirm_delete(id, s.title.clone(), window, cx);
                     }
                 });
-            }));
-            listed_theme_menu(&entity, menu, window, cx)
+            }))
         };
         let name = SharedString::from(song.title.clone());
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
@@ -1723,37 +1702,6 @@ pub(crate) fn lines_label(n: u32) -> String {
         1 => t!("1 line").into(),
         n => t!("%{count} lines", count = n).into(),
     }
-}
-
-fn song_theme_choices(prefs: &Prefs) -> Vec<(Option<i64>, SharedString)> {
-    let default = t!("Song default: %{theme}", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name);
-    std::iter::once((None, default.into())).chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into()))).collect()
-}
-
-fn listed_theme_menu(
-    operator: &WeakEntity<Operator>,
-    menu: PopupMenu,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let Some((ids, choices)) = operator.upgrade().map(|op| {
-        let op = op.read(cx);
-        (op.listed_ids(), song_theme_choices(op.prefs.read(cx)))
-    }) else {
-        return menu;
-    };
-    if ids.len() < 2 {
-        return menu;
-    }
-    let (operator, label) = (operator.clone(), t!("Theme for all %{count} listed songs", count = ids.len()));
-    menu.separator().submenu(label, window, cx, move |menu, _, _| {
-        choices.iter().fold(menu, |menu, (theme, name)| {
-            let (operator, ids, theme) = (operator.clone(), ids.clone(), *theme);
-            menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, window, cx| {
-                _ = operator.update(cx, |this, cx| this.confirm_song_themes(ids.clone(), theme, window, cx));
-            }))
-        })
-    })
 }
 
 /// A song list's "Shown 7 Dec 2026" for the day starting at UTC midnight `secs` (as `Db::last_shown` gives it).

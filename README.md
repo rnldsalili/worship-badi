@@ -272,9 +272,7 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
 - Right-click a song, or click the *⋯* at its end, to add it to the service, edit it or delete it.
   The *⋯* shows on the row under the pointer and on the selected one, in every list whose rows
   have a menu. *Undo* brings a deleted song back, and so does [Recently deleted](#recently-deleted) for 30 days.
-- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
-  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
-  service stays.
+- To give many songs one theme, see [Slides and themes](#slides-and-themes).
 
 ### Bible
 
@@ -746,6 +744,11 @@ slide included. What it sets depends on what is loaded:
 *Edit themes…* opens the theme editor. *Settings → Themes* shows every theme: click one to change
 it, and *‹ Themes* to go back. *New theme* there starts one from the default look, or from *Easy to
 read*: large bold white text on dark blue, from the left, with no italics or shadow.
+
+Under the preview in a theme's editor, *Use for songs…* gives the theme to all songs, to those with a tag, or to
+every song that has no theme of its own (*Default*). A theme chosen for a song in a service stays. *Use for Bible*
+gives it to every passage. While a slide with the theme is on the screen, a line there says so: changes show straight away.
+Deleting a theme says which one takes its place, and *Undo* brings it back to everything that used it.
 
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
