@@ -1524,12 +1524,16 @@ def live_plays(t: Run, what: str) -> None:
     t.check(moved > 0.1, f'{what}: two grabs of the operator window are the same (mean change {moved:.2f}): LIVE stands still')
 
 
-def smooth(t: Run, what: str, grabs: int = 30) -> None:
-    """The output's video never stands still: grabs about 0.2 s apart all differ. `PIXELS` only."""
+def smooth(t: Run, what: str, grabs: int = 30, every: float = 0.) -> None:
+    """The output's video never stands still: grabs about 0.2 s apart, or `every` so many seconds, all differ.
+    `PIXELS` only."""
     if not PIXELS:
         return
+    due = time.monotonic() + every
     last = b''.join(grab(t.app, 'smooth-0'))
     for i in range(1, grabs + 1):
+        time.sleep(max(0., due - time.monotonic()))
+        due = time.monotonic() + every
         if sys.platform == 'win32':  # a grab takes that long on macOS, here a few ms
             time.sleep(0.2)
         now = b''.join(grab(t.app, f'smooth-{i % 2}'))
@@ -2116,7 +2120,8 @@ def s_video_short_loop(t: Run) -> None:
         minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
     time.sleep(1.5)
     if minimised and not hidden(app.pid, 'output'):
-        smooth(t, 'a half-second loop')
+        # Not a multiple of the loop, which shows the same picture again after half a second.
+        smooth(t, 'a half-second loop', every=.65)
 
 
 def s_song_use(t: Run) -> None:
