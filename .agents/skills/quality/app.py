@@ -2889,6 +2889,11 @@ def s_deleted_song(t: Run) -> None:
     t.do('delete_song/Bilingual Hymn', 'key/space', dialog=True, songs=4, item_title='Bilingual Hymn')
     t.do('key/tab', 'key/enter', dialog=False, songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/tab', 'key/space', dialog=False, songs=4, item_title='Bilingual Hymn')
+    # A Tab that leaves the focus where it is answers nothing; Shift+Tab goes to *Cancel* as Tab does.
+    for key in ('key/ctrl-tab', 'key/ctrl-shift-tab', 'key/alt-tab', 'key/cmd-tab'):
+        t.do('delete_song/Bilingual Hymn', key, 'key/space', dialog=True, songs=4, item_title='Bilingual Hymn')
+        t.do('key/escape', dialog=False, songs=4)
+    t.do('delete_song/Bilingual Hymn', 'key/shift-tab', 'key/space', dialog=False, songs=4, item_title='Bilingual Hymn')
     # Another question over it, closed again, changes neither: Space does nothing, and *Cancel* reached with Tab cancels.
     t.do('delete_song/Bilingual Hymn', 'delete_song/Amazing Grace', 'key/escape', 'key/space', dialog=True, songs=4)
     t.do('key/tab', 'delete_song/Amazing Grace', 'key/tab', 'key/enter', dialog=True, songs=4)

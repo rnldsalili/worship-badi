@@ -169,9 +169,12 @@ fn enter_presses_button(cx: &mut App) {
     cx.intercept_keystrokes(move |event, window, cx| {
         let stroke = &event.keystroke;
         if stroke.key == "tab" {
-            let reached = reached.clone();
-            // Once this key has moved the focus.
-            return window.defer(cx, move |window, cx| remember(&mut reached.borrow_mut(), window.focused(cx)));
+            let (reached, before) = (reached.clone(), window.focused(cx));
+            // Once this key has moved the focus. Ctrl+Tab, say, doesn't.
+            return window.defer(cx, move |window, cx| {
+                let button = window.focused(cx).filter(|button| before.as_ref() != Some(button));
+                remember(&mut reached.borrow_mut(), button);
+            });
         }
         let focus = window.focused(cx).map(|focus| focus.downgrade());
         let among = |buttons: &[WeakFocusHandle]| focus.as_ref().is_some_and(|focus| buttons.contains(focus));
