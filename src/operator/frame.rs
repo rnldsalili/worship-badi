@@ -93,7 +93,7 @@ const MESSAGE_W: f32 = 160.;
 const SHORT_MESSAGE_W: f32 = 80.;
 
 /// Which words the title bar has room for, from all of them to none. They go in this order: most of an audience message,
-/// the names of the tabs not open, the stage's and the output button's word, the rest of the message, the open tab's
+/// the stage's word, the names of the tabs not open, the output button's word, the rest of the message, the open tab's
 /// name, and last Clear, Black, Logo and Lock.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Words {
@@ -115,12 +115,12 @@ enum Message {
 const WORDS: [Words; 8] = {
     let all = Words { tabs: true, message: Message::Whole, stage: true, output: true, tab: true, live: true };
     let short = Words { message: Message::Short, ..all };
-    let tabs = Words { tabs: false, ..short };
-    let stage = Words { stage: false, ..tabs };
-    let output = Words { output: false, ..stage };
+    let stage = Words { stage: false, ..short };
+    let tabs = Words { tabs: false, ..stage };
+    let output = Words { output: false, ..tabs };
     let message = Words { message: Message::Icons, ..output };
     let tab = Words { tab: false, ..message };
-    [all, short, tabs, stage, output, message, tab, Words { live: false, ..tab }]
+    [all, short, stage, tabs, output, message, tab, Words { live: false, ..tab }]
 };
 
 struct Measured {

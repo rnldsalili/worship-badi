@@ -98,13 +98,16 @@ fn controls(p: &Palette) -> Vec<(&'static str, Rgba, Vec<Rgba>, f32)> {
             ("switch, on", p.primary, on(&[]), 3.),
             ("knob, on", p.knob, on(&[p.primary]), 3.),
             ("knob, off", p.knob, on(&[p.field_line]), 3.),
-            ("live", p.live, on(&[]), 3.),
             ("ring", p.ring, on(&[]), 3.),
             ("ring round a field", p.ring, on(&[p.field]), 3.),
             ("danger button", p.danger, on(&[p.danger_fill]), 4.5),
             ("warning button", p.warning, on(&[p.warning_fill]), 4.5),
             ("marked words", p.text, on(&[p.field, p.marked]), 4.5),
         ]);
+        // Lighter it is pink. The filled LIVE tag says the same, in words; no card has the outline.
+        if place != "card" {
+            pairs.push(("live", p.live, on(&[]), 2.5));
+        }
         // No row lies on the backdrop itself.
         if place != "backdrop" {
             pairs.extend([
@@ -331,7 +334,7 @@ fn ttf_weight(file: &[u8]) -> (u16, String) {
 
 #[test]
 fn a_live_outline_is_the_only_red() {
-    let red = |c: Rgba| c.r > 0.6 && c.g < 0.65 * c.r && c.b < 0.65 * c.r;
+    let red = |c: Rgba| c.r > 0.6 && c.g < 0.5 * c.r && c.b < 0.5 * c.r;
     for (dark, tone) in modes() {
         let p = Palette::of(dark, tone);
         assert!(red(p.live) && luminance(channels(p.live)) > 0.);
