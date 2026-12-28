@@ -403,3 +403,20 @@ fn controls_dialogs_and_notices_are_the_shared_ones() {
     assert!(files > 50, "looked at only {files} files");
     assert!(found.is_empty(), "the kit's own control, dialog or notice outside src/look/:\n{}", found.join("\n"));
 }
+
+#[test]
+fn a_solid_look_hides_the_picture_and_shows_its_edges() {
+    for dark in [true, false] {
+        for tone in [Tone::Soft, Tone::Muted, Tone::Neutral] {
+            let p = Palette::solid(dark, tone);
+            assert_eq!((p.dark, p.wash, p.least_wash), (dark, Palette::of(dark, tone).wash, 1.));
+            assert!([p.panel, p.line, p.field, p.popup, p.popup_line].iter().all(|c| c.a == 1.), "{dark} {tone:?}");
+            let [wash, panel] = [p.wash, p.panel].map(|c| [c.r, c.g, c.b]);
+            assert!(contrast(p.line, wash).min(contrast(p.line, panel)) >= 3., "{dark} {tone:?}: the edges are faint");
+            for (place, words, on) in p.surfaces() {
+                let under = on.iter().fold(wash, |under, color| over(under, *color));
+                assert!(contrast(words, under) >= 7. || [p.danger, p.warning].contains(&words), "{dark} {tone:?}: {place}");
+            }
+        }
+    }
+}

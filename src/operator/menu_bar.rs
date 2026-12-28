@@ -95,7 +95,7 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action(t!("Messages…"), output_layers::OpenMessages),
             run(t!("Corner Overlay"), UrlCommand::Overlay),
             MenuItem::action(t!("Captions"), listener::ToggleCaptions),
-            MenuItem::action(t!("Sermon Listener"), listener::ToggleListening),
+            MenuItem::action(t!("Start or stop the Sermon Listener"), listener::ToggleListening),
             MenuItem::separator(),
             MenuItem::action(t!("Show or Hide the Output"), ToggleOutput),
             MenuItem::action(t!("Lock or Unlock the Output"), controls::ToggleLock),

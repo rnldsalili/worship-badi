@@ -32,6 +32,7 @@ mod stage;
 pub use download::{CancelDownload, DownloadBible, ShowBibleList, bible_rows, press_download};
 pub use menu_bar::menus;
 pub use remote::ConnectDevices;
+pub use shortcuts::ShowShortcuts;
 pub use samples::{AddSamples, RemoveSamples, adding_samples};
 pub(crate) use service::unique_name;
 pub(crate) use songs::{day_label, lines_label};
@@ -993,10 +994,10 @@ impl Operator {
         self.seen(cx) == Tally::Live && self.live.read(cx).shows_something()
     }
 
-    /// People's phones get the words also while the outputs are hidden.
+    /// People's phones get the words while the outputs are hidden too.
     fn phones_see(&self, cx: &App) -> bool {
         let prefs = self.prefs.read(cx);
-        prefs.remote && prefs.remote_words
+        prefs.remote && prefs.remote_words && prefs.remote_words_hidden
     }
 
     /// Moving between slides stays black until pressed again.

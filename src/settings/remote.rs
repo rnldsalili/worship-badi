@@ -38,6 +38,26 @@ fn set_words(on: bool, window: &mut Window, cx: &mut App) {
     }
 }
 
+fn set_words_hidden(on: bool, window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    if report(db.set_setting("remote_words_hidden", if on { "on" } else { "off" }), window, cx).is_some() {
+        prefs.update(cx, |p, cx| {
+            p.remote_words_hidden = on;
+            cx.notify();
+        });
+    }
+}
+
+/// Asks first while anything is connected.
+fn turn_off(window: &mut Window, cx: &mut App) {
+    let Some(connected) = connected_text(&status(cx)) else { return set_on(false, window, cx) };
+    let text = t!("%{connected}. Turning off disconnects them all at once.", connected = connected);
+    ask_final(Question::new(t!("Turn off phones and screens?"), text, t!("Turn off")), window, cx, |window, cx| set_on(false, window, cx));
+}
+
+/// The notification of a copied address.
+pub struct AddressCopied;
+
 fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     let (db, _) = library(cx);
     let added = || -> anyhow::Result<()> {
@@ -131,11 +151,23 @@ fn status(cx: &App) -> Status {
 
 fn devices_text(status: &Status) -> SharedString {
     let devices = signed_in_text(status);
-    match status.readers {
-        0 => devices,
-        1 => format!("{devices} · {}", t!("1 person reading along")).into(),
-        n => format!("{devices} · {}", t!("%{count} people reading along", count = n)).into(),
+    match readers_text(status) {
+        None => devices,
+        Some(readers) => format!("{devices} · {readers}").into(),
     }
+}
+
+fn readers_text(status: &Status) -> Option<SharedString> {
+    match status.readers {
+        0 => None,
+        1 => Some(t!("1 person reading along").into()),
+        n => Some(t!("%{count} people reading along", count = n).into()),
+    }
+}
+
+/// `devices_text` of what is there; None if nothing is.
+fn connected_text(status: &Status) -> Option<SharedString> {
+    if status.phones + status.screens > 0 { Some(devices_text(status)) } else { readers_text(status) }
 }
 
 fn signed_in_text(status: &Status) -> SharedString {
@@ -159,7 +191,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let on = library(cx).1.read(cx).remote;
     let status = status(cx);
     let allow = switch("remote-on", t!("Let phones and screens connect"), on)
-        .on_click(|on: &bool, window, cx| set_on(*on, window, cx));
+        .on_click(|on: &bool, window, cx| if *on { set_on(true, window, cx) } else { turn_off(window, cx) });
     let mut rows = vec![
         setting_row(
             t!("Let phones and screens connect"),
@@ -201,28 +233,44 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         }
         let copy = pill(Button::new("remote-stream-copy"), true).label(t!("Copy")).accessibility_label(t!("Copy the address")).on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(here.clone()));
-            Notice::success(t!("Address copied")).show(window, cx);
+            Notice::success(t!("Address copied")).id::<AddressCopied>().show(window, cx);
         });
         words.push(setting_row(t!("Words for a video stream"), help, copy, cx).into_any_element());
         let reading = library(cx).1.read(cx).remote_words;
         let switch = switch("remote-words", t!("Show the words on people's phones"), reading)
             .on_click(|on: &bool, window, cx| set_words(*on, window, cx));
         // Licence summaries don't mention lyrics on people's own phones, so the operator is told to ask.
-        let help = t!("Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to \
-                       project songs may not cover showing them on people's phones: ask your licence provider.");
+        let help = t!("Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing \
+                       them on people's phones: ask your licence provider.");
         words.push(setting_row(t!("Show the words on people's phones"), help, switch, cx).into_any_element());
+        if reading {
+            let name = t!("Also while the output is hidden");
+            let hidden = parts::switch("remote-words-hidden", name.clone(), library(cx).1.read(cx).remote_words_hidden)
+                .on_click(|on: &bool, window, cx| set_words_hidden(*on, window, cx));
+            let help = t!("For a church without a projector. Off, people's phones are empty until an output is open.");
+            words.push(setting_row(name, help, hidden, cx).into_any_element());
+        }
+        if let Some(code) = address().filter(|_| reading).map(|ip| remote::words_qr(&ip, port)) {
+            let add = pill(Button::new("remote-words-code"), true)
+                .label(t!("Add to the media bin"))
+                .on_click(move |_, window, cx| add_code(&code, window, cx));
+            let help = t!("A picture of the QR code people scan, to project before the service.");
+            words.push(setting_row(t!("Code for people's phones"), help, add, cx).into_any_element());
+        }
     }
-    let port_row = setting_row(
-        t!("Port"),
-        t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
-            need the new address."),
-        field(port, t!("Port"), parts::NORMAL).w(scaled(120.)),
-        cx,
-    );
+    let port_row = || {
+        setting_row(
+            t!("Port"),
+            t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
+                need the new address."),
+            field(port, t!("Port"), parts::NORMAL).w(scaled(120.)),
+            cx,
+        )
+    };
+    let port = on.then(|| section(t!("Advanced"), group([port_row().into_any_element()], cx), cx));
     let connect = section(t!("Phones and screens"), group(rows, cx), cx);
     let words = (!words.is_empty()).then(|| section(t!("Words on other devices"), group(words, cx), cx));
-    let port = section(t!("Advanced"), group([port_row.into_any_element()], cx), cx);
-    page("remote", [Some(connect), words, Some(port)].into_iter().flatten())
+    page("remote", [Some(connect), words, port].into_iter().flatten(), cx)
 }
 
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
@@ -259,33 +307,25 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                 };
                 let small = |text: SharedString| div().text_sm().text_color(muted).child(parts::words(text));
                 let phone = card(t!("Phone remote").into())
-                    // 5 pt squares: its code has more of them than the screen's.
-                    .child(qr(&remote::remote_qr(&ip, port, &pin), 185.))
+                    .child(qr(&remote::remote_qr(&ip, port, &pin)))
                     .child(div().text_sm().child(parts::words(t!("Scan the code with the phone's camera: it signs in by itself."))))
                     .child(small(t!("or open %{address} and type the PIN", address = format!("{typed}/remote")).into()))
                     .child(div().text_3xl().font_extrabold().child(parts::words(remote::grouped(&pin))));
-                let stage = card(t!("Stage screen").into())
-                    .child(qr(&remote::stage_qr(&ip, port), 168.))
+                let stage = card(t!("Stage display").into())
+                    .child(qr(&remote::stage_qr(&ip, port)))
                     .child(div().text_sm().child(parts::words(t!("Scan the code, or on the screen's browser, type:"))))
                     .child(div().map(|d| if words { d.text_lg() } else { d.text_2xl() }).font_bold().child(parts::words(typed.clone())))
                     .when_some(local, |d, local| d.child(small(t!("or %{address}", address = local).into())));
                 let readers = words.then(|| {
-                    let code = remote::words_qr(&ip, port);
                     card(t!("People's phones").into())
-                        .child(qr(&code, 168.))
+                        .child(qr(&remote::words_qr(&ip, port)))
                         .child(div().text_sm().child(parts::words(t!("Scan the code to read the words along, without a PIN."))))
                         .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
-                        .child(
-                            pill(Button::new("remote-words-code"), true)
-                                .label(t!("Add to the media bin"))
-                                .tooltip(t!("Add the code to the media bin"))
-                                .on_click(move |_, window, cx| add_code(&code, window, cx)),
-                        )
                 });
                 let connected = status.phones + status.screens + status.readers > 0;
                 v_flex()
                     .gap_4()
-                    .child(h_flex().gap_4().items_start().child(phone).child(stage).children(readers))
+                    .child(h_flex().gap_4().items_stretch().child(phone).child(stage).children(readers))
                     .child(
                         h_flex()
                             .gap_2()
@@ -298,14 +338,19 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
             }
             (None, _, _) => div().child(parts::words(t!("This computer isn't on a network. Connect it to the Wi-Fi first."))),
         };
-        let turn_off = Button::new("remote-turn-off").label(t!("Turn off")).on_click(|_, window, cx| set_on(false, window, cx));
+        let turn_off = Button::new("remote-turn-off").label(t!("Turn off")).on_click(|_, window, cx| turn_off(window, cx));
         Dialog::done(title, body).exact_width(width).extra(turn_off)
     });
 }
 
+/// Every code's box, in points: 5 to each square of the phone's code, which has the most.
+const QR_SIDE: f32 = 185.;
+/// The white a code needs round it, in squares.
+const QUIET: i32 = 4;
+
 /// Dark on white in both appearances, each square a whole number of points so it stays sharp. The dialog's codes are
 /// made once each and kept while their text (address, port, PIN) stays the same.
-fn qr(text: &str, side: f32) -> AnyElement {
+fn qr(text: &str) -> AnyElement {
     thread_local! {
         static CODES: RefCell<Vec<(String, Rc<QrCode>)>> = const { RefCell::new(vec![]) };
     }
@@ -319,13 +364,13 @@ fn qr(text: &str, side: f32) -> AnyElement {
         Some(code)
     });
     let Some(code) = code else { return div().into_any_element() };
-    let (n, quiet) = (code.size(), 4);
-    let module = (side / (n + 2 * quiet) as f32).floor().max(1.);
-    let full = module * (n + 2 * quiet) as f32;
+    let n = code.size();
+    let module = (QR_SIDE / (n + 2 * QUIET) as f32).floor().max(1.);
+    let edge = ((QR_SIDE - module * n as f32) / 2.).floor();
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            window.paint_quad(fill(Bounds::new(bounds.origin, size(px(full), px(full))), white()));
+            window.paint_quad(fill(Bounds::new(bounds.origin, size(px(QR_SIDE), px(QR_SIDE))), white()));
             for y in 0..n {
                 let mut x = 0;
                 while x < n {
@@ -334,7 +379,7 @@ fn qr(text: &str, side: f32) -> AnyElement {
                         x += 1;
                     }
                     if x > start {
-                        let at = point(px((start + quiet) as f32 * module), px((y + quiet) as f32 * module));
+                        let at = point(px(edge + start as f32 * module), px(edge + y as f32 * module));
                         let run = size(px((x - start) as f32 * module), px(module));
                         window.paint_quad(fill(Bounds::new(bounds.origin + at, run), black()));
                     } else {
@@ -345,8 +390,7 @@ fn qr(text: &str, side: f32) -> AnyElement {
         },
     )
     .flex_none()
-    .w(px(full))
-    .h(px(full))
+    .size(px(QR_SIDE))
     .into_any_element()
 }
 
@@ -398,5 +442,9 @@ mod tests {
         let read = |readers| super::devices_text(&Status { readers, screens: 1, ..Status::default() }).to_string();
         assert_eq!(read(1), "1 screen connected · 1 person reading along");
         assert_eq!(read(180), "1 screen connected · 180 people reading along");
+        let connected = |phones, readers| super::connected_text(&Status { phones, readers, ..Status::default() });
+        assert_eq!(connected(0, 0), None);
+        assert_eq!(connected(0, 3).unwrap(), "3 people reading along");
+        assert_eq!(connected(2, 1).unwrap(), "2 phones connected · 1 person reading along");
     }
 }

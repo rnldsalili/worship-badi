@@ -273,9 +273,7 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
 - Right-click a song, or click the *⋯* at its end, to add it to the service, edit it or delete it.
   The *⋯* shows on the row under the pointer and on the selected one, in every list whose rows
   have a menu. *Undo* brings a deleted song back, and so does [Recently deleted](#recently-deleted) for 30 days.
-- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
-  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
-  service stays.
+- To give many songs one theme, see [Slides and themes](#slides-and-themes).
 
 ### Bible
 
@@ -294,7 +292,7 @@ very long one. Pick the translation, choose *Rename…* in the same menu and typ
 `ESV`. Passages already in your services keep working.
 
 **Download a Bible.** While you have no Bible, the tab lists the ones to download. Later the list is in the
-translation menu under *Download a Bible…* and in *Settings → Library → Bibles to download*.
+translation menu under *Download a Bible…* and in *Settings → Library → Bibles*.
 
 | Bible | Language | Rights |
 |---|---|---|
@@ -748,6 +746,11 @@ slide included. What it sets depends on what is loaded:
 it, and *‹ Themes* to go back. *New theme* there starts one from the default look, or from *Easy to
 read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
+Under the preview in a theme's editor, *Use for songs…* gives the theme to all songs, to those with a tag, or to
+every song that has no theme of its own (*Default*). A theme chosen for a song in a service stays. *Use for Bible*
+gives it to every passage. While a slide with the theme is on the screen, a line there says so: changes show straight away.
+Deleting a theme says which one takes its place, and *Undo* brings it back to everything that used it.
+
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
 Turn on *One size per song* to keep the text from changing size between slides: they all take the
@@ -790,7 +793,7 @@ These four buttons keep their place. While one is on, it is filled. Press it aga
 In a narrow window more of the buttons at the top show only their icons; hover for their names.
 
 To set the logo, pick a theme with the logo as its background in *Settings → Outputs → Logo
-theme*.
+screen*.
 
 #### Quick text
 
@@ -844,7 +847,7 @@ The menu beside *Show output* also has:
 
 Each theme sets how its slides come in (*Settings → Themes → Effects → Transition*): Fade, Cut,
 Slide, Zoom, or Rise, line by line. *Preview* plays it. *Length* sets how long it takes; 0 is a
-hard cut. With Reduce Motion on, every style crossfades.
+hard cut. With Reduce Motion on (in Windows, *Animation effects* off), every style crossfades.
 
 #### If the projector disconnects
 
@@ -877,14 +880,16 @@ output has:
 
 The first output is the one the menu beside *Show output* sets, and the only one that turns black
 when its projector disconnects. A video's sound plays from the first output that is on and on a
-display; the others stay silent.
+display; the others stay silent. A new output is off until you turn it on. *Remove* asks first if the output is
+showing, and *Undo* brings it back.
 
 #### Looks
 
-A look decides how an output draws what is live:
+Open *For streaming and extra screens* at the end of *Settings → Outputs*. A look decides how
+an output draws what is live:
 
 - in the slide's own theme or another one
-- with the theme's background, black, a chroma-key colour (green, blue or magenta) or
+- with *The theme's own* background, black, a *Plain colour* for a chroma key (green, blue or magenta) or
   transparent (window outputs only)
 - with or without the text, media, message, overlay and captions
 
@@ -902,7 +907,7 @@ A look decides how an output draws what is live:
   they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
-output. On a chroma-key or transparent look, Black takes the words away and leaves the key
+output. On a plain-colour or transparent look, Black takes the words away and leaves the key
 colour, so the camera picture stays clean.
 
 ### Streaming and OBS
@@ -933,7 +938,7 @@ The other way captures an output's window:
 5. Put it above your camera source.
 
 With a *Transparent* look you can skip the filter: the window's empty areas are see-through to
-the capture. If OBS shows them black instead, use a chroma-key look.
+the capture. If OBS shows them black instead, use a look with a *Plain colour*.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the
@@ -1034,7 +1039,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 
 - The first time, the computer may ask whether Worship Badi may accept incoming connections:
   allow it, or screens can't connect.
-- On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
+- On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
 - *This screen*, the button in its corner, changes that device only and is remembered there. Pick
   its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
@@ -1046,7 +1051,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
-  devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
+  devices on your network. While it is on, the port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
 
 ### Words on people's phones
@@ -1056,15 +1061,15 @@ someone who can't see the screen, or who reads better in larger type.
 
 1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
    phones*. It is off until you turn it on.
-2. *Show how to connect…* now has a third code, **People's phones**. Click *Add the code to the media
-   bin* to show it on the big screen like any picture, or tell people the address under it (for
-   example `192.168.1.20/words`). Add it again if the computer's address changes.
+2. *Show how to connect…* now has a third code, **People's phones**, and the address under it (for
+   example `192.168.1.20/words`) to tell people. To show the code on the big screen like any picture, click
+   *Add to the media bin* under the switch. Add it again if the computer's address changes.
 
 - The page shows the live slide with its copyright line, the Bible reference, and messages to the
   audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
   it only says that one is on the screen.
-- **It follows the live slide even while the output is hidden.** To click through songs before the
-  service without anyone seeing them, use [*Practice*](#practice).
+- **It follows the output:** while the output is hidden, black, cleared or in [*Practice*](#practice), the phones
+  show nothing. A church without a projector turns on *Also while the output is hidden* under the switch.
 - Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
 - Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
   can only read; they can't change anything.
@@ -1085,7 +1090,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
    `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Remote*.
 
 - **Live** shows what is on screen and what comes next, with *Black*, *Clear* and
-  *Logo*. Tap a slide to show it. The big *Next* and *Previous* at the bottom work from every
+  *Logo*. Tap a slide to show it. While the audience doesn't see it, its row says why as on the
+  computer (*HIDDEN*, *BLACK*, *CLEARED*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
   tab.
 - **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
@@ -1158,7 +1164,7 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   recorded.
 - The first time, macOS asks to allow the microphone and speech recognition. If you said no,
   allow them in *System Settings → Privacy & Security*.
-- Pick the language in *Settings → Sermon Listener*. The list shows the dictation languages
+- Pick the language in *Settings → Listener and captions*. The list shows the dictation languages
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
@@ -1187,7 +1193,7 @@ spaces, break into lines between characters.
 Captions are made by the Mac's speech recognizer, so they can be wrong. Like the listener,
 nothing is recorded.
 
-*Settings → Sermon Listener → Captions* sets the lines (1–3), top or bottom, text size and
+*Settings → Listener and captions → Captions* sets the lines (1–3), top or bottom, text size and
 background, and whether the stage display shows them too (off unless you turn it on).
 
 ### Settings
@@ -1197,11 +1203,11 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | Page | Holds |
 | --- | --- |
 | *General* | Light or dark appearance, [the window's background](#window-background), [text size](#text-size), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
-| *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
+| *Themes* | The theme editor. |
+| *Outputs* | Outputs and looks, the logo screen, the corner overlay's image, corner, size, margin and opacity. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
-| *Themes* | The theme editor. |
+| *Listener and captions* | The Sermon Listener's language and microphone, and how captions look (Mac only). |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
 Bahasa Indonesia. The translations are machine-made, so wording may be rough.
@@ -1210,20 +1216,28 @@ Bahasa Indonesia. The translations are machine-made, so wording may be rough.
 
 *Settings → General* also sets what is behind Worship Badi's own windows. The audience never sees it.
 
-- *Window background*: pick one of eight, or *Add picture…* for your own. Worship Badi keeps a small
+- *Window background*: pick one of eight, or *Add…* for a picture of your own. Worship Badi keeps a small
   copy in your library, so it is in your backups and your file is not touched. The × on it removes it.
 - *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to the least.
 - *Blur*: how soft the picture is. The words stay readable at any setting.
+
+While the system is set to a contrast theme (Windows), or to *Increase contrast* or *Reduce transparency* (Mac),
+the panels are solid, with clear edges and no picture.
 
 #### Text size
 
 *Settings → General → Text size* sets how large the words, buttons and lists in Worship Badi's own
 windows are, at once: *Small* is an eighth smaller than *Normal* and shows more at a time, *Large* is
 a quarter larger. What the audience, the stage display and the phones show and what you print stay
-the same.
+the same. Until you choose one, a Windows or Linux computer set to larger text starts with *Large*.
 
 In a small window some buttons show only their icon, more of them with *Large*; point at one to read
 what it does. A larger window brings the words back.
+
+#### About
+
+At the end of *Settings → General*: the version, *Licences…* for whose work is in the app and on what terms,
+the list of [keys](#keys), and the folder with the [logs](#privacy-and-diagnostics).
 
 ### Library
 
@@ -1296,13 +1310,13 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
+   they go to [Recently deleted](#recently-deleted) for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
 
 #### Recently deleted
 
-Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+Songs you delete or merge stay here for 30 days. The list is there while it holds something. *Restore* puts one back as it was, in the services
 it was in too. A merged song comes back on its own: its service items and usage stay with the song
 you kept. Older ones are gone for good the next time the app starts.
 
@@ -1395,12 +1409,13 @@ usage report* saves a CSV file for your CCLI report:
   it was shown, and the first and last of them.
 - *Only days with a service dated that day* leaves out rehearsals. Date your services for it
   (*Set date…*). The dialog says how many days it leaves out.
-- *Every use…* saves every song and day on record.
+- *Export day by day…* saves every song and day on record, whatever the dates.
 
 ## Keys
 
-⌘/ (on a Mac, also *Help → Keyboard Shortcuts*) lists every key in the app, grouped, with a search
-field. On a Mac the menu bar has the live controls too, under *Live*.
+⌘/, *Show…* at the end of *Settings → General* or, on a Mac, *Help → Keyboard Shortcuts* lists every
+key in the app, grouped, with a search field. On a Mac the menu bar has the live controls too, under
+*Live*.
 
 - PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
   whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
@@ -1500,13 +1515,14 @@ GitHub (it needs a free account). Say:
 1. **What happened:** what you did, what you expected, and what you saw instead. A screenshot or a photo of
    the screen helps.
 2. **What you use:** your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app's version, which
-   is in the name of the file you downloaded.
+   is at the end of *Settings → General*.
 3. **The logs,** if the app closed by itself or showed an error: drag `crash.log` and `errors.log` into the
    form. One of them may not exist.
 
-To open the folder the logs are in, copy its path from [the table below](#privacy-and-diagnostics). On a Mac,
-choose *Go → Go to Folder…* in Finder and paste it; on Windows, paste it into File Explorer's address bar;
-on Linux, press Ctrl+L in most file managers and paste it.
+*Open* beside *Log folder*, at the end of *Settings → General*, opens the folder the logs are in. If the app doesn't
+start, copy its path from [the table below](#privacy-and-diagnostics). On a Mac, choose *Go → Go to Folder…* in
+Finder and paste it; on Windows, paste it into File Explorer's address bar; on Linux, press Ctrl+L in most file
+managers and paste it.
 
 Anyone can read a report. The logs can hold file and folder names, so look through them first, and never
 attach `library.db` or a backup: they hold your whole library.

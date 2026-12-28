@@ -26,6 +26,8 @@ pub struct Prefs {
     /// Empty until the server first starts.
     pub remote_pin: String,
     pub remote_words: bool,
+    /// People's phones get the words while the output is hidden too: a church without a projector.
+    pub remote_words_hidden: bool,
 }
 
 pub fn use_theme(db: &Db, prefs: &Entity<Prefs>, key: &str, id: i64, cx: &mut App) -> Result<()> {
@@ -58,6 +60,7 @@ impl Prefs {
             remote_port: setting("remote_port").and_then(|v| v.trim().parse().ok()).filter(|&p: &u16| p > 0),
             remote_pin: setting("remote_pin").unwrap_or_default(),
             remote_words: setting("remote_words").as_deref() == Some("on"),
+            remote_words_hidden: setting("remote_words_hidden").as_deref() == Some("on"),
         })
     }
 

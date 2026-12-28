@@ -1,4 +1,5 @@
 //! Changes are saved to the library first, then shared through `Prefs` for the operator to redraw.
+mod about;
 mod background;
 mod captions;
 mod duplicates;
@@ -21,15 +22,17 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::rc::Rc;
 use themes::ThemesPage;
 
 pub use library::{ask_other_words, backup_folder_chosen, check_auto_backup, import_song_files, import_songs, restore_song, start_auto_backups, wrote_songs};
 pub use remote::open_connect_dialog;
+pub use themes::give_theme;
 pub use usage::export as export_song_usage;
 
 actions!(settings, [ShowSettings, CloseSettings]);
@@ -51,7 +54,7 @@ impl Section {
         match self {
             Section::General => t!("General"),
             Section::Outputs => t!("Outputs"),
-            Section::Listener => t!("Sermon Listener"),
+            Section::Listener => t!("Listener and captions"),
             Section::Library => t!("Library"),
             Section::Remote => t!("Remote"),
             Section::Themes(_) => t!("Themes"),
@@ -61,11 +64,11 @@ impl Section {
 
 const NAV: [(IconName, Section); 6] = [
     (IconName::Settings, Section::General),
+    (IconName::Palette, Section::Themes(None)),
     (IconName::Monitor, Section::Outputs),
-    (IconName::Mic, Section::Listener),
     (IconName::Folder, Section::Library),
     (IconName::MonitorSmartphone, Section::Remote),
-    (IconName::Palette, Section::Themes(None)),
+    (IconName::Mic, Section::Listener),
 ];
 
 fn shown(section: Section) -> bool {
@@ -85,7 +88,7 @@ fn sidebar_w(cx: &App) -> Pixels {
 }
 
 fn nav_w(cx: &App) -> Pixels {
-    px(56.) + scaled_px(162., cx)
+    px(56.) + scaled_px(166., cx)
 }
 
 enum Open {
@@ -355,6 +358,22 @@ pub fn follow_system_appearance(window: &Window) {
         .detach();
 }
 
+/// What a person can change in the system's settings and come back from: movement, contrast and the size of text. Not
+/// every system says when it changes. Attach it to each of the app's own windows.
+pub fn follow_system_settings<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+    cx.observe_window_activation(window, |_, window, cx| {
+        if !window.is_window_active() || crate::qa::on() {
+            return;
+        }
+        gpui_kit::base::apply_system_reduce_motion(cx);
+        look::follow_system(cx);
+        if cx.theme().font_size != TextSize::load(cx).rem() {
+            apply_text_size(cx);
+        }
+    })
+    .detach();
+}
+
 /// Only the app's own windows: outputs, the stage display, phones and print don't use the kit's root, which reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TextSize {
@@ -366,10 +385,13 @@ enum TextSize {
 impl TextSize {
     const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Normal, TextSize::Large];
 
-    fn parse(value: Option<&str>) -> TextSize {
+    /// `system`: how much larger than usual the system draws text, which counts until a size is chosen here.
+    fn parse(value: Option<&str>, system: f32) -> TextSize {
         match value {
             Some("small") => TextSize::Small,
             Some("large") => TextSize::Large,
+            None if system >= 1.15 => TextSize::Large,
+            None if system <= 0.9 => TextSize::Small,
             _ => TextSize::Normal,
         }
     }
@@ -399,7 +421,8 @@ impl TextSize {
     }
 
     fn load(cx: &App) -> TextSize {
-        TextSize::parse(library(cx).0.setting("text_size").ok().flatten().as_deref())
+        let system = if crate::qa::on() { 1. } else { crate::platform::text_scale(cx) };
+        TextSize::parse(library(cx).0.setting("text_size").ok().flatten().as_deref(), system)
     }
 }
 
@@ -425,6 +448,20 @@ pub(crate) fn scaled_px(pt: f32, cx: &App) -> Pixels {
 
 pub(crate) fn large_text(cx: &App) -> bool {
     cx.theme().font_size > px(NORMAL_REM)
+}
+
+/// Asked what the outputs show.
+struct TheOperator(WeakEntity<crate::operator::Operator>);
+
+impl Global for TheOperator {}
+
+/// Whose slides the audience sees.
+pub fn set_operator(operator: WeakEntity<crate::operator::Operator>, cx: &mut App) {
+    cx.set_global(TheOperator(operator));
+}
+
+fn operator(cx: &App) -> Option<Entity<crate::operator::Operator>> {
+    cx.try_global::<TheOperator>()?.0.upgrade()
 }
 
 fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
@@ -527,6 +564,7 @@ impl SettingsView {
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it; ⌘W needs a focused window.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        follow_system_settings(window, cx);
         let mut this = Self {
             focus,
             page: Section::General,
@@ -551,6 +589,8 @@ impl SettingsView {
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        // The first page is shown while the window is made, before it can have notices.
+        window.defer(cx, |window, cx| window.remove_notification::<remote::AddressCopied>(cx));
         self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
         match section {
             Section::Themes(id) => {
@@ -672,7 +712,7 @@ impl SettingsView {
         let current = logo.as_ref().map(|t| t.id);
         let entity = cx.entity().downgrade();
         let shown = logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into());
-        picker("logo-theme", t!("Logo theme"), shown, parts::NORMAL, cx)
+        picker("logo-theme", t!("Logo screen"), shown, parts::NORMAL, cx)
             .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
@@ -815,15 +855,17 @@ impl SettingsView {
                     ),
                     cx,
                 ),
+                section(t!("About"), group(about::rows(cx), cx), cx),
             ],
+            cx,
         )
     }
 
-    fn render_outputs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_outputs(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let logo_picker = self.render_logo_picker(cx);
         let logo = group(
             [setting_row(
-                t!("Logo theme"),
+                t!("Logo screen"),
                 t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
                     logo as its background."),
                 logo_picker,
@@ -836,7 +878,8 @@ impl SettingsView {
             section(t!("Logo"), logo, cx),
             section(t!("Overlay"), div().children(self.overlay.clone()), cx),
         ];
-        page("outputs", outputs::render(window, cx).into_iter().chain(under))
+        let [list, looks] = outputs::render(window, cx);
+        page("outputs", std::iter::once(list).chain(under).chain([looks]), cx)
     }
 
     fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -868,8 +911,19 @@ impl SettingsView {
                     ),
                     cx,
                 ),
-                section(t!("Captions"), div().children(self.captions.clone()), cx),
+                v_flex()
+                    .gap(px(10.))
+                    .child(over_group(
+                        Some(t!("Captions").into()),
+                        Some(t!("What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
+                            on this Mac, so they can be wrong; nothing is recorded.").into()),
+                        None,
+                        cx,
+                    ))
+                    .children(self.captions.clone())
+                    .into_any_element(),
             ],
+            cx,
         )
     }
 }
@@ -961,18 +1015,13 @@ impl Render for SettingsView {
                     .items_start()
                     .when(!whole, |d| {
                         d.child(
-                            panel(cx)
-                                .flex_none()
-                                .w(nav_w(cx))
-                                .h_full()
-                                .mx(px(MARGIN))
-                                .p(px(10.))
-                                .child(self.render_sidebar(cx)),
+                            div().flex_none().h_full().px(px(MARGIN)).pb(px(MARGIN)).child(
+                                panel(cx).w(nav_w(cx)).h_full().p(px(10.)).child(self.render_sidebar(cx)),
+                            ),
                         )
                     })
-                    .child(div().flex_1().min_w_0().h_full().child(page)),
+                    .child(div().flex_1().min_w_0().h_full().when(whole, |d| d.pb(px(MARGIN))).child(page)),
             )
-            .pb(px(MARGIN))
     }
 }
 
@@ -981,9 +1030,23 @@ fn page_title(name: impl Into<SharedString>) -> Div {
 }
 
 /// Its `children`, scrolled so that the control Tab reaches is in view.
-fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>) -> AnyElement {
-    let list = v_flex().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(2.)).gap(px(MARGIN)).children(children);
-    div().size_full().child(list).overflow_y_scrollbar().id(id).into_any_element()
+fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
+    let list = v_flex().w_full().gap(px(MARGIN)).children(children);
+    scrolled(id, list, cx)
+}
+
+/// Down to the window's bottom edge, fading out there while there is more below.
+fn scrolled(id: &'static str, list: Div, cx: &App) -> AnyElement {
+    let end = Rc::new(Cell::new(px(0.)));
+    let seen = end.clone();
+    let measure = canvas(move |bounds, _, _| seen.set(bounds.bottom()), |_, _, _, _| {}).absolute().inset_0();
+    let list = div().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(MARGIN)).child(list.relative().child(measure));
+    div()
+        .size_full()
+        .relative()
+        .child(div().size_full().child(list).overflow_y_scrollbar().id(id))
+        .child(look::fade_out(px(24.), end, cx).right(px(MARGIN)))
+        .into_any_element()
 }
 
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> AnyElement {
@@ -1096,10 +1159,12 @@ mod tests {
     #[test]
     fn text_size_setting_round_trips() {
         for s in TextSize::ALL {
-            assert_eq!(TextSize::parse(Some(s.key())), s);
+            assert_eq!(TextSize::parse(Some(s.key()), 1.), s);
         }
-        assert_eq!(TextSize::parse(None), TextSize::Normal);
-        assert_eq!(TextSize::parse(Some("huge")), TextSize::Normal);
+        assert_eq!(TextSize::parse(None, 1.), TextSize::Normal);
+        assert_eq!([TextSize::parse(None, 1.5), TextSize::parse(None, 0.85)], [TextSize::Large, TextSize::Small]);
+        assert_eq!(TextSize::parse(Some("normal"), 2.), TextSize::Normal);
+        assert_eq!(TextSize::parse(Some("huge"), 1.), TextSize::Normal);
     }
 
     #[test]

@@ -1109,20 +1109,29 @@ impl Db {
 
     /// The oldest song's spelling wins, case ignored.
     pub fn song_tags(&self) -> Result<Vec<String>> {
+        Ok(self.songs_by_tag()?.into_iter().map(|(tag, _)| tag).collect())
+    }
+
+    /// `song_tags`, with the ids of the songs that have each.
+    pub fn songs_by_tag(&self) -> Result<Vec<(String, Vec<i64>)>> {
         let mut stmt = self.conn.prepare(SONG_TAGS)?;
         let mut rows: Vec<(i64, String)> =
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         rows.sort_unstable_by_key(|row| row.0);
-        let (mut tags, mut seen) = (Vec::new(), std::collections::HashSet::new());
-        for (_, tagged) in rows {
+        let (mut tags, mut at) = (Vec::<(String, Vec<i64>)>::new(), std::collections::HashMap::new());
+        for (id, tagged) in rows {
             let song = Song { tags: tagged, ..Song::default() };
             for tag in song.tag_list() {
-                if seen.insert(tag.to_lowercase()) {
-                    tags.push(tag.to_string());
+                let at = *at.entry(tag.to_lowercase()).or_insert(tags.len());
+                if at == tags.len() {
+                    tags.push((tag.to_string(), vec![]));
+                }
+                if tags[at].1.last() != Some(&id) {
+                    tags[at].1.push(id);
                 }
             }
         }
-        tags.sort_by_cached_key(|t| t.to_lowercase());
+        tags.sort_by_cached_key(|(tag, _)| tag.to_lowercase());
         Ok(tags)
     }
 
@@ -1218,6 +1227,21 @@ impl Db {
         }
         index_song(&self.conn, id, Some(song), false)?;
         Ok(id)
+    }
+
+    pub fn song_ids(&self) -> Result<Vec<i64>> {
+        Ok(self.conn.prepare("SELECT id FROM songs")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Songs `ids` by the theme they have.
+    pub fn songs_by_theme(&self, ids: &[i64]) -> Result<std::collections::BTreeMap<Option<i64>, Vec<i64>>> {
+        let sql = "SELECT theme_id, id FROM songs WHERE id IN (SELECT value FROM json_each(?1))";
+        let mut found = std::collections::BTreeMap::<_, Vec<i64>>::new();
+        for row in self.conn.prepare(sql)?.query_map([serde_json::to_string(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))? {
+            let (theme, id) = row?;
+            found.entry(theme).or_default().push(id);
+        }
+        Ok(found)
     }
 
     /// None = the default song theme.
@@ -2172,6 +2196,35 @@ impl Db {
     }
 }
 
+/// What `delete_theme` took away and changed, for `restore_theme`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeletedTheme {
+    id: i64,
+    pub name: String,
+    data: String,
+    /// The theme that is the default now where this one was.
+    pub other: i64,
+    /// Those that had it as their own.
+    pub songs: Vec<i64>,
+    deleted_songs: Vec<i64>,
+    /// The settings that named it: "song_theme", "bible_theme".
+    pub defaults: Vec<&'static str>,
+}
+
+/// The songs that had `deleted`, and the deleted ones, from theme `from` to `to`.
+fn theme_of_songs(conn: &Connection, deleted: &DeletedTheme, from: Option<i64>, to: Option<i64>) -> Result<()> {
+    conn.execute(
+        "UPDATE songs SET theme_id = ?1 WHERE theme_id IS ?2 AND id IN (SELECT value FROM json_each(?3))",
+        params![to, from, serde_json::to_string(&deleted.songs)?],
+    )?;
+    conn.execute(
+        "UPDATE deleted_songs SET data = json_set(data, '$.theme_id', ?1)
+         WHERE data ->> 'theme_id' IS ?2 AND id IN (SELECT value FROM json_each(?3))",
+        params![to, from, serde_json::to_string(&deleted.deleted_songs)?],
+    )?;
+    Ok(())
+}
+
 /// `filled`: field names as translation keys, once per removed song that filled one.
 #[derive(Debug, Default, PartialEq)]
 pub struct MergeReport {
@@ -2323,29 +2376,55 @@ impl Db {
         Ok(theme.id)
     }
 
-    pub fn delete_theme(&self, id: i64) -> Result<()> {
+    pub fn delete_theme(&self, id: i64) -> Result<DeletedTheme> {
         let tx = write_tx(&self.conn)?;
-        let other: Option<i64> = tx
-            .query_row("SELECT id FROM themes WHERE id != ?1 ORDER BY id LIMIT 1", [id], |r| r.get(0))
-            .optional()?;
-        let Some(other) = other else { bail!("the last theme can't be deleted") };
-        tx.execute("UPDATE songs SET theme_id = NULL WHERE theme_id = ?1", [id])?;
-        // Deleted songs too: restored later, they must not name a theme that is gone or has taken its id.
+        let ids = |sql: &str| -> Result<Vec<i64>> {
+            Ok(tx.prepare(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        };
+        let Some(other) = ids("SELECT id FROM themes WHERE id != ?1 ORDER BY id LIMIT 1")?.pop() else {
+            bail!("the last theme can't be deleted")
+        };
+        let mut defaults = vec![];
+        for key in THEME_SETTINGS {
+            let sql = "UPDATE settings SET value = ?1 WHERE key = ?2 AND value = ?3";
+            if tx.execute(sql, params![other.to_string(), key, id.to_string()])? > 0 {
+                defaults.push(key);
+            }
+        }
+        let (name, data) =
+            tx.query_row("SELECT name, data FROM themes WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let deleted = DeletedTheme {
+            id,
+            name,
+            data,
+            other,
+            songs: ids("SELECT id FROM songs WHERE theme_id = ?1")?,
+            // Deleted songs too: restored later, they must not name a theme that is gone or has taken its id.
+            deleted_songs: ids("SELECT id FROM deleted_songs WHERE data ->> 'theme_id' = ?1")?,
+            defaults,
+        };
+        theme_of_songs(&tx, &deleted, Some(id), None)?;
         tx.execute(
-            "UPDATE deleted_songs SET data = json_set(data, '$.theme_id', NULL) WHERE data ->> 'theme_id' = ?1",
-            [id],
-        )?;
-        tx.execute(
-            "INSERT INTO settings (key, value) SELECT ?1, id FROM themes WHERE id = ?2
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
             params![LAST_THEME, id],
         )?;
         tx.execute("DELETE FROM themes WHERE id = ?1", [id])?;
-        for key in THEME_SETTINGS {
-            tx.execute(
-                "UPDATE settings SET value = ?1 WHERE key = ?2 AND value = ?3",
-                params![other.to_string(), key, id.to_string()],
-            )?;
+        tx.commit()?;
+        self.wrote_songs();
+        Ok(deleted)
+    }
+
+    /// Puts it back under its id, which service items and looks still name, and gives it back to what used it, but for
+    /// what has another theme by now.
+    pub fn restore_theme(&self, deleted: &DeletedTheme) -> Result<()> {
+        let tx = write_tx(&self.conn)?;
+        let DeletedTheme { id, name, data, other, .. } = deleted;
+        tx.execute("INSERT INTO themes (id, name, data) VALUES (?1, ?2, ?3)", params![id, name, data])?;
+        theme_of_songs(&tx, deleted, None, Some(*id))?;
+        for key in &deleted.defaults {
+            let sql = "UPDATE settings SET value = ?1 WHERE key = ?2 AND value = ?3";
+            tx.execute(sql, params![id.to_string(), key, other.to_string()])?;
         }
         tx.commit()?;
         self.wrote_songs();
@@ -2818,6 +2897,33 @@ mod tests {
         assert!(third > second);
         assert_eq!(db.import_bible(&bible(names[0], 1, 1, "x"))?, first);
         assert_eq!(db.import_bible(&bible(names[1], 1, 1, "x"))?, second);
+        Ok(())
+    }
+
+    #[test]
+    fn a_deleted_theme_comes_back_to_what_used_it() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let id = db.save_theme(&Theme { id: 0, name: "Mine".into(), max_text_size: 7.5, ..Theme::default() })?;
+        let [a, b, c, gone] = ["A", "B", "C", "Gone"].map(|title| db.save_song(&song(title, "words")).unwrap());
+        db.set_song_themes(&[a, b, gone], Some(id))?;
+        let gone = db.delete_song(gone)?.unwrap();
+        db.set_setting("song_theme", &id.to_string())?;
+        let was = db.theme(id)?;
+        let deleted = db.delete_theme(id)?;
+        assert_eq!((deleted.name.as_str(), deleted.songs.as_slice()), ("Mine", [a, b].as_slice()));
+        assert_eq!(deleted.defaults, ["song_theme"]);
+        assert_eq!(db.setting("song_theme")?, Some(deleted.other.to_string()));
+        assert!(db.theme(id)?.is_none() && db.songs_by_theme(&[a, b, c])?.into_keys().eq([None]));
+        // One is given another theme before the deleting is taken back: it keeps that.
+        db.set_song_themes(&[b], Some(deleted.other))?;
+        db.restore_theme(&deleted)?;
+        assert_eq!(db.theme(id)?, was);
+        assert_eq!(db.setting("song_theme")?, Some(id.to_string()));
+        let themes: Vec<_> = db.songs_by_theme(&[a, b, c])?.into_iter().collect();
+        assert_eq!(themes, [(None, vec![c]), (Some(deleted.other), vec![b]), (Some(id), vec![a])]);
+        db.restore_song(gone)?;
+        assert_eq!(db.search_songs("Gone")?[0].theme_id, Some(id));
+        assert!(db.delete_theme(999).is_err());
         Ok(())
     }
 

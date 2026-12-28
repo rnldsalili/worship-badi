@@ -289,7 +289,7 @@ impl Render for Panel {
             n => t!("%{count} groups of likely duplicates.", count = n),
         };
         let help = t!("Pick the song to keep. Merging moves the others' service items, song usage and named \
-                       arrangements to it, fills its empty details from them, then deletes them.");
+                       arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days.");
         v_flex()
             .gap_3()
             .child(div().text_sm().child(LiveRegion::new("groups", intro)))
@@ -307,16 +307,19 @@ fn first_line(lyrics: &str) -> String {
 /// `done` false: what merging will do.
 fn summary(title: &str, report: &MergeReport, done: bool) -> String {
     let removed = report.removed.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
-    let mut parts = vec![
+    let moved = [
         match report.items {
-            1 => t!("1 service item moved"),
-            n => t!("%{count} service items moved", count = n),
+            0 => None,
+            1 => Some(t!("1 service item moved")),
+            n => Some(t!("%{count} service items moved", count = n)),
         },
         match report.usage {
-            1 => t!("1 day of song usage moved"),
-            n => t!("%{count} days of song usage moved", count = n),
+            0 => None,
+            1 => Some(t!("1 day of song usage moved")),
+            n => Some(t!("%{count} days of song usage moved", count = n)),
         },
     ];
+    let mut parts: Vec<_> = moved.into_iter().flatten().collect();
     if !report.arrangements.is_empty() {
         parts.push(t!("arrangements copied: %{names}", names = report.arrangements.join(", ")));
     }
@@ -331,17 +334,14 @@ fn summary(title: &str, report: &MergeReport, done: bool) -> String {
         parts.push(t!("filled in: %{fields}", fields = fields.join(", ")));
     }
     let changes = parts.join("; ");
-    if done {
-        t!("Merged %{removed} into \"%{title}\": %{changes}. %{removed} deleted.", removed = removed, title = title, changes = changes)
-    } else {
-        t!(
-            "Merge %{removed} into \"%{title}\": %{changes}. %{removed} will be deleted.",
-            removed = removed,
-            title = title,
-            changes = changes
-        )
-    }
-    .into_owned()
+    let merged = match (done, parts.is_empty()) {
+        (true, false) => t!("Merged %{removed} into \"%{title}\": %{changes}.", removed = removed, title = title, changes = changes),
+        (true, true) => t!("Merged %{removed} into \"%{title}\".", removed = removed, title = title),
+        (false, false) => t!("Merge %{removed} into \"%{title}\": %{changes}.", removed = removed, title = title, changes = changes),
+        (false, true) => t!("Merge %{removed} into \"%{title}\".", removed = removed, title = title),
+    };
+    let kept = t!("In Recently deleted for 30 days: %{removed}.", removed = removed);
+    format!("{merged} {kept}")
 }
 
 #[cfg(test)]
@@ -360,7 +360,12 @@ mod tests {
         assert_eq!(
             summary("Grace", &report, true),
             "Merged \"Grace (Live)\" into \"Grace\": 1 service item moved; 3 days of song usage moved; \
-             arrangements copied: Long; filled in: key. \"Grace (Live)\" deleted."
+             arrangements copied: Long; filled in: key. In Recently deleted for 30 days: \"Grace (Live)\"."
+        );
+        let nothing = MergeReport { removed: vec!["Grace (Live)".into()], ..MergeReport::default() };
+        assert_eq!(
+            summary("Grace", &nothing, false),
+            "Merge \"Grace (Live)\" into \"Grace\". In Recently deleted for 30 days: \"Grace (Live)\"."
         );
         assert_eq!(first_line("[Verse]\n\n[G]Amazing [C]grace\nhow sweet"), "Amazing grace");
     }

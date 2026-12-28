@@ -1,8 +1,10 @@
 use super::{PICKER_W, group, in_card, library, over_group, report, row_title, scaled, scaled_px};
+use crate::library::OperatorWindow;
 use crate::look::double_click::repeated;
 use crate::look::dialog::{self, Question, TextQuestion, ask_final};
+use crate::look::notice::Notice;
 use crate::look::parts::{self, OpensMenu, Tag, icon_button, picker, pill, quiet_danger, switch, tag, words};
-use crate::operator::lines_label;
+use crate::operator::{ToggleOutput, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -12,6 +14,12 @@ use gpui_kit::component::{StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
+use std::cell::Cell;
+
+thread_local! {
+    /// The output just added: its *Where it shows* takes the focus when it is first drawn.
+    static ADDED: Cell<Option<usize>> = const { Cell::new(None) };
+}
 
 const SWITCH_W: f32 = 44.;
 const TARGET_W: f32 = 130.;
@@ -50,6 +58,41 @@ fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Outpu
             cx.notify();
         });
     }
+}
+
+/// Asks first if the audience sees it: its window closes at once.
+fn remove_output(i: usize, window: &mut Window, cx: &mut App) {
+    let outputs = &library(cx).1.read(cx).outputs;
+    let Some(name) = outputs.get(i).map(|o| o.name.clone()) else { return };
+    if !super::operator(cx).is_some_and(|operator| operator.read(cx).shows_output(i, cx)) {
+        return take_output_away(i, false, window, cx);
+    }
+    let question = Question::new(
+        t!("Remove \"%{name}\"?", name = name),
+        t!("It is showing now. Its window closes at once."),
+        t!("Remove"),
+    );
+    ask_final(question, window, cx, move |window, cx| take_output_away(i, true, window, cx));
+}
+
+fn take_output_away(i: usize, showing: bool, window: &mut Window, cx: &mut App) {
+    let Some(output) = library(cx).1.read(cx).outputs.get(i).cloned() else { return };
+    let text = t!("Removed \"%{name}\"", name = output.name);
+    edit_outputs(window, cx, |list| _ = list.remove(i));
+    Notice::undo(text, move |window, cx| {
+        let output = output.clone();
+        edit_outputs(window, cx, move |list| list.insert(i.min(list.len()), output));
+        // It opens by itself beside another that is showing; after the only one, the outputs were hidden.
+        window.defer(cx, move |_, cx| {
+            let Some(operator) = super::operator(cx).filter(|_| showing) else { return };
+            if !operator.update(cx, |operator, cx| operator.output_in_use(cx))
+                && let Some(operator) = cx.try_global::<OperatorWindow>().map(|w| w.0)
+            {
+                _ = operator.update(cx, |_, window, cx| window.dispatch_action(Box::new(ToggleOutput), cx));
+            }
+        });
+    })
+    .show(window, cx);
 }
 
 fn edit_looks(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Look>, &mut Vec<Output>)) {
@@ -102,7 +145,7 @@ fn describe(look: &Look, themes: &[std::sync::Arc<crate::theme::Theme>]) -> Stri
     let theme = look.theme.and_then(|id| themes.iter().find(|t| t.id == id));
     let theme = theme.map_or(t!("Slide's own theme"), |t| t!("%{theme} theme", theme = t.name));
     let background = match look.background {
-        Backdrop::Chroma => t!("%{colour} key", colour = key_name(look.chroma)),
+        Backdrop::Chroma => t!("%{colour} background", colour = key_name(look.chroma)),
         b => t!(b.label()),
     };
     let shown: Vec<_> = [
@@ -123,8 +166,8 @@ fn key_name(chroma: u32) -> String {
     KEY_COLOURS.iter().find(|(c, _)| *c == chroma).map_or(format!("#{chroma:06X}"), |&(_, name)| t!(name).into_owned())
 }
 
-/// The page's parts on outputs and their looks.
-pub fn render(window: &Window, cx: &mut App) -> [AnyElement; 2] {
+/// The page's first part, the outputs, and its last, their looks.
+pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
     let columns = in_columns(window, cx);
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
@@ -135,17 +178,22 @@ pub fn render(window: &Window, cx: &mut App) -> [AnyElement; 2] {
         .enumerate()
         .map(|(ix, d)| (d.uuid().ok().map(|u| u.to_string()), crate::operator::display_name(ix, d, primary)))
         .collect();
+    let output_rows: Vec<AnyElement> =
+        prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, columns, window, cx)).collect();
+    let looks_open = window.use_keyed_state("looks-open", cx, |_, _| false);
+    let folded = !*looks_open.read(cx);
     let section = |title: Option<Cow<'static, str>>, help: Cow<'static, str>, add: AnyElement, body: Div| {
         v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body).into_any_element()
     };
-    let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, columns, cx));
     let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|click, window, cx| {
         if repeated(click) {
             return;
         }
         edit_outputs(window, cx, |list| {
             let name = t!("Output %{n}", n = list.len() + 1).into_owned();
-            list.push(Output { name, target: Target::Window, ..Output::default() });
+            ADDED.set(Some(list.len()));
+            // Off until where it shows is chosen: beside an output that is showing it would open at once.
+            list.push(Output { name, target: Target::Window, enabled: false, ..Output::default() });
         })
     });
     let builtin_rows = looks.iter().filter(|l| outputs::built_in(&l.name)).map(|l| {
@@ -190,13 +238,34 @@ pub fn render(window: &Window, cx: &mut App) -> [AnyElement; 2] {
             add_output.into_any_element(),
             group(columns.then(|| output_header(cx)).into_iter().chain(output_rows), cx),
         ),
-        section(
-            Some(t!("Looks")),
-            t!("How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and \
-                layers. Built-in looks are read-only; copy one to edit it."),
-            new_look.into_any_element(),
-            v_flex().gap(px(10.)).child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
-        ),
+        v_flex()
+            .gap(px(10.))
+            .child(
+                Button::new("looks")
+                    .ghost()
+                    .self_start()
+                    .h(scaled(parts::NORMAL))
+                    .rounded(px(20.))
+                    .icon(if folded { IconName::ChevronRight } else { IconName::ChevronDown })
+                    .aria_expanded(!folded)
+                    .label(t!("For streaming and extra screens"))
+                    .font_semibold()
+                    .on_click(move |_, _, cx| looks_open.update(cx, |open, cx| {
+                        *open = !*open;
+                        cx.notify();
+                    })),
+            )
+            .when(!folded, |d| {
+                d.child(section(
+                    Some(t!("Looks")),
+                    t!("How an output draws the slides: in which theme, on which background, and what it shows. For a \
+                        stream, OBS or a video mixer can take a plain green background away. The built-in looks can't be \
+                        changed; copy one to change it."),
+                    new_look.into_any_element(),
+                    v_flex().gap(px(10.)).child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
+                ))
+            })
+            .into_any_element(),
     ]
 }
 
@@ -206,11 +275,17 @@ fn output_row(
     displays: &[(Option<String>, String)],
     looks: &[Look],
     columns: bool,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
+    let focus = window.use_keyed_state(("output-target-focus", i), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+    if ADDED.get() == Some(i) {
+        ADDED.set(None);
+        window.focus(&focus, cx);
+    }
     let (window_label, any_label) = (t!("Window, for screen capture").into_owned(), t!("Any free display").into_owned());
     let target_label = match &o.target {
-        Target::Window => window_label.clone(),
+        Target::Window => t!("Window").into_owned(),
         Target::Display(None) => any_label.clone(),
         Target::Display(Some(uuid)) => displays
             .iter()
@@ -220,12 +295,16 @@ fn output_row(
     let current = o.target.clone();
     let choices: Vec<(String, Target)> = std::iter::once((any_label, Target::Display(None)))
         .chain(displays.iter().map(|(uuid, name)| (name.clone(), Target::Display(uuid.clone()))))
-        .chain(std::iter::once((window_label, Target::Window)))
+        .chain(std::iter::once((window_label.clone(), Target::Window)))
         .collect();
     let what = t!("Where it shows, for %{output}", output = o.name);
-    let target = picker(("output-target", i), what, target_label, parts::NORMAL, cx)
+    let target = picker(("output-target", i), what, target_label.clone(), parts::NORMAL, cx)
         .w_full()
-        .tooltip(t!("Where it shows"))
+        .track_focus(&focus)
+        .tooltip(match o.target {
+            Target::Window => window_label,
+            _ => target_label,
+        })
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (label, t)| {
                 let t = t.clone();
@@ -280,11 +359,7 @@ fn output_row(
                 if repeated(click) {
                     return;
                 }
-                edit_outputs(window, cx, |list| {
-                    if i < list.len() {
-                        list.remove(i);
-                    }
-                })
+                remove_output(i, window, cx);
             }))
         });
     let line = h_flex().gap(px(GAP)).child(on).child(title);
@@ -364,7 +439,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
             })
         });
     let (current_key, look_name) = (l.chroma, name.clone());
-    let key = picker(id("look-key"), t!("Key colour"), key_name(l.chroma), parts::NORMAL, cx)
+    let key = picker(id("look-key"), t!("Colour"), key_name(l.chroma), parts::NORMAL, cx)
         .max_w(scaled(PICKER_W))
         .dropdown_menu(move |menu, _, _| {
             KEY_COLOURS.iter().fold(menu, |menu, &(c, label)| {
@@ -441,7 +516,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 .gap_3()
                 .child(background)
                 .when(l.background == Backdrop::Chroma, |d| {
-                    d.child(div().text_xs().text_color(muted).child(words(t!("Key colour")))).child(key)
+                    d.child(div().text_xs().text_color(muted).child(words(t!("Colour")))).child(key)
                 })
                 .into_any_element(),
         ))
@@ -482,10 +557,10 @@ mod tests {
     fn a_look_is_described_in_one_line() {
         let keyed = Look { background: Backdrop::Chroma, chroma: 0x0000ff, media: false, overlay: false, ..Look::default() };
         let layers = if crate::platform::SPEECH { "text, message, captions" } else { "text, message" };
-        assert_eq!(describe(&keyed, &[]), format!("Slide's own theme · Blue key · {layers}"));
+        assert_eq!(describe(&keyed, &[]), format!("Slide's own theme · Blue background · {layers}"));
         let odd = Look { chroma: 0x123456, ..keyed };
-        assert_eq!(describe(&odd, &[]), format!("Slide's own theme · #123456 key · {layers}"));
+        assert_eq!(describe(&odd, &[]), format!("Slide's own theme · #123456 background · {layers}"));
         let empty = Look { text: false, media: false, message: false, overlay: false, captions: false, ..Look::default() };
-        assert_eq!(describe(&empty, &[]), "Slide's own theme · As the theme says · nothing");
+        assert_eq!(describe(&empty, &[]), "Slide's own theme · The theme's own · nothing");
     }
 }

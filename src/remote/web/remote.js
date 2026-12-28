@@ -252,8 +252,13 @@
       text = REASONS.locked;
       cls = 'locked';
     }
+    if (state.live && state.live.hidden && (!cls || cls === 'locked')) {
+      text = (state.live.off ? t('Output hidden · The audience sees nothing') : t('Output hidden · Only people\'s phones show the words'))
+        + (text && ' · ' + text);
+      cls = cls || 'unseen';
+    }
     if (state.stage && state.stage.practice && cls !== 'offline' && cls !== 'reconnecting') {
-      text = t('PRACTICE · The audience sees nothing') + (text && ' · ' + text);
+      text = t('PRACTICE · The audience sees nothing') + (locked() ? ' · ' + REASONS.locked : '');
       cls = 'practice';
     }
     setText(box, text);
@@ -422,21 +427,34 @@
         button.type = 'button';
         button.setAttribute('role', 'tab');
         button.id = 'tab-' + tab.id;
+        button.setAttribute('aria-controls', 'pane-' + tab.id);
         tap(button, function () { select(tab.id); });
         $('tabs').appendChild(button);
         var pane = el('section', 'pane');
         pane.id = 'pane-' + tab.id;
         pane.setAttribute('role', 'tabpanel');
+        pane.setAttribute('aria-labelledby', button.id);
         show(pane, false);
         $('panes').appendChild(pane);
         panes[tab.id] = pane;
         tab.build(pane);
       });
+      $('tabs').addEventListener('keydown', tabKey);
       select(load(TAB_KEY) || (tabs[0] && tabs[0].id));
     }
     connection = 'connecting';
     connect();
     banner();
+  }
+
+  /* One tab stop: the arrows, Home and End move along the tabs. */
+  function tabKey(event) {
+    var at = tabs.map(function (tab) { return tab.id; }).indexOf(current);
+    var to = { ArrowLeft: at + tabs.length - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    select(tabs[to % tabs.length].id);
+    $('tab-' + current).focus();
   }
 
   function select(id) {
@@ -447,6 +465,7 @@
     tabs.forEach(function (other) {
       var on = other.id === current;
       $('tab-' + other.id).setAttribute('aria-selected', on ? 'true' : 'false');
+      $('tab-' + other.id).tabIndex = on ? 0 : -1;
       show(panes[other.id], on);
     });
     if (tab.show) tab.show();

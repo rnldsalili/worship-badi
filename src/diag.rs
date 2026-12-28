@@ -8,6 +8,11 @@ const MAX_LOG: u64 = 1 << 20;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
+/// Where the logs are.
+pub fn dir() -> Option<&'static Path> {
+    DIR.get().map(PathBuf::as_path)
+}
+
 pub fn init(dir: &Path) {
     _ = std::fs::create_dir_all(dir);
     for name in ["crash.log", "errors.log"] {

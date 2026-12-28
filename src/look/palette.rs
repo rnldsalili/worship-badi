@@ -1,7 +1,7 @@
 use gpui_kit::Rgba;
 use gpui_kit::component::Theme as UiTheme;
 use gpui_kit::*;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
@@ -13,7 +13,7 @@ pub enum Tone {
 
 /// The colours of the app's own windows by what they are for. Those with an alpha are see-through: they go on the
 /// backdrop or on a panel, and what they are drawn on is listed in `surfaces`.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
     pub text: Rgba,
@@ -302,6 +302,35 @@ impl Palette {
             (false, Tone::Muted) => &LIGHT_MUTED,
             (false, Tone::Neutral) => &LIGHT_NEUTRAL,
         }
+    }
+
+    /// `of` for someone who asked the system for more contrast or less see-through: no picture, solid panels with edges
+    /// one can see, and quiet words as strong as the others.
+    pub fn solid(dark: bool, tone: Tone) -> &'static Palette {
+        static MADE: [OnceLock<Palette>; 6] = [const { OnceLock::new() }; 6];
+        MADE[tone as usize + if dark { 3 } else { 0 }].get_or_init(|| {
+            let p = Palette::of(dark, tone);
+            let on = |under: Rgba, color: Rgba| {
+                let [r, g, b] = over([under.r, under.g, under.b], color);
+                Rgba { r, g, b, a: 1. }
+            };
+            let panel = on(p.wash, p.panel);
+            let edge = on(panel, p.field_line);
+            Palette {
+                secondary: p.text,
+                on_selection: p.text,
+                faded: p.text,
+                panel,
+                line: edge,
+                // The light look's is white, and so is the panel.
+                selection: if dark { p.selection } else { Rgba { a: 0.12, ..p.text } },
+                field: on(panel, p.field),
+                field_line: p.text,
+                popup_line: edge,
+                least_wash: 1.,
+                ..p.clone()
+            }
+        })
     }
 
     /// Every pair of words and see-through surface the windows draw: the wash is as strong as the worst of them needs.

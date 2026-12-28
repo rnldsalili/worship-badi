@@ -85,8 +85,7 @@ impl Render for CaptionsGroup {
             [
                 setting_row(
                     t!("Lines"),
-                    t!("What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
-                        on this Mac, so they can be wrong; nothing is recorded. Older words scroll off the top."),
+                    t!("How many are shown at once. Older words scroll off the top."),
                     lines,
                     cx,
                 )

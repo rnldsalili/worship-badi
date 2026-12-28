@@ -28,6 +28,7 @@
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `double_click/<x>/<y>` | Two left clicks there, the second counted as the second of a double click, as Windows sends them over a title bar |
+//! | `scroll/<x>/<y>/<points>` | Turns the wheel there: what is under the pointer moves that far down its content, or up for a negative number |
 //! | `second_click/<x>/<y>` | The second click alone, for one that comes a moment after a `click/` there |
 //! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
 //! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
@@ -46,12 +47,13 @@
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `reduce_motion/<on or off>` | The system's *Reduce motion* setting, as the app sees it from now on |
+//! | `solid/<on or off>` | The system's setting for more contrast or less see-through, as the app sees it from now on: solid panels |
 //! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
 //! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/tab` and `key/enter` answer |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
-//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/tab` and `key/enter` answer |
+//! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
 //! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
@@ -143,6 +145,7 @@
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
 //! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over` | The tab of the theme editor (0 to 4) while Settings shows one, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, and how far something is past the edge of its card |
+//! | `settings_theme_live` | The theme editor, as drawn last, says that its theme is on the screen now |
 //! | `settings_dialog` | A dialog or question is open in the Settings window |
 //! | `press_left` | The app left the last mouse press to the system. Over a title bar or a dialog's backdrop, Windows then moves the window, or zooms it for the second press of a double click |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
@@ -309,6 +312,7 @@ enum Command {
     Click(MouseButton, Point<Pixels>),
     /// Only its second click, else both.
     DoubleClick(bool, Point<Pixels>),
+    Scroll(Point<Pixels>, Pixels),
     /// The left button goes down there, else up.
     Mouse(bool, Point<Pixels>),
     /// So many times, one each so long.
@@ -328,6 +332,7 @@ enum Command {
     Hear(String),
     SlowSearch(Duration),
     ReduceMotion(bool),
+    Solid(bool),
     /// A place in `download::BIBLES`.
     Download(usize),
     DownloadFrom(String),
@@ -407,6 +412,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
                 name => Command::Mouse(name == "mouse_down", at),
             }
         }
+        "scroll" => {
+            let mut parts = arg.trim().splitn(3, '/').map(|n| Some(px(f32::from(n.parse::<i16>().ok()?))));
+            Command::Scroll(point(parts.next()??, parts.next()??), parts.next()??)
+        }
         "repeat" => {
             let mut parts = arg.trim().splitn(3, '/');
             let key = Keystroke::parse_with_os(&given(parts.next()?)?, os).ok()?;
@@ -450,6 +459,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "solid" => Command::Solid(match arg {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
         "reduce_motion" => Command::ReduceMotion(match arg {
             "on" => true,
             "off" => false,
@@ -513,6 +527,10 @@ impl Channel {
             }),
             Command::Hold(key) => self.press(key, cx),
             Command::Click(button, at) => self.mouse_down(button, at, 1, cx) && self.mouse_up(button, at, cx),
+            Command::Scroll(position, down) => {
+                let delta = ScrollDelta::Pixels(point(px(0.), -down));
+                self.mouse(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }), cx)
+            }
             Command::DoubleClick(second, at) => {
                 let left = MouseButton::Left;
                 (if second { 2 } else { 1 }..=2).all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
@@ -580,6 +598,10 @@ impl Channel {
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::Solid(on) => {
+                cx.update(|cx| crate::look::qa_solid(on, cx));
+                true
+            }
             Command::ReduceMotion(on) => {
                 cx.update(|cx| cx.set_reduce_motion(on));
                 true
@@ -715,6 +737,7 @@ impl Channel {
             let tenths = |points: f32| (points * 10.).round() / 10.;
             (state.settings_track, state.settings_label_over, state.settings_card_over) =
                 (settings.track, tenths(settings.label_over), tenths(settings.card_over));
+            state.settings_theme_live = settings.theme_live;
             state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.title_bar_over = *title_bar_over;
@@ -854,6 +877,7 @@ pub struct State {
     pub settings_track: Option<f32>,
     pub settings_label_over: f32,
     pub settings_card_over: f32,
+    pub settings_theme_live: bool,
     pub output_themes: Vec<String>,
     pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
@@ -974,6 +998,7 @@ pub struct SettingsFit {
     pub track: Option<f32>,
     pub label_over: f32,
     pub card_over: f32,
+    pub theme_live: bool,
 }
 
 thread_local! {
@@ -1178,6 +1203,7 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
         assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(false, point(px(20.), px(300.)))));
+        assert_eq!(parse("scroll/600/400/-90"), Some(Command::Scroll(point(px(600.), px(400.)), px(-90.))));
         assert_eq!(parse("second_click/1/2"), Some(Command::DoubleClick(true, point(px(1.), px(2.)))));
         assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
         let right = Keystroke::parse("right").expect("a key");
@@ -1198,6 +1224,7 @@ mod tests {
         let server = "http://127.0.0.1:8123/";
         assert_eq!(parse(&format!("download_from/{server}")), Some(Command::DownloadFrom(server.into())));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
+        assert_eq!(parse("solid/off"), Some(Command::Solid(false)));
         assert_eq!(parse("reduce_motion/on"), Some(Command::ReduceMotion(true)));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
         assert_eq!(parse("service/Sunday 1/2"), Some(Command::Service("Sunday 1/2".into())));
@@ -1214,7 +1241,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "scroll/1/2", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/", "download/", "download/KJV", "download_from/",
             "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
@@ -1273,7 +1300,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",

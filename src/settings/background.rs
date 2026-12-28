@@ -15,7 +15,9 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// The names under four are longer.
 const COLUMNS: u16 = 5;
+const COLUMNS_LARGE_TEXT: u16 = 4;
 /// Pixels of a tile's picture, drawn at about half of it.
 const TILE: (u32, u32) = (320, 200);
 
@@ -98,7 +100,7 @@ impl Background {
                     .accessibility_label(t!("Add picture…"))
                     .on_click(cx.listener(|this, _, window, cx| this.add_window_picture(window, cx))),
             )
-            .child(div().px_0p5().text_xs().font_semibold().child(t!("Add picture…")));
+            .child(tile_name(t!("Add…")));
         let pictures = v_flex()
             .px_5()
             .py_4()
@@ -114,7 +116,7 @@ impl Background {
                     .role(Role::RadioGroup)
                     .aria_label(t!("Window background"))
                     .grid()
-                    .grid_cols(COLUMNS)
+                    .grid_cols(if super::large_text(cx) { COLUMNS_LARGE_TEXT } else { COLUMNS })
                     .gap_x(px(14.))
                     .gap_y(px(16.))
                     .children(tiles)
@@ -169,7 +171,7 @@ impl Background {
         let button = Button::new(SharedString::from(format!("backdrop-{}", of.key())))
             .ghost()
             .role(Role::RadioButton)
-            .aria_selected(chosen)
+            .toggled(chosen)
             .accessibility_label(name.clone())
             .relative()
             .w_full()

@@ -1,4 +1,4 @@
-/* Every target is at least 36 px. Every colour is a property here, redefined in the light block after this one; the
+/* Every target is at least 40 px, 44 px for what is pressed in a hurry, and no word is under 12 px. Every colour is a property here, redefined in the light block after this one; the
    tabs' styles only use them. */
 :root {
   color-scheme: dark light;
@@ -8,18 +8,21 @@
   --text: #f5f5f5;
   --dim: #a3a3a3;
   --accent: #7b5cff;
+  --focus: #b5a5ff;
   /* Filled buttons: a shade deeper than the accent, so white words on it reach 4.5:1. */
   --fill: #7454ff;
   /* Field and PIN-box edges, 3:1 against what is around them; --line is only for dividers. */
   --edge: #6b6b6b;
-  --live: #ff6fae;
-  --cue: #fbbf24;
+  /* The computer's own red (`look::palette`). */
+  --live: #ff9d96;
+  --live-tag: #c9403b;
+  --amber: #fbbf24;
   --danger: #f87171;
   --raised: #262626;
   --on-accent: #fff;
   --on-strong: #f5f5f5;
-  --on-cue: #000;
-  --live-bg: #3b1229;
+  --on-amber: #000;
+  --live-bg: #3f1a18;
   --locked-bg: #7f1d1d;
   --offline-bg: #78350f;
   --badge-black: #525252;
@@ -36,7 +39,7 @@
   --right: env(safe-area-inset-right, 0px);
   --go: 52px;
 }
-/* Light: designed for a bright room or outdoors, not inverted. The accent, live, cue and danger colours are darker
+/* Light: designed for a bright room or outdoors, not inverted. The accent, live, amber and danger colours are darker
    than the dark look's, which would not reach 4.5:1 on white; a press darkens instead of brightening. */
 @media (prefers-color-scheme: light) {
   :root {
@@ -46,15 +49,17 @@
     --text: #0a0a0a;
     --dim: #4d4d4d;
     --accent: #5235d4;
+    --focus: #5235d4;
     --fill: #5235d4;
     --edge: #808080;
-    --live: #b0125a;
-    --cue: #8f4205;
+    --live: #c01f1f;
+    --live-tag: #d92a2a;
+    --amber: #8f4205;
     --danger: #c01818;
     --raised: #d4d4d4;
     --on-strong: #fff;
-    --on-cue: #fff;
-    --live-bg: #fde4ef;
+    --on-amber: #fff;
+    --live-bg: #fde8e6;
     --locked-bg: #b91c1c;
     --offline-bg: #8f4205;
     --badge-black: #262626;
@@ -89,7 +94,7 @@ button {
   border: 0;
   border-radius: 10px;
   background: var(--panel);
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
   cursor: pointer;
   touch-action: manipulation;
@@ -97,15 +102,17 @@ button {
   appearance: none;
 }
 button:active, button.down { filter: var(--press); transform: scale(.97); }
-button:disabled { opacity: .3; filter: none; transform: none; }
+button:disabled { opacity: .5; filter: none; transform: none; }
 button:focus { outline: none; }
-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
+button:focus-visible, input:focus, select:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Inside: what scrolls, and the top of the page, would cut a ring drawn round them. */
+.scroll button:focus-visible, #tabs .tab:focus-visible { outline-offset: -2px; }
+body.locked [data-shows] { opacity: .5; filter: none; transform: none; }
 /* Offline, a list row stays readable: its words are what is on the page. */
 body.offline #app [data-shows], body.offline #panes button, body.offline #panes select, body.offline #go button {
-  opacity: .3; filter: none; transform: none;
+  opacity: .5; filter: none; transform: none;
 }
-body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-name) { opacity: .6; }
+body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-name) { opacity: .7; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
@@ -141,7 +148,7 @@ body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-na
   40%, 80% { transform: translateX(10px); }
 }
 #signin-hint { min-height: 3.9em; margin: 18px 0 0; color: var(--dim); max-width: 22em; }
-#signin-hint.wrong, #signin-hint.changed, #signin-hint.blocked { color: var(--cue); }
+#signin-hint.wrong, #signin-hint.changed, #signin-hint.blocked { color: var(--amber); }
 #keypad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -152,7 +159,7 @@ body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-na
 }
 #keypad .key { height: 64px; font-size: 28px; font-weight: 600; }
 #keypad .key.blank { visibility: hidden; }
-body.waiting #keypad .key { opacity: .3; }
+body.waiting #keypad .key { opacity: .5; }
 
 #app {
   position: fixed;
@@ -187,11 +194,11 @@ body.waiting #keypad .key { opacity: .3; }
 }
 .pane .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .empty { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
-.small { min-height: 36px; font-size: 14px; font-weight: 600; }
+.small { min-height: 40px; font-size: 14px; font-weight: 600; }
 .small.on { background: var(--fill); color: var(--on-accent); }
 .control { flex: 1; font-weight: 600; }
 .control.on { background: var(--text); color: var(--bg); }
-.tag { font-size: 12px; font-weight: 800; letter-spacing: .04em; }
+.tag { font-size: 12px; font-weight: 800; }
 
 #go {
   flex: none;

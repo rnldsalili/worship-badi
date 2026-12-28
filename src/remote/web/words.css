@@ -55,4 +55,5 @@ body {
 .words #bar { flex: none; display: flex; justify-content: center; flex-wrap: wrap; padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px)); }
 .words button { min-width: 52px; min-height: 48px; margin: .25rem; padding: 0 1rem; border: 1px solid var(--edge); border-radius: .6rem; background: var(--raised); color: var(--text); font: inherit; font-size: 1rem; touch-action: manipulation; }
 .words button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+.words button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .words button:disabled { opacity: .4; }

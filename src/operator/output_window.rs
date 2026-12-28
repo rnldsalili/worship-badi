@@ -21,7 +21,7 @@ enum Fix {
 
 #[derive(Default)]
 pub(super) struct OutputWindow {
-    handle: Option<AnyWindowHandle>,
+    pub(super) handle: Option<AnyWindowHandle>,
     cover: Option<String>,
     waiting: bool,
     /// New at each opening, so a window that finishes opening after its output changed or was hidden can tell.

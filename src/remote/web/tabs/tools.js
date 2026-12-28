@@ -45,6 +45,7 @@
     nodes.field.setAttribute('enterkeyhint', 'send');
     nodes.field.setAttribute('autocomplete', 'off');
     nodes.field.placeholder = t('Message for the stage');
+    nodes.field.setAttribute('aria-label', t('Message for the stage'));
     nodes.field.addEventListener('input', function () { nodes.send.disabled = !nodes.field.value.trim(); });
     form.appendChild(nodes.field);
     form.appendChild(nodes.send = button('control', t('Send'), function () {}));

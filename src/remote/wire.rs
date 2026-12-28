@@ -282,6 +282,22 @@ pub struct Live {
     pub live: Option<usize>,
     pub cue: Option<usize>,
     pub locked: bool,
+    /// Why the audience doesn't see the live slide; None while it does.
+    pub off: Option<Off>,
+    /// No output is open.
+    pub hidden: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Off {
+    Practice,
+    Hidden,
+    Black,
+    /// By a quick text or the test pattern.
+    Covered,
+    Logo,
+    Cleared,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

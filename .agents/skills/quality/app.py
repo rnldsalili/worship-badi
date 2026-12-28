@@ -1667,8 +1667,7 @@ def s_video_item(t: Run) -> None:
 def show_photos(app: App) -> None:
     """Gives every song each photo theme in turn, and shows a slide of it."""
     for name in PHOTOS:
-        app.send(f'song_themes/{name}', wait={'dialog': True})
-        app.send(*DO_IT, wait={'dialog': False})
+        app.send(f'song_themes/{name}')
         app.send('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         time.sleep(0.7)  # its decode and the fade
 
@@ -1691,8 +1690,7 @@ def s_photo_backgrounds(t: Run) -> None:
     show_photos(app)
     for name in [list(PHOTOS)[-1], list(PHOTOS)[0]]:
         if app.state()['output_themes'] != [name]:
-            t.do(f'song_themes/{name}', wait={'dialog': True})
-            t.do(*DO_IT, wait={'dialog': False})
+            t.do(f'song_themes/{name}')
             t.do('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform == 'darwin':
             app._poll(lambda _: shows(PHOTOS[name]), 20, f'{name}: the output does not show {PHOTOS[name]} behind the words')
@@ -1707,7 +1705,7 @@ def s_photo_waits(t: Run) -> None:
     app = t.start('window,songs,cut_photos')
     t.do('output', wait={'outputs_open': 1})
     for name in list(PHOTOS)[:4]:
-        t.do(f'song_themes/{name}', *DO_IT, 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        t.do(f'song_themes/{name}', 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform != 'darwin':
             continue
         seen = [grab(app, 'photo-waits')[4] for _ in range(5)]  # above the text
@@ -1836,8 +1834,7 @@ def s_gif_background(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
     before = footprint(app.pid)
-    t.do('song_themes/GIF', wait={'dialog': True})
-    t.do(*DO_IT, wait={'dialog': False})
+    t.do('song_themes/GIF')
     t.do('song/Amazing Grace', 'next', wait={'output_themes': ['GIF']})
     if sys.platform == 'darwin':
         app._poll(lambda _: max(grab(app, 'gif')[4]) > 60, 20, 'the output shows no GIF behind the words')
@@ -2970,7 +2967,7 @@ def s_corrected_song(t: Run) -> None:
     t.do('previous', 'next', **on_air, slides=3, text=VERSE[1])
     t.do(corrected(t), wait={'dialog': True})
     t.do('key/enter', wait={'slides': 4}, dialog=False, **on_air, text=VERSE[1])
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', **on_air, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', **on_air, text=VERSE[1])
     t.do('previous', 'next', **on_air, text=new)
     t.do(corrected(t, 'shewed'), wait={'dialog': True})
     t.do('key/enter', dialog=False)
@@ -3332,11 +3329,11 @@ def s_choices_wait(t: Run) -> None:
     first, second = VERSE[1].split('\n')
     t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
     t.do('lines/1/1', slides=6, live_ix=2, text=VERSE[1])
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=2, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', live_ix=2, text=VERSE[1])
     t.do('delete_song/Bilingual Hymn', 'key/enter', 'restore_song/Bilingual Hymn', live_ix=2, text=VERSE[1])
     t.do('next', live_ix=3, text=second)
     t.do('previous', 'lines/1/0', 'item/2', item=2, live_ix=None, text=first)
-    t.do('song_themes/', *DO_IT, theme_name='Default', item=2, text=first)
+    t.do('song_themes/', theme_name='Default', item=2, text=first)
     t.do('lock', 'lock', text=first)
     t.do('previous', item=1, slides=3, live_ix=1, text=first)
     t.do('lines/1/1', 'edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', live_ix=2, text=first)
@@ -3345,20 +3342,38 @@ def s_choices_wait(t: Run) -> None:
 
 
 def s_song_themes(t: Run) -> None:
-    """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
-    songs the search leaves out keep theirs."""
-    t.start('songs')
+    """One theme for many songs: the live song changes look at once and not its words or place, and songs that aren't
+    meant keep theirs. Settings gives it to all songs, or those with a tag, and *Undo* gives each its own back."""
+    app = t.start('songs,window')
     t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
-    t.do('song_themes/Light', 'key/escape', theme_name='Default')
-    t.do('song_themes/Light', 'key/enter', dialog=False, theme_name='Default')
-    t.do('song_themes/Light', 'key/space', dialog=True, theme_name='Default', live_ix=1)
-    t.do('key/escape', dialog=False)
-    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=1, text=VERSE[1])
+    t.do('song_themes/Light', theme_name='Light', live_ix=1, text=VERSE[1])
     t.do('key/secondary-f', 'type/al', wait={'songs': 2})
-    listed = t.do('song_themes/', *DO_IT, theme_name='Default', live_ix=1, text=VERSE[1])
+    listed = t.do('song_themes/', theme_name='Default', live_ix=1, text=VERSE[1])
     t.check(listed['songs'] == 2, 'the search changed')
     t.do('song/Lantern Road', 'next', theme_name='Light')
     t.do('song/Doxology', 'next', theme_name='Default')
+    t.step = 'from Settings'
+    themes = lambda: query(app.library, 'SELECT group_concat(ifnull(theme_id, 0)) FROM (SELECT * FROM songs ORDER BY id)')
+    before = themes()
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1}, theme_name='Default')
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, wait={'settings_theme_live': True})
+    t.do(ALL_THEMES, 'click/left/600/140', settings_tab=0, settings_theme_live=False)
+    t.do('click/left/210/419', settings_dialog=True)
+    time.sleep(0.5)  # it is still sliding in
+    # Default, All songs: the second of the two.
+    t.do('click/left/380/133', 'key/enter', settings_dialog=False, wait={'theme_name': 'Lower third'})
+    t.do('resize/960/680', settings_theme_live=True)
+    t.check(themes() == '2,2,2', f'the songs have the themes {themes()}')
+    time.sleep(0.5)
+    t.do('click/left/593/598', wait={'theme_name': 'Default'})
+    t.do('resize/960/680', settings_theme_live=False)
+    t.check(themes() == before, f'after Undo the songs have the themes {themes()}, not {before}')
+    t.step = 'delete one on the screen'
+    t.do(ALL_THEMES, FIRST_THEME, 'click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_dialog=True)
+    t.do(*DO_IT, wait={'theme_name': 'Lower third'}, settings_tab=None)
+    time.sleep(0.5)
+    t.do('click/left/593/577', wait={'theme_name': 'Default'})
 
 
 def s_media_image(t: Run) -> None:
@@ -4299,10 +4314,16 @@ def s_cleared_tag(t: Run) -> None:
 
 
 def s_settings_window(t: Run) -> None:
-    """Settings opens and closes by key, and takes the keys while it is the key window."""
+    """Settings opens and closes by key, and takes the keys while it is the key window. *About*, at the end of its first
+    page, shows the licences there and the keys in the main window."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True})
-    t.do('window/settings', key_window='settings')
+    t.do('window/settings', 'resize/960/680', 'scroll/600/400/3000', key_window='settings')
+    t.do('click/left/872/483', settings_dialog=True, dialog=False)
+    t.do('key/escape', settings_dialog=False)
+    time.sleep(0.5)  # a dialog fading out still takes the clicks
+    t.do('click/left/885/556', wait={'dialog': True}, settings_dialog=False)
+    t.do('window/operator', 'key/escape', 'window/settings', dialog=False)
     t.do('key/secondary-w', wait={'settings_open': False, 'key_window': 'operator'})
     t.do('action/settings::ShowSettings', wait={'settings_open': True})
     t.do('window/settings', 'action/settings::CloseSettings', wait={'settings_open': False})
@@ -4310,7 +4331,7 @@ def s_settings_window(t: Run) -> None:
 
 # In Settings at 960x680: the first theme's picture, the way back to every theme, and the editor's tabs.
 FIRST_THEME, ALL_THEMES = 'click/left/360/140', f'click/left/{140 if sys.platform == "darwin" else 70}/28'
-THEME_TABS = [f'click/left/{x}/82' for x in (585, 644, 714, 786, 876)]
+THEME_TABS = [f'click/left/{x}/82' for x in (577, 636, 705, 786, 882)]
 
 
 def s_settings_pages(t: Run) -> None:
@@ -4318,7 +4339,7 @@ def s_settings_pages(t: Run) -> None:
     off in any language, with large text too."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680')
     for page in reversed(pages):
@@ -4352,15 +4373,18 @@ def s_settings_pages(t: Run) -> None:
 
 
 def s_output_list(t: Run) -> None:
-    """A double click on *Add output* adds one and on *Remove* removes one. *Rename output* stays open on
-    Enter without a name."""
-    app = t.start()
+    """A double click on *Add output* adds one, switched off, and on *Remove* removes one, which Undo brings back; one that
+    is showing is asked about first, and shows again after Undo. *Rename output* stays open on Enter without a name."""
+    app = t.start('window')
 
     def names() -> list[str]:
-        return [output['name'] for output in json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))]
+        return [output['name'] for output in saved()]
+
+    def saved() -> list[dict]:
+        return json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))
 
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', 'click/left/100/123', settings_page='outputs', outputs=1)
+    t.do('window/settings', 'resize/960/680', 'click/left/100/162', settings_page='outputs', outputs=1)
     t.do('double_click/875/83', outputs=2)
     t.do('click/left/875/83', outputs=3)
     first, *_ = names()
@@ -4373,12 +4397,22 @@ def s_output_list(t: Run) -> None:
     time.sleep(0.5)  # a dialog fading out still takes the clicks
     t.do(rename, 'key/secondary-a', 'type/Hall', 'key/shift-enter', settings_dialog=False)
     t.check(names() == [first, 'Hall'], f'after the renames the outputs are {names()}')
+    t.check([output['enabled'] for output in saved()] == [True, False], f'a new output is not off: {saved()}')
+    t.step = 'remove one that is showing'
+    remove, undo = 'click/left/908/236', 'click/left/593/598'
+    t.do('click/left/290/236', 'output', wait={'outputs_open': 2})
+    t.do(remove, settings_dialog=True, outputs=2)
+    t.do('key/enter', 'quiet/500', settings_dialog=False, outputs=2, outputs_open=2)
+    t.do(remove, *DO_IT, wait={'outputs_open': 1}, outputs=1)
+    time.sleep(0.5)
+    t.do(undo, wait={'outputs_open': 2}, outputs=2)
+    t.check(names() == [first, 'Hall'], f'after Undo the outputs are {names()}')
 
 
 def s_theme_editor(t: Run) -> None:
     """Settings' Themes page opens a theme by click and by key, and goes back; a new theme opens at once, a deleted one
     leaves every theme; the window's own keys work after each step."""
-    themes = 'click/left/100/279' if sys.platform == 'darwin' else 'click/left/100/240'
+    themes = 'click/left/100/123'
     app = t.start()
 
     def names() -> list[str]:
@@ -4404,19 +4438,27 @@ def s_theme_editor(t: Run) -> None:
     t.check(names() == [*before, long], f'after the rename the themes are {names()}')
     # The second press of a double click neither goes to the system, which would zoom the window, nor closes the dialog.
     rename, duplicate, delete = (868, 900, 932) if sys.platform == 'darwin' else (730, 762, 794)
-    for x in (rename, delete):
-        for y in (28, 38):
-            t.do(f'double_click/{x}/{y}', settings_dialog=True, press_left=False)
-            t.do('key/escape', settings_dialog=False)
-            time.sleep(0.5)  # a dialog fading out still takes the clicks
+    for y in (28, 38):
+        t.do(f'double_click/{rename}/{y}', settings_dialog=True, press_left=False)
+        t.do('key/escape', settings_dialog=False)
+        time.sleep(0.5)  # a dialog fading out still takes the clicks
     # Over an open dialog the bar still zooms the window.
     t.do(f'click/left/{rename}/28', settings_dialog=True)
     t.do('double_click/500/28', settings_dialog=True, press_left=True)
     t.do('key/escape', settings_dialog=False)
     time.sleep(0.5)
-    t.do(f'click/left/{delete}/28', 'key/enter', 'quiet/500', settings_tab=0, settings_dialog=False)
-    t.do(f'click/left/{delete}/28', *DO_IT, settings_page='themes', settings_tab=None)
+    undo = 'click/left/593/598'
+    t.do(f'click/left/{rename}/28', 'key/secondary-a', 'type/Short', 'key/enter', settings_dialog=False)
+    time.sleep(0.5)
+    t.do(f'click/left/{delete}/28', settings_page='themes', settings_tab=None, settings_dialog=False)
     t.check(names() == before, f'after the delete the themes are {names()}')
+    t.do('resize/960/680')  # the notice slides in as the window is drawn, which a covered one is only then
+    time.sleep(0.5)
+    t.do('resize/960/680', undo)
+    t.check(names() == [*before, 'Short'], f'after Undo the themes are {names()}')
+    t.do('double_click/360/310', settings_tab=0)
+    t.do(f'double_click/{delete}/28', 'key/escape', settings_tab=None)
+    t.check(names() == before, f'after a double click on Delete the themes are {names()}')
     # A double click on Duplicate makes one copy, and Enter on it one more.
     time.sleep(0.5)
     t.do(FIRST_THEME, settings_tab=0)
@@ -4443,10 +4485,12 @@ def s_settings_fit(t: Run) -> None:
     edit_song_theme(app, outline={'color': 0, 'width': 4})
     app.launch()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
-    # A look of one's own, then two more outputs: only those have a bin.
-    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', 'click/left/872/278', 'key/down', 'key/enter')
+    # A look of one's own, from the fold at the end of the page, then two more outputs: only those have a bin.
+    to_end = 'scroll/600/400/3000'
+    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', to_end, 'click/left/390/653', to_end)
+    t.do('click/left/872/419', 'key/down', 'key/enter', 'scroll/600/400/-3000')
     t.do('click/left/875/83', outputs=2)
     t.do('click/left/875/83', outputs=3)
     wrong = []
@@ -4460,7 +4504,7 @@ def s_settings_fit(t: Run) -> None:
                 if (track is not None and track < 72) or name or card:
                     wrong.append(f'{where}, {language}, {size}: track {track}, over a name {name}, past a card {card}')
 
-    for page in pages[1:-1]:
+    for page in pages[2:]:
         t.do(row[page], settings_page=page)
         fits(page)
     t.do(row['themes'], 'resize/960/680', FIRST_THEME, settings_page='themes', settings_tab=0)
@@ -4484,7 +4528,7 @@ def s_duplicate_songs(t: Run) -> None:
     count = len(SONGS) + 2
     t.do(f'import/{folder}', wait={'songs': count})
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', f'click/left/100/{201 if sys.platform == "darwin" else 162}', settings_page='library')
+    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='library')
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
@@ -4799,6 +4843,10 @@ def s_window_look(t: Run) -> None:
     state = settled_renders(app, 'output_text')
     t.check(state['output_renders'] == drawn['output_renders'], 'the output drew again for a change of the app\'s own windows')
     wash = state['window_wash']
+    t.do('solid/on', wait={'window_wash': 1, 'window_settled': True}, **chosen)
+    state = settled_renders(app, 'output_text')
+    t.check(state['output_texts'] == drawn['output_texts'], 'the output changed with the system\'s contrast')
+    t.do('solid/off', wait={'window_wash': wash, 'window_settled': True}, **chosen)
     app.stop()
     app.launch()
     t.step = 'after a restart'
@@ -5658,8 +5706,12 @@ def s_remote_stage(t: Run) -> None:
             t.check(first == 'now', f'it got {first} first')
             ran = json.loads(now) - next(json.loads(data) for name, data in got if name == 'stage')['sermon']['from']
             t.check(1200 <= ran < 8000, f'its sermon timer would read {ran} ms')
+        t.step = 'turn off with a screen connected'
+        t.app.wait({'remote_screens': 1})
+        t.do('action/operator::ConnectDevices', 'quiet/300', 'key/shift-tab', 'key/enter', 'quiet/300', 'key/enter', remote_url=f'http://{host}:{port}', remote_screens=1)
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
+    t.do('key/escape', 'quiet/500', 'action/operator::ConnectDevices', 'quiet/300', 'key/shift-tab', 'key/enter', wait={'remote_url': None})
 
 
 def stage_events(address: tuple[str, int], kept: list):
@@ -5956,8 +6008,8 @@ def s_remote_pin(t: Run) -> None:
 def s_remote_phone(t: Run) -> None:
     """A phone runs the service: Next and a slide jump reach the output and the phone's
     stream, an old token or list version is refused as stale, moving, removing and Undo change the open service,
-    and the output lock refuses what changes the screen."""
-    t.start('service,remote')
+    and the output lock refuses what changes the screen. A slide is only called live while the audience sees it."""
+    t.start('window,service,remote')
     address = remote_address(t)
     ok = lambda body: phone(address, body)
     with phone_stream(address) as signed_in:
@@ -5969,7 +6021,22 @@ def s_remote_phone(t: Run) -> None:
         t.step = 'next'
         t.check(ok({'cmd': 'next'}) == (200, {'ok': True}), 'next was refused')
         t.app.wait({'live_ix': 0, 'text': VERSE[0]})
-        until(t, stream, 'live', lambda live: live['live'] == 0 and live['token'] == slides['token'])
+        off = lambda why, hidden=False: until(t, stream, 'live', lambda live: (live['live'], live['off'], live['hidden']) == (0, why, hidden))
+        t.check(off('hidden', True)['token'] == slides['token'], 'the slide is of another list')
+        t.step = 'why the audience does not see it'
+        t.do('output', wait={'outputs_open': 1})
+        off(None)
+        for command, why in (('clear', 'cleared'), ('black', 'black')):
+            t.do(command)
+            off(why)
+            t.do(command)
+            off(None)
+        t.do('output', wait={'outputs_open': 0})
+        off('hidden', True)
+        t.do('action/operator::TogglePractice', wait={'practice': True})
+        until(t, stream, 'live', lambda live: (live['off'], live['hidden']) == ('practice', True))
+        t.do('action/operator::TogglePractice', practice=False)
+        t.do('item/1', 'next', live_ix=0, text=VERSE[0])
         t.step = 'slide jump'
         t.check(ok({'cmd': 'slide', 'index': 2, 'token': slides['token']}) == (200, {'ok': True}), 'the jump was refused')
         t.app.wait({'live_ix': 2, 'text': VERSE[2]})
@@ -6109,13 +6176,13 @@ def s_countdown_runs_on(t: Run) -> None:
     time.sleep(2.2)
     runs = lambda state: t.check(countdown_left(state) < 299, f'the countdown started over: {state["text"]}')
     t.do('service/QA Service', 'item/1', item_title='Amazing Grace', live_ix=None)
-    runs(t.do('previous', 'song_themes/Light', *DO_IT, item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/Light', item_title='Doors', live_ix=0))
     t.step = 'it ticks on'
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
     t.do('service/Doors', item=1, live_item=1)
     t.do('item/1', 'key/backspace', 'item/1', item_title='Notice', live_ix=None)
-    runs(t.do('previous', 'song_themes/', *DO_IT, item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/', item_title='Doors', live_ix=0))
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
 
@@ -6136,7 +6203,7 @@ def s_countdown_restart(t: Run) -> None:
     t.do('logo', logo=True, text='')
     t.do('header/restart', logo=True, text='')
     full(t.do('logo', logo=False, live_item=1, live_ix=0))
-    full(t.do('song_themes/Light', *DO_IT, 'header/restart', live_ix=0))
+    full(t.do('song_themes/Light', 'header/restart', live_ix=0))
     t.do('edit/1', *['key/tab'] * 2, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
     full(t.do('header/restart', live_ix=0), 480)
 
@@ -6438,9 +6505,14 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
     return stream
 
 
+# In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', 'click/left/900/651'
+
+
 def s_remote_words(t: Run) -> None:
     """The words on people's phones and for a video stream: nothing of the phones' page
-    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    while its switch is off; on, the phones are empty until an output is open, unless a switch says otherwise, and both
+    follow the screen through Clear, Black, the logo, a picture, a message and the
     output lock, are empty in practice, and get no event but their own; a room of 200 phones is counted and doesn't
     hold the slides up."""
     def status(path: str) -> int:
@@ -6450,7 +6522,7 @@ def s_remote_words(t: Run) -> None:
             return connection.getresponse().status
         finally:
             connection.close()
-    app = t.start('songs,service,logo,remote')
+    app = t.start('window,songs,service,logo,remote')
     address = remote_address(t)
     t.step = 'switched off'
     for path in ('/words', '/events?for=words'):
@@ -6481,7 +6553,18 @@ def s_remote_words(t: Run) -> None:
             want = lines(text) if text else []
             return both(lambda w: w['state'] == state and w['lines'] == want)
         step('nothing live', 'nothing')
-        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        t.step = 'the output is hidden'
+        t.do('song/Amazing Grace', 'next', outputs_open=0)
+        until(t, obs, 'stream', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
+        t.do('key/secondary-,', wait={'settings_open': True})
+        t.do('window/settings', 'resize/960/1000', SETTINGS_REMOTE, WORDS_WHILE_HIDDEN, settings_page='remote')
+        until(t, phones, 'words', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
+        t.do(WORDS_WHILE_HIDDEN)
+        until(t, phones, 'words', lambda w: w['state'] == 'nothing' and not w['lines'])
+        t.do('key/secondary-w', wait={'settings_open': False})
+        t.step = 'the output opens'
+        t.do('output', wait={'outputs_open': 1})
+        until(t, phones, 'words', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
         for command in ('clear', 'black', 'logo'):
             step(command, 'nothing', command)
             step(f'{command} off', 'words', command, text=VERSE[0])
@@ -6498,11 +6581,13 @@ def s_remote_words(t: Run) -> None:
         until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
         step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
         t.do('lock', locked=False)
+        t.do('output', wait={'outputs_open': 0})
         step('practice', 'nothing', 'action/operator::TogglePractice')
         sent.clear()
         t.do('song/Amazing Grace', 'next', 'next', 'key/secondary-j', 'type/Practised', 'key/enter', practice=True,
              text=VERSE[1], message='Practised')
         t.do('action/operator::TogglePractice', practice=False, text='')
+        t.do('output', wait={'outputs_open': 1})
         step('after practice', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
         t.check(len(sent) == 2, f'sent in practice: {sent[:-2]}')
         t.step = 'a full room'
@@ -6869,8 +6954,7 @@ def suite_app(release: bool = True) -> dict:
         marks = [footprint(app.pid)]
         show_photos(app)
         marks.append(footprint(app.pid))
-        app.send('song_themes/', wait={'dialog': True})
-        app.send(*DO_IT, wait={'dialog': False})
+        app.send('song_themes/')
         for i in range(15):
             app.send(f'song/Long {i:02}')
             for _ in range(4):

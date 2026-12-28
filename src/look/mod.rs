@@ -13,6 +13,9 @@ use gpui_kit::component::{Theme as UiTheme, ThemeMode};
 use gpui_kit::*;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -173,6 +176,34 @@ impl Look {
 struct Wanted {
     dark: bool,
     look: Look,
+    solid: bool,
+}
+
+impl Wanted {
+    fn new(dark: bool, look: Look) -> Self {
+        Wanted { dark, look, solid: wants_solid() }
+    }
+
+    fn palette(self) -> &'static Palette {
+        if self.solid { Palette::solid(self.dark, self.look.tone) } else { Palette::of(self.dark, self.look.tone) }
+    }
+}
+
+/// A driven app doesn't look as its computer's owner has set the system.
+fn wants_solid() -> bool {
+    if crate::qa::on() { QA_SOLID.load(Ordering::Relaxed) } else { crate::platform::wants_solid() }
+}
+
+static QA_SOLID: AtomicBool = AtomicBool::new(false);
+
+pub fn qa_solid(on: bool, cx: &mut App) {
+    QA_SOLID.store(on, Ordering::Relaxed);
+    follow_system(cx);
+}
+
+/// Asks the system again what `Wanted::solid` holds.
+pub fn follow_system(cx: &mut App) {
+    change(wants_dark(cx), look(cx), cx);
 }
 
 struct Made {
@@ -183,8 +214,7 @@ struct Made {
 struct Shown {
     wanted: Wanted,
     /// What the windows are drawn with now: `wanted` once its picture is ready.
-    dark: bool,
-    tone: Tone,
+    palette: &'static Palette,
     picture: Option<Arc<RenderImage>>,
     wash: f32,
     making: bool,
@@ -194,7 +224,7 @@ struct Shown {
 impl Global for Shown {}
 
 pub fn palette(cx: &App) -> &'static Palette {
-    cx.try_global::<Shown>().map_or(Palette::of(true, Tone::Soft), |s| Palette::of(s.dark, s.tone))
+    cx.try_global::<Shown>().map_or(Palette::of(true, Tone::Soft), |s| s.palette)
 }
 
 /// Quiet words; `strong` on a selected, live or cued row, where a warning is drawn in it too.
@@ -222,15 +252,14 @@ pub fn add_fonts(cx: &App) {
 pub fn init(dark: bool, cx: &mut App) {
     add_fonts(cx);
     let library = cx.global::<Library>().db.clone();
-    let wanted = Wanted { dark, look: Look::load(&library) };
+    let wanted = Wanted::new(dark, Look::load(&library));
     let (made, first) = mpsc::channel();
     let jpeg = source(wanted.look.backdrop, &library);
     // Not GPUI's executor: the main thread waits for this one.
     std::thread::spawn(move || _ = made.send(make(wanted, &jpeg)));
     cx.set_global(Shown {
         wanted,
-        dark,
-        tone: wanted.look.tone,
+        palette: wanted.palette(),
         picture: None,
         wash: 0.,
         making: true,
@@ -262,7 +291,7 @@ pub fn change(dark: bool, look: Look, cx: &mut App) {
         return;
     }
     let shown = cx.global_mut::<Shown>();
-    let wanted = Wanted { dark, look };
+    let wanted = Wanted::new(dark, look);
     if shown.wanted == wanted {
         return;
     }
@@ -297,8 +326,8 @@ fn start(cx: &mut App) {
 fn land(made: Made, cx: &mut App) {
     let shown = cx.global_mut::<Shown>();
     shown.making = false;
-    let recoloured = (shown.dark, shown.tone) != (made.of.dark, made.of.look.tone);
-    (shown.dark, shown.tone, shown.wash) = (made.of.dark, made.of.look.tone, made.baked.wash);
+    let recoloured = !std::ptr::eq(shown.palette, made.of.palette());
+    (shown.palette, shown.wash) = (made.of.palette(), made.baked.wash);
     let old = shown.picture.replace(made.baked.image());
     let newer = shown.wanted != made.of;
     match recoloured {
@@ -337,12 +366,12 @@ fn make(of: Wanted, jpeg: &[u8]) -> Made {
         log::error!("{e:#}");
         picture::decode(Preset::default().jpeg()).unwrap_or_default()
     });
-    Made { of, baked: picture::bake(&picture, of.look.blur, Palette::of(of.dark, of.look.tone)) }
+    Made { of, baked: picture::bake(&picture, of.look.blur, of.palette()) }
 }
 
 fn paint(cx: &mut App) {
-    let (palette, dark) = (palette(cx), cx.global::<Shown>().dark);
-    UiTheme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
+    let palette = palette(cx);
+    UiTheme::change(if palette.dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     UiTheme::update(cx, |theme| palette.paint(theme));
 }
 
@@ -360,6 +389,38 @@ pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     )
     .absolute()
     .inset_0()
+}
+
+/// Over the end of a list whose last row ends at `end`: the backdrop again, stronger towards the bottom, while there is
+/// more below. For the parent's bottom edge.
+pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
+    /// The picture's colours hardly change over so little of it.
+    const STEP: Pixels = px(8.);
+    let (wash, picture) = (palette(cx).wash, cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            // Tab brings a control only just into view: the fade would lie over it.
+            if end.get() <= bounds.bottom() + px(1.) || window.last_input_was_keyboard() {
+                return;
+            }
+            let view = Bounds { origin: Point::default(), size: window.viewport_size() };
+            let mut x = bounds.left();
+            while x < bounds.right() {
+                let part = Bounds::from_corners(point(x, bounds.top()), point((x + STEP).min(bounds.right()), bounds.bottom()));
+                let under = picture.as_ref().and_then(|picture| pixel(picture, view, part.center()));
+                let [r, g, b] = under.unwrap_or([wash.r, wash.g, wash.b]);
+                let stop = |a: f32, at: f32| linear_color_stop(Rgba { r, g, b, a }, at);
+                window.paint_quad(fill(part, linear_gradient(180., stop(0., 0.), stop(1., 1.))));
+                x += STEP;
+            }
+        },
+    )
+    .absolute()
+    .left_0()
+    .right_0()
+    .bottom_0()
+    .h(height)
 }
 
 /// Over something square: what is behind it, the backdrop under `sheet`, outside corners of this radius.

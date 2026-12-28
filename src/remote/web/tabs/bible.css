@@ -16,8 +16,9 @@
   -webkit-appearance: none;
   appearance: none;
 }
-.find input:focus { outline: none; border-color: var(--accent); }
 .find input::-webkit-search-cancel-button { display: none; }
+/* Nothing typed, nothing to clear. */
+.find input:placeholder-shown ~ .clear { display: none; }
 .find .clear { position: absolute; top: 2px; right: 2px; width: 44px; padding: 0; background: none; color: var(--dim); font-size: 22px; }
 .actions { display: flex; gap: 6px; margin-top: 8px; }
 .actions .act { flex: 1; font-weight: 700; background: var(--raised); }
@@ -27,7 +28,7 @@
 .bible-head .translation { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bible-head .translation:disabled { opacity: 1; color: var(--dim); }
 .bible-list { padding-bottom: 12px; }
-.list-title { margin: 10px 2px 6px; color: var(--dim); font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.list-title { margin: 10px 2px 6px; color: var(--dim); font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .list-title:first-child { margin-top: 2px; }
 .grid { display: grid; gap: 4px; }
 .grid.books { grid-template-columns: repeat(3, 1fr); }
@@ -43,12 +44,12 @@
 .card-title { flex: 1; min-width: 0; margin: 0; font-size: 18px; }
 .card-verses { margin-top: 2px; max-height: 40vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .verse { margin: 4px 0 0; line-height: 1.4; }
-.verse sup { color: var(--cue); font-weight: 700; }
+.verse sup { color: var(--amber); font-weight: 700; }
 .pin { flex: none; width: 44px; padding: 0; background: none; color: var(--dim); font-size: 22px; }
-.pin.on { color: var(--cue); }
+.pin.on { color: var(--amber); }
 
 .hit { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin-bottom: 4px; padding: 6px 10px; text-align: left; }
-.hit-label { font-weight: 700; color: var(--cue); font-size: 12px; }
+.hit-label { font-weight: 700; color: var(--amber); font-size: 12px; }
 .hit-text { max-height: 3.9em; overflow: hidden; }
 .recent { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; border-radius: 10px; background: var(--panel); }
 .recent-name { flex: 1; min-width: 0; text-align: left; font-weight: 600; background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

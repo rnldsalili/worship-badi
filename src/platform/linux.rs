@@ -34,6 +34,9 @@ pub fn video_missing() -> Option<String> {
 mod pdf;
 pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
+/// Under *Transition*, naming the system's own setting for less movement.
+pub const TRANSITION_NOTE: &str =
+    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
 pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
@@ -739,6 +742,16 @@ fn wayland_globals() -> Option<Vec<String>> {
     let mut globals = Globals(vec![]);
     queue.roundtrip(&mut globals).ok()?;
     Some(globals.0)
+}
+
+/// The person asked the system for more contrast or less see-through: the look then draws solid panels.
+pub fn wants_solid() -> bool {
+    false
+}
+
+/// How much larger than usual the system draws text.
+pub fn text_scale(cx: &App) -> f32 {
+    cx.text_scale_factor()
 }
 
 pub fn places_windows(cx: &App) -> bool {
