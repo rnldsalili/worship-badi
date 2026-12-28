@@ -8,7 +8,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::date_picker::{DatePickerEvent, DatePickerState, DateRangePreset};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::{WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ struct UsageDialog {
     span: UsageSpan,
     /// How many days the report covers and how many the filter leaves out.
     found: (i64, i64),
+    /// A song was shown on some day.
+    ever: bool,
     _picked: Subscription,
 }
 
@@ -26,6 +28,10 @@ impl UsageDialog {
     fn count(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.found = report(library(cx).0.usage_days(&self.span), window, cx).unwrap_or_default();
         cx.notify();
+    }
+
+    fn any_day() -> UsageSpan {
+        UsageSpan { from: "0000-01-01".into(), to: "9999-12-31".into(), service_days: false }
     }
 }
 
@@ -53,16 +59,23 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
                 this.count(window, cx);
             }
         });
-        let mut this = UsageDialog { days, span: UsageSpan { from, to, service_days: false }, found: (0, 0), _picked };
+        let mut this = UsageDialog { days, span: UsageSpan { from, to, service_days: false }, found: (0, 0), ever: false, _picked };
+        this.ever = library(cx).0.usage_days(&UsageDialog::any_day()).is_ok_and(|(days, _)| days > 0);
         this.count(window, cx);
         this
     });
-    dialog::open(None, window, cx, move |_, _| {
-        let every = Button::new("every-use").label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx));
+    dialog::open(None, window, cx, move |_, cx| {
         let shown = report.clone();
-        Dialog::new(t!("Song usage report"), report.clone()).width(480.).extra(every).main(t!("Export…"), move |window, cx| {
-            ask_where(Some(shown.read(cx).span.clone()), window, cx)
-        })
+        let export = move |window: &mut Window, cx: &mut App| ask_where(Some(shown.read(cx).span.clone()), window, cx);
+        let by_day = Button::new("every-use")
+            .label(t!("Export day by day…"))
+            .disabled(!report.read(cx).ever)
+            .on_click(|_, window, cx| ask_where(None, window, cx));
+        Dialog::new(t!("Song usage report"), report.clone())
+            .width(480.)
+            .extra(by_day)
+            .main(t!("Export…"), export)
+            .main_off(report.read(cx).found.0 == 0)
     });
 }
 
@@ -77,6 +90,7 @@ impl Render for UsageDialog {
         let presets = [year(t!("This year").into(), this_year), year(t!("Last year").into(), this_year - 1)];
         let (days, left_out) = self.found;
         let found = match left_out {
+            0 if days == 0 => t!("No songs were shown on these days."),
             0 => t!("Days in the report: %{days}", days = days),
             _ => t!("Days in the report: %{days}. Left out, with no service that day: %{out}", days = days, out = left_out),
         };
@@ -86,7 +100,7 @@ impl Render for UsageDialog {
             .pb_2()
             .gap_4()
             .child(div().text_sm().text_color(muted).child(words(t!(
-                "One row per song, with the number of days it was shown. \"Every use…\" saves one row per song and day instead."
+                "One row per song, with the number of days it was shown. \"Export day by day…\" saves one row per song and day, whatever the dates."
             ))))
             .child(
                 h_flex()

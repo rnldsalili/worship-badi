@@ -293,7 +293,7 @@ very long one. Pick the translation, choose *Rename…* in the same menu and typ
 `ESV`. Passages already in your services keep working.
 
 **Download a Bible.** While you have no Bible, the tab lists the ones to download. Later the list is in the
-translation menu under *Download a Bible…* and in *Settings → Library → Bibles to download*.
+translation menu under *Download a Bible…* and in *Settings → Library → Bibles*.
 
 | Bible | Language | Rights |
 |---|---|---|
@@ -873,14 +873,16 @@ output has:
 
 The first output is the one the toolbar's display menu sets, and the only one that turns black
 when its projector disconnects. A video's sound plays from the first output that is on and on a
-display; the others stay silent.
+display; the others stay silent. A new output is off until you turn it on. *Remove* asks first if the output is
+showing, and *Undo* brings it back.
 
 #### Looks
 
-A look decides how an output draws what is live:
+Open *For streaming and extra screens* at the end of *Settings → Outputs*. A look decides how
+an output draws what is live:
 
 - in the slide's own theme or another one
-- with the theme's background, black, a chroma-key colour (green, blue or magenta) or
+- with *The theme's own* background, black, a *Plain colour* for a chroma key (green, blue or magenta) or
   transparent (window outputs only)
 - with or without the text, media, message, overlay and captions
 
@@ -898,7 +900,7 @@ A look decides how an output draws what is live:
   they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
-output. On a chroma-key or transparent look, Black takes the words away and leaves the key
+output. On a plain-colour or transparent look, Black takes the words away and leaves the key
 colour, so the camera picture stays clean.
 
 ### Streaming and OBS
@@ -929,7 +931,7 @@ The other way captures an output's window:
 5. Put it above your camera source.
 
 With a *Transparent* look you can skip the filter: the window's empty areas are see-through to
-the capture. If OBS shows them black instead, use a chroma-key look.
+the capture. If OBS shows them black instead, use a look with a *Plain colour*.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the
@@ -1206,7 +1208,7 @@ Bahasa Indonesia. The translations are machine-made, so wording may be rough.
 
 *Settings → General* also sets what is behind Worship Badi's own windows. The audience never sees it.
 
-- *Window background*: pick one of eight, or *Add picture…* for your own. Worship Badi keeps a small
+- *Window background*: pick one of eight, or *Add…* for a picture of your own. Worship Badi keeps a small
   copy in your library, so it is in your backups and your file is not touched. The × on it removes it.
 - *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to the least.
 - *Blur*: how soft the picture is. The words stay readable at any setting.
@@ -1220,6 +1222,11 @@ the same.
 
 In a small window some buttons show only their icon, more of them with *Large*; point at one to read
 what it does. A larger window brings the words back.
+
+#### About
+
+At the end of *Settings → General*: the version, *Licences…* for whose work is in the app and on what terms,
+the list of [keys](#keys), and the folder with the [logs](#privacy-and-diagnostics).
 
 ### Library
 
@@ -1292,13 +1299,13 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
+   they go to [Recently deleted](#recently-deleted) for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
 
 #### Recently deleted
 
-Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+Songs you delete or merge stay here for 30 days. The list is there while it holds something. *Restore* puts one back as it was, in the services
 it was in too. A merged song comes back on its own: its service items and usage stay with the song
 you kept. Older ones are gone for good the next time the app starts.
 
@@ -1391,11 +1398,11 @@ usage report* saves a CSV file for your CCLI report:
   it was shown, and the first and last of them.
 - *Only days with a service dated that day* leaves out rehearsals. Date your services for it
   (*Set date…*). The dialog says how many days it leaves out.
-- *Every use…* saves every song and day on record.
+- *Export day by day…* saves every song and day on record, whatever the dates.
 
 ## Keys
 
-⌘/ (on a Mac, also *Help → Keyboard Shortcuts*) lists every key in the app, grouped, with a search
+⌘/, *Show…* at the end of *Settings → General* or, on a Mac, *Help → Keyboard Shortcuts* lists every key in the app, grouped, with a search
 field.
 
 - PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
@@ -1489,13 +1496,14 @@ GitHub (it needs a free account). Say:
 1. **What happened:** what you did, what you expected, and what you saw instead. A screenshot or a photo of
    the screen helps.
 2. **What you use:** your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app's version, which
-   is in the name of the file you downloaded.
+   is at the end of *Settings → General*.
 3. **The logs,** if the app closed by itself or showed an error: drag `crash.log` and `errors.log` into the
    form. One of them may not exist.
 
-To open the folder the logs are in, copy its path from [the table below](#privacy-and-diagnostics). On a Mac,
-choose *Go → Go to Folder…* in Finder and paste it; on Windows, paste it into File Explorer's address bar;
-on Linux, press Ctrl+L in most file managers and paste it.
+*Open* beside *Log folder*, at the end of *Settings → General*, opens the folder the logs are in. If the app doesn't
+start, copy its path from [the table below](#privacy-and-diagnostics). On a Mac, choose *Go → Go to Folder…* in
+Finder and paste it; on Windows, paste it into File Explorer's address bar; on Linux, press Ctrl+L in most file
+managers and paste it.
 
 Anyone can read a report. The logs can hold file and folder names, so look through them first, and never
 attach `library.db` or a backup: they hold your whole library.

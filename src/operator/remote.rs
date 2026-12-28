@@ -538,8 +538,11 @@ impl Operator {
 
     /// `output_open`, without the windows themselves.
     fn output_shown(&self, cx: &App) -> bool {
-        let open = cx.windows();
-        self.outputs.iter().any(|w| w.handle.is_some_and(|handle| open.contains(&handle)))
+        (0..self.outputs.len()).any(|i| self.shows_output(i, cx))
+    }
+
+    pub fn shows_output(&self, i: usize, cx: &App) -> bool {
+        self.outputs.get(i).and_then(|w| w.handle).is_some_and(|handle| cx.windows().contains(&handle))
     }
 
     fn off_air(&self, cx: &App) -> Option<wire::Off> {

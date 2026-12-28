@@ -73,9 +73,9 @@ pub enum Backdrop {
 
 impl Backdrop {
     pub const ALL: [(Backdrop, &str); 4] = [
-        (Backdrop::Theme, tk!("As the theme says")),
+        (Backdrop::Theme, tk!("The theme's own")),
         (Backdrop::Black, tk!("Black")),
-        (Backdrop::Chroma, tk!("Chroma key")),
+        (Backdrop::Chroma, tk!("Plain colour")),
         (Backdrop::Transparent, tk!("Transparent")),
     ];
 

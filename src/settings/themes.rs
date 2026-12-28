@@ -778,13 +778,8 @@ impl ThemesPage {
             )
         });
         let cards = cards.collect::<Vec<_>>();
-        div()
-            .id("theme-cards")
-            .size_full()
-            .pr(px(MARGIN + 2.))
-            .child(div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y(px(10.)).children(cards))
-            .overflow_y_scrollbar()
-            .into_any_element()
+        let cards = div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y(px(10.)).children(cards);
+        super::scrolled("theme-cards", cards, cx)
     }
 
     /// In the title bar, after the page's name or instead of it.

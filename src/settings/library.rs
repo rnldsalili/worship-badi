@@ -70,10 +70,26 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
         pill(Button::new(id), true).label(label).on_click(move |_, window, cx| action(window, cx))
     };
+    let by_hand = [
+        setting_row(
+            t!("Back up library"),
+            t!("Songs, Bibles, themes, settings and backgrounds in one .zip file."),
+            button("back-up", t!("Back up…"), back_up),
+            cx,
+        )
+        .into_any_element(),
+        setting_row(
+            t!("Restore from backup"),
+            t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
+            button("restore", t!("Restore…"), restore),
+            cx,
+        )
+        .into_any_element(),
+    ];
     super::page(
         "library",
         [
-            section(
+            Some(section(
                 t!("Songs"),
                 group(
                     [
@@ -116,35 +132,16 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                     ],
                     cx,
                 ),
-            ),
-            section(t!("Recently deleted"), deleted_rows(cx)),
-            section(t!("Bibles to download"), bibles(cx)),
-            section(t!("Inbox"), inbox_rows(cx)),
-            section(
-                t!("Backup"),
-                group(
-                    [
-                        setting_row(
-                            t!("Back up library"),
-                            t!("Songs, Bibles, themes, settings and backgrounds in one .zip file."),
-                            button("back-up", t!("Back up…"), back_up),
-                            cx,
-                        )
-                        .into_any_element(),
-                        setting_row(
-                            t!("Restore from backup"),
-                            t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
-                            button("restore", t!("Restore…"), restore),
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
-                    cx,
-                ),
-            ),
-            section(t!("Automatic backups"), auto_backup_rows(keep, cx)),
-            section(t!("Samples"), sample_rows(cx)),
-        ],
+            )),
+            Some(section(t!("Bibles"), bibles(cx))),
+            Some(section(t!("Backup"), group(auto_backup_rows(keep, cx).into_iter().chain(by_hand), cx))),
+            Some(section(t!("Inbox"), inbox_rows(cx))),
+            deleted_rows(cx).map(|rows| section(t!("Recently deleted"), rows)),
+            Some(section(t!("Samples"), sample_rows(cx))),
+        ]
+        .into_iter()
+        .flatten(),
+        cx,
     )
 }
 
@@ -177,8 +174,12 @@ fn sample_rows(cx: &App) -> Div {
     group([setting_row(t!("Sample service"), help, buttons, cx).into_any_element()], cx)
 }
 
-fn deleted_rows(cx: &App) -> Div {
+/// None while nothing is there.
+fn deleted_rows(cx: &App) -> Option<Div> {
     let deleted = library(cx).0.deleted_songs().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+    if deleted.is_empty() {
+        return None;
+    }
     let border = cx.theme().border;
     let locale = crate::i18n::formatter_locale();
     let help = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
@@ -225,7 +226,7 @@ fn deleted_rows(cx: &App) -> Div {
         .max_h(px(270.))
         .into_any_element(),
     };
-    group([about(help, cx)], cx).child(rows)
+    Some(group([about(help, cx)], cx).child(rows))
 }
 
 pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
@@ -238,67 +239,64 @@ pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
     window.refresh();
 }
 
-fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
+fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> [AnyElement; 3] {
     let settings = AutoBackup::load(&library(cx).0);
     let folder = settings.dir.as_ref().map_or_else(|| t!("Beside the library").into_owned(), |d| d.display().to_string());
-    group(
-        [
-            setting_row(
-                t!("Automatic backups"),
-                if settings.dir.is_some() {
-                    t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
-                        below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.")
-                } else {
-                    t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
-                        below. Backgrounds and media files are backed up only to a folder you choose.")
+    [
+        setting_row(
+            t!("Automatic backups"),
+            if settings.dir.is_some() {
+                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                    below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.")
+            } else {
+                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                    below. Backgrounds and media files are backed up only to a folder you choose.")
+            },
+            switch("auto-backup", t!("Automatic backups"), settings.on).on_click(
+                |on: &bool, window, cx| {
+                    if report(library(cx).0.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
+                        auto_backup_changed(window, cx);
+                    }
                 },
-                switch("auto-backup", t!("Automatic backups"), settings.on).on_click(
-                    |on: &bool, window, cx| {
-                        if report(library(cx).0.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
-                            auto_backup_changed(window, cx);
-                        }
-                    },
+            ),
+            cx,
+        )
+        .into_any_element(),
+        setting_row(
+            t!("Backup folder"),
+            if crate::platform::MAC_CONVENTIONS {
+                t!("An external or cloud-synced folder keeps backups safe if this Mac fails.")
+            } else {
+                t!("An external or cloud-synced folder keeps backups safe if this computer fails.")
+            },
+            h_flex()
+                .gap_2()
+                .max_w(relative(0.65))
+                .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(folder)))
+                .child(
+                    pill(Button::new("auto-backup-show"), true)
+                        .label(t!("Show"))
+                        .accessibility_label(t!("Show the backup folder"))
+                        .on_click(|_, window, cx| show_backup_folder(window, cx)),
+                )
+                .child(
+                    pill(Button::new("auto-backup-folder"), true)
+                        .label(t!("Choose…"))
+                        .accessibility_label(t!("Choose the backup folder…"))
+                        .on_click(|_, window, cx| choose_backup_folder(window, cx)),
                 ),
-                cx,
-            )
-            .into_any_element(),
-            setting_row(
-                t!("Backup folder"),
-                if crate::platform::MAC_CONVENTIONS {
-                    t!("An external or cloud-synced folder keeps backups safe if this Mac fails.")
-                } else {
-                    t!("An external or cloud-synced folder keeps backups safe if this computer fails.")
-                },
-                h_flex()
-                    .gap_2()
-                    .max_w(relative(0.65))
-                    .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(folder)))
-                    .child(
-                        pill(Button::new("auto-backup-show"), true)
-                            .label(t!("Show"))
-                            .accessibility_label(t!("Show the backup folder"))
-                            .on_click(|_, window, cx| show_backup_folder(window, cx)),
-                    )
-                    .child(
-                        pill(Button::new("auto-backup-folder"), true)
-                            .label(t!("Choose…"))
-                            .accessibility_label(t!("Choose the backup folder…"))
-                            .on_click(|_, window, cx| choose_backup_folder(window, cx)),
-                    ),
-                cx,
-            )
-            .into_any_element(),
-            setting_row(
-                t!("Keep the last"),
-                t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
-                    there are never touched."),
-                number(keep, t!("Automatic backups to keep"), parts::NORMAL),
-                cx,
-            )
-            .into_any_element(),
-        ],
-        cx,
-    )
+            cx,
+        )
+        .into_any_element(),
+        setting_row(
+            t!("Keep the last"),
+            t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
+                there are never touched."),
+            number(keep, t!("Automatic backups to keep"), parts::NORMAL),
+            cx,
+        )
+        .into_any_element(),
+    ]
 }
 
 /// The app's own folder is hidden on a Mac.

@@ -270,7 +270,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let port = on.then(|| section(t!("Advanced"), group([port_row().into_any_element()], cx), cx));
     let connect = section(t!("Phones and screens"), group(rows, cx), cx);
     let words = (!words.is_empty()).then(|| section(t!("Words on other devices"), group(words, cx), cx));
-    page("remote", [Some(connect), words, port].into_iter().flatten())
+    page("remote", [Some(connect), words, port].into_iter().flatten(), cx)
 }
 
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {

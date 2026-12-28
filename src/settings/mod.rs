@@ -1,4 +1,5 @@
 //! Changes are saved to the library first, then shared through `Prefs` for the operator to redraw.
+mod about;
 mod background;
 mod captions;
 mod duplicates;
@@ -21,10 +22,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::rc::Rc;
 use themes::ThemesPage;
 
@@ -427,6 +429,20 @@ pub(crate) fn large_text(cx: &App) -> bool {
     cx.theme().font_size > px(NORMAL_REM)
 }
 
+/// Asked what the outputs show.
+struct TheOperator(WeakEntity<crate::operator::Operator>);
+
+impl Global for TheOperator {}
+
+/// Whose slides the audience sees.
+pub fn set_operator(operator: WeakEntity<crate::operator::Operator>, cx: &mut App) {
+    cx.set_global(TheOperator(operator));
+}
+
+fn operator(cx: &App) -> Option<Entity<crate::operator::Operator>> {
+    cx.try_global::<TheOperator>()?.0.upgrade()
+}
+
 fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
     let library = cx.global::<Library>();
     (library.db.clone(), library.prefs.clone())
@@ -551,6 +567,8 @@ impl SettingsView {
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        // The first page is shown while the window is made, before it can have notices.
+        window.defer(cx, |window, cx| window.remove_notification::<remote::AddressCopied>(cx));
         self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
         match section {
             Section::Themes(id) => {
@@ -815,11 +833,13 @@ impl SettingsView {
                     ),
                     cx,
                 ),
+                section(t!("About"), group(about::rows(cx), cx), cx),
             ],
+            cx,
         )
     }
 
-    fn render_outputs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_outputs(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let logo_picker = self.render_logo_picker(cx);
         let logo = group(
             [setting_row(
@@ -836,7 +856,8 @@ impl SettingsView {
             section(t!("Logo"), logo, cx),
             section(t!("Overlay"), div().children(self.overlay.clone()), cx),
         ];
-        page("outputs", outputs::render(window, cx).into_iter().chain(under))
+        let [list, looks] = outputs::render(window, cx);
+        page("outputs", std::iter::once(list).chain(under).chain([looks]), cx)
     }
 
     fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -868,8 +889,19 @@ impl SettingsView {
                     ),
                     cx,
                 ),
-                section(t!("Captions"), div().children(self.captions.clone()), cx),
+                v_flex()
+                    .gap(px(10.))
+                    .child(over_group(
+                        Some(t!("Captions").into()),
+                        Some(t!("What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
+                            on this Mac, so they can be wrong; nothing is recorded.").into()),
+                        None,
+                        cx,
+                    ))
+                    .children(self.captions.clone())
+                    .into_any_element(),
             ],
+            cx,
         )
     }
 }
@@ -961,18 +993,13 @@ impl Render for SettingsView {
                     .items_start()
                     .when(!whole, |d| {
                         d.child(
-                            panel(cx)
-                                .flex_none()
-                                .w(nav_w(cx))
-                                .h_full()
-                                .mx(px(MARGIN))
-                                .p(px(10.))
-                                .child(self.render_sidebar(cx)),
+                            div().flex_none().h_full().px(px(MARGIN)).pb(px(MARGIN)).child(
+                                panel(cx).w(nav_w(cx)).h_full().p(px(10.)).child(self.render_sidebar(cx)),
+                            ),
                         )
                     })
-                    .child(div().flex_1().min_w_0().h_full().child(page)),
+                    .child(div().flex_1().min_w_0().h_full().when(whole, |d| d.pb(px(MARGIN))).child(page)),
             )
-            .pb(px(MARGIN))
     }
 }
 
@@ -981,9 +1008,23 @@ fn page_title(name: impl Into<SharedString>) -> Div {
 }
 
 /// Its `children`, scrolled so that the control Tab reaches is in view.
-fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>) -> AnyElement {
-    let list = v_flex().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(2.)).gap(px(MARGIN)).children(children);
-    div().size_full().child(list).overflow_y_scrollbar().id(id).into_any_element()
+fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
+    let list = v_flex().w_full().gap(px(MARGIN)).children(children);
+    scrolled(id, list, cx)
+}
+
+/// Down to the window's bottom edge, fading out there while there is more below.
+fn scrolled(id: &'static str, list: Div, cx: &App) -> AnyElement {
+    let end = Rc::new(Cell::new(px(0.)));
+    let seen = end.clone();
+    let measure = canvas(move |bounds, _, _| seen.set(bounds.bottom()), |_, _, _, _| {}).absolute().inset_0();
+    let list = div().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(MARGIN)).child(list.relative().child(measure));
+    div()
+        .size_full()
+        .relative()
+        .child(div().size_full().child(list).overflow_y_scrollbar().id(id))
+        .child(look::fade_out(px(24.), end, cx).right(px(MARGIN)))
+        .into_any_element()
 }
 
 fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> AnyElement {

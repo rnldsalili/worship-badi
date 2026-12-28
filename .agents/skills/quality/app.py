@@ -4238,10 +4238,16 @@ def s_cleared_tag(t: Run) -> None:
 
 
 def s_settings_window(t: Run) -> None:
-    """Settings opens and closes by key, and takes the keys while it is the key window."""
+    """Settings opens and closes by key, and takes the keys while it is the key window. *About*, at the end of its first
+    page, shows the licences there and the keys in the main window."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True})
-    t.do('window/settings', key_window='settings')
+    t.do('window/settings', 'resize/960/680', 'scroll/600/400/3000', key_window='settings')
+    t.do('click/left/872/483', settings_dialog=True, dialog=False)
+    t.do('key/escape', settings_dialog=False)
+    time.sleep(0.5)  # a dialog fading out still takes the clicks
+    t.do('click/left/885/556', wait={'dialog': True}, settings_dialog=False)
+    t.do('window/operator', 'key/escape', 'window/settings', dialog=False)
     t.do('key/secondary-w', wait={'settings_open': False, 'key_window': 'operator'})
     t.do('action/settings::ShowSettings', wait={'settings_open': True})
     t.do('window/settings', 'action/settings::CloseSettings', wait={'settings_open': False})
@@ -4291,12 +4297,15 @@ def s_settings_pages(t: Run) -> None:
 
 
 def s_output_list(t: Run) -> None:
-    """A double click on *Add output* adds one and on *Remove* removes one. *Rename output* stays open on
-    Enter without a name."""
-    app = t.start()
+    """A double click on *Add output* adds one, switched off, and on *Remove* removes one, which Undo brings back; one that
+    is showing is asked about first, and shows again after Undo. *Rename output* stays open on Enter without a name."""
+    app = t.start('window')
 
     def names() -> list[str]:
-        return [output['name'] for output in json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))]
+        return [output['name'] for output in saved()]
+
+    def saved() -> list[dict]:
+        return json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))
 
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
     t.do('window/settings', 'resize/960/680', 'click/left/100/162', settings_page='outputs', outputs=1)
@@ -4312,6 +4321,16 @@ def s_output_list(t: Run) -> None:
     time.sleep(0.5)  # a dialog fading out still takes the clicks
     t.do(rename, 'key/secondary-a', 'type/Hall', 'key/shift-enter', settings_dialog=False)
     t.check(names() == [first, 'Hall'], f'after the renames the outputs are {names()}')
+    t.check([output['enabled'] for output in saved()] == [True, False], f'a new output is not off: {saved()}')
+    t.step = 'remove one that is showing'
+    remove, undo = 'click/left/908/236', 'click/left/593/598'
+    t.do('click/left/290/236', 'output', wait={'outputs_open': 2})
+    t.do(remove, settings_dialog=True, outputs=2)
+    t.do('key/enter', 'quiet/500', settings_dialog=False, outputs=2, outputs_open=2)
+    t.do(remove, *DO_IT, wait={'outputs_open': 1}, outputs=1)
+    time.sleep(0.5)
+    t.do(undo, wait={'outputs_open': 2}, outputs=2)
+    t.check(names() == [first, 'Hall'], f'after Undo the outputs are {names()}')
 
 
 def s_theme_editor(t: Run) -> None:
@@ -4384,8 +4403,10 @@ def s_settings_fit(t: Run) -> None:
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
     pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
-    # A look of one's own, then two more outputs: only those have a bin.
-    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', 'click/left/872/278', 'key/down', 'key/enter')
+    # A look of one's own, from the fold at the end of the page, then two more outputs: only those have a bin.
+    to_end = 'scroll/600/400/3000'
+    t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', to_end, 'click/left/390/653', to_end)
+    t.do('click/left/872/419', 'key/down', 'key/enter', 'scroll/600/400/-3000')
     t.do('click/left/875/83', outputs=2)
     t.do('click/left/875/83', outputs=3)
     wrong = []

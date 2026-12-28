@@ -13,6 +13,8 @@ use gpui_kit::component::{Theme as UiTheme, ThemeMode};
 use gpui_kit::*;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -360,6 +362,37 @@ pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     )
     .absolute()
     .inset_0()
+}
+
+/// Over the end of a list whose last row ends at `end`: the backdrop again, stronger towards the bottom, while there is
+/// more below. For the parent's bottom edge.
+pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
+    /// The picture's colours hardly change over so little of it.
+    const STEP: Pixels = px(8.);
+    let (wash, picture) = (palette(cx).wash, cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            if end.get() <= bounds.bottom() + px(1.) {
+                return;
+            }
+            let view = Bounds { origin: Point::default(), size: window.viewport_size() };
+            let mut x = bounds.left();
+            while x < bounds.right() {
+                let part = Bounds::from_corners(point(x, bounds.top()), point((x + STEP).min(bounds.right()), bounds.bottom()));
+                let under = picture.as_ref().and_then(|picture| pixel(picture, view, part.center()));
+                let [r, g, b] = under.unwrap_or([wash.r, wash.g, wash.b]);
+                let stop = |a: f32, at: f32| linear_color_stop(Rgba { r, g, b, a }, at);
+                window.paint_quad(fill(part, linear_gradient(180., stop(0., 0.), stop(1., 1.))));
+                x += STEP;
+            }
+        },
+    )
+    .absolute()
+    .left_0()
+    .right_0()
+    .bottom_0()
+    .h(height)
 }
 
 /// Over something square: what is behind it, the backdrop under `sheet`, outside corners of this radius.

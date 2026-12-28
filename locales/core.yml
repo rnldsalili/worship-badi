@@ -27,21 +27,21 @@ _version: 2
   ko: "텍스트만"
   id: "Teks saja"
 
-"As the theme says":
-  en: "As the theme says"
-  fil: "Ayon sa tema"
-  es: "Según el tema"
-  pt-BR: "Conforme o tema"
-  ko: "테마대로"
-  id: "Sesuai tema"
+"The theme's own":
+  en: "The theme's own"
+  fil: "Yung sa tema"
+  es: "El del tema"
+  pt-BR: "O do tema"
+  ko: "테마의 배경"
+  id: "Milik tema"
 
-"Chroma key":
-  en: "Chroma key"
-  fil: "Chroma key"
-  es: "Croma"
-  pt-BR: "Chroma key"
-  ko: "크로마키"
-  id: "Chroma key"
+"Plain colour":
+  en: "Plain colour"
+  fil: "Payak na kulay"
+  es: "Color liso"
+  pt-BR: "Cor lisa"
+  ko: "단색"
+  id: "Warna polos"
 
 "Green":
   en: "Green"

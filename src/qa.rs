@@ -28,6 +28,7 @@
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `double_click/<x>/<y>` | Two left clicks there, the second counted as the second of a double click, as Windows sends them over a title bar |
+//! | `scroll/<x>/<y>/<points>` | Turns the wheel there: what is under the pointer moves that far down its content, or up for a negative number |
 //! | `second_click/<x>/<y>` | The second click alone, for one that comes a moment after a `click/` there |
 //! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
 //! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
@@ -308,6 +309,7 @@ enum Command {
     Click(MouseButton, Point<Pixels>),
     /// Only its second click, else both.
     DoubleClick(bool, Point<Pixels>),
+    Scroll(Point<Pixels>, Pixels),
     /// The left button goes down there, else up.
     Mouse(bool, Point<Pixels>),
     /// So many times, one each so long.
@@ -405,6 +407,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
                 "second_click" => Command::DoubleClick(true, at),
                 name => Command::Mouse(name == "mouse_down", at),
             }
+        }
+        "scroll" => {
+            let mut parts = arg.trim().splitn(3, '/').map(|n| Some(px(f32::from(n.parse::<i16>().ok()?))));
+            Command::Scroll(point(parts.next()??, parts.next()??), parts.next()??)
         }
         "repeat" => {
             let mut parts = arg.trim().splitn(3, '/');
@@ -512,6 +518,10 @@ impl Channel {
             }),
             Command::Hold(key) => self.press(key, cx),
             Command::Click(button, at) => self.mouse_down(button, at, 1, cx) && self.mouse_up(button, at, cx),
+            Command::Scroll(position, down) => {
+                let delta = ScrollDelta::Pixels(point(px(0.), -down));
+                self.mouse(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }), cx)
+            }
             Command::DoubleClick(second, at) => {
                 let left = MouseButton::Left;
                 (if second { 2 } else { 1 }..=2).all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
@@ -1176,6 +1186,7 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
         assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(false, point(px(20.), px(300.)))));
+        assert_eq!(parse("scroll/600/400/-90"), Some(Command::Scroll(point(px(600.), px(400.)), px(-90.))));
         assert_eq!(parse("second_click/1/2"), Some(Command::DoubleClick(true, point(px(1.), px(2.)))));
         assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
         let right = Keystroke::parse("right").expect("a key");
@@ -1212,7 +1223,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "scroll/1/2", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/", "download/", "download/KJV", "download_from/",
             "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
