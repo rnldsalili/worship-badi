@@ -165,6 +165,10 @@ pub fn window_buttons(window: &Window, cx: &App) -> Option<impl IntoElement + us
             // Without it the title bar's drag area, which these lie in, is found first.
             .occlude()
             .window_control_area(area)
+            // The system takes the mouse's clicks here, but not a screen reader's.
+            .on_a11y_action(accesskit::Action::Click, move |_, window, _| {
+                crate::platform::press_window_button(window, area);
+            })
             .child(Icon::new(icon).small())
     });
     Some(div().absolute().top_0().right_0().h(px(WINDOW_BUTTON.height)).flex().children(buttons))

@@ -804,6 +804,9 @@ pub fn show_about() {}
 
 pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
 
+/// The system or the kit draws them.
+pub fn press_window_button(_window: &Window, _button: WindowControlArea) {}
+
 /// Neither Wayland nor GPUI's X11 windows take an aspect ratio; the capture window resizes freely.
 pub fn keep_aspect(_window: &Window) {}
 

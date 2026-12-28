@@ -362,7 +362,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnableMenuItem, GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsZoomed,
-    MA_NOACTIVATE, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, PostMessageW, RemovePropW, SC_KEYMENU, SC_MAXIMIZE, SC_MOVE,
+    MA_NOACTIVATE, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, PostMessageW, RemovePropW, SC_CLOSE, SC_KEYMENU, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE,
     SC_RESTORE, SC_SIZE, SM_CYCAPTION, TPM_RETURNCMD, TrackPopupMenu, WM_SETTINGCHANGE, WM_SYSCOMMAND, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
     WM_APP, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SIZING, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
     WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
@@ -548,6 +548,21 @@ fn show_window_menu(hwnd: HWND) {
 pub fn show_about() {}
 
 pub fn place_window_buttons(_window: &Window, _at: Point<Pixels>) {}
+
+/// One of the app's own window buttons, as the system does it on a click: closing still asks first.
+pub fn press_window_button(window: &Window, button: WindowControlArea) {
+    let command = match button {
+        WindowControlArea::Min => SC_MINIMIZE,
+        WindowControlArea::Max if window.is_maximized() => SC_RESTORE,
+        WindowControlArea::Max => SC_MAXIMIZE,
+        WindowControlArea::Close => SC_CLOSE,
+        WindowControlArea::Drag => return,
+    };
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: a live window; the message is posted, so it runs outside this call.
+        _ = unsafe { PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(command as usize), LPARAM(0)) };
+    }
+}
 
 pub fn keep_aspect(window: &Window) {
     if let Some(hwnd) = hwnd(window) {

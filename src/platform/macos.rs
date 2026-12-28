@@ -359,6 +359,9 @@ pub fn place_window_buttons(window: &Window, at: Point<Pixels>) {
     window.set_traffic_light_position(at);
 }
 
+/// The system draws them.
+pub fn press_window_button(_window: &Window, _button: WindowControlArea) {}
+
 pub fn keep_aspect(window: &Window) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));
