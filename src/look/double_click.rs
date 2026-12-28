@@ -1,4 +1,4 @@
-//! The second press of a double click never reaches a dialog the first one opened.
+//! The second press of a double click never reaches a dialog the first one opened, nor what one it closed was over.
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
@@ -22,17 +22,18 @@ pub fn question_opens(cx: &mut App) {
 /// The kit makes a dialog's whole backdrop the window's drag area. Its press there closes the dialog, or, as high as
 /// a title bar, is left to the system, which on Windows takes it for a double click on the caption and zooms the window.
 struct SecondPress {
-    /// The questions opened by the first press, if it was over a dialog.
+    /// The questions opened by the first press, if a dialog was open.
     over: Option<usize>,
 }
 
 impl SecondPress {
     /// Whether the press must go no further.
     fn stops(&mut self, click_count: usize, dialog: bool, questions: usize) -> bool {
+        let over = dialog.then_some(questions);
         if click_count <= 1 {
-            self.over = dialog.then_some(questions);
+            self.over = over;
         }
-        dialog && self.over != Some(questions)
+        self.over != over
     }
 }
 
@@ -77,7 +78,7 @@ mod tests {
     use gpui_kit::{ClickEvent, MouseClickEvent, MouseDownEvent, MouseUpEvent};
 
     #[test]
-    fn only_a_dialog_opened_by_the_first_press_is_kept_from_the_next_ones() {
+    fn a_dialog_the_first_press_opened_or_closed_stops_the_next_ones() {
         let mut presses = SecondPress { over: None };
         assert!(!presses.stops(1, false, 0));
         assert!(presses.stops(2, true, 0) && presses.stops(3, true, 0));
@@ -85,6 +86,7 @@ mod tests {
         assert!(!presses.stops(1, true, 0) && !presses.stops(2, true, 0));
         assert!(presses.stops(2, true, 1), "the click before opened a question over the dialog");
         assert!(!presses.stops(1, true, 1) && !presses.stops(2, true, 1));
+        assert!(presses.stops(2, false, 1), "the click before closed the dialog");
         assert!(!presses.stops(1, false, 1) && !presses.stops(2, false, 1), "no dialog, nothing to keep it from");
     }
 

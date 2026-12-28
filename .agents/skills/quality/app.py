@@ -4441,6 +4441,24 @@ def s_message(t: Run) -> None:
         t.do('double_click/925/232', dialog=True, press_left=False)  # *Messages…*
 
 
+def s_dialog_double_click(t: Run) -> None:
+    """*New header* stays open on Enter without a name. A double click on its *Add* adds one header and shows no slide
+    behind it, and one on a saved message's bin deletes that message only."""
+    app = t.start('songs,service')
+    t.do('reduce_motion/on', 'resize/1280/800', 'song/Doxology', 'key/secondary-3', live_ix=None)
+    headers = lambda: [row['title'] for row in service_rows(app) if row['kind'] == 'header']
+    before = headers()
+    t.do('click/left/254/106', 'key/up', 'key/enter', dialog=True)
+    t.do('key/enter', dialog=True)
+    t.check(headers() == before, f'after an empty name the headers are {headers()}')
+    t.do('type/Closing', 'double_click/790/199', dialog=False, live_ix=None)
+    t.check(sorted(headers()) == sorted([*before, 'Closing']), f'after a double click on Add the headers are {headers()}')
+    t.do('key/secondary-j', dialog=True)
+    t.do('double_click/889/320', dialog=True)
+    saved = json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'messages'"))
+    t.check([message['name'] for message in saved] == ['Car lights'], f'after a double click on a bin the messages are {saved}')
+
+
 def s_output_lock(t: Run) -> None:
     """The lock holds the slide against every slide command; Black still works; unlocking frees it."""
     t.start('songs')

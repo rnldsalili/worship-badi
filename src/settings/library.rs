@@ -2,6 +2,7 @@ use super::{about, group, library, number, report, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
+use crate::look::double_click::{question_opens, repeated};
 use crate::look::parts::pill;
 use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, ask, bible_rows};
 use crate::songfile::{self, Imported};
@@ -188,7 +189,12 @@ fn deleted_rows(cx: &App) -> Div {
         let restore = pill(Button::new(("restore-song", id as u64)), true)
             .label(t!("Restore"))
             .accessibility_label(t!("Restore \"%{name}\"", name = title))
-            .on_click(move |_, window, cx| restore_song(id, window, cx));
+            .on_click(move |click, window, cx| {
+                // The next song has moved up under it.
+                if !repeated(click) {
+                    restore_song(id, window, cx);
+                }
+            });
         let full = SharedString::from(title.clone());
         // One line each: the list measures its first row for all of them.
         setting_row(title, about, restore, cx)
@@ -687,6 +693,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         about.push(t!("The new words have other lines, so check the translation under them afterwards: %{songs}.", songs = names));
     }
     let about: Vec<SharedString> = about.into_iter().map(SharedString::from).collect();
+    question_opens(cx);
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
         let reply = |words: Option<Words>| {

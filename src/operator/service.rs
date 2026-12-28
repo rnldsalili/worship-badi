@@ -169,6 +169,14 @@ impl ItemEditor {
     }
 }
 
+/// Whether there is a name; says so if not.
+pub(super) fn named(name: &str, window: &mut Window, cx: &mut App) -> bool {
+    if name.is_empty() {
+        window.push_notification(Notification::warning(t!("It needs a name.")), cx);
+    }
+    !name.is_empty()
+}
+
 impl Operator {
 
     pub(super) fn reload_services(&mut self, open: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
@@ -478,9 +486,10 @@ impl Operator {
             let minutes = parse_minutes(&text);
             if minutes.is_none() && !text.is_empty() {
                 window.push_notification(Notification::warning(t!("A length is whole minutes, 1 to 999")), cx);
-                return;
+                return false;
             }
             this.update_item(id, |it| it.planned_minutes = minutes, window, cx);
+            true
         }, window, cx);
     }
 
@@ -514,21 +523,24 @@ impl Operator {
         Some((at, self.service.iter().find(|e| e.id == id)?.planned_minutes?))
     }
 
+    /// `done` returns whether the dialog may close.
     pub(super) fn ask_text(
         &mut self,
         (title, placeholder, ok): (&'static str, &'static str, &'static str),
         value: String,
-        done: impl Fn(&mut Operator, String, &mut Window, &mut Context<Operator>) + 'static,
+        done: impl Fn(&mut Operator, String, &mut Window, &mut Context<Operator>) -> bool + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value));
         let done = Rc::new(done);
+        // Enter alone is the dialog's own.
         cx.subscribe_in(&input, window, {
             let done = done.clone();
             move |this, input, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    done(this, input.read(cx).value().trim().to_string(), window, cx);
+                if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. })
+                    && done(this, input.read(cx).value().trim().to_string(), window, cx)
+                {
                     window.close_dialog(cx);
                 }
             }
@@ -538,16 +550,24 @@ impl Operator {
         let field = input.clone();
         window.open_dialog(cx, move |dialog, window, cx| {
             let (this, done, input) = (this.clone(), done.clone(), input.clone());
-            dialog.title(t!(title)).w(scaled_px(380., cx)).child(parts::field(&input, window, cx)).footer(
+            let field = parts::field(&input, window, cx);
+            let submit = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let text = input.read(cx).value().trim().to_string();
+                if this.update(cx, |this, cx| done(this, text, window, cx)).unwrap_or(true) {
+                    window.close_dialog(cx);
+                }
+            };
+            let enter = submit.clone();
+            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(event, window, cx);
+                false
+            };
+            dialog.title(t!(title)).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(t!(ok)).on_click(move |_, window, cx| {
-                        let text = input.read(cx).value().trim().to_string();
-                        _ = this.update(cx, |this, cx| done(this, text, window, cx));
-                        window.close_dialog(cx);
-                    })),
+                    .child(Button::new("ok").primary().label(t!(ok)).on_click(submit)),
             )
         });
         field.update(cx, |s, cx| {
@@ -561,6 +581,7 @@ impl Operator {
         let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| {
             this.update_item(id, |it| it.note = note, window, cx);
+            true
         }, window, cx);
     }
 
@@ -569,15 +590,18 @@ impl Operator {
         let labels = (tk!("Note for the band, shown on the stage display"), tk!("e.g. Capo 2, bridge twice"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| {
             this.update_item(id, |it| it.band_note = note, window, cx);
+            true
         }, window, cx);
     }
 
     fn new_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New header"), tk!("e.g. Worship"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, title, window, cx| {
-            if !title.is_empty() {
+            let named = named(&title, window, cx);
+            if named {
                 this.add_item(ServiceItem::new(Item::Header { title }), window, cx);
             }
+            named
         }, window, cx);
     }
 
@@ -587,9 +611,11 @@ impl Operator {
         };
         let labels = (tk!("Rename header"), tk!("e.g. Worship"), tk!("Rename"));
         self.ask_text(labels, title, move |this, title, window, cx| {
-            if !title.is_empty() {
+            let named = named(&title, window, cx);
+            if named {
                 this.update_item(id, |it| it.item = Item::Header { title }, window, cx);
             }
+            named
         }, window, cx);
     }
 

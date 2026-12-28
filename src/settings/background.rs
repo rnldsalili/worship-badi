@@ -1,6 +1,7 @@
 use super::themes::Media;
 use super::{SettingsView, library, report, setting_row};
 use crate::library::OperatorWindow;
+use crate::look::double_click::repeated;
 use crate::look::parts::segmented;
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
 use anyhow::Context as _;
@@ -194,7 +195,12 @@ impl Background {
                         .text_color(white())
                         .icon(IconName::X)
                         .tooltip(t!("Remove %{name}", name = name))
-                        .on_click(cx.listener(move |this, _, window, cx| this.remove_window_picture(id, window, cx))),
+                        .on_click(cx.listener(move |this, click, window, cx| {
+                            // The next picture has moved under it.
+                            if !repeated(click) {
+                                this.remove_window_picture(id, window, cx);
+                            }
+                        })),
                 ),
             ),
         };

@@ -1,4 +1,5 @@
 use super::{library, report};
+use crate::look::double_click::repeated;
 use crate::look::parts::{Tag, pill, tag};
 use crate::db::{Db, MergeReport, Song};
 use crate::duplicates::{self, Group};
@@ -291,7 +292,12 @@ impl Panel {
                     .child(
                         pill(Button::new(("not-duplicates", ix)), true)
                             .label(t!("Not duplicates"))
-                            .on_click(cx.listener(move |this, _, window, cx| this.not_duplicates(ix, window, cx))),
+                            .on_click(cx.listener(move |this, click, window, cx| {
+                                // The next songs have moved up under it.
+                                if !repeated(click) {
+                                    this.not_duplicates(ix, window, cx);
+                                }
+                            })),
                     )
                     .child(
                         pill(Button::new(("merge-preview", ix)), true)

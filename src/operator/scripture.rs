@@ -1,3 +1,4 @@
+use super::service::named;
 use super::songs::{LIST_PAD, ROW_PAD};
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
@@ -263,8 +264,11 @@ impl Operator {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let labels = (tk!("Rename Bible"), tk!("Name"), tk!("Rename"));
         self.ask_text(labels, name.clone(), move |this, new, window, cx| {
-            if new.is_empty() || new == name || this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
-                return;
+            if !named(&new, window, cx) {
+                return false;
+            }
+            if new == name || this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
+                return true;
             }
             // A heard verse it doesn't have says so by its name.
             this.forget_heard_texts();
@@ -273,6 +277,7 @@ impl Operator {
             this.reload_bibles(selected, window, cx);
             // The loaded passage's captions, also on screen.
             this.restyle(cx);
+            true
         }, window, cx);
     }
 

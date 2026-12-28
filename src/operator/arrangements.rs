@@ -1,4 +1,4 @@
-use super::service::{Entry, ItemEditor};
+use super::service::{Entry, ItemEditor, named};
 use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
 use super::*;
 
@@ -56,14 +56,16 @@ impl Operator {
     fn new_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New arrangement"), tk!("e.g. Short"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, name, window, cx| {
-            let Some(ed) = &mut this.editor else { return };
+            let Some(ed) = &mut this.editor else { return true };
             if !name_free(&ed.orders, &name, None) {
-                return taken(&name, window, cx);
+                taken(&name, window, cx);
+                return false;
             }
             let order = ed.arrangement.read(cx).value().to_string();
             ed.orders.push((name, order));
             let ix = ed.orders.len() - 1;
             this.select_order(ix, window, cx);
+            true
         }, window, cx);
     }
 
@@ -76,12 +78,14 @@ impl Operator {
         }
         let labels = (tk!("Rename arrangement"), tk!("e.g. Short"), tk!("Rename"));
         self.ask_text(labels, name, move |this, name, window, cx| {
-            let Some(ed) = this.editor.as_mut().filter(|ed| ix < ed.orders.len()) else { return };
+            let Some(ed) = this.editor.as_mut().filter(|ed| ix < ed.orders.len()) else { return true };
             if !name_free(&ed.orders, &name, Some(ix)) {
-                return taken(&name, window, cx);
+                taken(&name, window, cx);
+                return false;
             }
             ed.orders[ix].0 = name;
             cx.notify();
+            true
         }, window, cx);
     }
 
@@ -332,7 +336,7 @@ fn name_free(orders: &[(String, String)], name: &str, except: Option<usize>) -> 
 }
 
 fn taken(name: &str, window: &mut Window, cx: &mut App) {
-    if !name.is_empty() {
+    if named(name, window, cx) {
         let text = t!("There's already an arrangement called \"%{name}\"", name = name);
         window.push_notification(Notification::warning(text), cx);
     }

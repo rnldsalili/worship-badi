@@ -1,5 +1,6 @@
 use super::*;
 use crate::layers::{self, Message, MessageStyle, Saved, fill};
+use crate::look::double_click::repeated;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::input::{InputEvent, NumberInput};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -354,7 +355,12 @@ impl Render for MessagesPanel {
                         .icon(IconName::Trash)
                         .accessibility_label(t!("Delete this saved message"))
                         .tooltip(t!("Delete this saved message"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.delete(ix, window, cx))),
+                        .on_click(cx.listener(move |this, click, window, cx| {
+                            // The next message has moved up under it.
+                            if !repeated(click) {
+                                this.delete(ix, window, cx);
+                            }
+                        })),
                 )
         });
         let saved = v_flex()

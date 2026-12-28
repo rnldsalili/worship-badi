@@ -1,3 +1,4 @@
+use super::service::named;
 use super::songs::{LIST_PAD, ROW_GAP, ROW_PAD};
 use super::*;
 use crate::db::{Clip, Media};
@@ -661,19 +662,21 @@ impl Operator {
         let Some(name) = self.media_file(id).map(|m| m.name.clone()) else { return };
         let labels = (tk!("Rename media"), tk!("Name"), tk!("Rename"));
         self.ask_text(labels, name, move |this, name, window, cx| {
-            if !name.is_empty() {
-                let renamed = this.db.rename_media(id, &name);
-                this.report(renamed, window, cx);
-                this.reload_media(window, cx);
-                // Loaded from this tab, the file is the centre pane's title and slide: renamed there too. A
-                // service item keeps the name it was added with.
-                if let (None, Some(Item::Media { ids, name: title, .. })) = (this.loaded_item, &mut this.custom)
-                    && ids.as_slice() == [id]
-                {
-                    *title = name;
-                    this.rebuild_media(cx);
-                }
+            if !named(&name, window, cx) {
+                return false;
             }
+            let renamed = this.db.rename_media(id, &name);
+            this.report(renamed, window, cx);
+            this.reload_media(window, cx);
+            // Loaded from this tab, the file is the centre pane's title and slide: renamed there too. A service item
+            // keeps the name it was added with.
+            if let (None, Some(Item::Media { ids, name: title, .. })) = (this.loaded_item, &mut this.custom)
+                && ids.as_slice() == [id]
+            {
+                *title = name;
+                this.rebuild_media(cx);
+            }
+            true
         }, window, cx);
     }
 
