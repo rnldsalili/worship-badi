@@ -41,15 +41,19 @@ pub(super) fn bind_keys(cx: &mut App) {
 }
 
 /// English keys, which the palette translates.
-pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> {
+type PaletteRow = (&'static str, Option<Box<dyn Action>>);
+
+/// The ones that change nothing the audience sees, and the one that does.
+pub(super) fn palette_actions(listening: bool, captions: bool) -> (Vec<PaletteRow>, Option<PaletteRow>) {
     if !crate::platform::SPEECH {
-        return vec![];
+        return (vec![], None);
     }
-    vec![
-        (tk!("Start/stop listening (Sermon Listener)"), Some(Box::new(ToggleListening))),
-        (tk!("Captions on the output (on/off)"), Some(Box::new(ToggleCaptions))),
-        (tk!("Listen tab"), Some(Box::new(ShowListener))),
-    ]
+    let listen = if listening { tk!("Stop listening") } else { tk!("Start listening") };
+    let captions = if captions { tk!("Hide the captions") } else { tk!("Show captions of the sermon") };
+    (
+        vec![(listen, Some(Box::new(ToggleListening))), (tk!("Listen tab"), Some(Box::new(ShowListener)))],
+        Some((captions, Some(Box::new(ToggleCaptions)))),
+    )
 }
 
 const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so \

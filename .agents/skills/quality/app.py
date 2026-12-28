@@ -4442,6 +4442,9 @@ def s_duplicate_songs(t: Run) -> None:
 def s_palette(t: Run) -> None:
     """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
     t.start('songs')
+    # Nothing to go back to yet: Enter by habit takes no action, also in a box emptied again.
+    t.do('key/secondary-k', 'key/enter', 'type/bla', 'key/backspace', 'key/backspace', 'key/backspace', 'key/enter', black=False, cleared=False, outputs_open=0)
+    t.do('key/escape')
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     t.do('key/secondary-k', 'type/doxo', item_title='Amazing Grace')
     t.do('key/enter', item_title='Doxology', cue_ix=0, live_ix=None, text=VERSE[0])
@@ -5260,6 +5263,20 @@ def s_sermon_notes(t: Run) -> None:
     t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
     (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
     t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+
+
+def s_add_from_menu(t: Run) -> None:
+    """The service's + adds a song, a passage or a media file from ⌘K, each after the one before, and loads none."""
+    app = t.start('songs,bible,service')
+    t.do('song/Doxology', 'next', 'key/secondary-3', 'resize/1280/800', tab='service', text=DOXOLOGY)
+    pick = lambda n: ['click/left/252/108', *['key/down'] * n, 'key/enter']
+    t.do(*pick(1), 'type/Doxology', 'key/enter', service_items=5, item=None, item_title='Doxology', live_ix=0)
+    t.do(*pick(2), 'type/John 3:16', 'key/enter', service_items=6, item_title='Doxology', text=DOXOLOGY)
+    t.do(*pick(3), 'type/picture', 'key/enter', service_items=7, item_title='Doxology', text=DOXOLOGY)
+    kinds = [row['kind'] for row in service_rows(app)]
+    t.check(kinds[-3:] == ['song', 'passage', 'media'], f'the service is {kinds}')
+    # Esc adds nothing.
+    t.do(*pick(1), 'type/Doxology', 'key/escape', 'key/escape', service_items=7)
 
 
 def s_replace_item(t: Run) -> None:

@@ -112,7 +112,7 @@ impl Operator {
     /// `row` counts headers.
     pub fn qa_replace(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = row.checked_sub(1).and_then(|ix| Some(self.service.get(ix)?.id)) {
-            self.pick_replacement(id, window, cx);
+            self.open_palette(palette::Picks::Replace(id), window, cx);
         }
     }
 

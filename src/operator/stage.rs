@@ -331,6 +331,10 @@ impl Operator {
         cx.notify();
     }
 
+    pub(super) fn sermon_timer_runs(&self) -> bool {
+        self.stage_controls.sermon.since.is_some()
+    }
+
     pub(super) fn restore_stage(&mut self, Aside(service, sermon, message, transpose): Aside, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
         (controls.service, controls.sermon, controls.message, controls.transpose) = (service, sermon, message, transpose);

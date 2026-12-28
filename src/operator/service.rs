@@ -1373,10 +1373,10 @@ impl Operator {
             .accessibility_label(t!("Add to the service"))
             .tooltip(t!("Add a song, passage, custom slide, countdown or header"))
             .dropdown_menu(move |menu, _, _| {
-                let tab = |menu: PopupMenu, label: &'static str, tab: usize| {
+                let pick = |menu: PopupMenu, label: &'static str, picks: palette::Picks| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(t!(label)).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |this, cx| this.set_tab(tab, window, cx));
+                        _ = entity.update(cx, |this, cx| this.open_palette(picks, window, cx));
                     }))
                 };
                 let item = |menu: PopupMenu, label: &'static str, item: Item| {
@@ -1389,7 +1389,13 @@ impl Operator {
                 // A default name, in the language showing; the operator's own text from then on.
                 let label = t!("Service starts in").into();
                 let countdown = Item::Countdown { label, minutes: 5, until: None, theme_id: None };
-                let menu = tab(tab(menu, tk!("Song…"), 0), tk!("Bible passage…"), 1).separator();
+                let menu = pick(menu, tk!("Song…"), palette::Picks::AddSong);
+                let menu = pick(menu, tk!("Bible passage…"), palette::Picks::AddPassage);
+                let media = entity.clone();
+                let menu = menu.item(PopupMenuItem::new(t!("Media…")).on_click(move |_, window, cx| {
+                    _ = media.update(cx, |this, cx| this.add_media(window, cx));
+                }));
+                let menu = menu.separator();
                 let entity = entity.clone();
                 item(item(menu, tk!("Custom slide…"), custom), tk!("Countdown…"), countdown).separator().item(
                     PopupMenuItem::new(t!("Header…")).on_click(move |_, window, cx| {
@@ -1656,7 +1662,7 @@ impl Operator {
                 let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
                     this.edit_service_item(id, window, cx)
                 });
-                let menu = item(menu, tk!("Replace with…"), true, |this, id, window, cx| this.pick_replacement(id, window, cx));
+                let menu = item(menu, tk!("Replace with…"), true, |this, id, window, cx| this.open_palette(palette::Picks::Replace(id), window, cx));
                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
                 let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
                     this.edit_note(id, window, cx)

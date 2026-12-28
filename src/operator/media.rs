@@ -577,6 +577,24 @@ impl Operator {
         cx.notify();
     }
 
+    /// *Media…* in the service's + menu: with no file yet, the tab that adds some.
+    pub(super) fn add_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.bin.files.is_empty() {
+            true => self.set_tab(TAB, window, cx),
+            false => self.open_palette(palette::Picks::AddMedia, window, cx),
+        }
+    }
+
+    pub(super) fn media_named(&self, query: &str) -> impl Iterator<Item = (i64, String, String)> {
+        let query = query.to_lowercase();
+        let files = self.bin.lower.iter().zip(&self.bin.files);
+        files.filter(move |(name, _)| name.contains(&query)).map(|(_, m)| (m.id, m.name.clone(), detail(m)))
+    }
+
+    pub(super) fn media_item(&self, id: i64) -> Option<crate::db::Item> {
+        self.media_file(id).map(|m| item_of(&[m]))
+    }
+
     fn choose_media_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,

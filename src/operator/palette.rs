@@ -15,6 +15,10 @@ const MAX_HITS: usize = 8;
 const MIN_VERSE_QUERY: usize = 3;
 const PALETTE_RADIUS: f32 = 26.;
 const PALETTE_PAD: f32 = 8.;
+/// The kit's list, in points: its edge, a group's heading and a `palette_row`.
+const LIST_PAD: f32 = 4.;
+const HEADING_H: f32 = 32.;
+const ROW_H: f32 = 46.;
 
 pub(super) struct Palette {
     state: Entity<CommandState>,
@@ -29,9 +33,21 @@ pub(super) struct Palette {
     /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     recent: Vec<(place::Recent, service::Entry)>,
-    replacing: Option<i64>,
+    picks: Picks,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
+}
+
+/// What a pick is for.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Picks {
+    Open,
+    /// In place of this service item.
+    Replace(i64),
+    /// A song or a passage for the service, after the selected item.
+    AddSong,
+    AddPassage,
+    AddMedia,
 }
 
 /// Why the passages are only near what was typed: they go under a heading of their own, last.
@@ -51,6 +67,8 @@ enum Target {
     Recent(place::Recent),
     /// Index into `service`.
     Entry(usize),
+    /// Of the media files.
+    Media(i64),
     Black,
     Logo,
     /// The row's own Action, dispatched by the palette.
@@ -154,19 +172,28 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
     })
 }
 
+/// Under `most`, in points: where the list ends inside a row, below its words, so it shows that more follows. `groups`:
+/// the rows of each.
+fn list_height(groups: &[usize], most: f32) -> f32 {
+    let mut top = LIST_PAD;
+    let mut ends = vec![];
+    for rows in groups {
+        top += HEADING_H;
+        ends.extend((0..*rows).map(|n| top + (n as f32 + 0.75) * ROW_H));
+        top += *rows as f32 * ROW_H;
+    }
+    if top + LIST_PAD <= most { most } else { ends.into_iter().rfind(|end| *end <= most).unwrap_or(most) }
+}
+
 impl Operator {
     pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return self.close_palette(window, cx);
         }
-        self.open_palette(None, window, cx);
+        self.open_palette(Picks::Open, window, cx);
     }
 
-    pub(super) fn pick_replacement(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_palette(Some(id), window, cx);
-    }
-
-    fn open_palette(&mut self, replacing: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_palette(&mut self, picks: Picks, window: &mut Window, cx: &mut Context<Self>) {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
@@ -180,10 +207,20 @@ impl Operator {
             guessed: None,
             passages: vec![],
             recent,
-            replacing,
+            picks,
             targets: vec![],
         });
+        self.choose_no_action(window, cx);
         cx.notify();
+    }
+
+    /// Enter by habit in the empty box must not change what the audience sees: with nothing to go back to and no service,
+    /// only actions are listed, and none of them is chosen.
+    fn choose_no_action(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = &self.palette else { return };
+        if p.picks == Picks::Open && p.recent.is_empty() && !self.service.iter().any(|e| e.item.is_presentable()) {
+            p.state.update(cx, |state, cx| state.set_selected_index(None, window, cx));
+        }
     }
 
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -199,8 +236,11 @@ impl Operator {
     /// Searches on this thread: the kit's Enter runs the highlighted row's Action from the rows as drawn, before
     /// `on_confirm`, so rows still waiting for an answer could run two rows' actions. Only the closest verses come
     /// later: below all others, so no row drawn before moves.
-    fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
+    fn palette_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         let query = query.trim();
+        if query.is_empty() {
+            self.choose_no_action(window, cx);
+        }
         let mut songs = match query {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
@@ -294,10 +334,10 @@ impl Operator {
 
     fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
-        let replacing = self.palette.as_ref().and_then(|p| p.replacing);
+        let picks = self.palette.as_ref().map_or(Picks::Open, |p| p.picks);
         self.close_palette(window, cx);
-        if let (Some(id), Some(target)) = (replacing, &target) {
-            return self.replace_with(id, target, window, cx);
+        if let Some(target) = target.as_ref().filter(|_| picks != Picks::Open) {
+            return self.pick_for_service(picks, target, window, cx);
         }
         match target {
             Some(Target::Song(id, line)) => {
@@ -310,25 +350,28 @@ impl Operator {
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
             Some(Target::Logo) => self.toggle_logo(window, cx),
-            Some(Target::Action) | None => {}
+            Some(Target::Media(_) | Target::Action) | None => {}
         }
     }
 
-    fn replace_with(&mut self, id: i64, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+    fn pick_for_service(&mut self, picks: Picks, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
         let item = match target {
             Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
             Target::Passage(r) | Target::Guess(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
                 Some(Err(missing)) => return Notice::warning(missing).show(window, cx),
                 _ => self.passage(r),
             },
+            Target::Media(id) => self.media_item(*id),
             _ => None,
         };
-        if let Some(item) = item {
-            self.replace_item(id, item, window, cx);
+        match (item, picks) {
+            (Some(item), Picks::Replace(id)) => self.replace_item(id, item, window, cx),
+            (Some(item), _) => _ = self.add_to_service(item, window, cx),
+            _ => {}
         }
     }
 
-    fn palette_groups(&self) -> (Vec<CommandGroup>, Vec<Vec<Target>>) {
+    fn palette_groups(&self, cx: &mut App) -> (Vec<CommandGroup>, Vec<Vec<Target>>) {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
@@ -371,44 +414,66 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 25] = [
+        let on = |on: bool, off_label: &'static str, on_label: &'static str| if on { on_label } else { off_label };
+        let shown = self.output_open(cx) || self.output_waiting();
+        let (live, layers) = (self.live.read(cx), self.layers(cx));
+        let logo = matches!(self.over, Some(controls::Override::Logo { .. }));
+        type Row = (&'static str, Option<Box<dyn Action>>);
+        let harmless: [Row; 15] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
-            (tk!("Black|screen"), None),
-            (tk!("Logo"), None),
-            (tk!("Quick text"), Some(Box::new(controls::QuickText))),
-            (shortcut("secondary-l"), Some(Box::new(controls::ToggleLock))),
-            (tk!("Show test pattern"), Some(Box::new(controls::ShowTestPattern))),
-            (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
-            (tk!("Clear"), Some(Box::new(ToggleClear))),
-            (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
-            (tk!("Practice"), Some(Box::new(practice::TogglePractice))),
-            (tk!("End practice"), Some(Box::new(practice::TogglePractice))),
-            (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
-            (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
-            (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
             (tk!("Edit this slide"), Some(Box::new(EditSlide))),
             (shortcut("secondary-n"), Some(Box::new(NewSong))),
             (tk!("New service from a list…"), Some(Box::new(order::NewServiceFromList))),
-            (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
             (shortcut("secondary-1"), Some(Box::new(ShowSongs))),
             (shortcut("secondary-2"), Some(Box::new(ShowBible))),
             (shortcut("secondary-3"), Some(Box::new(ShowService))),
+            (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (shortcut("secondary-/"), Some(Box::new(shortcuts::ShowShortcuts))),
+            (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
+            (
+                on(self.sermon_timer_runs(), tk!("Start the sermon timer"), tk!("Pause the sermon timer")),
+                Some(Box::new(ToggleSermonTimer)),
+            ),
+            (on(self.practice.is_some(), tk!("Practice"), tk!("End practice")), Some(Box::new(practice::TogglePractice))),
         ];
-        let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
+        // What the audience or the band sees changes with these.
+        let live: [Row; 13] = [
+            (on(self.cleared, tk!("Clear"), tk!("Show the text again")), Some(Box::new(ToggleClear))),
+            (on(live.black, tk!("Black|screen"), tk!("Back from black")), None),
+            (on(logo, tk!("Show the logo"), tk!("Leave the logo")), None),
+            (tk!("Quick text"), Some(Box::new(controls::QuickText))),
+            (on(self.output_locked, tk!("Lock the output"), tk!("Unlock the output")), Some(Box::new(controls::ToggleLock))),
+            (on(shown, tk!("Show the outputs"), tk!("Hide the outputs")), Some(Box::new(ToggleOutput))),
+            (
+                on(self.stage_display.is_some(), tk!("Show the stage display"), tk!("Hide the stage display")),
+                Some(Box::new(ToggleStage)),
+            ),
+            (tk!("Show test pattern"), Some(Box::new(controls::ShowTestPattern))),
+            (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
+            (tk!("Messages"), Some(Box::new(output_layers::OpenMessages))),
+            (tk!("Hide message"), Some(Box::new(output_layers::HideMessage))),
+            (on(layers.overlay.is_some(), tk!("Show the overlay"), tk!("Hide the overlay")), Some(Box::new(output_layers::ToggleOverlay))),
+            (
+                on(layers.hide_background, tk!("Clear background"), tk!("Show the background again")),
+                Some(Box::new(output_layers::ToggleClearBackground)),
+            ),
+        ];
+        let clear_all: Row = (tk!("Clear all"), Some(Box::new(output_layers::ClearAll)));
+        let (listen, captions) = listener::palette_actions(self.listener.listening(), layers.captions.is_some());
         let resumes = self.places.offer.is_some();
-        let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
         let editable = self.slides_editable() && self.live_ix.or(self.cue).is_some();
-        let actions = actions.filter(move |(label, _)| editable || *label != tk!("Edit this slide"));
-        let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
-        let actions = actions.filter(move |(label, _)| *label != not_now);
-        let actions = actions.chain(output_layers::palette_actions());
-        let actions = actions.into_iter().chain(listener::palette_actions());
+        let not_now = |label: &str| {
+            !crate::platform::PRINT && label == tk!("Print…")
+                || !resumes && label == tk!("Resume where you stopped")
+                || !editable && label == tk!("Edit this slide")
+        };
+        let harmless = harmless.into_iter().filter(|(label, _)| !not_now(label));
+        let actions = harmless.chain(listen).chain(live).chain([clear_all]).chain(captions);
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows name their key.
-        // Labels are English keys (from `tk!` here, the shortcuts sheet, the layers and the listener).
+        // Labels are English keys (from `tk!` here, the shortcuts sheet and the listener).
         let locale = rust_i18n::locale();
         let actions = actions.filter(|(label, _)| label_matches(q, label, &locale)).map(|(label, action)| match action {
             Some(action) => {
@@ -416,7 +481,8 @@ impl Operator {
                 (palette_row(None, t!(label).into(), end, q).action(action), Target::Action)
             }
             None => {
-                let (key, target) = if label == tk!("Black|screen") { (".", Target::Black) } else { ("L", Target::Logo) };
+                let black = [tk!("Black|screen"), tk!("Back from black")].contains(&label);
+                let (key, target) = if black { (".", Target::Black) } else { ("L", Target::Logo) };
                 (palette_row(None, t!(label).into(), End::Key(key), q), target)
             }
         });
@@ -424,10 +490,18 @@ impl Operator {
         groups.push((t!("Closest matches").into(), close_songs));
         groups.push((guess, guessed));
 
-        if p.replacing.is_some() {
+        if p.picks != Picks::Open {
             for (_, rows) in &mut groups {
-                rows.retain(|(_, target)| matches!(target, Target::Song(..) | Target::Passage(_) | Target::Guess(_)));
+                rows.retain(|(_, target)| {
+                    p.picks != Picks::AddMedia && matches!(target, Target::Song(..) | Target::Passage(_) | Target::Guess(_))
+                });
             }
+        }
+        if p.picks == Picks::AddMedia {
+            let rows = self.media_named(q).map(|(id, name, detail)| {
+                (palette_row(Some(IconName::Images), name.into(), End::Words(detail.into(), false), q), Target::Media(id))
+            });
+            groups.push((t!("Media").into(), rows.collect()));
         }
         groups
             .into_iter()
@@ -440,39 +514,58 @@ impl Operator {
     }
 
     pub(super) fn render_palette(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let (groups, targets) = self.palette_groups();
-        let replaced = self.palette.as_ref()?.replacing.map(|id| self.ix_of(Some(id)).map_or("".into(), |ix| self.service[ix].label.clone()));
-        let palette = self.palette.as_mut()?;
-        palette.targets = targets;
-        let (placeholder, nothing) = match replaced {
-            Some(name) if palette.query.is_empty() => {
-                (t!("Replace \"%{name}\" with…", name = name), t!("Type a song's title or words, or a Bible reference"))
+        const NAME: usize = 30;
+        let (groups, targets) = self.palette_groups(cx);
+        let picks = self.palette.as_ref()?.picks;
+        let placeholder = match picks {
+            Picks::Open => t!("Search songs, Bible, service items and actions"),
+            Picks::Replace(id) => {
+                let name = self.ix_of(Some(id)).map_or(String::new(), |ix| excerpt(&self.service[ix].label, NAME));
+                t!("Replace \"%{name}\" with…", name = name)
             }
-            Some(name) => (t!("Replace \"%{name}\" with…", name = name), t!("Nothing matches")),
-            None => (t!("Search songs, Bible, service items and actions"), t!("Nothing matches")),
+            Picks::AddSong => t!("Add a song: its title or words"),
+            Picks::AddPassage => t!("Add a Bible passage: John 3:16 or words"),
+            Picks::AddMedia => t!("Add media: the file's name"),
         };
+        let palette = self.palette.as_mut()?;
+        let nothing = match picks {
+            Picks::Open => t!("Nothing matches"),
+            _ if !palette.query.is_empty() => t!("Nothing matches"),
+            _ => t!("Type a song's title or words, or a Bible reference"),
+        };
+        let rows: Vec<usize> = targets.iter().map(Vec::len).collect();
+        palette.targets = targets.clone();
         let again = palette.guessed.as_ref().is_some_and(|(_, asked)| asked.again);
         let this = cx.entity().downgrade();
         let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
         let top = if Frame::of(window).small() { 64. } else { 120. };
+        let most = px(420.).min(window.viewport_size().height - px(top) - scaled_px(130., cx));
+        let k = f32::from(scaled_px(1., cx));
         let command = groups
             .into_iter()
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
             .placeholder(placeholder)
-            .max_h(px(420.).min(window.viewport_size().height - px(top) - scaled_px(130., cx)))
+            .max_h(px(list_height(&rows, f32::from(most) / k) * k))
             .bordered(false)
             .rounded(px(PALETTE_RADIUS - PALETTE_PAD))
             .empty(move |_, _, cx| {
                 div().p_4().text_sm().text_color(crate::look::secondary(false, cx)).child(nothing.clone())
             })
-            .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
+            .on_query(move |query, window, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, window, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
             .on_cancel(move |window, cx| _ = on_cancel.update(cx, |this, cx| this.close_palette(window, cx)));
-        let command = command.footer(move |_, _, cx| {
-            let hints = [("↑↓", t!("choose")), ("Enter", t!("open")), ("Esc", t!("close"))];
-            let hints = hints.map(|(key, what)| frame::key_hint(key, what, cx));
+        let command = command.footer(move |state, _, cx| {
+            let target = state.selected_index().and_then(|at| targets.get(at.section)?.get(at.row));
+            let enter = target.map(|target| match (picks, target) {
+                (Picks::Replace(_), _) => t!("replace"),
+                (Picks::AddSong | Picks::AddPassage | Picks::AddMedia, _) => t!("add"),
+                (_, Target::Black | Target::Logo | Target::Action) => t!("do it"),
+                _ => t!("open"),
+            });
+            let hints = [("↑↓", (!targets.is_empty()).then(|| t!("choose"))), ("Enter", enter), ("Esc", Some(t!("close")))];
+            let hints = hints.into_iter().filter_map(|(key, what)| Some(frame::key_hint(key, what?, cx)));
             h_flex()
                 .gap(px(20.))
                 .px(px(12.))
@@ -520,7 +613,7 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reference, excerpt, found, label_matches, matches, reference_label};
+    use super::{Reference, excerpt, found, label_matches, list_height, matches, reference_label};
 
     #[test]
     fn every_word_must_match() {
@@ -547,6 +640,15 @@ mod tests {
         assert!(label_matches("rápido", "Quick text", "es"));
         assert!(label_matches("quick", "Quick text", "es"));
         assert!(!label_matches("rápido", "Quick text", "en"));
+    }
+
+    #[test]
+    fn the_list_ends_inside_a_row() {
+        assert_eq!(list_height(&[3], 420.), 420.);
+        // The first row is at 36, the third, after another heading, at 160.
+        assert_eq!(list_height(&[2, 20], 200.), 160. + 34.5);
+        assert_eq!(list_height(&[2, 20], 194.), 36. + 46. + 34.5);
+        assert_eq!(list_height(&[9], 40.), 40.);
     }
 
     #[test]

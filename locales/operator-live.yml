@@ -568,13 +568,20 @@ _version: 2
   pt-BR: "Ocultar mensagem"
   ko: "메시지 숨기기"
   id: "Sembunyikan pesan"
-"Toggle overlay":
-  en: "Toggle overlay"
-  fil: "I-on o i-off ang overlay"
-  es: "Activar o desactivar la superposición"
-  pt-BR: "Ativar ou desativar a sobreposição"
-  ko: "오버레이 켜기/끄기"
-  id: "Nyalakan atau matikan overlay"
+"Show the overlay":
+  en: "Show the overlay"
+  fil: "Ipakita ang overlay"
+  es: "Mostrar la superposición"
+  pt-BR: "Mostrar a sobreposição"
+  ko: "오버레이 표시"
+  id: "Tampilkan overlay"
+"Hide the overlay":
+  en: "Hide the overlay"
+  fil: "Itago ang overlay"
+  es: "Ocultar la superposición"
+  pt-BR: "Ocultar a sobreposição"
+  ko: "오버레이 숨기기"
+  id: "Sembunyikan overlay"
 "Clear background":
   en: "Clear background"
   fil: "I-clear ang background"
@@ -582,6 +589,13 @@ _version: 2
   pt-BR: "Limpar fundo"
   ko: "배경 지우기"
   id: "Bersihkan latar"
+"Show the background again":
+  en: "Show the background again"
+  fil: "Ipakita ulit ang background"
+  es: "Volver a mostrar el fondo"
+  pt-BR: "Mostrar o fundo de novo"
+  ko: "배경 다시 표시"
+  id: "Tampilkan latar lagi"
 "Clear all":
   en: "Clear all"
   fil: "I-clear lahat"
@@ -753,20 +767,20 @@ _version: 2
 
 # Sermon Listener (src/operator/listener.rs)
 
-"Start/stop listening (Sermon Listener)":
-  en: "Start/stop listening (Sermon Listener)"
-  fil: "Simulan/ihinto ang pakikinig (Tagapakinig ng Sermon)"
-  es: "Iniciar/detener la escucha (Oyente del sermón)"
-  pt-BR: "Iniciar/parar a escuta (Ouvinte do sermão)"
-  ko: "듣기 시작/중지 (설교 리스너)"
-  id: "Mulai/hentikan mendengarkan (Pendengar Khotbah)"
-"Captions on the output (on/off)":
-  en: "Captions on the output (on/off)"
-  fil: "Caption sa output (on/off)"
-  es: "Subtítulos en la salida (activar/desactivar)"
-  pt-BR: "Legendas na saída (ativar/desativar)"
-  ko: "출력 자막 (켜기/끄기)"
-  id: "Subtitel di output (nyala/mati)"
+"Show captions of the sermon":
+  en: "Show captions of the sermon"
+  fil: "Ipakita ang caption ng sermon"
+  es: "Mostrar subtítulos del sermón"
+  pt-BR: "Mostrar legendas do sermão"
+  ko: "설교 자막 표시"
+  id: "Tampilkan subtitel khotbah"
+"Hide the captions":
+  en: "Hide the captions"
+  fil: "Itago ang mga caption"
+  es: "Ocultar los subtítulos"
+  pt-BR: "Ocultar as legendas"
+  ko: "자막 숨기기"
+  id: "Sembunyikan subtitel"
 "Listen tab":
   en: "Listen tab"
   fil: "Tab na Makinig"
@@ -2862,6 +2876,27 @@ _version: 2
   pt-BR: "abrir"
   ko: "열기"
   id: "buka"
+"do it":
+  en: "do it"
+  fil: "gawin"
+  es: "hacerlo"
+  pt-BR: "fazer"
+  ko: "실행"
+  id: "jalankan"
+"replace":
+  en: "replace"
+  fil: "palitan"
+  es: "reemplazar"
+  pt-BR: "substituir"
+  ko: "바꾸기"
+  id: "ganti"
+"add":
+  en: "add"
+  fil: "idagdag"
+  es: "añadir"
+  pt-BR: "adicionar"
+  ko: "추가"
+  id: "tambahkan"
 "close":
   en: "close"
   fil: "isara"

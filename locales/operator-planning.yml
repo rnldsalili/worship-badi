@@ -446,6 +446,14 @@ _version: 2
   ko: "성경 본문…"
   id: "Bacaan Alkitab…"
 
+"Media…":
+  en: "Media…"
+  fil: "Media…"
+  es: "Multimedia…"
+  pt-BR: "Mídia…"
+  ko: "미디어…"
+  id: "Media…"
+
 "Double-click to rename":
   en: "Double-click to rename"
   fil: "I-double-click para palitan ang pangalan"
@@ -1550,29 +1558,101 @@ _version: 2
   ko: "검은 화면"
   id: "Hitam"
 
-"Show or hide outputs":
-  en: "Show or hide outputs"
-  fil: "Ipakita o itago ang mga output"
-  es: "Mostrar u ocultar salidas"
-  pt-BR: "Mostrar ou ocultar saídas"
-  ko: "출력 표시 또는 숨기기"
-  id: "Tampilkan atau sembunyikan output"
+"Back from black":
+  en: "Back from black"
+  fil: "Bumalik mula sa itim"
+  es: "Volver del negro"
+  pt-BR: "Voltar do preto"
+  ko: "검은 화면 끝내기"
+  id: "Kembali dari hitam"
 
-"Toggle stage display":
-  en: "Toggle stage display"
-  fil: "I-on/i-off ang stage display"
-  es: "Activar o desactivar la pantalla de escenario"
-  pt-BR: "Ligar ou desligar a tela de palco"
-  ko: "무대 화면 켜기/끄기"
-  id: "Nyalakan/matikan layar panggung"
+"Show the text again":
+  en: "Show the text again"
+  fil: "Ipakita ulit ang teksto"
+  es: "Volver a mostrar el texto"
+  pt-BR: "Mostrar o texto de novo"
+  ko: "텍스트 다시 표시"
+  id: "Tampilkan teks lagi"
 
-"Start/pause sermon timer":
-  en: "Start/pause sermon timer"
-  fil: "Simulan/i-pause ang timer ng sermon"
-  es: "Iniciar/pausar el temporizador del sermón"
-  pt-BR: "Iniciar/pausar o cronômetro do sermão"
-  ko: "설교 타이머 시작/일시정지"
-  id: "Mulai/jeda pengatur waktu khotbah"
+"Show the logo":
+  en: "Show the logo"
+  fil: "Ipakita ang logo"
+  es: "Mostrar el logo"
+  pt-BR: "Mostrar o logo"
+  ko: "로고 표시"
+  id: "Tampilkan logo"
+
+"Leave the logo":
+  en: "Leave the logo"
+  fil: "Alisin ang logo"
+  es: "Quitar el logo"
+  pt-BR: "Tirar o logo"
+  ko: "로고 끝내기"
+  id: "Keluar dari logo"
+
+"Lock the output":
+  en: "Lock the output"
+  fil: "I-lock ang output"
+  es: "Bloquear la salida"
+  pt-BR: "Bloquear a saída"
+  ko: "출력 잠금"
+  id: "Kunci output"
+
+"Unlock the output":
+  en: "Unlock the output"
+  fil: "I-unlock ang output"
+  es: "Desbloquear la salida"
+  pt-BR: "Desbloquear a saída"
+  ko: "출력 잠금 해제"
+  id: "Buka kunci output"
+
+"Show the outputs":
+  en: "Show the outputs"
+  fil: "Ipakita ang mga output"
+  es: "Mostrar las salidas"
+  pt-BR: "Mostrar as saídas"
+  ko: "출력 표시"
+  id: "Tampilkan output"
+
+"Hide the outputs":
+  en: "Hide the outputs"
+  fil: "Itago ang mga output"
+  es: "Ocultar las salidas"
+  pt-BR: "Ocultar as saídas"
+  ko: "출력 숨기기"
+  id: "Sembunyikan output"
+
+"Show the stage display":
+  en: "Show the stage display"
+  fil: "Ipakita ang stage display"
+  es: "Mostrar la pantalla de escenario"
+  pt-BR: "Mostrar a tela de palco"
+  ko: "무대 화면 표시"
+  id: "Tampilkan layar panggung"
+
+"Hide the stage display":
+  en: "Hide the stage display"
+  fil: "Itago ang stage display"
+  es: "Ocultar la pantalla de escenario"
+  pt-BR: "Ocultar a tela de palco"
+  ko: "무대 화면 숨기기"
+  id: "Sembunyikan layar panggung"
+
+"Start the sermon timer":
+  en: "Start the sermon timer"
+  fil: "Simulan ang timer ng sermon"
+  es: "Iniciar el temporizador del sermón"
+  pt-BR: "Iniciar o cronômetro do sermão"
+  ko: "설교 타이머 시작"
+  id: "Mulai timer khotbah"
+
+"Pause the sermon timer":
+  en: "Pause the sermon timer"
+  fil: "I-pause ang timer ng sermon"
+  es: "Pausar el temporizador del sermón"
+  pt-BR: "Pausar o cronômetro do sermão"
+  ko: "설교 타이머 일시정지"
+  id: "Jeda timer khotbah"
 
 "Next service item":
   en: "Next service item"
@@ -3119,6 +3199,30 @@ _version: 2
   pt-BR: "Digite o título ou a letra de uma música, ou uma referência bíblica"
   ko: "곡 제목이나 가사, 또는 성경 장절을 입력하세요"
   id: "Ketik judul atau kata-kata lagu, atau referensi Alkitab"
+
+"Add a song: its title or words":
+  en: "Add a song: its title or words"
+  fil: "Magdagdag ng kanta: ang pamagat o mga salita nito"
+  es: "Añadir una canción: su título o letra"
+  pt-BR: "Adicionar uma música: o título ou a letra"
+  ko: "곡 추가: 제목이나 가사"
+  id: "Tambahkan lagu: judul atau kata-katanya"
+
+"Add a Bible passage: John 3:16 or words":
+  en: "Add a Bible passage: John 3:16 or words"
+  fil: "Magdagdag ng sipi: Juan 3:16 o mga salita"
+  es: "Añadir un pasaje: Juan 3:16 o palabras"
+  pt-BR: "Adicionar uma passagem: João 3:16 ou palavras"
+  ko: "성경 본문 추가: 요한복음 3:16 또는 단어"
+  id: "Tambahkan bacaan: Yohanes 3:16 atau kata-kata"
+
+"Add media: the file's name":
+  en: "Add media: the file's name"
+  fil: "Magdagdag ng media: ang pangalan ng file"
+  es: "Añadir multimedia: el nombre del archivo"
+  pt-BR: "Adicionar mídia: o nome do arquivo"
+  ko: "미디어 추가: 파일 이름"
+  id: "Tambahkan media: nama filenya"
 
 "Note for the band…":
   en: "Note for the band…"
