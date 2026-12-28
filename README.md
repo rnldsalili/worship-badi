@@ -149,9 +149,10 @@ samples in [*Settings → Library → Samples*](#samples).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
-4. **Open the output.** Pick the projector in the toolbar's display menu, then press ⌘⇧O.
-5. **Run it.** Double-click the first item to load it. Press → or Space to show the first slide,
-   and again for each next slide. At the end of an item, the same key loads the next one.
+4. **Open the output.** Pick the projector in the menu beside *Show output*, then press ⌘⇧O.
+5. **Run it.** Press *Next*, → or Space to load the first item, again to show its first slide, and
+   again for each next slide. At the end of an item, the same key loads the next one. To start
+   somewhere else, double-click that item.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
 7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
@@ -459,8 +460,8 @@ default order and *Check service…* says so.
   or from the start if that was its last one. A song always starts at the top. Hiding the output
   forgets this, so a rehearsal doesn't change where the service starts.
 - If the app closes while the output is open, the next launch that day says where you were, for
-  example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
-  the slide cued. Nothing shows until you press *Next*.
+  example "You were at Amazing Grace, slide 2." *Resume* there or in ⌘K opens that service and item with
+  the slide cued. Nothing shows until you press *Next*. The offer goes once you show a slide.
 - On an item's last slide, the *Next* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
@@ -479,12 +480,12 @@ running when you load it again; the timer button in the slide header restarts a 
 
 #### Practice
 
-*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+*Practice* in the menu beside *Show output* (or in ⌘K) lets you try a service, or teach
 someone, with nothing on the audience's screen. If the output is on, the app asks first, then
 closes it.
 
 - Everything works as in a service: the slides, the previews, the stage display and the phones.
-  A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
+  A bar across the top says *PRACTICE · The audience sees nothing* the whole time, and the stage display
   and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
   and for a video stream stay empty.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
@@ -739,7 +740,7 @@ slide included. What it sets depends on what is loaded:
 
 | Loaded | The menu sets |
 | --- | --- |
-| A song, custom slide or countdown | its own theme (or *Default*) |
+| A song, custom slide or countdown | its own theme, or *Song default* for the one set for all songs |
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
@@ -758,7 +759,7 @@ The output is what the audience sees.
 
 #### Open it
 
-Pick the display in the toolbar, then press ⌘⇧O. A borderless window covers that display. On
+Pick the display in the menu beside *Show output*, then press ⌘⇧O. A borderless window covers that display. On
 your own screen it opens as a normal window. With more than one output
 ([More outputs](#more-outputs)), ⌘⇧O and *Show output* show or hide all of them together.
 
@@ -771,18 +772,19 @@ during a service use *Black* or *Clear* instead. The stage display works the sam
 
 The right-hand pane shows what is live and what is next. Its heading says what the audience sees:
 *On the screen* with a red dot, or *Output hidden*, *Cleared*, *Black*, *Logo*, *Practice* and so on.
-Beside it is where you are ("2 of 4"). While the text is cleared, the slide's row and its item in the
-service say *CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that
-work like the arrow keys.
+Beside it is where you are ("2 of 4"). The slide's row and its item in the service say *LIVE* only
+while the audience really sees the words; otherwise they say why not, such as *CLEARED* or *HIDDEN*.
+Under the previews are *Previous* and *Next* buttons that work like the arrow keys. They stay in the
+same place whatever is loaded.
 
 #### Clear, Black, Logo and Lock
 
 | Button | Key | What it does |
 | --- | --- | --- |
-| *Clear* | Esc | Hides the text and keeps the background. |
-| *Black* | `.` | Fades everything to black. It stays black while you move between slides, until you press it again. |
+| *Clear* | Esc | Hides the text and keeps the background. With nothing on screen it does nothing. |
+| *Black* | `.` or ⌘⇧B | Fades everything to black. It stays black while you move between slides, until you press it again. |
 | *Logo* | L | Shows your church's logo. Press L again, or show any slide, to leave it. Your place in the song and the cued slide are kept. |
-| *Lock* | ⌘L | Locks the output. Until you unlock it, nothing but *Black* changes what the audience sees. You can still cue, load, search and edit. |
+| *Lock* | ⌘L | Locks the output. Until you unlock it, nothing but *Black* changes what the audience sees. You can still cue, load, search and edit. *Next* then reads *Locked · Unlock*: press it to unlock. |
 
 These four buttons keep their place. While one is on, it is filled. Press it again to turn it off.
 In a narrow window more of the buttons at the top show only their icons; hover for their names.
@@ -799,21 +801,23 @@ theme*.
 
 ⌘J opens *Messages*, for notices such as "Parent of child 42 please come to the nursery".
 
-1. Pick a saved message or type one. A `{}` in it asks for the part to fill in (the child's
-   number).
+1. Type a message or pick a saved one. A `{}` in it asks for the *Number or name* to fill in (the
+   child's number).
 2. *Show* puts it in a band across the bottom (or top) of the output, over whatever is on screen.
 3. It stays up while you change slides or items, until you hide it (the *Message* pill in the
    toolbar, or ⌘J → *Hide message*), or after the minutes you set for *Auto-hide*.
 
 In the same dialog you can save messages (saving under a name you already used updates that
-one), delete them, and choose the position, text size and *Ticker*. With *Ticker* the text
-scrolls across; it stands still with Reduce Motion.
+one) and delete them. *How messages look* opens the position, text size, *Auto-hide* and *Ticker*.
+With *Ticker* the text scrolls across, *Slow*, *Normal* or *Fast*; it stands still with Reduce
+Motion.
 
 *Black* covers the message. The stage display tells the musicians *On screen: …*.
 
 #### Hide one thing at a time
 
-The menu beside *Clear*:
+The menu beside *Clear* hides more than the words, and shows a quick text, a message or the
+overlay:
 
 | Item | Does |
 | --- | --- |
@@ -828,13 +832,13 @@ slide thumbnails.
 
 #### Set up the projector
 
-The display menu also has:
+The menu beside *Show output* also has:
 
 - *Identify displays*: each display shows its number, and the names of the outputs on it, for
   3 seconds. Where the app can't place windows (see [Open it](#open-it)) a notice says so
   instead, and the display menus name each display by its size.
 - *Show test pattern*: a grid, circles, grey steps, colour bars and the safe-area edges, for
-  lining up the projector. Esc or the next slide takes it away.
+  lining up the projector. Esc or the next slide takes it away. It can't be picked while a slide is up.
 
 #### Transitions
 
@@ -871,7 +875,7 @@ output has:
   window whose picture stays 16:9 as you resize it)
 - a *look*
 
-The first output is the one the toolbar's display menu sets, and the only one that turns black
+The first output is the one the menu beside *Show output* sets, and the only one that turns black
 when its projector disconnects. A video's sound plays from the first output that is on and on a
 display; the others stay silent.
 
@@ -952,7 +956,7 @@ It shows:
   the overtime past it)
 
 When you clear the text or go black, the band still sees the words, marked *CLEARED* or
-*BLACK*. The logo screen is marked *LOGO*. An audience message reads *On screen: …*.
+*BLACK*. Under the logo or the test pattern it keeps the words too, marked *LOGO* or *TEST PATTERN*. An audience message reads *On screen: …*.
 
 #### Choose its display
 
@@ -998,11 +1002,12 @@ The song itself doesn't change, and the transpose starts at none at each launch.
 
 #### Timers
 
-*Stage → Timers* has a *Service* and a *Sermon* timer. Both count up (12:34, then 1:02:03 past
+The *Stage* menu has a *Service timer* and a *Sermon timer*. Both count up (12:34, then 1:02:03 past
 an hour). Start, pause and reset them there.
 
 - ⌘⇧T starts or pauses the sermon timer. So does clicking it at the bottom right of the window.
-- Pick the *Sermon length* (30 minutes unless you change it). On the stage the sermon timer
+- Pick the length under *Stage → Sermon timer* (30 minutes unless you change it). The window shows the
+  time and the length, *12:34 / 30:00*, in the same colours as the stage. On the stage the sermon timer
   turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
 - Running timers show beside the stage's clock. The window has the time of day and the sermon timer at the
   bottom right, and the service timer between them while it runs.
@@ -1395,11 +1400,14 @@ usage report* saves a CSV file for your CCLI report:
 ## Keys
 
 ⌘/ (on a Mac, also *Help → Keyboard Shortcuts*) lists every key in the app, grouped, with a search
-field.
+field. On a Mac the menu bar has the live controls too, under *Live*.
 
 - PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
   whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
   A clicker button that sends another key, such as `.` or F5, can't do that.
+- The arrows, Enter and Esc go where the focus is. In the service list or the slides, reached with
+  Tab, ↑ and ↓ select a row and Enter opens or shows it. Esc closes a menu, dialog or search box
+  first, and only then clears the screen.
 - Keys with ⌘ work while you type in a field of the main window. All other keys are text while
   you type, and belong to the dialog while one is open.
 - On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
@@ -1413,14 +1421,14 @@ field.
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
-| . | fade to black, background included; press again to bring it back |
+| . · ⌘⇧B | fade to black, background included; press again to bring it back. ⌘⇧B also works while you type, in a dialog and in Settings |
 | L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
 | - | add the verse before to the passage on screen |
 | R | back to what was on screen before, with its slide cued; again to return |
-| ] / [ | load the next / previous service item, first slide cued |
+| ] / [ · ⌘→ / ⌘← | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
@@ -1438,12 +1446,16 @@ field.
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
-| ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⌘1 ⌘2 ⌘3 ⌘4 ⌘5 | Songs, Bible, Service, Listen, Media (without the Sermon Listener, ⌘4 is Media) |
 | ← → · Home / End | with the focus on the tabs: another tab |
+| ↑ / ↓ | with the focus on the service list or the slides: select another |
+| Enter | with the focus on the slides: show the selected one |
 | ⇧F10 · Menu key | the menu of the selected row or the live slide (the first one while none is live), as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
+| ⌘M · ⌃⌘F | minimize the window · fill the screen with it (Mac) |
+| ⌘H · ⌥⌘H | hide the app · hide the others (Mac); the output and the stage display stay on their screens |
 | ⌘Q | quit (Mac); asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
