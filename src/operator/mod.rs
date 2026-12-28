@@ -990,20 +990,24 @@ impl Operator {
     }
 
     fn next(&mut self, _: &NextSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.in_library = false;
         self.step(1, window, cx);
     }
 
     fn prev(&mut self, _: &PrevSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.in_library = false;
         self.step(-1, window, cx);
     }
 
     fn first(&mut self, _: &FirstSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.in_library = false;
         if !self.locked_out(window, cx) {
             self.show(0, cx);
         }
     }
 
     fn last(&mut self, _: &LastSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.in_library = false;
         if !self.locked_out(window, cx) {
             self.show(self.slides.len().saturating_sub(1), cx);
         }
@@ -1076,6 +1080,7 @@ impl Operator {
         if let Some(ix) = self.find_section(target)
             && !self.locked_out(window, cx)
         {
+            self.row_menu.in_library = false;
             self.show(ix, cx);
         }
     }
@@ -1169,7 +1174,10 @@ impl Operator {
             .size_full()
             .pt(px(if small { 13. } else { 15. }))
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
-            .on_action(cx.listener(|this, _: &Escape, window, cx| this.rest_focus(window, cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                this.row_menu.in_library = false;
+                this.rest_focus(window, cx);
+            }))
             .when(self.editing(), |d| d.track_focus(&self.library_focus).key_context("Aside"))
             .child(measure)
             .child(body)
@@ -1179,6 +1187,7 @@ impl Operator {
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         self.row_menu.leave();
+        self.row_menu.in_library = true;
         match tab {
             0 => focus_search(&self.song_search, window, cx),
             1 => focus_search(&self.reference, window, cx),
@@ -1503,14 +1512,12 @@ impl Operator {
         } else {
             let slides = self.render_slides(cx);
             let this = cx.entity().downgrade();
-            // One menu for them all, so a slide costs no more to draw. Nothing to offer, no menu.
+            // One menu for them all, so a slide costs no more to draw.
             let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
-                let slide = this.update(cx, |this, _| this.menu_slide.take().filter(|_| this.slides_editable()));
-                let Some(ix) = slide.ok().flatten() else { return menu };
-                let this = this.clone();
-                menu.item(PopupMenuItem::new(t!("Edit this slide")).on_click(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| this.edit_slide(ix, window, cx));
-                }))
+                match this.update(cx, |this, _| this.menu_slide.take()) {
+                    Ok(Some(ix)) => slides::slide_menu(menu, this.clone(), ix, cx),
+                    _ => menu,
+                }
             };
             v_flex().id("slides").flex_1().min_h_0().child(slides).context_menu(menu).into_any_element()
         };

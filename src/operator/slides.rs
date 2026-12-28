@@ -3,6 +3,7 @@
 use super::glide::{Glide, Pose, Rows, framed, in_view, mix, reveal_ahead, word_scale};
 use super::*;
 use crate::look::palette::Palette;
+use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 
 /// In points at the Normal text size, but the radius and the outline.
 struct Sizes {
@@ -101,6 +102,11 @@ pub(super) struct Slides {
     pressed: Option<(usize, Point<Pixels>)>,
     /// When and where a slide was clicked last.
     clicked: Option<(Instant, Point<Pixels>)>,
+    /// The slide whose menu the keyboard asked for: it opens once the slide is drawn in view.
+    menu_asked: Option<usize>,
+    /// The slide with that menu, and where in the pane it opened. A menu goes when its place does, so this one stays put
+    /// while the slides move.
+    menu: Option<(usize, Point<Pixels>)>,
 }
 
 impl Slides {
@@ -244,6 +250,11 @@ impl Operator {
                 pane.glide.go(to, y, view, |y| in_view(&tops, y, y + view), cx.reduce_motion(), now);
             }
         }
+        let menu = pane.menu_asked.take().filter(|&ix| ix <= last);
+        if let Some(ix) = menu {
+            pane.glide.finish();
+            pane.glide.y = glide::reveal(&end, ix / per_row, ix / per_row, pane.glide.y, view);
+        }
         if !pane.glide.travels() {
             pane.too_small.clear();
         }
@@ -264,6 +275,21 @@ impl Operator {
         pane.scroll.set_offset(point(px(0.), px(-y)));
         let rows = in_view(&tops, y, y + view);
         pane.top = (rows.start, y - tops[rows.start]);
+        if let Some(ix) = menu {
+            let (left, gap) = match columns {
+                Some(columns) => {
+                    let (_, w) = grid_layout(width - 2. * sizes.pad_x, small);
+                    ((ix % columns) as f32 * (w + THUMB_GAP), THUMB_ROW_GAP)
+                }
+                None => (0., 0.),
+            };
+            let under = (tops[ix / per_row + 1] - gap - y).min(view);
+            pane.menu = Some((ix, point(px(sizes.pad_x + left), px(under - 1.))));
+            let slide = self.row_menu.slide.clone();
+            window.defer(cx, move |window, cx| slide.dispatch_action(&ShowContextMenu, window, cx));
+        } else if self.focus.is_focused(window) {
+            pane.menu = None;
+        }
         // After the slides' own: GPUI drops the click of a slide that moved from under the pointer since the press, or
         // with a key pressed in between.
         let up = cx.listener(|this, e: &MouseUpEvent, window, cx| this.click_pressed(|_, at| near(at, e.position), window, cx));
@@ -272,15 +298,34 @@ impl Operator {
             Some(columns) => self.grid_content(d, &laid, columns, rows, &tops, window, cx),
             None => self.list_content(d, &laid, &sizes, rows, &tops, window, cx),
         });
-        div()
+        let this = cx.weak_entity();
+        let menu = self.slide_pane.menu.map(|(ix, at)| {
+            div()
+                .id("slide-menu")
+                .track_focus(&self.row_menu.slide)
+                .absolute()
+                .left(at.x)
+                .top(at.y)
+                .size(px(1.))
+                .context_menu(move |menu, _, cx| slide_menu(menu, this.clone(), ix, cx))
+        });
+        let rows = div()
             .id("slide-rows")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.slide_pane.scroll)
             .on_mouse_up(MouseButton::Left, { let up = up.clone(); move |e, window, cx| up(e, window, cx) })
             .on_mouse_up_out(MouseButton::Left, move |e, window, cx| up(e, window, cx))
-            .child(content)
-            .into_any_element()
+            .child(content);
+        div().relative().size_full().child(rows).children(menu).into_any_element()
+    }
+
+    /// The live slide's menu, or the first one's, as a right click on it opens it.
+    pub(super) fn open_slide_menu(&mut self, cx: &mut Context<Self>) {
+        if !self.slides.is_empty() && self.slides_editable() && !self.editing() {
+            self.slide_pane.menu_asked = Some(self.live_ix.unwrap_or(0));
+            self.redraw([Some(&self.panes.center)], cx);
+        }
     }
 
     fn lay_out(&mut self, laid: Laid, sizes: &Sizes, window: &Window, cx: &App) {
@@ -361,6 +406,7 @@ impl Operator {
 
     fn click_slide(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        self.row_menu.in_library = false;
         if !self.locked_out(window, cx) {
             self.show(ix, cx);
         }
@@ -585,6 +631,16 @@ impl Operator {
                     .children(self.slide_tags(ix, cx)),
             )
     }
+}
+
+/// Nothing to offer, no menu.
+pub(super) fn slide_menu(menu: PopupMenu, this: WeakEntity<Operator>, ix: usize, cx: &App) -> PopupMenu {
+    if !this.upgrade().is_some_and(|this| this.read(cx).slides_editable()) {
+        return menu;
+    }
+    menu.item(PopupMenuItem::new(t!("Edit this slide")).on_click(move |_, window, cx| {
+        _ = this.update(cx, |this, cx| this.edit_slide(ix, window, cx));
+    }))
 }
 
 /// A slide's words, a line each, at any size.

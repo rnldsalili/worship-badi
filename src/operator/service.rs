@@ -700,6 +700,7 @@ impl Operator {
     }
 
     pub(super) fn move_item(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.in_library = true;
         if let Some(id) = self.service_sel {
             self.shift_item(id, delta, window, cx);
         }

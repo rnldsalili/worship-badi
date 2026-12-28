@@ -553,6 +553,7 @@ impl Operator {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             window.focus(&this.focus, cx);
+            this.row_menu.in_library = false;
             let on_air = this.places.on_air.is_some() && this.practice.is_none();
             if on_air && this.places.recent.first().is_some_and(|r| r.same(&recent)) {
                 return this.back_on_air(cx);

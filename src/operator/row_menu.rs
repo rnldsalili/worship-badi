@@ -14,11 +14,16 @@ pub(super) struct RowMenu {
     /// A row's right-click menu.
     menu: Option<EntityId>,
     selected: FocusHandle,
+    /// Where the slides' menu opens from the keyboard.
+    pub slide: FocusHandle,
+    /// The library had the operator's last click or key, not the slides: both take their keys with one focus.
+    pub in_library: bool,
 }
 
 impl RowMenu {
     pub fn new(cx: &mut App) -> Self {
-        Self { hovered: None, open: None, menu: None, selected: cx.focus_handle() }
+        let (selected, slide) = (cx.focus_handle(), cx.focus_handle());
+        Self { hovered: None, open: None, menu: None, selected, slide, in_library: false }
     }
 
     /// Another tab shows: no row is left to say that the pointer is no longer on it.
@@ -76,6 +81,7 @@ impl Operator {
             menu(popup, window, cx)
         };
         row.relative()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.row_menu.in_library = true))
             .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD - 1.) + scaled_px(ROOM, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
@@ -102,9 +108,13 @@ impl Operator {
         }
     }
 
-    /// Only a drawn row has the focus handle, so the selected row's menu opens only while it is in view.
+    /// The live slide's menu while the slides have the keys, else the selected row's. Only a drawn row has the focus
+    /// handle, so its menu opens only while it is in view.
     pub(super) fn open_row_menu(&mut self, _: &ShowContextMenu, window: &mut Window, cx: &mut Context<Self>) {
         let row = self.row_menu.selected.clone();
+        if self.focus.is_focused(window) && !(self.row_menu.in_library && row.is_rendered(window)) {
+            return self.open_slide_menu(cx);
+        }
         // The row's menu asks the operator for what it shows.
         window.defer(cx, move |window, cx| row.dispatch_action(&ShowContextMenu, window, cx));
     }

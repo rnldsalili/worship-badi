@@ -174,6 +174,7 @@ impl Operator {
             this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
             if here {
                 window.focus(&this.focus, cx);
+                this.row_menu.in_library = false;
             }
         });
     }
@@ -187,6 +188,7 @@ impl Operator {
             this.load_chapter(bible, &r, window, cx);
             if here {
                 window.focus(&this.focus, cx);
+                this.row_menu.in_library = false;
             }
         });
     }

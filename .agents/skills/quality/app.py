@@ -4067,6 +4067,42 @@ def s_row_menu(t: Run) -> None:
     t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
 
 
+def s_slide_menu(t: Run) -> None:
+    """Shift+F10 on the slides opens the live slide's menu, or the first one's, and Esc closes it without clearing the
+    output; a Bible passage has none, and a row chosen in the library has its own."""
+    app = t.start('songs,bible,service')
+    edit = ('key/shift-f10', 'key/down', 'key/enter')
+    t.do('song/Amazing Grace', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.do('key/shift-f10', 'key/escape', cleared=False, live_ix=1, text=VERSE[1], editor=None)
+    # The keys are the slides' again.
+    t.do('key/left', live_ix=0)
+    # A clicker goes on under the menu, which stays open for its Esc.
+    t.do('key/shift-f10', 'key/pagedown', live_ix=1)
+    t.do('key/escape', cleared=False, text=VERSE[1])
+    t.do('key/shift-f10', 'key/shift-f10', 'key/escape', cleared=False, text=VERSE[1])
+    t.do('key/right', 'key/left', live_ix=1)
+    t.do(*edit, editor='song')
+    t.do('type/Once: ', 'key/secondary-s', editor=None, live_ix=1, text='Once: ' + VERSE[1])
+    # The loaded song's row is chosen: its menu while the library was used last, the slide's after a slide key.
+    t.do('key/secondary-1', 'key/escape', 'click/left/100/157', item_title='Amazing Grace', live_ix=None, service_items=4)
+    t.do(*edit, editor=None, service_items=5)
+    t.do('key/right', *edit, editor='song', service_items=5)
+    t.do('key/secondary-s', editor=None)
+    t.do('bible/jn 3:16', 'next', live_ix=0)
+    t.do('key/shift-f10', live_ix=0, cleared=False)
+    t.do('key/escape', cleared=True)
+    # None live and the first slide scrolled out of view: the song is back at the slide it was left at, its last.
+    verses = '\n\n'.join(f'[Verse {n}]\nLine one of verse {n}\nLine two of verse {n}' for n in range(1, 41))
+    song = app.dir / 'seed' / 'Long Song.txt'
+    song.write_text(f'Long Song\n\n{verses}\n', encoding='utf-8')
+    t.do(f'import/{song}', 'resize/1100/700', wait={'songs': 5})
+    t.do('song/Long Song', 'last', 'song/Amazing Grace', 'next', 'type/r', item_title='Long Song', cue_ix=39, live_ix=None)
+    t.do(*edit, editor='song')
+    t.do('type/First: ', 'key/secondary-s', editor=None)
+    # In view now: a click where it is shows it.
+    t.do('key/shift-f10', 'key/escape', 'click/left/455/155', live_ix=0, text='First: Line one of verse 1\nLine two of verse 1')
+
+
 def s_service_date_and_start(t: Run) -> None:
     """Enter in *Service start time* saves the time typed, and in *Service date* picks the day the arrows went to."""
     app = t.start('service')

@@ -2803,13 +2803,13 @@ _version: 2
   ko: "추가 작업"
   id: "Tindakan lainnya"
 
-"The selected row's menu, as a right click opens it":
-  en: "The selected row's menu, as a right click opens it"
-  fil: "Menu ng napiling row, gaya ng right-click"
-  es: "El menú de la fila seleccionada, como con un clic derecho"
-  pt-BR: "O menu da linha selecionada, como com um clique direito"
-  ko: "선택한 행의 메뉴(오른쪽 클릭과 같음)"
-  id: "Menu baris yang dipilih, seperti klik kanan"
+"The menu of the selected row or the live slide, as a right click opens it":
+  en: "The menu of the selected row or the live slide, as a right click opens it"
+  fil: "Menu ng napiling row o ng slide na naka-live, gaya ng right-click"
+  es: "El menú de la fila seleccionada o de la diapositiva en vivo, como con un clic derecho"
+  pt-BR: "O menu da linha selecionada ou do slide ao vivo, como com um clique direito"
+  ko: "선택한 행 또는 라이브 슬라이드의 메뉴(오른쪽 클릭과 같음)"
+  id: "Menu baris yang dipilih atau slide yang tayang, seperti klik kanan"
 
 "Edit this slide":
   en: "Edit this slide"
