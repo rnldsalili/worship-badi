@@ -35,6 +35,7 @@ pub(super) fn bind_keys(cx: &mut App) {
     }
     // In `Operator`, so it works while a field has focus.
     cx.bind_keys([
+        binding("secondary-4", ShowListener, Some("Operator"), cx),
         binding("secondary-shift-l", ToggleListening, Some("Operator"), cx),
         binding("secondary-shift-c", ToggleCaptions, Some("Operator"), cx),
     ]);

@@ -262,6 +262,8 @@ impl Operator {
         (state.slide_frame, state.slides_moving) = if self.slides.is_empty() { (None, false) } else { self.slide_pane.qa_frame() };
         state.live_slide_tag = self.live_ix.map(|_| self.seen(cx).name());
         state.live_item_tag = entry(self.live_item).map(|_| self.seen(cx).name());
+        let rows = [(&self.service_focus, "service"), (&self.slides_focus, "slides")];
+        state.rows_focus = rows.into_iter().find(|(focus, _)| focus.is_focused(window)).map(|(_, name)| name);
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
         (state.note, state.next_note) = (self.loaded_note().map(Into::into), self.next_note().map(Into::into));

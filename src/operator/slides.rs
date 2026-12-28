@@ -128,6 +128,11 @@ impl Slides {
         self.pressed = None;
     }
 
+    /// How many slides are side by side.
+    pub(super) fn columns(&self) -> usize {
+        self.laid.and_then(|laid| laid.columns).unwrap_or(1)
+    }
+
     /// Where the motion under way ends, at once.
     fn finish(&mut self, view: f32) {
         self.glide.finish();

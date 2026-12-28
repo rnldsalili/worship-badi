@@ -221,6 +221,7 @@ impl Operator {
         let word = |word: Cow<'static, str>| words.live.then(|| word.into());
         let clear = filled_when(control("clear", IconName::EyeOff, word(t!("Clear")), t!("Clear"), frame), self.cleared)
             .rounded_r_none()
+            .disabled(!self.can_clear(cx))
             .tooltip(if self.cleared {
                 t!("The text is cleared. Press again or Esc to show it")
             } else {
@@ -231,7 +232,7 @@ impl Operator {
             .tooltip(if live.black {
                 t!("The output is black. Press again or . to restore it")
             } else {
-                t!("Fade everything to black, background included (.)")
+                t!("Fade everything to black, background included (. or %{keys})", keys = key_label("secondary-shift-b"))
             })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
         let logo_up = self.logo_up();
@@ -570,6 +571,12 @@ pub(super) fn key_hint(key: &'static str, what: impl Into<SharedString>, cx: &Ap
     let boxed = h_flex().justify_center().min_w(scaled(24.)).h(scaled(22.)).px(px(7.)).rounded(px(7.)).bg(palette.raised)
         .text_size(scaled(11.5)).font_semibold().text_color(palette.text).child(key);
     h_flex().flex_none().gap(px(6.)).text_size(scaled(12.5)).text_color(palette.secondary).child(boxed).child(what.into())
+}
+
+/// Round a list that Tab gave the keys.
+pub(super) fn rows_ring(focus: &FocusHandle, window: &Window, cx: &App) -> Option<Div> {
+    let ring = div().absolute().inset_0().rounded(px(parts::RADIUS)).border_2().border_color(cx.theme().ring);
+    focus.is_focused(window).then_some(ring)
 }
 
 pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {

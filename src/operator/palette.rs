@@ -371,7 +371,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 25] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 26] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -396,6 +396,7 @@ impl Operator {
             (shortcut("secondary-1"), Some(Box::new(ShowSongs))),
             (shortcut("secondary-2"), Some(Box::new(ShowBible))),
             (shortcut("secondary-3"), Some(Box::new(ShowService))),
+            (tk!("Media tab"), Some(Box::new(ShowMedia))),
             (shortcut("secondary-/"), Some(Box::new(shortcuts::ShowShortcuts))),
         ];
         let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
@@ -407,7 +408,7 @@ impl Operator {
         let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
         let actions = actions.into_iter().chain(listener::palette_actions());
-        // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows name their key.
+        // Black and Logo name their one key, not the chord Black has as well.
         // Labels are English keys (from `tk!` here, the shortcuts sheet, the layers and the listener).
         let locale = rust_i18n::locale();
         let actions = actions.filter(|(label, _)| label_matches(q, label, &locale)).map(|(label, action)| match action {

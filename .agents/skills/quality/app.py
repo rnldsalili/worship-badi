@@ -3757,7 +3757,7 @@ def s_find_focus(t: Run) -> None:
 
 def s_search_boxes(t: Run) -> None:
     """⌘1, ⌘2 and ⌘F select the text a search box holds, so typing replaces it; Esc there gives the keys back to the
-    slides and only the next Esc clears."""
+    slides, a second one pressed with it does nothing, and only a later Esc clears."""
     t.start('songs,bible')
     t.do('key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Psalms 23', cue_ix=0)
     t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
@@ -3765,7 +3765,8 @@ def s_search_boxes(t: Run) -> None:
     t.do('key/secondary-1', 'type/lant', 'key/secondary-f', 'type/amaz', 'key/enter', item_title='Amazing Grace', songs=1)
     t.do('key/right', live_ix=0)
     for tab in ('key/secondary-1', 'key/secondary-2'):
-        t.do(tab, 'key/escape', cleared=False, live_ix=0)
+        t.do(tab, 'key/escape', 'key/escape', cleared=False, live_ix=0)
+        time.sleep(0.6)
         t.do('key/escape', cleared=True, text='')
         t.do('key/escape', cleared=False, text=VERSE[0])
     t.do('key/secondary-1', 'key/escape', 'type/2', live_ix=1)
@@ -4072,6 +4073,55 @@ def s_library_tab_keys(t: Run) -> None:
         t.do(key, live_ix=0, cleared=False, black=False, editor='song')
 
 
+def s_keys_by_tab(t: Run) -> None:
+    """Space and Enter press a button that Tab reached, and run the service after a click on one; `.` and L work from
+    anywhere but a field, and Black's chord there too. Tab also reaches the service list and the slides, where ↑ and ↓
+    choose another without showing it."""
+    t.start('service,window,logo')
+    t.do('output', 'item/1', 'next', wait={'outputs_open': 1}, live_ix=0)
+    # The tab buttons, then *Show output*'s neighbour before them: *Clear*.
+    t.do(*['key/tab'] * (6 if sys.platform == 'darwin' else 5), 'key/space', cleared=True, live_ix=0)
+    t.do('key/enter', cleared=False, live_ix=0, item=1)
+    t.do('type/.', black=True)
+    t.do('type/.', 'type/l', black=False, logo=True)
+    t.do('type/l', 'key/right', logo=False, live_ix=1)
+    t.do('key/secondary-f', 'key/escape', 'key/secondary-1', 'key/secondary-shift-b', black=True, tab='songs')
+    t.do('key/secondary-t', 'key/secondary-shift-b', black=False, dialog=True)
+    t.do('key/escape', 'key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'key/secondary-shift-b', black=True)
+    t.do('key/secondary-shift-b', 'key/secondary-w', 'window/operator', wait={'settings_open': False}, black=False)
+    # The other keys to the items beside this one, for keyboards without a plain bracket.
+    t.do('key/secondary-3', 'key/secondary-right', item=2, tab='service')
+    t.do('key/secondary-left', item=1)
+    for key, tab in zip('12345', ('songs', 'bible', 'service', 'listen', 'media')):
+        if sys.platform == 'darwin':
+            t.do(f'key/secondary-{key}', tab=tab)
+    if sys.platform != 'darwin':
+        t.do('key/secondary-4', tab='media')
+
+
+def s_rows_by_tab(t: Run) -> None:
+    """Tab reaches the service list and the slides, each as one stop: there ↑ and ↓ choose another row and Enter takes
+    it, while → goes on with the slides."""
+    t.start('service')
+    t.do('key/secondary-3', 'item/1', 'next', live_ix=0, item=1)
+
+    def tab_to(rows: str) -> None:
+        for _ in range(40):
+            if t.do('key/tab')['rows_focus'] == rows:
+                return
+        raise Failed(f'40 tabs never reached the {rows}')
+
+    tab_to('service')
+    t.do('key/down', item=1, live_ix=0)
+    t.do('key/enter', item=2, live_ix=None)
+    t.do('item/1', 'next', live_ix=0)
+    tab_to('slides')
+    t.do('key/down', 'key/down', live_ix=0, cue_ix=2)
+    t.do('key/enter', live_ix=2, cue_ix=None)
+    t.do('key/up', 'key/right', live_ix=1)
+
+
 def s_row_menu(t: Run) -> None:
     """A library row's "⋯" opens the row's menu without loading the row, and Shift+F10 opens the selected row's; the
     keys are the slides' again after it."""
@@ -4120,6 +4170,7 @@ def s_slide_menu(t: Run) -> None:
     t.do('click/left/100/157', 'click/right/455/155', 'key/escape', *edit, editor='song', service_items=5)
     t.do('key/secondary-s', editor=None)
     t.do('bible/jn 3:16', 'next', live_ix=0)
+    time.sleep(0.6)  # past the last menu's Esc
     t.do('key/shift-f10', live_ix=0, cleared=False)
     t.do('key/escape', cleared=True)
     # None live and the first slide scrolled out of view: the song is back at the slide it was left at, its last.
@@ -4835,8 +4886,11 @@ def s_screen_status(t: Run) -> None:
     t.start('service,window,logo')
     t.expect(status='Output hidden')
     t.do('output', wait={'outputs_open': 1}, status='Nothing on screen')
-    t.do('action/operator::ShowTestPattern', test_pattern=True, status='On the screen')
-    t.do('key/escape', test_pattern=False, status='Cleared')
+    t.do('action/operator::ShowTestPattern', test_pattern=True, status='Test pattern')
+    # With no slide to bring back, nothing is "cleared", and Esc and Clear have nothing to do.
+    t.do('key/escape', test_pattern=False, cleared=False, status='Nothing on screen')
+    t.do('key/escape', 'clear', 'key/shift-escape', cleared=False, status='Nothing on screen · no background')
+    t.do('action/operator::ToggleClearBackground', status='Nothing on screen')
     t.do('item/1', 'next', status='On the screen')
     t.do('action/operator::ToggleClearBackground', status='On the screen · no background')
     t.do('clear', status='Cleared · no background')

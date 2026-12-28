@@ -98,7 +98,12 @@ actions!(
         LoadItem,
         RemoveItem,
         PutBackItem,
-        EditSlide
+        EditSlide,
+        ToggleBlack,
+        ShowMedia,
+        SelectNext,
+        SelectPrev,
+        ShowSelected
     ]
 );
 
@@ -108,16 +113,35 @@ const NOT_TYPING: &str = "Operator && !Input && !PopupMenu && !Editor";
 /// back.
 const SLIDE_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside";
 
+/// Those that press a button reached with Tab, else run the service (`Operator::pressing`).
+const PRESS_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Button";
+const ADVANCE_KEY: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside && !Button";
+/// Black and the logo, which a menu has no use for.
+const COVER_KEYS: &str = "Operator && !Input && !Editor && !Aside";
+/// Of the service list and the slides once Tab brought the keys there.
+const ROWS: &str = "Rows";
+const SLIDE_ROWS: &str = "SlideRows";
+
+/// After the Esc that closed something, one this soon was meant for it too, and clears nothing.
+const ESC_SPENT: Duration = Duration::from_millis(500);
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("right", NextSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("down", NextSlide, Some(SLIDE_KEYS)),
-        KeyBinding::new("space", NextSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("space", NextSlide, Some(ADVANCE_KEY)),
         KeyBinding::new("left", PrevSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("up", PrevSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("home", FirstSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("end", LastSlide, Some(SLIDE_KEYS)),
         KeyBinding::new("escape", ToggleClear, Some(SLIDE_KEYS)),
+        KeyBinding::new(".", ToggleBlack, Some(COVER_KEYS)),
+        KeyBinding::new("l", controls::ToggleLogo, Some(COVER_KEYS)),
+        // The way out of any trouble: in every field, dialog and window of the app.
+        binding("secondary-shift-b", ToggleBlack, None, cx),
+        KeyBinding::new("down", SelectNext, Some(ROWS)),
+        KeyBinding::new("up", SelectPrev, Some(ROWS)),
+        KeyBinding::new("enter", ShowSelected, Some(SLIDE_ROWS)),
         // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
         KeyBinding::new("pagedown", NextSlide, None),
         KeyBinding::new("pageup", PrevSlide, None),
@@ -131,12 +155,21 @@ pub fn bind_keys(cx: &mut App) {
         binding("secondary-1", ShowSongs, Some("Operator"), cx),
         binding("secondary-2", ShowBible, Some("Operator"), cx),
         binding("secondary-3", ShowService, Some("Operator"), cx),
+        // Where there is no Listen tab its number is the next one's. The other tab's key is `listener::bind_keys`'s.
+        if crate::platform::SPEECH {
+            binding("secondary-5", ShowMedia, Some("Operator"), cx)
+        } else {
+            binding("secondary-4", ShowMedia, Some("Operator"), cx)
+        },
         KeyBinding::new("]", NextItem, Some(NOT_TYPING)),
         KeyBinding::new("[", PrevItem, Some(NOT_TYPING)),
+        // Brackets need AltGr or Option on many keyboards. In a field these move the cursor.
+        binding("secondary-right", NextItem, Some(NOT_TYPING), cx),
+        binding("secondary-left", PrevItem, Some(NOT_TYPING), cx),
         KeyBinding::new("alt-up", MoveItemUp, Some(NOT_TYPING)),
         KeyBinding::new("alt-down", MoveItemDown, Some(NOT_TYPING)),
         // Service tab only: elsewhere they pass the key on.
-        KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
+        KeyBinding::new("enter", LoadItem, Some(PRESS_KEYS)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
         // A field has its own undo.
@@ -176,6 +209,13 @@ pub struct Operator {
     prefs: Entity<Prefs>,
     focus: FocusHandle,
     library_focus: FocusHandle,
+    /// The service list's and the slides', which only Tab reaches.
+    service_focus: FocusHandle,
+    slides_focus: FocusHandle,
+    /// What Tab brought the focus to last, until the mouse is used.
+    tabbed: Option<WeakFocusHandle>,
+    /// When Esc last closed something.
+    esc_spent: Option<Instant>,
     library_drawn: Rc<Cell<Pixels>>,
     audio_shown: bool,
     editor_focus: FocusHandle,
@@ -330,6 +370,9 @@ impl Operator {
         let prev = Self::from_outside(window, cx, |this, window, cx| this.step(-1, window, cx));
         App::on_action(cx, move |_: &NextSlide, cx| cx.defer(next.clone()));
         App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
+        let black = Self::from_outside(window, cx, |this, _, cx| this.toggle_black(cx));
+        App::on_action(cx, move |_: &ToggleBlack, cx| cx.defer(black.clone()));
+        Self::watch_keys(cx);
         // Quit (⌘Q, the menu) from any window, instead of `main`'s plain one, which runs after it unless stopped.
         let quit = Self::from_outside(window, cx, Self::ask_quit);
         App::on_action(cx, move |_: &crate::Quit, cx| {
@@ -437,6 +480,10 @@ impl Operator {
             prefs,
             focus,
             library_focus: cx.focus_handle(),
+            service_focus: cx.focus_handle().tab_stop(true),
+            slides_focus: cx.focus_handle().tab_stop(true),
+            tabbed: None,
+            esc_spent: None,
             library_drawn: Rc::default(),
             audio_shown: false,
             editor_focus: cx.focus_handle(),
@@ -794,13 +841,13 @@ impl Operator {
         self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
-        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which song or service item
+        // what changed of it. Of the rest, the toolbar shows Clear, once there is something to clear, and the logo, the library which song or service item
         // is live and whether its words are cleared. A media item's audio and slide show are in more places: all of it then.
         if !self.bin.slides.is_empty() {
             return cx.notify();
         }
         let panes = &self.panes;
-        let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
+        let toolbar = was.3 || (was.0, was.1) != (self.cleared, self.over.is_some());
         let library = was.2 != self.live_item || was.0 || was.3;
         self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
     }
@@ -888,8 +935,9 @@ impl Operator {
                 self.back_on_air(cx);
                 self.show(self.live_ix.unwrap_or(0), cx);
             }
+            _ if beneath.is_none() && !self.can_clear(cx) => {}
             _ => {
-                self.cleared = true;
+                self.cleared = self.comes_back();
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
                     let (theme, prose) = beneath.unwrap_or_else(|| (live.theme.clone(), live.prose));
@@ -899,6 +947,16 @@ impl Operator {
                 cx.notify();
             }
         }
+    }
+
+    /// Whether a slide is on air whose words Clear can take away and show again.
+    pub(super) fn comes_back(&self) -> bool {
+        self.live_ix.is_some() || self.places.on_air.is_some()
+    }
+
+    /// Whether Clear does something: there are words to take away, or to bring back.
+    pub(super) fn can_clear(&self, cx: &App) -> bool {
+        self.over.is_some() || self.comes_back() || self.live.read(cx).shows_something()
     }
 
     /// The one answer to whether the audience sees the slide that went up last.
@@ -925,8 +983,9 @@ impl Operator {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
+        let ours = [&self.focus, &self.service_focus, &self.slides_focus].iter().any(|focus| focus.is_focused(window));
         // Shift is allowed: "+" is shift-= on most layouts.
-        if !self.focus.is_focused(window) || m.control || m.alt || m.platform || m.function {
+        if !ours || m.control || m.alt || m.platform || m.function {
             return;
         }
         let target = match ks.key.as_str() {
@@ -943,9 +1002,7 @@ impl Operator {
                 }
                 return;
             }
-            "." => return self.toggle_black(cx),
             "r" => return self.go_back(window, cx),
-            "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
                 _ => return,
@@ -1056,6 +1113,36 @@ impl Operator {
             .child(measure)
             .child(body)
             .children(self.render_audio(window, cx))
+    }
+
+    /// Notes what Tab reached, and each Esc that is not the slides': it closes a dialog, a menu or a search.
+    fn watch_keys(cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let slides = KeyBindingContextPredicate::parse(SLIDE_KEYS).unwrap();
+        cx.intercept_keystrokes(move |event, window, cx| match event.keystroke.key.as_str() {
+            "tab" => {
+                let this = this.clone();
+                window.defer(cx, move |window, cx| {
+                    let focus = window.focused(cx).map(|focus| focus.downgrade());
+                    _ = this.update(cx, |this, _| this.tabbed = focus);
+                });
+            }
+            "escape" if !event.keystroke.modifiers.modified() && !slides.eval(&event.context_stack) => {
+                _ = this.update(cx, |this, _| this.esc_spent = Some(Instant::now()));
+            }
+            _ => {}
+        })
+        .detach();
+    }
+
+    /// A button reached with Tab has the focus: Space and Enter press it, instead of what they do in the service.
+    fn pressing(&self, window: &Window) -> bool {
+        let tabbed = self.tabbed.as_ref().and_then(WeakFocusHandle::upgrade);
+        tabbed.is_some_and(|focus| focus.is_focused(window) && focus != self.service_focus && focus != self.slides_focus)
+    }
+
+    fn searching(&self, window: &Window, cx: &App) -> bool {
+        [&self.song_search, &self.reference, &self.bin.search].iter().any(|field| field.focus_handle(cx).is_focused(window))
     }
 
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1386,24 +1473,50 @@ impl Operator {
                     _ => menu,
                 }
             };
-            v_flex().id("slides").flex_1().min_h_0().child(slides).context_menu(menu).into_any_element()
+            v_flex()
+                .id("slides")
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .role(Role::List)
+                .aria_label(t!("Slides"))
+                .track_focus(&self.slides_focus)
+                .key_context(KeyContext::parse("Rows SlideRows").unwrap())
+                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cue(1, cx)))
+                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cue(-1, cx)))
+                .on_action(cx.listener(|this, _: &ShowSelected, window, cx| {
+                    if !this.locked_out(window, cx) {
+                        this.show(this.cue.or(this.live_ix).unwrap_or(0), cx);
+                    }
+                }))
+                .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                    window.focus(&this.focus, cx);
+                    window.prevent_default();
+                }))
+                .child(slides)
+                .children(frame::rows_ring(&self.slides_focus, window, cx))
+                .context_menu(menu)
+                .into_any_element()
         };
 
-        let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("- +", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
+        let searching = self.searching(window, cx);
+        let hints: &[(&str, &str)] = if searching {
+            &[("Esc", tk!("back to the slides"))]
+        } else if self.chapter.is_some() {
+            &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black")), ("- +", tk!("add verse"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {
             &[
                 ("→", tk!("next")),
                 ("←", tk!("previous")),
-                ("C", tk!("chorus")),
-                ("1–9", tk!("verse")),
                 ("Esc", tk!("clear")),
                 (".", tk!("black")),
+                ("C", tk!("chorus")),
+                ("1–9", tk!("verse")),
             ]
         };
-        let item_hints: &[(&str, &str)] = if self.loaded_item.is_some() { &[("[ ]", tk!("item"))] } else { &[] };
+        let item_hints: &[(&str, &str)] = if self.loaded_item.is_some() && !searching { &[("[ ]", tk!("item"))] } else { &[] };
         v_flex()
             .size_full()
             .min_w_0()
@@ -1428,6 +1541,16 @@ impl Operator {
                 )
             })
             .into_any_element()
+    }
+
+    /// The cue moves among the slides, a row at a time; nothing goes up.
+    fn move_cue(&mut self, rows: isize, cx: &mut Context<Self>) {
+        let Some(last) = self.slides.len().checked_sub(1) else { return };
+        let by = rows * self.slide_pane.columns() as isize;
+        let to = self.cue.or(self.live_ix).map_or(0, |ix| ix.saturating_add_signed(by).min(last));
+        self.cue = (self.live_ix != Some(to)).then_some(to);
+        self.scroll_target = Some(to);
+        cx.notify();
     }
 
     fn render_theme_menu(&self, button: Button, word: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1777,14 +1900,20 @@ impl Render for Operator {
         v_flex()
             .size_full()
             .track_focus(&self.focus)
-            .key_context("Operator")
+            .key_context(if self.pressing(window) { "Operator Button" } else { "Operator" })
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.tabbed = None))
             // A click beside everything leaves the keys with the editor: here the slides would get them.
             .when(self.editing(), |d| d.on_any_mouse_down(|_, window, _| window.prevent_default()))
             .on_action(cx.listener(Self::next))
             .on_action(cx.listener(Self::prev))
             .on_action(cx.listener(Self::first))
             .on_action(cx.listener(Self::last))
-            .on_action(cx.listener(Self::toggle_clear))
+            .on_action(cx.listener(|this, clear: &ToggleClear, window, cx| {
+                if this.esc_spent.take().is_none_or(|at| at.elapsed() > ESC_SPENT) {
+                    this.toggle_clear(clear, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBlack, _, cx| this.toggle_black(cx)))
             .on_action(cx.listener(Self::toggle_output))
             .on_action(cx.listener(|this, _: &practice::TogglePractice, window, cx| this.toggle_practice(window, cx)))
             .on_action(cx.listener(Self::resume))
@@ -1805,6 +1934,7 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &ShowSongs, window, cx| this.set_tab(0, window, cx)))
             .on_action(cx.listener(|this, _: &ShowBible, window, cx| this.set_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &ShowService, window, cx| this.set_tab(2, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowMedia, window, cx| this.set_tab(media::TAB, window, cx)))
             .on_action(cx.listener(|this, _: &NextItem, window, cx| _ = this.step_item(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevItem, window, cx| _ = this.step_item(-1, window, cx)))
             .on_action(cx.listener(|this, _: &MoveItemUp, window, cx| this.move_item(-1, window, cx)))

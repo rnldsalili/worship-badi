@@ -99,7 +99,8 @@
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `slide_frame` | The slide the frame in the list or grid is on, counted from 0, with a fraction while it moves; null with no frame |
 //! | `slides_moving` | Whether the slide list or grid is still on its way to its place, as drawn last |
-//! | `live_slide_tag`, `live_item_tag` | What the live slide's row and its service item's row say of it: `LIVE` or `CLEARED`; null for no live slide, and for the item with no output open or the live slide hidden |
+//! | `live_slide_tag`, `live_item_tag` | What the live slide's row and its service item's row say of it: `LIVE` while the audience sees it, else why not (`HIDDEN`, `BLACK`, `LOGO`, `COVERED`, `CLEARED`, `PRACTICE`); null for no live slide or item |
+//! | `rows_focus` | `service` or `slides` while Tab has given that list the keys |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_id` | The open service's id in the library, another one once an imported package has opened; null for none |
@@ -770,6 +771,7 @@ pub struct State {
     pub slides_moving: bool,
     pub live_slide_tag: Option<&'static str>,
     pub live_item_tag: Option<&'static str>,
+    pub rows_focus: Option<&'static str>,
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
     pub note: Option<String>,
@@ -1267,7 +1269,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "bible_download_name", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "rows_focus", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "bible_download", "bible_download_name", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",

@@ -303,6 +303,14 @@ impl Operator {
         self.ix_of(self.service_sel)
     }
 
+    fn select_beside(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(last) = self.service.len().checked_sub(1) else { return };
+        let ix = self.sel_ix().map_or(0, |ix| ix.saturating_add_signed(by).min(last));
+        self.service_sel = Some(self.service[ix].id);
+        self.service_reveal = Some(ix);
+        cx.notify();
+    }
+
     pub(super) fn save_service(&mut self, items: Vec<ServiceItem>, window: &mut Window, cx: &mut Context<Self>) -> Option<Vec<i64>> {
         let id = self.service_id?;
         let ids = self.report(self.db.save_service_items(id, &items), window, cx);
@@ -1533,8 +1541,18 @@ impl Operator {
                     .id("service-list")
                     .role(Role::List)
                     .aria_label(t!("Service order"))
+                    .relative()
                     .flex_1()
                     .min_h_0()
+                    .track_focus(&self.service_focus)
+                    .key_context(ROWS)
+                    .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select_beside(1, cx)))
+                    .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.select_beside(-1, cx)))
+                    .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                        this.focus_list(window, cx);
+                        window.prevent_default();
+                    }))
+                    .children(frame::rows_ring(&self.service_focus, window, cx))
                     .child(list(self.service_rows.clone(), rows).flex_1().px(px(LIST_PAD)))
                     .into_any_element()
             })
@@ -1543,6 +1561,8 @@ impl Operator {
                     .id("service-search")
                     .role(Role::Button)
                     .aria_label(t!("Search"))
+                    .tab_index(0)
+                    .focus_visible(|d| d.shadow(vec![parts::focus_ring(px(2.), cx)]))
                     .flex_none()
                     .m(px(LIST_PAD))
                     .mt_1()

@@ -111,7 +111,7 @@ impl Operator {
             return;
         }
         let beneath = self.leave_override(cx);
-        self.cleared = true;
+        self.cleared = self.comes_back();
         self.message_hide = None;
         self.live.update(cx, |live, cx| {
             let cleared = layers::clear_all(live);

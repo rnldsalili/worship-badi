@@ -83,13 +83,13 @@ _version: 2
   pt-BR: "Oculta o texto da saída sem perder seu lugar (Esc)"
   ko: "현재 위치는 그대로 두고 출력의 텍스트를 숨깁니다 (Esc)"
   id: "Sembunyikan teks di output tanpa kehilangan posisi Anda (Esc)"
-"Fade everything to black, background included (.)":
-  en: "Fade everything to black, background included (.)"
-  fil: "I-fade ang lahat sa itim, kasama ang background (.)"
-  es: "Funde todo a negro, incluido el fondo (.)"
-  pt-BR: "Esmaece tudo para preto, incluindo o fundo (.)"
-  ko: "배경까지 모두 검은 화면으로 전환합니다 (.)"
-  id: "Pudarkan semuanya ke hitam, termasuk latar (.)"
+"Fade everything to black, background included (. or %{keys})":
+  en: "Fade everything to black, background included (. or %{keys})"
+  fil: "I-fade ang lahat sa itim, kasama ang background (. o %{keys})"
+  es: "Funde todo a negro, incluido el fondo (. o %{keys})"
+  pt-BR: "Esmaece tudo para preto, incluindo o fundo (. ou %{keys})"
+  ko: "배경까지 모두 검은 화면으로 전환합니다 (. 또는 %{keys})"
+  id: "Pudarkan semuanya ke hitam, termasuk latar (. atau %{keys})"
 "Settings (%{keys})":
   en: "Settings (%{keys})"
   fil: "Mga Setting (%{keys})"
@@ -294,6 +294,20 @@ _version: 2
   pt-BR: "item"
   ko: "항목"
   id: "item"
+"Slides":
+  en: "Slides"
+  fil: "Mga slide"
+  es: "Diapositivas"
+  pt-BR: "Slides"
+  ko: "슬라이드"
+  id: "Slide"
+"back to the slides":
+  en: "back to the slides"
+  fil: "balik sa mga slide"
+  es: "volver a las diapositivas"
+  pt-BR: "voltar aos slides"
+  ko: "슬라이드로 돌아가기"
+  id: "kembali ke slide"
 "Theme for this song in this service":
   en: "Theme for this song in this service"
   fil: "Tema ng kantang ito sa serbisyong ito"
@@ -788,6 +802,13 @@ _version: 2
   pt-BR: "Aba Ouvir"
   ko: "듣기 탭"
   id: "Tab Dengar"
+"Media tab":
+  en: "Media tab"
+  fil: "Tab na Media"
+  es: "Pestaña Medios"
+  pt-BR: "Aba Mídia"
+  ko: "미디어 탭"
+  id: "Tab Media"
 "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded.":
   en: "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded."
   fil: "Caption: ang sinasabi ng nangangaral, sa output (⌘⇧C). Gawa ng makina sa Mac na ito, kaya puwedeng mali; walang nire-record."
@@ -1647,6 +1668,20 @@ _version: 2
   pt-BR: "Com o foco nas abas: outra aba"
   ko: "탭에 포커스가 있을 때: 다른 탭"
   id: "Saat fokus di tab: tab lain"
+"With the focus on the service list or the slides: select another":
+  en: "With the focus on the service list or the slides: select another"
+  fil: "Kapag nasa listahan ng serbisyo o mga slide ang focus: pumili ng iba"
+  es: "Con el foco en la lista del culto o las diapositivas: seleccionar otra"
+  pt-BR: "Com o foco na lista do culto ou nos slides: selecionar outro"
+  ko: "예배 목록이나 슬라이드에 포커스가 있을 때: 다른 항목 선택"
+  id: "Saat fokus di daftar ibadah atau slide: pilih yang lain"
+"With the focus on the slides: show the selected one":
+  en: "With the focus on the slides: show the selected one"
+  fil: "Kapag nasa mga slide ang focus: ipakita ang napili"
+  es: "Con el foco en las diapositivas: mostrar la seleccionada"
+  pt-BR: "Com o foco nos slides: mostrar o selecionado"
+  ko: "슬라이드에 포커스가 있을 때: 선택한 슬라이드 표시"
+  id: "Saat fokus di slide: tampilkan yang dipilih"
 "Songs tab":
   en: "Songs tab"
   fil: "Tab na Mga kanta"
