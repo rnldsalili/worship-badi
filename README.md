@@ -1183,7 +1183,7 @@ Captions (Mac only) show what the preacher says, as they say it. The last lines 
 in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
 spaces, break into lines between characters.
 
-**Turn them on** with ⇧⌘C, the *Show captions* switch in the *Listen* tab, ⌘K, or
+**Turn them on** with ⇧⌘C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
 
 - Turning captions on starts listening if needed. Stopping listening takes them down.

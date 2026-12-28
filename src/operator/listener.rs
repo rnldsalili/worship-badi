@@ -533,7 +533,7 @@ impl Operator {
                     .h(scaled(45.))
                     .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_semibold().child(t!("Captions")))
                     .child(
-                        parts::switch("captions", t!("Show captions"), captions)
+                        parts::switch("captions", t!("Captions"), captions)
                             .tooltip(t!(CAPTIONS_TIP))
                             .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
                     ),
