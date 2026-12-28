@@ -1297,7 +1297,8 @@ impl Player {
                 return Ok(());
             }
             // A step pauses the engine when it completes, a moment after its frame: maybe after a `Play`.
-            if self.stepped && !self.paused && !self.ended && self.engine.IsPaused().as_bool() {
+            let file_ends = self.engine.IsEnded().as_bool();
+            if self.stepped && !self.paused && !self.ended && !file_ends && self.engine.IsPaused().as_bool() {
                 self.engine.Play()?;
             }
             let past = new.is_some_and(|at| at >= part.to);
