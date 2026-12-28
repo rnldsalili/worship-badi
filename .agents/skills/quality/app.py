@@ -1144,6 +1144,13 @@ class Run:
         if not ok:
             raise Failed(problem)
 
+    def reach(self, rows: str) -> None:
+        """Tab until the list of slides or the service's has the keys."""
+        for _ in range(40):
+            if self.do('key/tab')['rows_focus'] == rows:
+                return
+        raise Failed(f'40 tabs never reached the {rows}')
+
     def eventually(self, ok, problem: str, timeout: float = 10) -> None:
         """Waits for something the state doesn't show (a file, a row in the library)."""
         deadline = time.monotonic() + timeout
@@ -2953,6 +2960,11 @@ def s_restored_song(t: Run) -> None:
     t.do(*delete, 'item/1', slides=0, cue_ix=None, text='Welcome home')
     t.do('restore_song/Amazing Grace', item=1, slides=3, cue_ix=0, live_ix=None, text='Welcome home')
     t.do('next', live_ix=0, text=VERSE[0])
+    # Cleared while the song is gone: its words are taken away for good, until it is back.
+    t.do(*delete, 'key/escape', cleared=True, text='')
+    t.do('key/escape', cleared=True, text='')
+    t.do('restore_song/Amazing Grace', item=1, live_ix=0, cleared=True, text='')
+    t.do('key/escape', cleared=False, live_ix=0, text=VERSE[0])
 
 
 def corrected(t: Run, word: str = 'TAUGHT', name: str = 'Amazing Grace') -> str:
@@ -4151,20 +4163,20 @@ def s_rows_by_tab(t: Run) -> None:
     t.start('service')
     t.do('key/secondary-3', 'item/1', 'next', live_ix=0, item=1)
 
-    def tab_to(rows: str) -> None:
-        for _ in range(40):
-            if t.do('key/tab')['rows_focus'] == rows:
-                return
-        raise Failed(f'40 tabs never reached the {rows}')
-
-    tab_to('service')
+    t.reach('service')
     t.do('key/down', item=1, live_ix=0)
     t.do('key/enter', item=2, live_ix=None)
     t.do('item/1', 'next', live_ix=0)
-    tab_to('slides')
+    t.reach('slides')
     t.do('key/down', 'key/down', live_ix=0, cue_ix=2)
     t.do('key/enter', live_ix=2, cue_ix=None)
     t.do('key/up', 'key/right', live_ix=1)
+    # Esc is Clear there too, each time.
+    t.do('key/escape', cleared=True, text='')
+    t.do('key/escape', cleared=False, live_ix=1, text=VERSE[1])
+    t.reach('service')
+    t.do('key/escape', cleared=True, text='')
+    t.do('key/escape', cleared=False, live_ix=1, text=VERSE[1])
 
 
 def s_row_menu(t: Run) -> None:
@@ -4664,6 +4676,11 @@ def s_audio_lock(t: Run) -> None:
     t.do('lock', locked=False)
     at = click_middle()
     t.check(25 <= at < 40, f'the slider left the audio at {at} s')
+    # Enter on the slides chooses the one that is up already: it plays on.
+    t.reach('slides')
+    t.do('key/enter', 'quiet/600', live_ix=0, audio_playing=True)
+    at = t.app.state()['audio_at']
+    t.check(at >= 25, f'Enter on the slides started the audio over: at {at} s')
 
 
 def s_library_panel(t: Run) -> None:
@@ -5008,6 +5025,13 @@ def s_service_deleted(t: Run) -> None:
     t.do('key/secondary-3', SERVICE_ACTIONS, 'key/up', 'key/enter', service_items=4, dialog=False, text='First', live_item=None)
     t.do('key/secondary-z', service_id=gone, service_items=2, live_item=1, text='First', note='Stand up')
     t.do('next', 'next', 'next', item=2, text='Second')
+    # Back while another service is in use: that one stays open.
+    t.do('key/secondary-3', SERVICE_ACTIONS, 'key/up', 'key/enter', service_items=4, dialog=False)
+    import_service(t, 'Now', [custom('Three', 'Third')])
+    now = t.app.state()['service_id']
+    t.do('item/1', 'next', text='Third')
+    t.do('key/secondary-z', service_id=now, service_items=1, live_item=1, text='Third')
+    t.do('service/Gone', service_id=gone, service_items=2, text='Third')
 
 
 def s_service_list_keys(t: Run) -> None:

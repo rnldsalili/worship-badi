@@ -15,7 +15,8 @@ const MAX_MINUTES: u32 = 999;
 
 pub(super) enum Removed {
     Item(RemovedItem),
-    Service(DeletedService),
+    /// With the service that opened in its place.
+    Service(DeletedService, Option<i64>),
     /// The Listen tab's queue, and the entry selected in it.
     Heard(Vec<crate::listener::Entry>, Option<u64>),
 }
@@ -31,7 +32,7 @@ impl Removed {
     fn items(&mut self) -> &mut [ServiceItem] {
         match self {
             Removed::Item(removed) => std::slice::from_mut(&mut removed.item),
-            Removed::Service(gone) => &mut gone.items,
+            Removed::Service(gone, _) => &mut gone.items,
             Removed::Heard(..) => &mut [],
         }
     }
@@ -615,12 +616,20 @@ impl Operator {
             Some(_) => t!("Deleted \"%{name}\". \"%{next}\" is open now.", name = name, next = self.service_label()),
             None => t!("Deleted \"%{name}\"", name = name),
         };
-        self.offer_undo(Removed::Service(gone), message.into(), window, cx);
+        self.offer_undo(Removed::Service(gone, self.service_id), message.into(), window, cx);
     }
 
-    fn restore_service(&mut self, gone: &DeletedService, window: &mut Window, cx: &mut Context<Self>) {
-        if self.report(self.db.restore_service(gone), window, cx).is_some() {
-            self.reload_services(Some(gone.row.0), window, cx);
+    /// Opens it again, unless another service was opened since: that one stays.
+    fn restore_service(&mut self, gone: &DeletedService, next: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.report(self.db.restore_service(gone), window, cx).is_none() {
+            return;
+        }
+        let stays = self.service_id.filter(|_| self.service_id != next);
+        self.reload_services(stays.or(Some(gone.row.0)), window, cx);
+        if stays.is_some()
+            && let Some((_, name, ..)) = self.services.iter().find(|s| s.0 == gone.row.0)
+        {
+            Notice::success(t!("\"%{name}\" is back in the list of services", name = name)).show(window, cx);
         }
     }
 
@@ -803,7 +812,7 @@ impl Operator {
         let Some(removed) = undo.0.take() else { return false };
         match removed {
             Removed::Item(removed) => self.restore_item(removed, window, cx),
-            Removed::Service(gone) => self.restore_service(&gone, window, cx),
+            Removed::Service(gone, next) => self.restore_service(&gone, next, window, cx),
             Removed::Heard(heard, selected) => self.put_back_heard(heard, selected),
         }
         cx.notify();
@@ -1276,7 +1285,9 @@ impl Operator {
                 it.stage_layout = now.stage_layout;
             }
         };
+        let mut item = item;
         let saved = self.update_item(edited, |it| {
+            item = item.clone().over(&original, &it.item);
             it.item = item.clone();
             write.clone()(it);
         }, window, cx);

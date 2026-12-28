@@ -1289,7 +1289,9 @@ pub fn give_theme(ids: Vec<i64>, theme: Option<i64>, window: &mut Window, cx: &m
     };
     Notice::undo(done, move |window, cx| {
         operator.update(cx, |operator, cx| {
-            before.iter().all(|(theme, ids)| operator.set_song_themes(ids, *theme, window, cx));
+            for (theme, ids) in &before {
+                operator.set_song_themes(ids, *theme, window, cx);
+            }
         })
     })
     .show(window, cx);

@@ -262,6 +262,14 @@ _version: 2
   ko: "\"%{name}\"에 되돌려 놓았습니다"
   id: "Dikembalikan ke \"%{name}\""
 
+"\"%{name}\" is back in the list of services":
+  en: "\"%{name}\" is back in the list of services"
+  fil: "Nasa listahan na ulit ng mga service ang \"%{name}\""
+  es: "\"%{name}\" vuelve a estar en la lista de servicios"
+  pt-BR: "\"%{name}\" está de volta à lista de cultos"
+  ko: "\"%{name}\"이(가) 예배 목록에 다시 있습니다"
+  id: "\"%{name}\" kembali ada di daftar ibadah"
+
 "Unavailable: %{reason}":
   en: "Unavailable: %{reason}"
   fil: "Hindi available: %{reason}"

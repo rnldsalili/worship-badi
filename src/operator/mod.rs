@@ -888,13 +888,17 @@ impl Operator {
             Step::Following(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
             Step::Show(ix) => {
-                let ix = ix.min(self.slides.len().saturating_sub(1));
-                // Nowhere further to go: the slide on screen stays, so a video in it plays on.
-                let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
-                if !up || self.over.is_some() || self.audio_over(ix) {
-                    self.show(ix, cx);
-                }
+                // Nowhere further to go.
+                self.show_unless_up(ix.min(self.slides.len().saturating_sub(1)), cx);
             }
+        }
+    }
+
+    /// The slide on screen stays, so a video in it plays on.
+    fn show_unless_up(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
+        if !up || self.over.is_some() || self.audio_over(ix) {
+            self.show(ix, cx);
         }
     }
 
@@ -968,7 +972,7 @@ impl Operator {
             }
             _ if beneath.is_none() && !self.can_clear(cx) => {}
             _ => {
-                self.cleared = self.comes_back();
+                self.cleared = self.stays_cleared();
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
                     let (theme, prose) = beneath.unwrap_or_else(|| (live.theme.clone(), live.prose));
@@ -983,6 +987,11 @@ impl Operator {
     /// Whether a slide is on air whose words Clear can take away and show again.
     pub(super) fn comes_back(&self) -> bool {
         self.live_ix.is_some() || self.places.on_air.is_some()
+    }
+
+    /// Whether the words are cleared once they are taken away: they come back, if only with the song deleted under them.
+    pub(super) fn stays_cleared(&self) -> bool {
+        self.comes_back() || self.places.song_deleted()
     }
 
     /// Whether Clear does something: there are words to take away, or to bring back.
@@ -1178,7 +1187,7 @@ impl Operator {
                     _ = this.update(cx, |this, _| this.tabbed = focus);
                 });
             }
-            "escape" if !event.keystroke.modifiers.modified() && !slides.eval(&event.context_stack) => {
+            "escape" if !event.keystroke.modifiers.modified() && slides.depth_of(&event.context_stack).is_none() => {
                 _ = this.update(cx, |this, _| this.esc_spent = Some(Instant::now()));
             }
             _ => {}
@@ -1529,7 +1538,7 @@ impl Operator {
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cue(-1, cx)))
                 .on_action(cx.listener(|this, _: &ShowSelected, window, cx| {
                     if !this.locked_out(window, cx) {
-                        this.show(this.cue.or(this.live_ix).unwrap_or(0), cx);
+                        this.show_unless_up(this.cue.or(this.live_ix).unwrap_or(0), cx);
                     }
                 }))
                 .on_any_mouse_down(cx.listener(|this, _, window, cx| {

@@ -87,7 +87,15 @@ impl Panel {
                 }
                 this.loading = false;
                 match report(panel, window, cx) {
-                    Some(panel) => *this = Panel { reloads: reload, ..panel },
+                    Some(mut panel) => {
+                        for card in &mut panel.cards {
+                            if let Some(ix) = this.cards.iter().position(|was| was.group.ids == card.group.ids) {
+                                let was = this.cards.swap_remove(ix);
+                                (card.keep, card.left_out, card.compare) = (was.keep, was.left_out, was.compare);
+                            }
+                        }
+                        *this = Panel { reloads: reload, ..panel };
+                    }
                     None if this.songs.is_empty() => window.close_dialog(cx),
                     None => {}
                 }
@@ -118,29 +126,24 @@ impl Panel {
         let card = &self.cards[ix];
         let Some(preview) = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx) else { return };
         let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
-        let (this, group) = (cx.entity().downgrade(), card.group.ids.clone());
+        let (this, keep, merged) = (cx.entity().downgrade(), card.keep, card.merged());
         let question = Question::new(t!("Merge into \"%{title}\"?", title = title), summary(&title, &preview, false), t!("Merge"));
         ask_final(question, window, cx, move |window, cx| {
-            _ = this.update(cx, |this, cx| {
-                // A read that landed under the question may have moved it.
-                if let Some(ix) = this.cards.iter().position(|card| card.group.ids == group) {
-                    this.merge(ix, window, cx);
-                }
-            });
+            _ = this.update(cx, |this, cx| this.merge(keep, &merged, window, cx));
         });
     }
 
-    fn merge(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// As the question said: a read that landed under it may have changed the cards.
+    fn merge(&mut self, keep: i64, merged: &[i64], window: &mut Window, cx: &mut Context<Self>) {
         let (db, prefs) = library(cx);
-        let (keep, merged) = (self.cards[ix].keep, self.cards[ix].merged());
-        let Some(done) = report(db.merge_songs(keep, &merged, true), window, cx) else { return };
+        let Some(done) = report(db.merge_songs(keep, merged, true), window, cx) else { return };
         let title = self.songs.get(&keep).map_or_else(String::new, |s| s.title.clone());
         cx.default_global::<MergedSongs>().0.extend(merged.iter().map(|&id| (id, keep)));
         // The operator reloads songs and follows the merge whenever the prefs change.
         prefs.update(cx, |_, cx| cx.notify());
         Notice::success(summary(&title, &done, true)).show(window, cx);
         // Gone at once, not when the library is read again.
-        self.cards.remove(ix);
+        self.cards.retain(|card| !card.group.ids.contains(&keep));
         self.reload(window, cx);
     }
 

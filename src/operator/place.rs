@@ -127,6 +127,11 @@ impl Places {
         }
     }
 
+    /// Whether what is on screen is of a song deleted since.
+    pub fn song_deleted(&self) -> bool {
+        self.deleted.is_some()
+    }
+
     /// A slide of the loaded item is on screen: what was on air before it no longer is.
     pub fn shown_another(&mut self) {
         (self.on_air, self.deleted) = (None, None);

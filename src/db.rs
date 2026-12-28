@@ -226,6 +226,28 @@ impl Item {
         Item::Song { song_id, title, arrangement: None, theme_id: None, max_lines: None, hide_translation: false }
     }
 
+    /// `self`, edited from `was`, for the item that is `now` meanwhile: with what was changed there and not in `self`.
+    pub fn over(self, was: &Item, now: &Item) -> Item {
+        let own = |mine: Option<i64>, was: &Option<i64>, now: &Option<i64>| if mine == *was { *now } else { mine };
+        match (self, was, now) {
+            (edited, was, now) if edited == *was => now.clone(),
+            (
+                Item::Song { song_id, title, arrangement, theme_id, max_lines, hide_translation },
+                Item::Song { theme_id: was, .. },
+                Item::Song { theme_id: now, .. },
+            ) => Item::Song { song_id, title, arrangement, theme_id: own(theme_id, was, now), max_lines, hide_translation },
+            (Item::Custom { title, text, theme_id, advance }, Item::Custom { theme_id: was, .. }, Item::Custom { theme_id: now, .. }) => {
+                Item::Custom { title, text, theme_id: own(theme_id, was, now), advance }
+            }
+            (
+                Item::Countdown { label, minutes, until, theme_id },
+                Item::Countdown { theme_id: was, .. },
+                Item::Countdown { theme_id: now, .. },
+            ) => Item::Countdown { label, minutes, until, theme_id: own(theme_id, was, now) },
+            (edited, ..) => edited,
+        }
+    }
+
     pub fn present(&self, song: Song) -> Song {
         let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = self else { return song };
         let named = arrangement.as_deref().and_then(|name| song.named_arrangement(name)).map(str::to_string);
@@ -2653,6 +2675,22 @@ impl Bibles for Db {
 mod tests {
     use super::*;
     use crate::theme::{HAlign, Outline, TransitionStyle};
+
+    #[test]
+    fn an_edited_item_keeps_the_theme_it_was_given_meanwhile() {
+        let song = |theme_id, max_lines| Item::Song {
+            song_id: 1,
+            title: "Grace".into(),
+            arrangement: None,
+            theme_id,
+            max_lines,
+            hide_translation: false,
+        };
+        assert_eq!(song(None, Some(2)).over(&song(None, None), &song(Some(3), None)), song(Some(3), Some(2)));
+        assert_eq!(song(Some(4), None).over(&song(None, None), &song(Some(3), None)), song(Some(4), None));
+        assert_eq!(song(None, None).over(&song(Some(4), None), &song(Some(4), None)), song(None, None));
+        assert_eq!(song(None, None).over(&song(None, None), &song(Some(3), Some(1))), song(Some(3), Some(1)));
+    }
 
     #[test]
     fn an_in_memory_library_takes_its_media_folder_with_it() {
