@@ -1625,7 +1625,8 @@ impl Operator {
                     .id("service-list")
                     .role(Role::List)
                     .aria_label(t!("Service order"))
-                    .track_focus(&self.service_focus)
+                    // Beside an open editor a click here leaves the keys to the panel, away from the slides.
+                    .when(!self.editing(), |d| d.track_focus(&self.service_focus))
                     .key_context(LIST)
                     .on_action(cx.listener(|this, _: &PrevRow, window, cx| this.select_row(-1, window, cx)))
                     .on_action(cx.listener(|this, _: &NextRow, window, cx| this.select_row(1, window, cx)))
