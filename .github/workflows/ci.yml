@@ -1,4 +1,4 @@
-# macOS is checked locally with qa.py check.
+# macOS is checked locally with qa.py check --full.
 name: CI
 
 on:

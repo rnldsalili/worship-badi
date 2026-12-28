@@ -2,9 +2,9 @@
 """Worship Badi's quality gates, static health metrics and benchmarks, compared with this machine's earlier runs.
 
 Usage (from any directory inside the checkout; `python -I` on Windows):
-    python3 -I .agents/skills/quality/qa.py check [--only test,clippy,static] [--record] [--strict] [--json]
+    python3 -I .agents/skills/quality/qa.py check [--only test,clippy,static] [--full] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py bench [--only perf,app] [--record] [--strict] [--json]
-    python3 -I .agents/skills/quality/qa.py e2e [--only SCENARIO,...] [--record] [--strict] [--json]
+    python3 -I .agents/skills/quality/qa.py e2e [--only SCENARIO,...] [--jobs N] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py compare [REF_A [REF_B]] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py history METRIC [-n N] [--json]
     python3 -I .agents/skills/quality/qa.py selftest [--json]
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import fnmatch
 import hashlib
 import json
 import os
@@ -113,6 +114,10 @@ TARGETS = ('aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msv
 STEPS = ('test', 'clippy', 'static')
 SUITES = {'check': STEPS, 'bench': ('perf', 'app'), 'e2e': ('e2e',)}
 E2E_ONLY = None
+E2E_JOBS = None
+CHECK_FULL = False
+# What tests/video.rs builds on. It plays clips in real time, about a minute, so `check` runs it only when one changed.
+VIDEO_INPUTS = ('src/video*.rs', 'tests/video.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml')
 BENCH_CMD = ['test', '--release', '--bin', 'worship-badi', '--', '--ignored', '--nocapture', '--test-threads=1', 'perf_']
 SHOW = 10  # at most this many detail lines per failing gate or list of changes
 
@@ -566,10 +571,28 @@ def step(**kw) -> dict:
     return {'gates': {}, 'metrics': {}, 'lines': [], 'failures': {}, 'logs': {}, 'labels': {}, **kw}
 
 
+def changed_paths() -> list[str] | None:
+    """Files that differ from where this branch left origin/main, committed or not; None when git can't say."""
+    code, base = quiet(['git', 'merge-base', 'HEAD', 'origin/main'])
+    if code != 0:
+        return None
+    listings = [quiet(['git', '-c', 'core.quotePath=false', *command]) for command in (
+        ('diff', '--name-only', '--no-renames', base.strip()), ('ls-files', '--others', '--exclude-standard'))]
+    return None if any(code != 0 for code, _ in listings) else [path for _, out in listings for path in out.splitlines()]
+
+
+def video_changed(paths: list[str] | None) -> bool:
+    return paths is None or any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in VIDEO_INPUTS)
+
+
 def step_test() -> dict:
-    code, out, _, secs = sh([cargo(), 'test', '-q', '--no-fail-fast'])
+    with_video = CHECK_FULL or video_changed(changed_paths())
+    others = [arg for path in sorted((ROOT / 'tests').glob('*.rs')) if path.stem != 'video' for arg in ('--test', path.stem)]
+    code, out, _, secs = sh([cargo(), 'test', '-q', '--no-fail-fast', *([] if with_video else ['--bins', *others])])
     log = write_log('check-test.log', out)
     p = parse_cargo_test(out)
+    if not with_video:
+        p['video'] = ('skip', 'not needed: no video code changed since origin/main (`check --full` runs it)')
     s = step(metrics={'test.passed': p['passed'], 'test.failed': p['failed'], 'test.ignored': p['ignored'],
                       'test.seconds': round(secs, 1)}, logs={'test': log})
     detail = []
@@ -714,7 +737,7 @@ def step_driver(name: str, call, summary) -> dict:
 
 
 def step_e2e() -> dict:
-    return step_driver('e2e', lambda: driver().suite_e2e(only=E2E_ONLY), lambda m: (
+    return step_driver('e2e', lambda: driver().suite_e2e(only=E2E_ONLY, **({'jobs': E2E_JOBS} if E2E_JOBS else {})), lambda m: (
         f"{m['e2e_scenarios_passed']}/{m['e2e_scenarios_passed'] + m['e2e_scenarios_failed']} scenarios"))
 
 
@@ -944,6 +967,13 @@ def test_cargo_test_parser() -> None:
     assert p['video'] == ('skip', 'did not run (build failed)'), p
 
 
+def test_video_runs_when_its_code_changed() -> None:
+    for path in ('src/video.rs', 'src/video_windows.rs', 'src/video_frame.rs', 'tests/video.rs', 'Cargo.lock'):
+        assert video_changed(['README.md', path]), path
+    assert not video_changed([]) and not video_changed(['src/settings/video_page.rs', 'src/song.rs', 'site/Cargo.toml'])
+    assert video_changed(None)  # git can't say what changed: run it
+
+
 def test_clippy_parser() -> None:
     found = parse_clippy(sample('clippy-warning.jsonl'))
     assert [(d['lint'], d['at']) for d in found] == [('clippy::clone_on_copy', 'src/chords.rs:111')], found
@@ -1090,6 +1120,7 @@ def main(argv: list[str]) -> int:
     common.add_argument('--json', action='store_true', help='one JSON object on stdout, nothing else')
     p = sub.add_parser('check', parents=[common], help='the gates and the static health metrics')
     p.add_argument('--only', help=f"comma-separated steps: {','.join(STEPS)}")
+    p.add_argument('--full', action='store_true', help='the video test too, whatever changed (--record implies it)')
     p.add_argument('--record', action='store_true', help='append the run to this machine\'s records (clean tree only)')
     p.add_argument('--strict', action='store_true', help='a regression fails the run')
     p = sub.add_parser('bench', parents=[common], help='the perf_ benchmarks and the whole-app measurements')
@@ -1098,6 +1129,7 @@ def main(argv: list[str]) -> int:
     p.add_argument('--strict', action='store_true', help='a regression fails the run')
     p = sub.add_parser('e2e', parents=[common], help='the scripted end-to-end scenarios in the real app')
     p.add_argument('--only', help='comma-separated scenario names')
+    p.add_argument('--jobs', type=int, help='scenarios at a time, but for those marked alone (default: by machine)')
     p.add_argument('--record', action='store_true', help='append the run to this machine\'s records (clean tree only)')
     p.add_argument('--strict', action='store_true', help='a regression fails the run')
     p = sub.add_parser('compare', parents=[common], help='last runs vs baseline, or two records (sha, ref, -1, -2)')
@@ -1114,10 +1146,13 @@ def main(argv: list[str]) -> int:
         if not (ROOT / 'Cargo.toml').exists():
             raise Unusable(f'{ROOT} is not a Worship Badi checkout')
         if args.cmd == 'e2e':
-            global E2E_ONLY
+            global E2E_ONLY, E2E_JOBS
+            E2E_JOBS = args.jobs
             E2E_ONLY = [s.strip() for s in args.only.split(',') if s.strip()] if args.only else None
             return run_suite(args, 'e2e', ['e2e'])
         if args.cmd in SUITES:
+            global CHECK_FULL
+            CHECK_FULL = args.cmd == 'check' and (args.full or args.record)
             all_steps = SUITES[args.cmd]
             steps = [s.strip() for s in (args.only or ','.join(all_steps)).split(',') if s.strip()]
             unknown = [s for s in steps if s not in all_steps]

@@ -20,29 +20,34 @@ python3 -I .agents/skills/quality/qa.py check
 
 | Command | Does |
 |---|---|
-| `check [--only test,clippy,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
+| `check [--only test,clippy,static] [--full]` | `cargo test` (about 15 s after the build; the video test, about a minute more, only when video code or a dependency changed since `origin/main`, or with `--full`); `cargo clippy --all-targets -- -D warnings`; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
 | `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup (empty and 3,000 songs), idle CPU and wake-ups, key-to-output latency, renders per view, frame pacing, CPU with a video background and binary size; each number's meaning: [METRICS.md](METRICS.md) (about 2.5 min after a release build; three of its launches take the keyboard on macOS/Windows, and every launch does on Linux/Hyprland) |
-| `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 5 minutes for all; windows open behind yours on macOS and on top without taking focus on Windows; on Linux/Hyprland a new window takes the keyboard) |
+| `e2e [--only SCENARIO,…] [--jobs N]` | The scripted scenarios in the real app on scratch libraries (all 168 take about 7 minutes on an M5 Mac, 12 one by one; on macOS several run at once, then those marked `@alone` one by one; windows open behind yours on macOS and on top without taking focus on Windows; on Linux/Hyprland a new window takes the keyboard) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
 | `history METRIC [-n N]` | The last N recorded values of one metric on this machine, with each change |
 | `selftest` | The tool's own tests (no cargo, under 2 s) |
 
 Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records (refused with `--only`: a record is a whole suite); `--strict` makes a regression fail the run.
 
-To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed, and a new feature adds its scenario ([E2E.md](E2E.md#add-a-scenario)); `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
+To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite:
+
+- **A change:** `check`, and when behavior an operator sees changed, `e2e --only` the scenarios that touch it. Find them by what they do: `grep -n -A1 "^def s_.*theme" .agents/skills/quality/app.py`, or search the file for the command or state field you changed. A new feature adds its scenario ([E2E.md](E2E.md#add-a-scenario)).
+- **Before a merge to `main` or a release:** `check --full` and the whole `e2e`, once, on the final code. A fix after that reruns `check` and the scenarios it touches, not everything.
+- **The whole `e2e` earlier** only for a change every scenario goes through: startup, the library schema, the QA channel or the driver.
+- `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
 
 ## Read the verdict
 
 The last line is the answer: `QA check: PASS (regressions 0, improved 2) in 40s`, `QA check: FAIL test, clippy (…)`, `QA bench: no benchmarks found`. Exit 0 pass; 1 a gate failed (or a regression under `--strict`); 2 the tool could not run (no cargo, not a checkout, `--record` refused).
 
-- `video SKIP` is not a pass: the video test needs `ffmpeg` (on Linux also GStreamer). Say so in the handoff.
+- `video SKIP not needed` is fine for a change; before a merge or a release run `check --full`. Any other `video SKIP` is not a pass: the video test needs `ffmpeg` (on Linux also GStreamer). Say so in the handoff.
 - `network FAIL`: an HTTP/TLS crate is now built into the app, against the privacy rule. The printed `cargo tree … -i` command shows who pulls it in; remove the dependency.
 - Regressions are reported but fail the run only under `--strict`.
 - `busy machine during …`: that benchmark group's calibration ran over 5% slower than its baseline, so its timings were not judged and the run can't be recorded. Rerun when nothing else is building or running.
 
 ## On a gate failure
 
-Act on the printed lines (failing test with its assertion, `lint file:line`). For more, read the log path it names (`target/qa/check-<step>.log`). Fix, then rerun only that step, e.g. `check --only clippy`, and finish with a full `check`.
+Act on the printed lines (failing test with its assertion, `lint file:line`). For more, read the log path it names (`target/qa/check-<step>.log`). Fix, then rerun only that step, e.g. `check --only clippy`, and finish with a whole `check`.
 
 ## On a regression
 

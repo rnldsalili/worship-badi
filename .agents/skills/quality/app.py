@@ -5,7 +5,7 @@ Usage, from anywhere in the checkout (`python -I` on Windows); how to use it: E2
     python3 -I .agents/skills/quality/app.py start [--release] [--library PATH] [--seed NAMES]
     python3 -I .agents/skills/quality/app.py send LINE [LINE…] [--wait FIELD=VALUE…] [--timeout S]
     python3 -I .agents/skills/quality/app.py state [FIELD…] | wait FIELD=VALUE… [--timeout S] | shot [WINDOW] | stop [--keep]
-    python3 -I .agents/skills/quality/app.py e2e [--only NAME…] | measure | selftest
+    python3 -I .agents/skills/quality/app.py e2e [--only NAME…] [--jobs N] | measure | selftest
 Every command but e2e, measure and selftest takes --session NAME. As a library: App, suite_e2e, suite_app.
 """
 
@@ -36,6 +36,7 @@ import time
 import wave
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -51,6 +52,8 @@ WINDOW_OUTPUT = json.dumps([{'name': TITLES['output'], 'target': 'window', 'enab
 DISPLAY_OUTPUT = json.dumps([{'name': TITLES['output'], 'target': {'display': None}, 'enabled': True, 'look': 'Full'}])
 # `grab` reads a window's pixels here. An output doesn't draw per video frame here either: the system shows the video.
 PIXELS = sys.platform in ('darwin', 'win32')
+# How many scenarios run at once. One where a new window comes over the others (Windows) or takes the keyboard (Linux).
+JOBS = max(1, min(4, (os.cpu_count() or 1) // 2)) if sys.platform == 'darwin' else 1
 
 
 class QaError(Exception):
@@ -1102,6 +1105,12 @@ class Failed(Exception):
     """A scenario's step did not leave the state it should."""
 
 
+def alone(scenario):
+    """Marks a scenario no other may run beside: its app comes to the front, or it measures motion or reads the desktop."""
+    scenario.alone = True
+    return scenario
+
+
 class Run:
     """One scenario: its own app on a fresh scratch library, and steps that assert on the state."""
 
@@ -1114,6 +1123,8 @@ class Run:
         self.expected_log: list[str] = []
 
     def start(self, seed: str = '', front: bool = False, turn: bool = False) -> App:
+        if (front or turn) and self.name in SCENARIOS and not hasattr(SCENARIOS[self.name], 'alone'):
+            raise QaError(f'mark s_{self.name} with @alone: its app takes the front')
         self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
         return self.app
 
@@ -1217,6 +1228,7 @@ def s_black_clear(t: Run) -> None:
     t.do('next', live_ix=2, text=VERSE[2])
 
 
+@alone
 def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
@@ -1240,6 +1252,7 @@ def s_pane_redraws(t: Run) -> None:
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
 
 
+@alone
 def s_video_stills(t: Run) -> None:
     """A video background in the grid view: the thumbnails and NEXT show a still, so
     the centre never redraws for the video, and the LIVE preview plays: on macOS on a layer, so its pane draws only to
@@ -1264,6 +1277,7 @@ def s_video_stills(t: Run) -> None:
     live_plays(t, 'a video background in LIVE')
 
 
+@alone
 def s_editor_stills(t: Run) -> None:
     """The slide cards of the song editor, the item editor and a song's options show a still of a video background: the
     centre does not redraw for the video while the LIVE preview plays it. In front, as `video_stills`."""
@@ -1294,6 +1308,7 @@ def s_editor_stills(t: Run) -> None:
     still("a song's options")
 
 
+@alone
 def s_ticker(t: Run) -> None:
     """A ticker scrolls on the output at its display's rate and in the LIVE preview at about 15 frames a second; hidden,
     neither draws. In front, as `video_stills`."""
@@ -1523,6 +1538,7 @@ def smooth(t: Run, what: str, grabs: int = 30) -> None:
         last = now
 
 
+@alone
 def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
     output: it shows and moves (grabs of the window), and it plays on the system's layer or swap chain under the
@@ -1558,6 +1574,7 @@ def s_video_background(t: Run) -> None:
     playing(t, 'the video background back after Clear background')
 
 
+@alone
 def s_video_returns(t: Run) -> None:
     """A video background whose file is missing is black and logged once, however often its slides are shown. Once the
     file is there, the next slide plays it (`video_frame.rs`, `Failed`). In front."""
@@ -1581,6 +1598,7 @@ def s_video_returns(t: Run) -> None:
     playing(t, 'a video that is back')
 
 
+@alone
 def s_video_item(t: Run) -> None:
     """A video as a service item plays once on the output and in LIVE, keeps its last picture at its end, under Black and
     in an output opened then, and plays from the start again. On macOS it is on a layer (`video::video_plane`), so
@@ -1675,6 +1693,7 @@ def s_photo_backgrounds(t: Run) -> None:
     t.check(grew < 250, f'five photo backgrounds took {grew:.0f} MB more')
 
 
+@alone
 def s_photo_waits(t: Run) -> None:
     """A cut to a photo that wasn't cued, so not decoded: the output goes from the old one to the new, never through
     black (macOS: grabs of the window)."""
@@ -1724,6 +1743,7 @@ def click_tab(mac: int, other: int) -> str:
     return f'click/left/{mac if sys.platform == "darwin" else other}/37'
 
 
+@alone
 def s_media_returns(t: Run) -> None:
     """The media list's thumbnails, a PDF's page and the corner overlay, their files missing as the app starts, show once
     the files are there and something draws them again (`media.rs`, `Failure`). Drawn on macOS and Windows only; the log
@@ -1786,6 +1806,7 @@ def s_media_returns(t: Run) -> None:
         t.check(log.count(what) == 1, f'one file was missing, and errors.log says {log.count(what)} times "{what}"')
 
 
+@alone
 def s_video_still_returns(t: Run) -> None:
     """A video background whose file was missing, in the grid view: once it is back, its still is made (`media.rs`,
     `made`). In front, as `video_stills`."""
@@ -1818,6 +1839,7 @@ def s_gif_background(t: Run) -> None:
     t.check(grew < 100, f'a GIF background took {grew:.0f} MB more')
 
 
+@alone
 def s_two_video_outputs(t: Run) -> None:
     """Two outputs that both show, with one video background: each has a layer or swap chain of its own on the one
     player (`video::video_plane`), and both show it moving, on the next slide and after Black too. `PIXELS` only. In
@@ -1853,6 +1875,7 @@ def s_two_video_outputs(t: Run) -> None:
     both('two outputs after Clear background')
 
 
+@alone
 def s_cued_unseen(t: Run) -> None:
     """The slide Go shows next is laid out on the output ahead, unseen (`output::cue`): the
     output with a slide cued is pixel for pixel the output with nothing cued, and differs once the cued slide is
@@ -1905,6 +1928,7 @@ def s_cued_unseen(t: Run) -> None:
     t.check(drawn['preview'] == 1, f'the preview drew again for a slide it had drawn before: {drawn}')
 
 
+@alone
 def s_video_under_media(t: Run) -> None:
     """A lobby output (its look shows no media) keeps playing the video background while a picture is live on
     another output (QA Second, under it), which only keeps the player: it must not pause it between its own draws (`Hold`)."""
@@ -1925,6 +1949,7 @@ def video_items(t: Run, *colours: str) -> None:
                    media=[{'id': n, 'name': f'QA {colour}', 'kind': 'video', 'file': f'{colour}.mp4'} for n, colour in enumerate(colours, 1)])
 
 
+@alone
 def s_video_words(t: Run) -> None:
     """Words and an audience message over a video background are the same, pixel by pixel, whatever was shown before
     them: Black, Clear background, or the message alone on black. Windows only: a window there could turn transparent
@@ -1965,6 +1990,7 @@ def s_video_words(t: Run) -> None:
     same('the message on black, then a slide with a video', first)
 
 
+@alone
 def s_video_changes(t: Run) -> None:
     """From one video to another (items and backgrounds, with the fade, through Black and through Clear all), in every
     picture the desktop shows: the old video never comes back once it began to go, nor does the new one go again.
@@ -2048,6 +2074,7 @@ def s_video_open_close(t: Run) -> None:
     open_and_close(t, 12)
 
 
+@alone
 def s_video_covered(t: Run) -> None:
     """A capture window covered by another app's window (OBS in front) plays its video background smoothly, as window
     capture records it: macOS draws it in the app there, not on a layer the window server then updates only now and then
@@ -2067,6 +2094,7 @@ def s_video_covered(t: Run) -> None:
         smooth(t, 'the covered output')
 
 
+@alone
 def s_video_short_loop(t: Run) -> None:
     """A half-second looping background on an output that shows (a display output, over everything) while the
     operator, minimised, draws no LIVE preview: on macOS the output polls its player often enough to keep the two queued
@@ -3812,6 +3840,7 @@ def s_palette_enter(t: Run) -> None:
          black=False)
 
 
+@alone
 def s_long_list(t: Run) -> None:
     """The slide list builds only the rows in view: a 40-slide song keeps its live row in view
     when a key moves it, after a jump to the end, and on a song just loaded. In front: a covered
@@ -3884,17 +3913,20 @@ def slide_glide(t: Run, view: str) -> None:
     t.do('reduce_motion/off')
 
 
+@alone
 def s_slide_glide_list(t: Run) -> None:
     """A slide change glides in the list: the output has its slide first; quick presses, a jump, Next at the item's end
     and a new window size end on the live slide; another song is there at once; *Reduce motion* moves nothing."""
     slide_glide(t, 'list')
 
 
+@alone
 def s_slide_glide_grid(t: Run) -> None:
     """`slide_glide_list` in the grid, where the outline glides."""
     slide_glide(t, 'grid')
 
 
+@alone
 def s_slide_double_click(t: Run) -> None:
     """A double click low in the list or grid shows the slide its first click was on, though the rows move between the
     two, also when the second is a few points off; a click elsewhere right after it still works. A slide pressed while
@@ -3924,6 +3956,7 @@ def s_slide_double_click(t: Run) -> None:
         t.check(not wrong, '; '.join(wrong))
 
 
+@alone
 def s_slide_key_repeat(t: Run) -> None:
     """With an arrow key held (a press each 33 ms, and each 90) the frame stays with the live slide: from the third
     press on no draw of the list or grid has it two slides behind, or a part of the live row out of view."""
@@ -3944,6 +3977,7 @@ def s_slide_key_repeat(t: Run) -> None:
         t.check(not wrong, '; '.join(wrong))
 
 
+@alone
 def s_slide_edit_in_motion(t: Run) -> None:
     """*Last*, then *Edit this slide* before the list has got there, and a save: the live slide is in view."""
     long_songs(t, 'list')
@@ -3952,6 +3986,7 @@ def s_slide_edit_in_motion(t: Run) -> None:
     t.do('type/More ', 'key/secondary-s', wait={'editor': None, 'slides_moving': False}, live_ix=39, live_row_shown=True)
 
 
+@alone
 def s_reduce_motion_words(t: Run) -> None:
     """With *Reduce motion* the words of the slides never dim, however fast the live slide changes: the third verse's
     picture is the same while Esc clears and shows the first one again and again. macOS and Windows only."""
@@ -4445,6 +4480,7 @@ def s_list_keeps_its_row(t: Run) -> None:
     t.eventually(lambda: t.app.state()['service_top'] > before, 'the list had not made room for the live row')
 
 
+@alone
 def s_typing_in_view(t: Run) -> None:
     """In the smallest window with large text, the line being typed shows with at least five lines of its field: the
     lyrics and a custom slide's text, at their last line and their first. The song's editor opens at its top. In front."""
@@ -4578,6 +4614,7 @@ def s_window_picture(t: Run) -> None:
     t.check(query(app.library, 'SELECT count(*) FROM window_pictures') == 0, 'the library still has it')
 
 
+@alone
 def s_title_bar(t: Run) -> None:
     """The title bar holds the library's tabs; in the smallest window every control fits in all six languages, with
     large text and with an audience message, and so does the right panel. The slide header has its words at the
@@ -5881,6 +5918,7 @@ def s_second_bible_waits(t: Run) -> None:
     t.do('previous', text='Second sixteen', second_text=None)
 
 
+@alone
 def s_nowhere_to_go(t: Run) -> None:
     """Next on the last slide with nothing after it, and Previous on the first, leave the slide on screen as it is (a
     video in it plays on). Esc twice brings back the words also with another item loaded in between. In front: a covered
@@ -6206,9 +6244,49 @@ def s_remote_words(t: Run) -> None:
 SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}
 
 
-def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool = False) -> dict:
-    """Runs the scenarios; prints nothing. {"metrics": {name: [value, unit]}, "failures": [lines], "log": path};
-    no metrics when the suite could not run (failures says why)."""
+def run_scenario(run: Run, keep: bool) -> tuple[str, str | None]:
+    """Its line of e2e.log, and its failure or None."""
+    started, problem = time.monotonic(), None
+    try:
+        SCENARIOS[run.name](run)
+    except (Failed, QaError) as e:
+        problem = f'step `{run.step}`: {e}'
+    except Exception as e:  # a scenario's own bug must not leave its app running
+        problem = f'step `{run.step}`: {type(e).__name__}: {e}'
+    except BaseException:  # nor must Ctrl+C
+        run.finish()
+        raise
+    ending = run.finish()
+    problem = problem or (f'at the end: {"; ".join(ending)}' if ending else None)
+    line = f'{"FAIL" if problem else "ok  "} {run.name} {time.monotonic() - started:.2f}s' + (f' {problem}' if problem else '')
+    with open(HOME / 'e2e.log', 'a', encoding='utf-8') as log:  # as they end: a run that is stopped leaves these
+        log.write(line + '\n')
+    if problem:
+        return line, f'{run.name}: {problem}; scratch {short(run.dir)}; log {short(run.dir / "app.log")}'
+    if not keep:
+        shutil.rmtree(run.dir, ignore_errors=True)
+    return line, None
+
+
+def run_together(runs: list[Run], jobs: int, keep: bool) -> list[tuple[str, str | None]]:
+    """The results of `runs`, `jobs` at a time."""
+    with ThreadPoolExecutor(jobs) as pool:
+        waiting = [pool.submit(run_scenario, run, keep) for run in runs]
+        try:
+            return [one.result() for one in waiting]
+        except BaseException:  # Ctrl+C reaches only this thread: end the apps, and each scenario fails at its next step
+            pool.shutdown(wait=False, cancel_futures=True)
+            while not all(one.done() for one in waiting):
+                for run in runs:
+                    if run.app and run.app.proc:
+                        run.app.proc.kill()
+                time.sleep(0.1)
+            raise
+
+
+def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool = False, jobs: int = JOBS) -> dict:
+    """Runs the scenarios, `jobs` at a time, then those marked `alone` one by one; prints nothing. {"metrics":
+    {name: [value, unit]}, "failures": [lines], "log": path}; no metrics when the suite could not run (failures says why)."""
     HOME.mkdir(parents=True, exist_ok=True)
     log = HOME / 'e2e.log'
     unknown = [name for name in only or [] if name not in SCENARIOS]
@@ -6219,26 +6297,14 @@ def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool =
         template(exe)
     except QaError as e:
         return {'metrics': {}, 'failures': [f'e2e could not run: {e}'], 'log': short(log)}
-    failures, lines, began = [], [], time.monotonic()
+    log.write_text('', encoding='utf-8')
+    began = time.monotonic()
     names = [name for name in SCENARIOS if not only or name in only]
-    for name in names:
-        run, started, problem = Run(name, exe), time.monotonic(), None
-        try:
-            SCENARIOS[name](run)
-        except (Failed, QaError) as e:
-            problem = f'step `{run.step}`: {e}'
-        except Exception as e:  # a scenario's own bug must not leave its app running
-            problem = f'step `{run.step}`: {type(e).__name__}: {e}'
-        except BaseException:  # nor must Ctrl+C
-            run.finish()
-            raise
-        ending = run.finish()
-        problem = problem or (f'at the end: {"; ".join(ending)}' if ending else None)
-        lines.append(f'{"FAIL" if problem else "ok  "} {name} {time.monotonic() - started:.2f}s' + (f' {problem}' if problem else ''))
-        if problem:
-            failures.append(f'{name}: {problem}; scratch {short(run.dir)}; log {short(run.dir / "app.log")}')
-        elif not keep:
-            shutil.rmtree(run.dir, ignore_errors=True)
+    solo = [name for name in names if jobs < 2 or hasattr(SCENARIOS[name], 'alone')]
+    beside = [name for name in names if name not in solo]
+    done = dict(zip(beside, run_together([Run(name, exe) for name in beside], jobs, keep))) if beside else {}
+    done.update((name, run_scenario(Run(name, exe), keep)) for name in solo)
+    lines, failures = [done[name][0] for name in names], [done[name][1] for name in names if done[name][1]]
     seconds = time.monotonic() - began
     log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     metrics = {
@@ -6660,6 +6726,12 @@ def selftest() -> int:
     assert json.loads(WINDOW_OUTPUT)[0]['target'] == 'window'
     assert all(name in SEEDS for names in SEED_SETS.values() for name in names)
     assert all(fn.__doc__ for fn in SCENARIOS.values()) and 12 <= len(SCENARIOS)
+    assert hasattr(SCENARIOS['video_background'], 'alone') and not hasattr(SCENARIOS['song_slides'], 'alone')
+    try:
+        Run('song_slides', Path('bin')).start(front=True)
+        raise AssertionError('a scenario that comes to the front must be marked alone')
+    except QaError as e:
+        assert '@alone' in str(e), e
     with tempfile.TemporaryDirectory() as tmp:
         saved, HOME = HOME, Path(tmp)
         try:
@@ -6810,7 +6882,7 @@ def cmd_stop(args) -> int:
 def cmd_e2e(args) -> int:
     started = time.monotonic()
     only = [name for names in args.only or [] for name in names.split(',') if name]  # `a b` and `a,b` both
-    return report('e2e', suite_e2e(only, args.release, args.keep), args.json, time.monotonic() - started)
+    return report('e2e', suite_e2e(only, args.release, args.keep, args.jobs), args.json, time.monotonic() - started)
 
 
 def cmd_soak(args) -> int:
@@ -6892,6 +6964,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--keep', action='store_true', help='keep the scratch folder')
     p = command('e2e', cmd_e2e, session=False, help='the scripted suite: exit 0 pass, 1 a scenario failed, 2 could not run')
     p.add_argument('--only', nargs='+', metavar='NAME', help=f'of: {" ".join(SCENARIOS)}')
+    p.add_argument('--jobs', type=int, default=JOBS, help=f'scenarios at a time, but for those marked alone (default here: {JOBS})')
     p.add_argument('--release', action='store_true')
     p.add_argument('--keep', action='store_true', help='keep the scratch folders of passing scenarios too')
     p.add_argument('--json', action='store_true', help='one JSON object instead')

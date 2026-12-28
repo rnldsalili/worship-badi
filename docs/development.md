@@ -8,7 +8,7 @@ WORSHIP_BADI_DB=/tmp/wb/library.db cargo run # a scratch library (logs and media
 cargo test                                   # unit tests, then tests/video.rs (needs ffmpeg)
 cargo clippy --all-targets -- -D warnings    # without -D warnings clippy exits 0 on warnings; CI fails on them
 cargo run --release --example video_demo -- clip.mp4
-python3 -I .agents/skills/quality/qa.py check  # tests, clippy and the no-network check; e2e and bench too
+python3 -I .agents/skills/quality/qa.py check  # tests, clippy and the no-network check (--full: the video test too); e2e and bench too
 ```
 
 - Reading `qa.py`'s results (`video SKIP` is not a pass): the [quality skill](../.agents/skills/quality/SKILL.md).
@@ -30,7 +30,7 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 
 - Debug profile only: GPUI's Windows release build needs `fxc.exe`, which only Windows has. The installer is built on GitHub.
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
-- CI runs `cargo test` and clippy on Windows and Linux; macOS is gated locally with `qa.py check`. A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`.
+- CI runs `cargo test` and clippy on Windows and Linux; macOS is gated locally with `qa.py check --full`. A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`.
 
 ## Linux check in Docker
 

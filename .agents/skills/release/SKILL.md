@@ -32,7 +32,7 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 ## 4. Gates
 
-`python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
+`python3 -I .agents/skills/quality/qa.py check --full`, then the whole `qa.py e2e` unless it passed on this code already. The first: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
 The app downloads its Bibles from the site, so the site must have every file in `BIBLES` of `src/download.rs` **before** the release. Each line must end in `OK`; if one doesn't, stop and ask the user to deploy the site:
 
@@ -120,7 +120,7 @@ A fix to released version A.B.C ships as the next free patch version, from the b
 2. Put the fix there. If `main` already has it, `git cherry-pick -x <commit>`. **Never add a migration or raise `SCHEMA_VERSION`**: `main` may already use that number for another change, and a library that ran the hotfix's would skip it. A fix that needs one ships from `main`.
 3. Push the branch; CI runs on `release/**`. Then follow steps 1 to 9 with `release/A.B.C` in place of `main`. The new version gets its own `release/` branch in step 9, and the next hotfix starts from that one.
 4. When a higher version is already published, add `--latest=false` to `gh release create`: the site and the README send people to `releases/latest`.
-5. Merge the released commit back, so the fix and its tag are in `main`: `git merge vX.Y.Z` on `main`. In a version conflict (`Cargo.toml`, `Cargo.lock`, `PRODUCT.md`) keep the higher one. Run the gates again, then push.
+5. Merge the released commit back, so the fix and its tag are in `main`: `git merge vX.Y.Z` on `main`. In a version conflict (`Cargo.toml`, `Cargo.lock`, `PRODUCT.md`) keep the higher one. Run the gates of step 4 again, then push.
 
 ## Hand-off
 

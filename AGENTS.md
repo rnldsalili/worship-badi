@@ -37,7 +37,7 @@ Worship Badi is a desktop app for macOS, Windows and Linux that projects song ly
 ## Verify
 
 - `python3 -I .agents/skills/quality/qa.py check` must pass before you call a change done: tests, `cargo clippy --all-targets -- -D warnings`, and the no-network check. Never claim completion with a failed gate.
-- Run its `e2e` when something an operator sees changed, and `bench` when a change could cost time, memory or size ([quality skill](.agents/skills/quality/SKILL.md)).
+- When something an operator sees changed, run the `e2e` scenarios that touch it (`e2e --only …`), not all of them. The whole `e2e` and `check --full` run once, on the final code, before a merge to `main` or a release. Run `bench` when a change could cost time, memory or size ([quality skill](.agents/skills/quality/SKILL.md)).
 - A new feature lands with unit tests for its logic and an e2e scenario for what an operator sees. If the QA channel can't drive it, say why.
 - State honestly what was and wasn't tested, including in the running app.
 
