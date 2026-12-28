@@ -4088,6 +4088,9 @@ def s_slide_menu(t: Run) -> None:
     t.do(*edit, editor=None, service_items=5)
     t.do('key/right', *edit, editor='song', service_items=5)
     t.do('key/secondary-s', editor=None)
+    # So does a right click on the slides.
+    t.do('click/left/100/157', 'click/right/455/155', 'key/escape', *edit, editor='song', service_items=5)
+    t.do('key/secondary-s', editor=None)
     t.do('bible/jn 3:16', 'next', live_ix=0)
     t.do('key/shift-f10', live_ix=0, cleared=False)
     t.do('key/escape', cleared=True)
@@ -4304,7 +4307,7 @@ def s_theme_editor(t: Run) -> None:
     # Without a name Enter leaves the dialog open, and then takes the one typed.
     t.do(f'click/left/{rename}/28', 'key/secondary-a', 'key/backspace', 'key/enter', settings_dialog=True)
     t.check(names() == [*before, *copies], f'after an empty name the themes are {names()}')
-    t.do('type/Named', 'key/enter', settings_dialog=False)
+    t.do('type/Named', 'key/shift-enter', settings_dialog=False)
     t.check(names() == [*before, copies[0], 'Named'], f'after the rename the themes are {names()}')
     t.do('key/secondary-,', 'quiet/300', settings_page='general', windows=2)
     t.do('key/secondary-w', wait={'settings_open': False})
@@ -4838,6 +4841,10 @@ def s_quick_text(t: Run) -> None:
     t.do('type/ ', 'key/enter', dialog=True, quick_text=False)
     t.do('type/Welcome all', quick_text=False, text=VERSE[0])
     t.do('key/enter', quick_text=True, text='Welcome all', live_ix=0, dialog=False)
+    for enter in ('key/shift-enter', 'key/secondary-enter'):
+        t.do('key/secondary-t', enter, dialog=True, text='Welcome all')
+        t.do(f'type/{enter[4:]}', enter, quick_text=True, text=enter[4:], live_ix=0, dialog=False)
+        t.do('key/secondary-t', 'type/Welcome all', 'key/enter', text='Welcome all', dialog=False)
     t.do('next', quick_text=False, live_ix=1, text=VERSE[1])
     t.do('key/secondary-t', 'type/Not this', 'key/escape', quick_text=False, text=VERSE[1])
 

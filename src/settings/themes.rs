@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -614,6 +614,15 @@ impl ThemesPage {
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(theme.name.clone()));
+        // Enter alone is the dialog's own.
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. })
+                && this.rename_to(&input.read(cx).value(), window, cx)
+            {
+                window.close_dialog(cx);
+            }
+        })
+        .detach();
         let this = cx.entity().downgrade();
         let commit = {
             let input = input.clone();

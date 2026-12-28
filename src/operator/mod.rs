@@ -1541,6 +1541,7 @@ impl Operator {
             .size_full()
             .min_w_0()
             .overflow_hidden()
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.row_menu.in_library = false))
             .children(header)
             .children(self.loaded_note().map(|note| {
                 div()
@@ -1856,7 +1857,7 @@ impl Operator {
                     .accessibility_label(t!("Previous"))
                     .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.prev(&PrevSlide, window, cx))),
             )
             .child(
                 Button::new("next-slide")
@@ -1869,7 +1870,7 @@ impl Operator {
                     .child(Icon::new(IconName::ArrowRight).size_5())
                     .disabled(empty)
                     .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.step(1, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.next(&NextSlide, window, cx))),
             )
     }
 

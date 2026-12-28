@@ -1,6 +1,7 @@
 use super::output_window::{badge_size, badge_window};
 use super::*;
 use gpui_kit::component::button::ButtonCustomVariant;
+use gpui_kit::component::input::InputEvent;
 use std::time::Duration;
 
 actions!(operator, [QuickText, ToggleLock, ToggleLogo, IdentifyDisplays, ShowTestPattern]);
@@ -147,6 +148,13 @@ impl Operator {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Words to show now")));
+        // Enter alone is the dialog's own.
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. }) {
+                this.submit_quick_text(&input.read(cx).value(), window, cx);
+            }
+        })
+        .detach();
         let this = cx.entity().downgrade();
         let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
