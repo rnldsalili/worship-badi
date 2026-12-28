@@ -22,8 +22,8 @@ struct Sizes {
 }
 
 const WIDE: Sizes = Sizes {
-    small: false, pad_x: 24., pad_y: 10., large_pad_y: 20., label: 13., column: 66., gap: 20., words: 18., words_line: 1.42,
-    large: 21., large_line: 1.52, radius: 24.,
+    small: false, pad_x: 24., pad_y: 8., large_pad_y: 16., label: 13., column: 66., gap: 20., words: 16., words_line: 1.42,
+    large: 19., large_line: 1.52, radius: 24.,
 };
 const SMALL: Sizes = Sizes {
     small: true, pad_x: 16., pad_y: 8., large_pad_y: 13., label: 12., column: 0., gap: 0., words: 14.5, words_line: 1.42,
@@ -32,7 +32,12 @@ const SMALL: Sizes = Sizes {
 
 /// Over the words at the smallest size, with the space under it.
 const LABEL_LINE: f32 = 21.;
-const LEAST_ROW: f32 = 66.;
+/// Holds a slide's name with its tag under it, inside the outline at the Small text size too, whose pads are not smaller.
+const LEAST_ROW: f32 = 58.;
+/// From the top of a slide's words to its name beside them, while they are small and while they are large.
+const NAME_DOWN: (f32, f32) = (3., 5.);
+/// Between a slide's name and the tag under it.
+const TAG_GAP: f32 = 5.;
 const OUTLINE: f32 = 2.;
 const BELOW: f32 = 8.;
 
@@ -44,6 +49,14 @@ const THUMB_ROW_GAP: f32 = 18.;
 const CAPTION: f32 = 27.;
 const MIN_THUMB: f32 = 190.;
 const SMALL_MIN_THUMB: f32 = 160.;
+
+/// The least height of a row while its words are small, and while they are large.
+fn least_rows(sizes: &Sizes, k: f32) -> (f32, f32) {
+    match sizes.small {
+        true => (0., 0.),
+        false => (LEAST_ROW * k, (LEAST_ROW + NAME_DOWN.1 - NAME_DOWN.0) * k + sizes.large_pad_y - sizes.pad_y),
+    }
+}
 
 /// No output takes longer to draw a change, unless something covers it.
 const HOLD: Duration = Duration::from_millis(50);
@@ -300,12 +313,12 @@ impl Operator {
             false => lines(&slide.text),
         }).collect();
         let over = if sizes.small { LABEL_LINE * k } else { 0. };
-        let least = if sizes.small { 0. } else { LEAST_ROW * k };
+        let (least, least_large) = least_rows(sizes, k);
         pane.rows = Rows(pane.lines.iter().map(|lines| {
-            let height = |size: f32, line: f32, pad: f32| (over + lines.len() as f32 * size * line * k + 2. * pad).max(least);
+            let height = |size: f32, line: f32, pad: f32| over + lines.len() as f32 * size * line * k + 2. * pad;
             (
-                height(sizes.words, sizes.words_line, sizes.pad_y),
-                height(sizes.large, sizes.large_line, sizes.large_pad_y),
+                height(sizes.words, sizes.words_line, sizes.pad_y).max(least),
+                height(sizes.large, sizes.large_line, sizes.large_pad_y).max(least_large),
             )
         }).collect());
     }
@@ -436,10 +449,10 @@ impl Operator {
                 }))
                 .children(tags),
             false => v_flex()
-                .top(px(pad + mix(4., 6., lit.large) * k))
+                .top(px(pad + mix(NAME_DOWN.0, NAME_DOWN.1, lit.large) * k))
                 .w(px((sizes.column + sizes.gap - 4.) * k))
                 .items_start()
-                .gap(px(5.))
+                .gap(px(TAG_GAP))
                 .children(label.map(|label| label.max_w_full()))
                 .children(tags),
         };
@@ -627,7 +640,21 @@ fn thumb_height(laid: &Laid, sizes: &Sizes) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_THUMB, THUMB_GAP, grid_layout};
+    use super::{MIN_THUMB, NAME_DOWN, OUTLINE, TAG_GAP, THUMB_GAP, WIDE, grid_layout, least_rows};
+
+    #[test]
+    fn a_name_and_its_tag_fit_beside_one_line() {
+        // At the Small, Normal and Large text sizes.
+        for k in [0.875, 1., 1.25] {
+            // `parts::tag`: 10.5 points of text, a point of padding and a border.
+            let name_and_tag = WIDE.label * 1.3 * k + TAG_GAP + 10.5 * 1.3 * k + 4.;
+            let (small, large) = least_rows(&WIDE, k);
+            for (row, pad, down) in [(small, WIDE.pad_y, NAME_DOWN.0), (large, WIDE.large_pad_y, NAME_DOWN.1)] {
+                let left = row - OUTLINE - (pad + down * k + name_and_tag);
+                assert!(left >= 2., "{k}: {left} points under the tag");
+            }
+        }
+    }
 
     #[test]
     fn grid_fills_the_width() {

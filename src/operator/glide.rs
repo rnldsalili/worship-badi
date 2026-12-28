@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn words_are_drawn_at_few_sizes() {
-        let small = 18. / 21.;
+        let small = 16. / 19.;
         assert_eq!((word_scale(small, 0.), word_scale(small, 1.)), (small, 1.));
         let sizes: std::collections::BTreeSet<u32> =
             (0..=10_000).map(|n| word_scale(small, n as f32 / 10_000.).to_bits()).collect();

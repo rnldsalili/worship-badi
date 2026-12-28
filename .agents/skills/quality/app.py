@@ -2744,7 +2744,7 @@ def s_edit_this_slide(t: Run) -> None:
     """*Edit this slide* opens the editor with the cursor where that slide starts: by a right click on any slide, and by
     its action on the live one. The live slide stays up, and a passage's slides have no such menu."""
     t.start('service,bible')
-    t.do('item/1', 'next', 'click/right/600/375', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
+    t.do('item/1', 'next', 'click/right/600/320', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
     t.do('type/Oh ', 'key/secondary-s', editor=None, live_ix=0, text=VERSE[0])
     t.do('last', live_ix=2, text='Oh ' + VERSE[2])
     t.do('item/3', 'last', 'action/operator::EditSlide', editor='item', live_ix=1, text='Please stand')
