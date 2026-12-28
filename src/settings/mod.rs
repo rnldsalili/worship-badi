@@ -915,7 +915,7 @@ impl SettingsView {
                     .gap(px(10.))
                     .child(over_group(
                         Some(t!("Captions").into()),
-                        Some(t!("What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
+                        Some(t!("What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made \
                             on this Mac, so they can be wrong; nothing is recorded.").into()),
                         None,
                         cx,

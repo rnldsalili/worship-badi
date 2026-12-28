@@ -53,7 +53,7 @@ pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> 
     ]
 }
 
-const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so \
+const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so \
                                 they can be wrong; nothing is recorded.");
 
 #[derive(Default)]
@@ -256,7 +256,7 @@ impl Operator {
                 let message = match error {
                     SpeechError::PermissionDenied => t!(
                         "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → \
-                         Microphone and → Speech Recognition, then press ⌘⇧L again."
+                         Microphone and → Speech Recognition, then press ⇧⌘L again."
                     ),
                     SpeechError::NoInputDevice => {
                         t!("No microphone found. Connect one, or pick an input in System Settings → Sound.")
@@ -430,7 +430,7 @@ impl Operator {
         let language = &self.listener.language;
         filled_when(button, true)
             .accessibility_label(t!("Stop listening"))
-            .tooltip(t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language))
+            .tooltip(t!("Listening in %{language}, on this Mac only. Click or ⇧⌘L to stop.", language = language))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
     }
 
@@ -473,7 +473,7 @@ impl Operator {
                             .font_bold()
                             .icon(if listening { IconName::CircleStop } else { IconName::Mic })
                             .label(if listening { t!("Stop listening") } else { t!("Start listening") })
-                            .tooltip(t!("Start or stop the Sermon Listener (⌘⇧L)"))
+                            .tooltip(t!("Start or stop the Sermon Listener (⇧⌘L)"))
                             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
                     )
                     .child(

@@ -59,7 +59,7 @@ pub enum Command {
 
     Overlay,
     Captions,
-    /// Starts a timer, as the Stage menu and ⌘⇧T do; nothing if it runs already, so two phones can't undo each other.
+    /// Starts a timer, as the Stage menu and ⇧⌘T do; nothing if it runs already, so two phones can't undo each other.
     StartTimer { timer: Timer },
     PauseTimer { timer: Timer },
     ResetTimer { timer: Timer },

@@ -531,13 +531,13 @@ _version: 2
   ko: "줄 수"
   id: "Baris"
 
-"What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded.":
-  en: "What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded."
-  fil: "Ang sinasabi ng mangangaral, live sa output: binubuksan ito ng ⌘⇧C o ng tab na Makinig. Gawa ng makina sa Mac na ito kaya maaaring mali; walang nire-record."
-  es: "Lo que dice el predicador, en vivo en la salida: ⌘⇧C o la pestaña Escuchar los activa. Los genera este Mac automáticamente, así que pueden tener errores; no se graba nada."
-  pt-BR: "O que o pregador diz, ao vivo na saída: ⌘⇧C ou a aba Ouvir as ativa. São geradas automaticamente neste Mac, então podem errar; nada é gravado."
-  ko: "설교자의 말을 출력에 실시간으로 보여 줍니다. ⌘⇧C 또는 듣기 탭에서 켭니다. 이 Mac이 자동으로 만들기 때문에 틀릴 수 있으며, 아무것도 녹음되지 않습니다."
-  id: "Ucapan pengkhotbah, langsung di output: nyalakan dengan ⌘⇧C atau tab Dengar. Dibuat otomatis oleh Mac ini, jadi bisa keliru; tidak ada yang direkam."
+"What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded.":
+  en: "What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded."
+  fil: "Ang sinasabi ng mangangaral, live sa output: binubuksan ito ng ⇧⌘C o ng tab na Makinig. Gawa ng makina sa Mac na ito kaya maaaring mali; walang nire-record."
+  es: "Lo que dice el predicador, en vivo en la salida: ⇧⌘C o la pestaña Escuchar los activa. Los genera este Mac automáticamente, así que pueden tener errores; no se graba nada."
+  pt-BR: "O que o pregador diz, ao vivo na saída: ⇧⌘C ou a aba Ouvir as ativa. São geradas automaticamente neste Mac, então podem errar; nada é gravado."
+  ko: "설교자의 말을 출력에 실시간으로 보여 줍니다. ⇧⌘C 또는 듣기 탭에서 켭니다. 이 Mac이 자동으로 만들기 때문에 틀릴 수 있으며, 아무것도 녹음되지 않습니다."
+  id: "Ucapan pengkhotbah, langsung di output: nyalakan dengan ⇧⌘C atau tab Dengar. Dibuat otomatis oleh Mac ini, jadi bisa keliru; tidak ada yang direkam."
 "How many are shown at once. Older words scroll off the top.":
   en: "How many are shown at once. Older words scroll off the top."
   fil: "Ilan ang sabay na ipinapakita. Umaakyat at nawawala ang mas lumang salita."

@@ -34,7 +34,7 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
     tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
-/// Mac key labels (⌘⇧O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
+/// Mac key labels (⇧⌘O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 /// The system's order in a dialog: Windows has *Cancel* after the main button, macOS and GNOME before it.
 pub const MAIN_BUTTON_FIRST: bool = false;

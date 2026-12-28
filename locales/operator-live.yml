@@ -879,13 +879,13 @@ _version: 2
   pt-BR: "Aba Mídia"
   ko: "미디어 탭"
   id: "Tab Media"
-"Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded.":
-  en: "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they can be wrong; nothing is recorded."
-  fil: "Caption: ang sinasabi ng nangangaral, sa output (⌘⇧C). Gawa ng makina sa Mac na ito, kaya puwedeng mali; walang nire-record."
-  es: "Subtítulos: lo que dice el predicador, en la salida (⌘⇧C). Los genera esta Mac, así que pueden tener errores; no se graba nada."
-  pt-BR: "Legendas: o que o pregador diz, na saída (⌘⇧C). Geradas neste Mac, então podem ter erros; nada é gravado."
-  ko: "자막: 설교자의 말을 출력에 표시합니다 (⌘⇧C). 이 Mac에서 기계가 만들기 때문에 틀릴 수 있으며, 아무것도 녹음하지 않습니다."
-  id: "Subtitel: ucapan pengkhotbah, di output (⌘⇧C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
+"Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so they can be wrong; nothing is recorded.":
+  en: "Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so they can be wrong; nothing is recorded."
+  fil: "Caption: ang sinasabi ng nangangaral, sa output (⇧⌘C). Gawa ng makina sa Mac na ito, kaya puwedeng mali; walang nire-record."
+  es: "Subtítulos: lo que dice el predicador, en la salida (⇧⌘C). Los genera esta Mac, así que pueden tener errores; no se graba nada."
+  pt-BR: "Legendas: o que o pregador diz, na saída (⇧⌘C). Geradas neste Mac, então podem ter erros; nada é gravado."
+  ko: "자막: 설교자의 말을 출력에 표시합니다 (⇧⌘C). 이 Mac에서 기계가 만들기 때문에 틀릴 수 있으며, 아무것도 녹음하지 않습니다."
+  id: "Subtitel: ucapan pengkhotbah, di output (⇧⌘C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
 "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Listener and captions.":
   en: "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Listener and captions."
   fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Tagapakinig, caption."
@@ -907,13 +907,13 @@ _version: 2
   pt-BR: "Este sistema não reconhece fala, então o Ouvinte do sermão e as legendas não podem começar."
   ko: "이 시스템에서는 음성을 인식할 수 없어 설교 리스너와 자막을 시작할 수 없습니다."
   id: "Ucapan tidak dapat dikenali di sistem ini, jadi Pendengar Khotbah dan subtitel tidak dapat dimulai."
-"Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again.":
-  en: "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again."
-  fil: "Hindi pinapayagang makinig ang Worship Badi. Payagan ito sa System Settings → Privacy & Security → Microphone at → Speech Recognition, saka pindutin muli ang ⌘⇧L."
-  es: "Worship Badi no tiene permiso para escuchar. Permítelo en Ajustes del Sistema → Privacidad y seguridad → Micrófono y → Reconocimiento de voz, y vuelve a pulsar ⌘⇧L."
-  pt-BR: "O Worship Badi não tem permissão para ouvir. Permita em Ajustes do Sistema → Privacidade e Segurança → Microfone e → Reconhecimento de Fala, e pressione ⌘⇧L de novo."
-  ko: "Worship Badi에 듣기 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크와 → 음성 인식에서 허용한 다음 ⌘⇧L을 다시 누르세요."
-  id: "Worship Badi tidak diizinkan mendengarkan. Izinkan di Pengaturan Sistem → Privasi & Keamanan → Mikrofon dan → Pengenalan Ucapan, lalu tekan ⌘⇧L lagi."
+"Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⇧⌘L again.":
+  en: "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⇧⌘L again."
+  fil: "Hindi pinapayagang makinig ang Worship Badi. Payagan ito sa System Settings → Privacy & Security → Microphone at → Speech Recognition, saka pindutin muli ang ⇧⌘L."
+  es: "Worship Badi no tiene permiso para escuchar. Permítelo en Ajustes del Sistema → Privacidad y seguridad → Micrófono y → Reconocimiento de voz, y vuelve a pulsar ⇧⌘L."
+  pt-BR: "O Worship Badi não tem permissão para ouvir. Permita em Ajustes do Sistema → Privacidade e Segurança → Microfone e → Reconhecimento de Fala, e pressione ⇧⌘L de novo."
+  ko: "Worship Badi에 듣기 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크와 → 음성 인식에서 허용한 다음 ⇧⌘L을 다시 누르세요."
+  id: "Worship Badi tidak diizinkan mendengarkan. Izinkan di Pengaturan Sistem → Privasi & Keamanan → Mikrofon dan → Pengenalan Ucapan, lalu tekan ⇧⌘L lagi."
 "Microphone level":
   en: "Microphone level"
   fil: "Lakas ng mikropono"
@@ -970,13 +970,13 @@ _version: 2
   pt-BR: "Não está na %{version}"
   ko: "%{version}에 없음"
   id: "Tidak ada di %{version}"
-"Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.":
-  en: "Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop."
-  fil: "Nakikinig sa %{language}, sa Mac na ito lang. I-click o ⌘⇧L para huminto."
-  es: "Escuchando en %{language}, solo en esta Mac. Haz clic o pulsa ⌘⇧L para detener."
-  pt-BR: "Ouvindo em %{language}, só neste Mac. Clique ou pressione ⌘⇧L para parar."
-  ko: "%{language}(으)로 듣는 중, 이 Mac에서만 처리합니다. 멈추려면 클릭하거나 ⌘⇧L을 누르세요."
-  id: "Mendengarkan dalam %{language}, hanya di Mac ini. Klik atau ⌘⇧L untuk berhenti."
+"Listening in %{language}, on this Mac only. Click or ⇧⌘L to stop.":
+  en: "Listening in %{language}, on this Mac only. Click or ⇧⌘L to stop."
+  fil: "Nakikinig sa %{language}, sa Mac na ito lang. I-click o ⇧⌘L para huminto."
+  es: "Escuchando en %{language}, solo en esta Mac. Haz clic o pulsa ⇧⌘L para detener."
+  pt-BR: "Ouvindo em %{language}, só neste Mac. Clique ou pressione ⇧⌘L para parar."
+  ko: "%{language}(으)로 듣는 중, 이 Mac에서만 처리합니다. 멈추려면 클릭하거나 ⇧⌘L을 누르세요."
+  id: "Mendengarkan dalam %{language}, hanya di Mac ini. Klik atau ⇧⌘L untuk berhenti."
 "Listening in %{language}":
   en: "Listening in %{language}"
   fil: "Nakikinig sa %{language}"
@@ -1005,13 +1005,13 @@ _version: 2
   pt-BR: "Começar a ouvir"
   ko: "듣기 시작"
   id: "Mulai mendengarkan"
-"Start or stop the Sermon Listener (⌘⇧L)":
-  en: "Start or stop the Sermon Listener (⌘⇧L)"
-  fil: "Simulan o ihinto ang Tagapakinig ng Sermon (⌘⇧L)"
-  es: "Inicia o detiene el Oyente del sermón (⌘⇧L)"
-  pt-BR: "Inicia ou para o Ouvinte do sermão (⌘⇧L)"
-  ko: "설교 리스너 시작 또는 중지 (⌘⇧L)"
-  id: "Mulai atau hentikan Pendengar Khotbah (⌘⇧L)"
+"Start or stop the Sermon Listener (⇧⌘L)":
+  en: "Start or stop the Sermon Listener (⇧⌘L)"
+  fil: "Simulan o ihinto ang Tagapakinig ng Sermon (⇧⌘L)"
+  es: "Inicia o detiene el Oyente del sermón (⇧⌘L)"
+  pt-BR: "Inicia ou para o Ouvinte do sermão (⇧⌘L)"
+  ko: "설교 리스너 시작 또는 중지 (⇧⌘L)"
+  id: "Mulai atau hentikan Pendengar Khotbah (⇧⌘L)"
 "Captions on the output":
   en: "Captions on the output"
   fil: "Caption sa output"
