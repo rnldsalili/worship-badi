@@ -516,7 +516,7 @@ Give items a planned length (right-click → *Length…*) and give the service a
 - Each row shows when it should start, and each header when its first item does. What is on screen has its LIVE tag
   there instead, and a loaded item, or one with a problem, has the time beside that where its title leaves room. Rest
   the pointer on a row to see when it starts and how long it takes.
-- The line under the title shows the planned start, end and total.
+- The line under the title shows the planned start, end and total, with AM and PM where your computer writes them.
 - Headers take as long as their items. An item without a length counts as taking none.
 - Once the service has started (an item loaded at or after its start time, on its day), that
   line says whether you are on time, behind or ahead. It compares when you loaded the last item

@@ -1820,7 +1820,7 @@ impl Operator {
         let key = ("service-item", id as u64);
         let quiet = crate::look::secondary(is_sel, cx);
         let small = shared.small;
-        let time = if start.is_empty() { length } else { start }.clone();
+        let time = if start.is_empty() { length.as_str() } else { digits(start) }.to_string();
         let title_type = if done || !e.available { Type::Body } else { Type::Name };
         let other = (shared.alike[ix] && !header).then(|| e.detail.clone());
         let tag = match (tally, is_loaded, is_next) {
@@ -2544,6 +2544,13 @@ pub(super) fn timing_label(start: Option<u32>, minutes: Option<u32>) -> String {
     [start.map(time_label), minutes].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
+/// "10:45" of "10:45 AM" or "오전 10:45": the line under the service's name says which half of the day it is.
+fn digits(time: &str) -> &str {
+    let digit = |c: char| c.is_numeric();
+    let end = |at: usize| at + time[at..].chars().next().map_or(0, char::len_utf8);
+    time.find(digit).zip(time.rfind(digit)).map_or(time, |(first, last)| &time[first..end(last)])
+}
+
 pub(super) fn run_label(start: Option<u32>, total: u32) -> String {
     match (start, total) {
         (Some(start), 0) => t!("Starts %{time}", time = time_label(start)).into(),
@@ -2576,7 +2583,7 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Beside, Entry, Item, added_message, alike, beside_title, run_line, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
+        Beside, Entry, Item, added_message, alike, beside_title, digits, run_line, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
@@ -2902,5 +2909,9 @@ mod tests {
         let ten = super::time_label(600);
         assert_eq!(timing_label(Some(600), None), ten);
         assert_eq!(timing_label(Some(600), Some(5)), format!("{ten} · 5 min"));
+        for time in ["10:45 AM", "오전 10:45", "10:45 a. m.", "10:45"] {
+            assert_eq!(digits(time), "10:45");
+        }
+        assert_eq!([digits("١٠:٤٥ ص"), digits("")], ["١٠:٤٥", ""]);
     }
 }
