@@ -1,5 +1,5 @@
 use super::service::{Entry, ItemEditor};
-use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
+use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, hint, lines_label, pair, preview_column, song_slides};
 use super::*;
 
 pub(super) struct SongOptions {
@@ -129,13 +129,16 @@ impl Operator {
         }
     }
 
-    pub(super) fn render_song_options(
-        &mut self,
-        note: Entity<InputState>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let Some(ItemEditor { song: Some(SongOptions { song, item }), view, .. }) = &self.item_editor else { return div() };
+    /// What goes for an item in this service only, where it has nothing else to edit: a song's choices with a preview, and
+    /// the notes on it.
+    pub(super) fn render_item_options(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(ed) = &self.item_editor else { return div() };
+        let ItemEditor { song: Some(SongOptions { song, item }), view, .. } = ed else {
+            let small = self.center_w(window, cx) < scaled_px(520., cx);
+            let header = editor_header(t!("Options for this service"), Some(ed.title(cx).into()), small, None, true, cx);
+            let body = editor_body("item-options-body", false, small, &ed.view, self.render_asides(ed, cx), None);
+            return div().size_full().child(v_flex().size_full().child(header).child(body));
+        };
         let (song, item, view) = (song.clone(), item.clone(), view.clone());
         let prefs = self.prefs.read(cx).clone();
         let names: Vec<String> = song.arrangements.iter().map(|a| a.0.clone()).collect();
@@ -194,23 +197,21 @@ impl Operator {
         let translation_select = select("item-translation", tk!("Translation"), translation);
 
         let pane = self.center_w(window, cx);
-        let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
+        let under = pane < card.width + scaled_px(320., cx);
         let theme = cx.theme();
         let small = pane < scaled_px(520., cx);
         let labeled = |label: &'static str, input: AnyElement| parts::labeled(t!(label), input);
+        let lines = labeled(tk!("Lines per slide"), lines_select.into_any_element());
         let form = v_flex()
             .gap_3()
-            .child(
-                h_flex()
-                    .when(under, |d| d.flex_wrap())
-                    .gap_3()
-                    .child(div().w(scaled(180.)).child(labeled(tk!("Arrangement"), arrangement_select.into_any_element())))
-                    .child(div().w(scaled(180.)).child(labeled(tk!("Theme"), theme_select.into_any_element())))
-                    .child(div().w(scaled(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element())))
-                    .when(translated, |d| {
-                        d.child(div().w(scaled(160.)).child(labeled(tk!("Translation"), translation_select.into_any_element())))
-                    }),
-            )
+            .child(pair(
+                labeled(tk!("Arrangement"), arrangement_select.into_any_element()),
+                labeled(tk!("Theme"), theme_select.into_any_element()),
+            ))
+            .child(match translated {
+                true => pair(lines, labeled(tk!("Translation"), translation_select.into_any_element())),
+                false => lines,
+            })
             .when_some(missing, |d, name| {
                 d.child(
                     h_flex()
@@ -222,19 +223,18 @@ impl Operator {
                         .child(div().flex_1().min_w_0().child(words(missing_arrangement(&name)))),
                 )
             })
-            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(
-                "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
-            ))))
-            .child(labeled(tk!("Note"), parts::field(&note, t!("Note"), parts::LARGE).w_full().into_any_element()));
+            .child(hint(t!("These apply in this service only: the song itself, and loading it from Songs, stay as they are."), cx))
+            .children(self.item_editor.as_ref().map(|ed| self.render_asides(ed, cx)));
         let slides = slides.into_iter().map(|s| s.label).zip(renders).collect::<Vec<_>>();
         let preview = preview_column("song-options-preview", card, slides.into_iter(), &[], cx);
-        let body = editor_body("song-options-body", under, small, &view, form, preview);
-        let header = editor_header(t!("%{title} in this service", title = song.title), None, small, None, true, cx);
+        let body = editor_body("song-options-body", under, small, &view, form, Some(preview));
+        let header = editor_header(t!("Options for this service"), Some(song.title.into()), small, None, true, cx);
         div().size_full().child(v_flex().size_full().child(header).child(body))
     }
 }
 
-pub(super) fn song_item_menu(
+/// The one choice of a song item that changes from week to week; the others are in its options.
+pub(super) fn arrangement_menu(
     menu: PopupMenu,
     this: &WeakEntity<Operator>,
     id: i64,
@@ -245,28 +245,18 @@ pub(super) fn song_item_menu(
     let found = {
         let op = op.read(cx);
         let entry = op.service.iter().find(|e| e.id == id && e.available && matches!(e.item, Item::Song { .. }));
-        entry.map(|e| (choices(&e.item, &e.arrangements, &op.prefs.read(cx).themes), e.translated))
+        entry.map(|e| choices(&e.item, &e.arrangements, &op.prefs.read(cx).themes))
     };
-    let Some(([arrangements, themes, lines, translation], translated)) = found else { return menu };
-    let submenu = |menu: PopupMenu, label: &'static str, choices: Vec<Choice>, window: &mut Window, cx: &mut _| {
-        let this = this.clone();
-        menu.submenu(t!(label), window, cx, move |menu, _, _| {
-            choices.iter().fold(menu, |menu, (name, checked, item)| {
-                let (this, item) = (this.clone(), item.clone());
-                menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| this.save_song_item(id, item.clone(), window, cx));
-                }))
-            })
-        })
-    };
-    let menu = submenu(menu.separator(), tk!("Arrangement"), arrangements, window, cx);
-    let menu = submenu(menu, tk!("Theme"), themes, window, cx);
-    let menu = submenu(menu, tk!("Lines per slide"), lines, window, cx);
-    let menu = if translated { submenu(menu, tk!("Translation"), translation, window, cx) } else { menu };
+    let Some([arrangements, ..]) = found else { return menu };
     let this = this.clone();
-    menu.item(PopupMenuItem::new(t!("Options for this service…")).on_click(move |_, window, cx| {
-        _ = this.update(cx, |this, cx| this.edit_entry(id, window, cx));
-    }))
+    menu.submenu(t!("Arrangement"), window, cx, move |menu, _, _| {
+        arrangements.iter().fold(menu, |menu, (name, checked, item)| {
+            let (this, item) = (this.clone(), item.clone());
+            menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, window, cx| {
+                _ = this.update(cx, |this, cx| this.save_song_item(id, item.clone(), window, cx));
+            }))
+        })
+    })
 }
 
 /// What a service item asks of its song, each as a phrase, and what is wrong with it.

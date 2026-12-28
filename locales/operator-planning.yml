@@ -1378,13 +1378,13 @@ _version: 2
   ko: "한 줄에 [Chorus]만 쓰면 섹션이 시작됩니다 · 빈 줄은 새 슬라이드 · 음절 앞의 [G]는 밴드용 코드입니다"
   id: "[Chorus] di barisnya sendiri memulai bagian · baris kosong memulai slide · [G] sebelum suku kata adalah akor untuk band"
 
-"[Chorus] section · [G] chord":
-  en: "[Chorus] section · [G] chord"
-  fil: "[Chorus] bahagi · [G] chord"
-  es: "[Chorus] sección · [G] acorde"
-  pt-BR: "[Chorus] seção · [G] acorde"
-  ko: "[Chorus] 섹션 · [G] 코드"
-  id: "[Chorus] bagian · [G] akor"
+"Blank line: new slide · [Chorus]: section · [G]: chord":
+  en: "Blank line: new slide · [Chorus]: section · [G]: chord"
+  fil: "Blangkong linya: bagong slide · [Chorus]: bahagi · [G]: chord"
+  es: "Línea en blanco: nueva diapositiva · [Chorus]: sección · [G]: acorde"
+  pt-BR: "Linha em branco: novo slide · [Chorus]: seção · [G]: acorde"
+  ko: "빈 줄: 새 슬라이드 · [Chorus]: 섹션 · [G]: 코드"
+  id: "Baris kosong: slide baru · [Chorus]: bagian · [G]: akor"
 
 "Details":
   en: "Details"
@@ -1474,13 +1474,21 @@ _version: 2
   ko: "반음 올리기: 코드와 키"
   id: "Naikkan setengah nada: akor dan kunci"
 
-"Tempo":
-  en: "Tempo"
-  fil: "Tempo"
-  es: "Tempo"
-  pt-BR: "Andamento"
-  ko: "템포"
-  id: "Tempo"
+"Tempo (BPM)":
+  en: "Tempo (BPM)"
+  fil: "Tempo (BPM)"
+  es: "Tempo (BPM)"
+  pt-BR: "Andamento (BPM)"
+  ko: "템포 (BPM)"
+  id: "Tempo (BPM)"
+
+"e.g. 72":
+  en: "e.g. 72"
+  fil: "hal. 72"
+  es: "p. ej., 72"
+  pt-BR: "ex.: 72"
+  ko: "예: 72"
+  id: "mis. 72"
 
 "Tags":
   en: "Tags"
@@ -1784,13 +1792,13 @@ _version: 2
   ko: "%{name} (찾을 수 없음)"
   id: "%{name} (tidak ditemukan)"
 
-"%{title} in this service":
-  en: "%{title} in this service"
-  fil: "%{title} sa serbisyong ito"
-  es: "%{title} en este culto"
-  pt-BR: "%{title} neste culto"
-  ko: "이 예배의 %{title}"
-  id: "%{title} di ibadah ini"
+"Options for this service":
+  en: "Options for this service"
+  fil: "Mga opsyon para sa serbisyong ito"
+  es: "Opciones para este culto"
+  pt-BR: "Opções para este culto"
+  ko: "이 예배용 옵션"
+  id: "Opsi untuk ibadah ini"
 
 "These apply in this service only: the song itself, and loading it from Songs, stay as they are.":
   en: "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
@@ -3240,21 +3248,21 @@ _version: 2
   ko: "미디어 추가: 파일 이름"
   id: "Tambahkan media: nama filenya"
 
-"Note for the band…":
-  en: "Note for the band…"
-  fil: "Tala para sa banda…"
-  es: "Nota para la banda…"
-  pt-BR: "Nota para a banda…"
-  ko: "밴드에게 보일 메모…"
-  id: "Catatan untuk band…"
+"Note for the band":
+  en: "Note for the band"
+  fil: "Tala para sa banda"
+  es: "Nota para la banda"
+  pt-BR: "Nota para a banda"
+  ko: "밴드에게 보일 메모"
+  id: "Catatan untuk band"
 
-"Note for the band, shown on the stage display":
-  en: "Note for the band, shown on the stage display"
-  fil: "Tala para sa banda, makikita sa stage display"
-  es: "Nota para la banda; se ve en la pantalla de escenario"
-  pt-BR: "Nota para a banda; aparece na tela de palco"
-  ko: "밴드에게 보일 메모 (무대 화면에 표시)"
-  id: "Catatan untuk band, tampil di layar panggung"
+"The stage display shows it with this item":
+  en: "The stage display shows it with this item"
+  fil: "Ipinapakita ito ng stage display kasama ng item na ito"
+  es: "La pantalla de escenario la muestra con este elemento"
+  pt-BR: "A tela de palco a mostra com este item"
+  ko: "무대 화면에 이 항목과 함께 표시됩니다"
+  id: "Layar panggung menampilkannya bersama item ini"
 
 "e.g. Capo 2, bridge twice":
   en: "e.g. Capo 2, bridge twice"

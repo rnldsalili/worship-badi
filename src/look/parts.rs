@@ -124,7 +124,10 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
         .flex_1()
         .min_w(px(60.))
         .child(div().text_size(scaled(size)).line_height(relative(1.25)).font_extrabold().truncate().child(name))
-        .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))))
+        // Never what makes the whole as wide as it is.
+        .children(under.map(|under| {
+            div().w_0().min_w_full().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))
+        }))
 }
 
 /// Of everything typed or picked in, a list's rows, menus and tooltips.

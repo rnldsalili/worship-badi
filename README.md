@@ -250,7 +250,7 @@ Use the same section markers in it.
 - *Lines per slide* counts a line and its translation as one.
 - A section the translation lacks shows alone.
 - Loading a song from *Songs* shows its translation. A song in a service can hide it
-  (right-click → *Translation*).
+  (right-click → *Options for this service…*).
 
 #### Find a song
 
@@ -425,7 +425,8 @@ countdown editor). A note icon in the list shows it on hover. While the item is 
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
 *Next*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
-The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
+The band can have a note too: right-click → *Options for this service…* → *Note for the band*
+("Capo 2, bridge twice"); a custom slide and a countdown have it in their editor. The stage
 display shows it on one line under the header while the item is on screen, or while it is loaded
 before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.
 
@@ -435,8 +436,8 @@ A song in the service can differ from the song in your library, for this service
 play one of its named arrangements, in another theme, with other lines per slide, or without
 its translation.
 
-- Right-click it → *Arrangement*, *Theme*, *Lines per slide* or *Translation*.
-- Or choose *Options for this service…* for all of them, with a preview.
+- Right-click it → *Options for this service…* for all of them, with a preview.
+- *Arrangement* is in that menu itself too.
 
 Rest the pointer on its row to see what was changed. The song itself, and loading
 it from *Songs*, stay as they were. If the song later loses that arrangement, the item plays its
@@ -981,7 +982,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
-*Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
+*Options for this service…* → *Stage layout*, or open the editor of a custom slide or countdown. The stage has it while that item is on screen, then goes back to the one chosen in the
 menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
 #### One language

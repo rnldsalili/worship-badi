@@ -36,7 +36,7 @@
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as *Edit* in its row's menu does |
 //! | `inbox/<file name>` | *Import* for that file in the toolbar's Inbox menu |
 //! | `replace/<row>` | *Replace with…* in the row menu of the open service's row of that number, headers counted: opens ⌘K for the pick |
-//! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
+//! | `lines/<n>/<lines>` | *Lines per slide* in the options of the open service's item n, a song (0: no limit) |
 //! | `header/<add or restart>` | *Add to service* or a countdown's *Restart* in the slide header |
 //! | `service/<name>` | Opens the service of that name, as the services menu does |
 //! | `second_bible/<name>` | Picks that Bible as the second translation, as the Bible tab's menu does (nothing after the `/`: none) |

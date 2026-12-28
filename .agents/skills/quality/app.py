@@ -1179,10 +1179,13 @@ DO_IT = ['key/tab', 'key/enter']
 # From a dialog's main button to one at the left of the footer, counted from the right, pressed: *Cancel* is between but
 # on Windows, where the main button is before it.
 AT_LEFT = lambda n: ['key/shift-tab'] * (n if sys.platform == 'win32' else n + 1) + ['key/enter']
-# From the slide editor's title to its text: the theme, how it advances, the note and *Split into slides* are between.
-TO_SLIDE_TEXT = ['key/tab'] * 5
+# From the slide editor's title to its text: *Split into slides* is between.
+TO_SLIDE_TEXT = ['key/tab'] * 2
+# *Options for this service…* of the selected song in the service: Load, Edit and Replace with… are before it in the row's
+# menu. A passage has no Edit.
+ITEM_OPTIONS = ['key/secondary-3', 'key/shift-f10', *['key/down'] * 4, 'key/enter']
 # Tab presses from the song editor's title to its lyrics box.
-LYRICS_TABS = 4
+LYRICS_TABS = 2
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1306,8 +1309,7 @@ def s_editor_stills(t: Run) -> None:
     t.do('edit/3', editor='item')
     still('the item editor')
     t.do('key/secondary-s', editor=None)
-    # *Options for this service…* in the row menu, sixth from its end.
-    t.do('item/1', 'key/secondary-3', 'key/shift-f10', *['key/up'] * 6, 'key/enter', editor='item')
+    t.do('item/1', *ITEM_OPTIONS, editor='item')
     still("a song's options")
 
 
@@ -3843,7 +3845,7 @@ def s_keys_after_a_dialog(t: Run) -> None:
     # The menu on the service's name, from its end up: Set start time, New service from a list.
     button = ['quiet/300', 'key/secondary-3', 'click/left/164/107']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
-                  [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
+                  [*menu, *['key/down'] * 5, 'key/enter'], [*menu, *['key/down'] * 6, 'key/enter'],
                   *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
         t.do(*opens, dialog=True)
         t.do('key/escape', 'key/right', dialog=False, live_ix=1)
@@ -4862,6 +4864,23 @@ def s_screen_status(t: Run) -> None:
     t.do('item/1', 'next', 'black', status='Practice')
 
 
+def s_item_options(t: Run) -> None:
+    """What goes for an item in this service only: a passage has its notes there, a song its choices too, and nothing on
+    the screen or in the library changes."""
+    t.start('service,bible')
+    passage = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17, 'label': 'John 3:16'}
+    import_service(t, 'Options', [passage, custom('Two', 'Second')])
+    t.do('item/2', 'next', 'item/1', live_ix=None, text='Second')
+    t.do(*ITEM_OPTIONS[:-2], 'key/enter', 'type/Read slowly', editor='item', dialog=False)
+    t.do('key/escape', dialog=True)
+    t.do('key/enter', editor=None, dialog=False, item=1, note='Read slowly', text='Second')
+    t.do('service/QA Service', 'item/1', 'next', text=VERSE[0], live_ix=0)
+    # Lines per slide, two fields before the notes: 1.
+    t.do(*ITEM_OPTIONS, 'key/shift-tab', 'key/enter', 'key/down', 'key/down', 'key/down', 'key/enter', editor='item', slides=3)
+    t.do('key/secondary-s', editor=None, slides=6, live_ix=0)
+    t.do('song/Amazing Grace', slides=3)
+
+
 def s_practice(t: Run) -> None:
     """Practice mode: nothing opens an output in it, and ⌘⇧O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
@@ -5799,10 +5818,10 @@ def s_stage_item_choices(t: Run) -> None:
         t.do('service/Choices', 'item/2', 'next', text='Slide B')
         until(t, stage, 'note', lambda note: note == '')
         until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'B')
-        # From the row's menu: Load, Edit, Replace with…, Note…, Note for the band…, Stage layout.
-        t.do('key/secondary-3', 'key/shift-f10', *['key/down'] * 5, 'key/enter', 'type/Twice', 'key/enter', live_item=2)
+        # In its editor, after the text: the theme, how it advances, the note, the one for the band and the stage layout.
+        t.do('edit/2', *TO_SLIDE_TEXT, *['key/tab'] * 4, 'type/Twice', 'key/secondary-s', editor=None, live_item=2)
         until(t, stage, 'note', lambda note: note == 'Twice')
-        t.do('key/shift-f10', *['key/down'] * 6, 'key/right', *['key/down'] * 4, 'key/enter', live_item=2)
+        t.do('edit/2', *TO_SLIDE_TEXT, *['key/tab'] * 5, 'key/enter', *['key/down'] * 5, 'key/enter', 'key/secondary-s', editor=None, live_item=2)
         until(t, stage, 'stage', lambda s: s['layout'] == 'timer')
         t.do('item/3', 'next', text='Slide C')
         until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'C')

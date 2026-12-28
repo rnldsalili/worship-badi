@@ -115,7 +115,9 @@ pub(super) struct ItemEditor {
     /// A custom slide's seconds between its slides; None = by hand.
     advance: Option<u32>,
     note: Entity<InputState>,
-    original_note: String,
+    band_note: Entity<InputState>,
+    pub(super) stage_layout: Option<String>,
+    original_asides: Asides,
     pub(super) song: Option<arrangements::SongOptions>,
     /// A new custom slide of a sermon's notes: saving it offers the passages they name.
     pub(super) notes: bool,
@@ -123,9 +125,22 @@ pub(super) struct ItemEditor {
     pub(super) view: songs::FormView,
 }
 
+/// What an item says beside what it shows: to the operator, and to the band.
+#[derive(Clone, PartialEq)]
+struct Asides {
+    note: String,
+    band_note: String,
+    stage_layout: Option<String>,
+}
+
 impl ItemEditor {
+    /// Whether it edits what the item shows, and not only what goes for it in this service.
+    pub(super) fn edits_slides(&self) -> bool {
+        matches!(self.original, Item::Custom { .. } | Item::Countdown { .. })
+    }
+
     pub(super) fn focus_first(&self, window: &mut Window, cx: &mut App) {
-        let field = if self.song.is_some() { &self.note } else { &self.title };
+        let field = if self.edits_slides() { &self.title } else { &self.note };
         field.update(cx, |s, cx| s.focus(window, cx));
     }
 
@@ -143,10 +158,11 @@ impl ItemEditor {
                     theme_id: self.theme_id,
                 }
             }
-            _ => {
+            Item::Custom { .. } => {
                 let text = self.text.read(cx).value().to_string();
                 Item::Custom { title, text, theme_id: self.theme_id, advance: self.advance }
             }
+            _ => self.original.clone(),
         }
     }
 
@@ -155,12 +171,13 @@ impl ItemEditor {
         (minutes && parse_minutes(&self.minutes.read(cx).value()).is_none()).then_some(tk!("Whole minutes, 1 to 999"))
     }
 
-    fn note(&self, cx: &App) -> String {
-        self.note.read(cx).value().trim().to_string()
+    fn asides(&self, cx: &App) -> Asides {
+        let typed = |field: &Entity<InputState>| field.read(cx).value().trim().to_string();
+        Asides { note: typed(&self.note), band_note: typed(&self.band_note), stage_layout: self.stage_layout.clone() }
     }
 
     pub(super) fn dirty(&self, cx: &App) -> bool {
-        self.value(cx) != self.original || self.note(cx) != self.original_note
+        self.value(cx) != self.original || self.asides(cx) != self.original_asides
     }
 
     pub(super) fn title(&self, cx: &App) -> String {
@@ -510,15 +527,6 @@ impl Operator {
         let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| {
             this.update_item(id, |it| it.note = note, window, cx);
-            Ok(())
-        }, window, cx);
-    }
-
-    fn edit_band_note(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(note) = self.service.iter().find(|e| e.id == id).map(|e| e.band_note.clone()) else { return };
-        let labels = (tk!("Note for the band, shown on the stage display"), tk!("e.g. Capo 2, bridge twice"), tk!("Save"));
-        self.ask_text(labels, note, move |this, note, window, cx| {
-            this.update_item(id, |it| it.band_note = note, window, cx);
             Ok(())
         }, window, cx);
     }
@@ -1124,8 +1132,11 @@ impl Operator {
                 Item::Countdown { label, minutes, until, theme_id } => {
                     (label.clone(), String::new(), *minutes, *until, *theme_id, tk!("e.g. Service starts in"))
                 }
-                // Its title names it in the discard prompt; the song options have no title field.
-                Item::Song { title, .. } => (title.clone(), String::new(), 5, None, None, ""),
+                // Its title names it in the question about unsaved edits; the options of an item have no title field.
+                Item::Song { .. } | Item::Passage { .. } | Item::Media { .. } => match this.service.iter().find(|e| e.id == id) {
+                    Some(e) => (e.label.to_string(), String::new(), 5, None, None, ""),
+                    None => return,
+                },
                 _ => return,
             };
             let song = match &item {
@@ -1135,7 +1146,10 @@ impl Operator {
                 },
                 _ => None,
             };
-            let note = this.service.iter().find(|e| e.id == id).map_or(String::new(), |e| e.note.clone());
+            let asides = this.service.iter().find(|e| e.id == id).map_or(
+                Asides { note: String::new(), band_note: String::new(), stage_layout: None },
+                |e| Asides { note: e.note.clone(), band_note: e.band_note.clone(), stage_layout: e.stage_layout.clone() },
+            );
             // Until mode starts at the next whole hour.
             let time = until.unwrap_or((local_secs_of_day() as u32 / 3600 + 1) % 24 * 60);
             let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
@@ -1165,8 +1179,10 @@ impl Operator {
                 advance: media::advances(&item),
                 narrow: Rc::default(),
                 view: songs::FormView::default(),
-                note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
-                original_note: note,
+                note: input(asides.note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
+                band_note: input(asides.band_note.clone(), tk!("e.g. Capo 2, bridge twice"), window, cx),
+                stage_layout: asides.stage_layout.clone(),
+                original_asides: asides,
                 // Notes from a file count as typed: leaving them asks.
                 original: if notes { Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None } } else { item.clone() },
                 song,
@@ -1195,19 +1211,32 @@ impl Operator {
         if ed.error(cx).is_some() {
             return false;
         }
-        let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
+        let (edited, item, original, options) = (ed.id, ed.value(cx), ed.original.clone(), !ed.edits_slides() && ed.song.is_none());
         let notes = ed.notes.then(|| ed.text.read(cx).value().to_string());
-        // Not one the row menu's Note… gave it meanwhile.
-        let new_note = (note != ed.original_note).then(|| note.clone());
+        // Only what changed here: the row menu's Note… may have given it another one meanwhile.
+        let (now, was) = (ed.asides(cx), ed.original_asides.clone());
+        let write = move |it: &mut ServiceItem| {
+            if now.note != was.note {
+                it.note = now.note;
+            }
+            if now.band_note != was.band_note {
+                it.band_note = now.band_note;
+            }
+            if now.stage_layout != was.stage_layout {
+                it.stage_layout = now.stage_layout;
+            }
+        };
         let saved = self.update_item(edited, |it| {
             it.item = item.clone();
-            if let Some(note) = new_note {
-                it.note = note;
-            }
+            write.clone()(it);
         }, window, cx);
         let id = match saved {
             Some(true) => Some(edited),
-            Some(false) => self.add_item(ServiceItem { note, ..self.as_taken_out(edited, item.clone()) }, window, cx),
+            Some(false) => {
+                let mut again = self.as_taken_out(edited, item.clone());
+                write(&mut again);
+                self.add_item(again, window, cx)
+            }
             None => None,
         };
         let Some(id) = id else { return false };
@@ -1226,6 +1255,13 @@ impl Operator {
         self.places.recent_added_back(edited, id);
         if let Some(end) = self.countdowns.get(&edited).copied() {
             self.countdowns.insert(id, end);
+        }
+        // A passage or a media file: nothing it shows can have changed.
+        if options {
+            self.service_sel = Some(id);
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return true;
         }
         // Slides added or removed before the one it opens at.
         let (was, now) = (self.item_slides(&original, cx), self.item_slides(&item, cx));
@@ -1632,6 +1668,11 @@ impl Operator {
         let note = (!notes.is_empty()).then(|| Icon::new(IconName::MessageSquareText).small().flex_none());
         let menu = {
             let (entity, edit) = (entity.clone(), edit_label(e));
+            let options = match e.item {
+                Item::Song { .. } => e.available,
+                Item::Passage { .. } | Item::Media { .. } => true,
+                _ => false,
+            };
             move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
                 _ = entity.update(cx, |this, cx| {
                     this.service_sel = Some(id);
@@ -1660,10 +1701,16 @@ impl Operator {
                         }
                     })
                 };
-                let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
-                    this.edit_service_item(id, window, cx)
-                });
+                let menu = match edit {
+                    Some(edit) => item(menu, edit, true, |this, id, window, cx| this.edit_service_item(id, window, cx)),
+                    None => menu,
+                };
                 let menu = item(menu, tk!("Replace with…"), true, |this, id, window, cx| this.open_palette(palette::Picks::Replace(id), window, cx));
+                let menu = if options {
+                    item(menu, tk!("Options for this service…"), true, |this, id, window, cx| this.edit_entry(id, window, cx))
+                } else {
+                    menu
+                };
                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
                 let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
                     this.edit_note(id, window, cx)
@@ -1671,17 +1718,9 @@ impl Operator {
                 let menu = if header {
                     menu
                 } else {
-                    let menu = item(menu, tk!("Note for the band…"), !unknown, |this, id, window, cx| {
-                        this.edit_band_note(id, window, cx)
-                    });
-                    Self::stage_layout_menu(menu, &entity, id, window, cx)
-                };
-                let menu = if header {
-                    menu
-                } else {
                     item(menu, tk!("Length…"), !unknown, |this, id, window, cx| this.edit_length(id, window, cx))
                 };
-                let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
+                let menu = arrangements::arrangement_menu(menu, &entity, id, window, cx);
                 let menu = item(menu.separator(), tk!("Move to top"), ix > 0, |this, id, window, cx| {
                     this.move_item_to(id, 0, window, cx)
                 });
@@ -1818,11 +1857,42 @@ impl Operator {
         div().w_full().when(header, |d| d.pt(px(if small { 7. } else { 9. }))).child(row).into_any_element()
     }
 
+    /// The notes on an item, and what the stage shows with it.
+    pub(super) fn render_asides(&self, ed: &ItemEditor, cx: &mut Context<Self>) -> Div {
+        let note = |label: &'static str, hint: &'static str, state: &Entity<InputState>| {
+            parts::labeled(t!(label), parts::field(state, t!(label), parts::LARGE).w_full()).child(songs::hint(t!(hint), cx))
+        };
+        let chosen = ed.stage_layout.clone();
+        let current = stage::item_layouts().filter(|l| l.0.is_none() || l.0 == chosen.as_deref()).last().map_or("", |l| l.1);
+        let entity = cx.entity().downgrade();
+        let layouts = parts::picker("item-stage-layout", t!("Stage layout"), t!(current), parts::LARGE, cx).w_full().dropdown_menu(
+            move |menu, _, _| {
+                stage::item_layouts().fold(menu, |menu, (key, label)| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(t!(label)).checked(label == current).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.item_editor {
+                                ed.stage_layout = key.map(Into::into);
+                            }
+                            cx.notify();
+                        });
+                    }))
+                })
+            },
+        );
+        v_flex()
+            .gap_3()
+            .child(songs::pair(
+                note(tk!("Note"), tk!("Only you see it, beside the item in the service list"), &ed.note),
+                note(tk!("Note for the band"), tk!("The stage display shows it with this item"), &ed.band_note),
+            ))
+            .child(parts::labeled(t!("Stage layout"), layouts).max_w(scaled(300.)))
+    }
+
     pub(super) fn render_item_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(ed) = &self.item_editor else { return div() };
-        if ed.song.is_some() {
-            let note = ed.note.clone();
-            return self.render_song_options(note, window, cx);
+        if !ed.edits_slides() {
+            return self.render_item_options(window, cx);
         }
         let item = ed.value(cx);
         let countdown = matches!(item, Item::Countdown { .. });
@@ -1883,20 +1953,15 @@ impl Operator {
                 })
             });
 
+        let asides = self.render_asides(ed, cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
             parts::labeled(t!(label), input).when(!hint.is_empty(), |d| {
-                d.child(div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(hint))))
+                d.child(songs::hint(t!(hint), cx))
             })
         };
         let entry = |label: &'static str, hint: &'static str, state: &Entity<InputState>| {
             labeled(label, hint, parts::field(state, t!(label), parts::LARGE).w_full().into_any_element())
-        };
-        let large = large_text(cx);
-        let hint = || {
-            div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(
-                "Blank line starts a slide · leave empty to show just the theme's image or video"
-            )))
         };
         let heading = match (ed.id == 0, countdown) {
             (true, false) => t!("New custom slide"),
@@ -1904,7 +1969,6 @@ impl Operator {
             (true, true) => t!("New countdown"),
             (false, true) => t!("Edit countdown"),
         };
-        let note = entry(tk!("Note"), tk!("Only you see it, beside the item in the service list"), &ed.note);
         let form = if countdown {
             let mode = parts::segmented(
                 "countdown-to",
@@ -1949,31 +2013,21 @@ impl Operator {
                         }))
                         .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
-                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(hint)))
-                .child(note)
+                .child(songs::hint(hint, cx))
+                .child(asides)
         } else {
             v_flex()
                 .gap_3()
                 .child(entry(tk!("Name"), tk!("Only shown in the service list"), &ed.title))
                 .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_start()
-                        .gap_3()
-                        .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
-                        .child(div().w(scaled(240.)).child(labeled(tk!("Several slides"), "", advance_select.into_any_element()))),
-                )
-                .child(note)
-                .child(
                     v_flex()
                         .flex_1()
-                        .gap_1()
+                        .gap(px(7.))
                         .child(
                             h_flex()
                                 .gap_2()
                                 .px(px(6.))
-                                .child(div().text_size(scaled(12.5)).font_bold().child(words(t!("Text"))))
-                                .child(div().flex_1().min_w_0().when(!large, |d| d.child(hint())))
+                                .child(div().flex_1().min_w_0().text_size(scaled(12.5)).font_bold().child(words(t!("Text"))))
                                 .child(
                                     parts::chip(Button::new("split"), false)
                                         .label(t!("Split into slides"))
@@ -1981,15 +2035,20 @@ impl Operator {
                                         .on_click(cx.listener(|this, _, window, cx| this.split_item_text(window, cx))),
                                 ),
                         )
-                        .when(large, |d| d.child(hint()))
-                        .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, t!("Text"), window, cx).h_full(), songs::TYPING_H).flex_1()),
+                        .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, t!("Text"), window, cx).h_full(), songs::TYPING_H).flex_1())
+                        .child(songs::hint(t!("Blank line starts a slide · leave empty to show just the theme's image or video"), cx)),
                 )
+                .child(songs::pair(
+                    labeled(tk!("Theme"), "", theme_select.into_any_element()),
+                    labeled(tk!("Several slides"), "", advance_select.into_any_element()),
+                ))
+                .child(asides)
         };
 
         let preview = renders.into_iter().map(|render| (SharedString::default(), render));
         let preview = preview_column("item-preview", card, preview, &[], cx);
         let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
-        let body = editor_body("item-body", narrow.get(), small, &ed.view, form, preview);
+        let body = editor_body("item-body", narrow.get(), small, &ed.view, form, Some(preview));
         let header = editor_header(heading, None, small, None, error.is_none(), cx);
         let measure = canvas(
             move |bounds, window, _| {
