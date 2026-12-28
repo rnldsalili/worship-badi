@@ -309,7 +309,7 @@ pub struct ItemTheme {
     pub title: String,
     /// Its own theme; None follows what `own` names.
     pub theme: Option<i64>,
-    /// What no theme of its own is called: "The song's theme", "Default (Light)".
+    /// What no theme of its own is called: "The song's theme", "Song default: Light".
     pub own: String,
 }
 

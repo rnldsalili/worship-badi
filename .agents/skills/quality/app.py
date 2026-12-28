@@ -1174,8 +1174,11 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
-# From a dropped Word or PowerPoint file's question (*Sermon* has the focus) to its *Song* button, pressed.
-SONG_BUTTON = ['key/shift-tab', 'key/enter']
+# To a question whose act can't be taken back: Enter alone is its *Cancel*.
+DO_IT = ['key/tab', 'key/enter']
+# From a dialog's main button to one at the left of the footer, counted from the right, pressed: *Cancel* is between but
+# on Windows, where the main button is before it.
+AT_LEFT = lambda n: ['key/shift-tab'] * (n if sys.platform == 'win32' else n + 1) + ['key/enter']
 # From the slide editor's title to its text: the theme, how it advances, the note and *Split into slides* are between.
 TO_SLIDE_TEXT = ['key/tab'] * 5
 # Tab presses from the song editor's title to its lyrics box.
@@ -1665,7 +1668,7 @@ def show_photos(app: App) -> None:
     """Gives every song each photo theme in turn, and shows a slide of it."""
     for name in PHOTOS:
         app.send(f'song_themes/{name}', wait={'dialog': True})
-        app.send('key/enter', wait={'dialog': False})
+        app.send(*DO_IT, wait={'dialog': False})
         app.send('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         time.sleep(0.7)  # its decode and the fade
 
@@ -1689,7 +1692,7 @@ def s_photo_backgrounds(t: Run) -> None:
     for name in [list(PHOTOS)[-1], list(PHOTOS)[0]]:
         if app.state()['output_themes'] != [name]:
             t.do(f'song_themes/{name}', wait={'dialog': True})
-            t.do('key/enter', wait={'dialog': False})
+            t.do(*DO_IT, wait={'dialog': False})
             t.do('song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform == 'darwin':
             app._poll(lambda _: shows(PHOTOS[name]), 20, f'{name}: the output does not show {PHOTOS[name]} behind the words')
@@ -1704,7 +1707,7 @@ def s_photo_waits(t: Run) -> None:
     app = t.start('window,songs,cut_photos')
     t.do('output', wait={'outputs_open': 1})
     for name in list(PHOTOS)[:4]:
-        t.do(f'song_themes/{name}', 'key/enter', 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
+        t.do(f'song_themes/{name}', *DO_IT, 'song/Amazing Grace', 'next', wait={'output_themes': [name]})
         if sys.platform != 'darwin':
             continue
         seen = [grab(app, 'photo-waits')[4] for _ in range(5)]  # above the text
@@ -1834,7 +1837,7 @@ def s_gif_background(t: Run) -> None:
     time.sleep(1.0)
     before = footprint(app.pid)
     t.do('song_themes/GIF', wait={'dialog': True})
-    t.do('key/enter', wait={'dialog': False})
+    t.do(*DO_IT, wait={'dialog': False})
     t.do('song/Amazing Grace', 'next', wait={'output_themes': ['GIF']})
     if sys.platform == 'darwin':
         app._poll(lambda _: max(grab(app, 'gif')[4]) > 60, 20, 'the output shows no GIF behind the words')
@@ -2519,10 +2522,12 @@ def s_remove_bible(t: Run) -> None:
     seed_bible(app, 'Second', [(43, 'John', 3, {16: 'Second sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2}, bible='Second')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen')
-    # The Enter that brought the question up, held down, doesn't answer it; the next one does.
+    # The Enter that brought the question up, held down, doesn't answer it. The next one is *Cancel*, and Tab goes to *Remove*.
     t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'hold/enter', 'hold/enter', 'hold/enter', dialog=True, bibles=2)
     t.do('key/enter', dialog=True, bibles=2)
-    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, text='Second sixteen')
+    t.do('key/enter', dialog=False, bibles=2, bible='Second')
+    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', dialog=True)
+    t.do(*DO_IT, wait={'bibles': 1, 'bible': 'QAV'}, dialog=False, text='Second sixteen')
     t.do('bible/jn 3:16', 'next', caption='John 3:16 (QAV)', text=VERSES[2][3][16])
     left = query(app.library, 'SELECT COUNT(*) FROM verses JOIN bibles ON bibles.id = bible_id WHERE text LIKE \'Second%\'')
     t.check(left == 0, f'{left} of its verses are still in the library')
@@ -2531,7 +2536,7 @@ def s_remove_bible(t: Run) -> None:
     seed_bible(app, 'Third', [(43, 'John', 3, {16: 'Third sixteen'})])
     t.do(f'import/{app.dir / "seed" / "Third.xml"}', wait={'bibles': 2})
     t.do(f'import/{bible_file("kjv")}', wait={'bibles': 3}, bible=KJV)
-    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', 'key/enter', 'click/left/60/106', 'key/down', 'key/down',
+    t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', *DO_IT, 'click/left/60/106', 'key/down', 'key/down',
          'key/enter', 'key/secondary-2', 'type/loved', 'key/enter', bible='QAV', verse_hits=1)
     t.do(wait={'bibles': 2}, bible='QAV', verse_hits=1)
 
@@ -2616,6 +2621,8 @@ def s_check_service(t: Run) -> None:
     t.expect(check=None)
     found = check()
     t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
+    # Space, the next slide's key, doesn't press the first row's *Show output*.
+    t.do('key/space', 'quiet/300', dialog=True, outputs_open=0)
     t.do('key/escape')
     t.do('output', wait={'outputs_open': 1})
     # Closed and checked again after a backup: only the items are left.
@@ -2963,7 +2970,7 @@ def s_corrected_song(t: Run) -> None:
     t.do('previous', 'next', **on_air, slides=3, text=VERSE[1])
     t.do(corrected(t), wait={'dialog': True})
     t.do('key/enter', wait={'slides': 4}, dialog=False, **on_air, text=VERSE[1])
-    t.do('song_themes/Light', 'key/enter', theme_name='Light', **on_air, text=VERSE[1])
+    t.do('song_themes/Light', *DO_IT, theme_name='Light', **on_air, text=VERSE[1])
     t.do('previous', 'next', **on_air, text=new)
     t.do(corrected(t, 'shewed'), wait={'dialog': True})
     t.do('key/enter', dialog=False)
@@ -2971,7 +2978,7 @@ def s_corrected_song(t: Run) -> None:
     t.do('restore_song/Amazing Grace', **on_air, slides=4, text=VERSE[1].replace('taught', 'shewed'))
     t.do('previous', 'next', **on_air, theme_name='Light', text=new)
     t.do(corrected(t, 'learned'), wait={'dialog': True})
-    t.do('key/shift-tab', 'key/enter', wait={'songs': 3}, dialog=False, live_ix=1, text=new)
+    t.do(*AT_LEFT(2), wait={'songs': 3}, dialog=False, live_ix=1, text=new)
     t.do('previous', 'next', songs=3, text=new)
     # Two questions at once: Enter answers the upper one and the keys stay with the other, not with the slides.
     t.do(corrected(t, 'first'), 'quiet/600', corrected(t, 'second'), 'quiet/600', dialog=True)
@@ -3325,11 +3332,11 @@ def s_choices_wait(t: Run) -> None:
     first, second = VERSE[1].split('\n')
     t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
     t.do('lines/1/1', slides=6, live_ix=2, text=VERSE[1])
-    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=2, text=VERSE[1])
+    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=2, text=VERSE[1])
     t.do('delete_song/Bilingual Hymn', 'key/enter', 'restore_song/Bilingual Hymn', live_ix=2, text=VERSE[1])
     t.do('next', live_ix=3, text=second)
     t.do('previous', 'lines/1/0', 'item/2', item=2, live_ix=None, text=first)
-    t.do('song_themes/', 'key/enter', theme_name='Default', item=2, text=first)
+    t.do('song_themes/', *DO_IT, theme_name='Default', item=2, text=first)
     t.do('lock', 'lock', text=first)
     t.do('previous', item=1, slides=3, live_ix=1, text=first)
     t.do('lines/1/1', 'edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', live_ix=2, text=first)
@@ -3343,9 +3350,12 @@ def s_song_themes(t: Run) -> None:
     t.start('songs')
     t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
     t.do('song_themes/Light', 'key/escape', theme_name='Default')
-    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=1, text=VERSE[1])
+    t.do('song_themes/Light', 'key/enter', dialog=False, theme_name='Default')
+    t.do('song_themes/Light', 'key/space', dialog=True, theme_name='Default', live_ix=1)
+    t.do('key/escape', dialog=False)
+    t.do('song_themes/Light', *DO_IT, theme_name='Light', live_ix=1, text=VERSE[1])
     t.do('key/secondary-f', 'type/al', wait={'songs': 2})
-    listed = t.do('song_themes/', 'key/enter', theme_name='Default', live_ix=1, text=VERSE[1])
+    listed = t.do('song_themes/', *DO_IT, theme_name='Default', live_ix=1, text=VERSE[1])
     t.check(listed['songs'] == 2, 'the search changed')
     t.do('song/Lantern Road', 'next', theme_name='Light')
     t.do('song/Doxology', 'next', theme_name='Default')
@@ -3968,7 +3978,7 @@ def s_slide_double_click(t: Run) -> None:
     for view in ('list', 'grid'):
         app = long_songs(t, view)
         t.do('resize/1280/800', 'song/Long Song', 'key/home', wait={'slides_moving': False}, live_ix=0)
-        for y in range(420, 721, 60):
+        for y in (400, 445, 480, 565, 625, 685):  # on a slide in both views
             t.do('key/end', 'key/home', wait={'slides_moving': False}, live_ix=0)
             first = t.do(f'click/left/450/{y}')['live_ix']
             time.sleep(0.12)
@@ -4071,7 +4081,8 @@ def s_row_menu(t: Run) -> None:
     t.do('click/left/259/211', item_title='', service_items=4)
     t.do('key/down', 'key/enter', item_title='', service_items=5)
     t.do('click/left/100/157', item_title='Amazing Grace')
-    t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
+    # The key next to the right Ctrl on many keyboards does the same.
+    t.do('key/menu', 'key/down', 'key/enter', service_items=6, live_ix=None)
     t.do('key/right', live_ix=0)
     # With a menu open the keys it has no use for do nothing: none of them moves the slides or takes the row out.
     t.do('key/secondary-3', 'key/shift-f10', live_ix=0)
@@ -4261,6 +4272,14 @@ def s_settings_pages(t: Run) -> None:
                       ('right right tab enter', 0)):
         t.do(f'key/{keys}', settings_tab=tab)
         t.do('key/escape')
+    # So are the nine places of the words: the arrows go from one to the next, up and down by a row.
+    place = lambda: [query(t.app.library, f"SELECT json_extract(data, '$.{key}') FROM themes WHERE id = 1") for key in ('position', 'align')]
+    t.do(THEME_TABS[1], 'key/tab', 'key/up', settings_tab=1)
+    t.eventually(lambda: place() == ['Top', 'Center'], f'Up did not move the words to the top: {place()}')
+    t.do('key/right')
+    t.eventually(lambda: place() == ['Top', 'Right'], f'Right did not move the words to the right: {place()}')
+    t.do('key/down')
+    t.eventually(lambda: place() == ['Middle', 'Right'], f'Down did not move the words down: {place()}')
     t.do(ALL_THEMES, settings_page='themes', settings_tab=None)
     for text_size in ('normal', 'large'):
         for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
@@ -4334,8 +4353,8 @@ def s_theme_editor(t: Run) -> None:
     t.do('double_click/500/28', settings_dialog=True, press_left=True)
     t.do('key/escape', settings_dialog=False)
     time.sleep(0.5)
-    t.do(f'click/left/{delete}/28', settings_tab=0)
-    t.do('key/enter', settings_page='themes', settings_tab=None)
+    t.do(f'click/left/{delete}/28', 'key/enter', 'quiet/500', settings_tab=0, settings_dialog=False)
+    t.do(f'click/left/{delete}/28', *DO_IT, settings_page='themes', settings_tab=None)
     t.check(names() == before, f'after the delete the themes are {names()}')
     # A double click on Duplicate makes one copy, and Enter on it one more.
     time.sleep(0.5)
@@ -4392,8 +4411,8 @@ def s_settings_fit(t: Run) -> None:
 
 
 def s_duplicate_songs(t: Run) -> None:
-    """Duplicate songs in the smallest window with large text, in every language: Merge… brings the whole question into
-    view, and only its answer merges."""
+    """Duplicate songs in the smallest window with large text, in every language: Merge… asks in a dialog, where
+    Enter alone is *Cancel* and gives the keys back to the button."""
     app = t.start('songs')
     folder = app.dir / 'seed' / 'duplicates'
     folder.mkdir(parents=True, exist_ok=True)
@@ -4410,13 +4429,14 @@ def s_duplicate_songs(t: Run) -> None:
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
         t.do('click/left/900/330')
         time.sleep(0.5)  # the songs are read off the window's thread
-        t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_question_below=None)
-        t.do(*['key/tab'] * 7, 'key/enter')
-        t.do('resize/830/560', 'resize/820/560', settings_question_below=0, songs=count)
+        t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_dialog=True)
+        # The first Esc is the question's, as Enter is after it: the list of duplicates is a dialog too.
+        t.do(*['key/tab'] * 6, 'key/enter', 'key/escape', 'quiet/500', settings_dialog=True)
+        t.do('key/enter', 'quiet/500', 'key/enter', 'quiet/500', settings_dialog=True, songs=count)
         if language != 'en':
-            t.do('key/escape')
+            t.do('key/escape', settings_dialog=False)
             time.sleep(0.5)  # a dialog fading out still takes the clicks
-    t.do('click/left/711/432', wait={'songs': count - 1})
+    t.do('key/enter', 'quiet/500', *DO_IT, wait={'songs': count - 1})
 
 
 def s_palette(t: Run) -> None:
@@ -4458,16 +4478,19 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('type/Closing', 'double_click/790/199', dialog=False, live_ix=None)
     t.check(sorted(headers()) == sorted([*before, 'Closing']), f'after a double click on Add the headers are {headers()}')
     t.do('key/secondary-j', dialog=True)
-    t.do('double_click/889/320', dialog=True)
+    t.do('double_click/886/248', dialog=True)
     saved = json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'messages'"))
     t.check([message['name'] for message in saved] == ['Car lights'], f'after a double click on a bin the messages are {saved}')
-    t.do('key/escape', 'key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
-    t.do(f'download/{CEBUANO}', 'double_click/761/441', dialog=True, bible_download='idle')
+    # A saved message by the keys: its row is after the field, Enter takes it and goes to what it lacks.
+    t.do('key/escape', 'key/secondary-j', 'key/tab', 'key/enter', 'quiet/300', 'type/AB 123', 'key/enter', message='The car with licence plate AB 123 has its lights on')
+    t.do('message/hide', message=None)
+    t.do('key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
+    t.do(f'download/{CEBUANO}', 'double_click/757/425', dialog=True, bible_download='idle')
     t.do('reduce_motion/off', f'download/{CEBUANO}', dialog=True)
     time.sleep(0.5)
-    t.do('click/left/761/441')  # it fades out, and the list under it takes clicks already
+    t.do('click/left/757/425')  # it fades out, and the list under it takes clicks already
     time.sleep(0.05)
-    t.do('second_click/761/441', dialog=True, bible_download='idle')
+    t.do('second_click/757/425', dialog=True, bible_download='idle')
     time.sleep(0.5)
     t.do('key/escape', dialog=False)  # the list: the licence was closed by the first click
 
@@ -4854,7 +4877,8 @@ def s_practice(t: Run) -> None:
     t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
     t.do(toggle, practice=False, outputs_open=1, text='Please stand')
     t.do('key/escape', practice=False, outputs_open=1, text='Please stand', cleared=False)
-    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True, text='Please stand')
+    t.do(toggle, 'key/space', 'key/enter', 'quiet/300', practice=False, outputs_open=1, dialog=False, text='Please stand')
+    t.do(toggle, *DO_IT, wait={'outputs_open': 0}, practice=True, text='Please stand')
     t.check('"slide":1' in place(), f'the place in the service was lost: {place()}')
     real = place()
     t.do('item/1', 'next', 'next', 'next', live_ix=2, text=VERSE[2])
@@ -4887,7 +4911,7 @@ def s_practice_countdown(t: Run) -> None:
     t.do('output', wait={'outputs_open': 1})
     began = time.monotonic()
     t.do('item/1', 'next', 'key/secondary-shift-t', live_item=1, sermon_timer='running')
-    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True)
+    t.do(toggle, *DO_IT, wait={'outputs_open': 0}, practice=True)
     t.do('item/2', 'next', 'key/secondary-shift-t', live_item=2, sermon_timer='paused')
     t.step = 'ticking in practice'
     time.sleep(2.5)
@@ -5228,7 +5252,7 @@ def s_sermon_notes(t: Run) -> None:
     t.check([row.get('label') for row in service_rows(app)] == [None, 'John 3:16'], f'the service is {service_rows(app)}')
     # As a song: the button before *Sermon*.
     song = document('Doc Song.docx', ['Doc Song', '', 'First line'])
-    t.do(f'import/{song}', 'quiet/300', *SONG_BUTTON, wait={'songs': len(SONGS) + 1}, editor=None, service_items=2, **dark)
+    t.do(f'import/{song}', 'quiet/300', *AT_LEFT(1), wait={'songs': len(SONGS) + 1}, editor=None, service_items=2, **dark)
     document('Doc Two.docx', ['Doc Two', '', 'Second line'])
     t.do(f'import/{folder}', wait={'songs': len(SONGS) + 3}, editor=None, service_items=2, **dark)
     (folder / 'broken.docx').write_bytes(b'PK\x03\x04 not a zip')
@@ -5991,13 +6015,13 @@ def s_countdown_runs_on(t: Run) -> None:
     time.sleep(2.2)
     runs = lambda state: t.check(countdown_left(state) < 299, f'the countdown started over: {state["text"]}')
     t.do('service/QA Service', 'item/1', item_title='Amazing Grace', live_ix=None)
-    runs(t.do('previous', 'song_themes/Light', 'key/enter', item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/Light', *DO_IT, item_title='Doors', live_ix=0))
     t.step = 'it ticks on'
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
     t.do('service/Doors', item=1, live_item=1)
     t.do('item/1', 'key/backspace', 'item/1', item_title='Notice', live_ix=None)
-    runs(t.do('previous', 'song_themes/', 'key/enter', item_title='Doors', live_ix=0))
+    runs(t.do('previous', 'song_themes/', *DO_IT, item_title='Doors', live_ix=0))
     was = app.state()['text']
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
 
@@ -6018,8 +6042,8 @@ def s_countdown_restart(t: Run) -> None:
     t.do('logo', logo=True, text='')
     t.do('header/restart', logo=True, text='')
     full(t.do('logo', logo=False, live_item=1, live_ix=0))
-    full(t.do('song_themes/Light', 'key/enter', 'header/restart', live_ix=0))
-    t.do('edit/1', *['key/tab'] * 3, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
+    full(t.do('song_themes/Light', *DO_IT, 'header/restart', live_ix=0))
+    t.do('edit/1', *['key/tab'] * 2, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
     full(t.do('header/restart', live_ix=0), 480)
 
 
@@ -6291,7 +6315,7 @@ def s_remote_themes(t: Run) -> None:
         t.step = 'a custom slide\'s theme'
         t.do('item/3', 'next', item_title='Welcome', live_ix=0, theme_name='Light')
         themes = until(t, stream, 'themes', lambda s: (s['item'] or {}).get('id') == rows['Welcome'])
-        t.check(themes['item']['own'] == 'Default (Light)', f'{themes["item"]}')
+        t.check(themes['item']['own'] == 'Song default: Light', f'{themes["item"]}')
         body = {'cmd': 'item_theme', 'id': rows['Welcome'], 'version': latest['service']['version'], 'theme': named['Default']}
         t.check(ok(body) == (200, {'ok': True}), 'the custom slide\'s theme was refused')
         t.app.wait({'theme_name': 'Default'})
@@ -6752,7 +6776,7 @@ def suite_app(release: bool = True) -> dict:
         show_photos(app)
         marks.append(footprint(app.pid))
         app.send('song_themes/', wait={'dialog': True})
-        app.send('key/enter', wait={'dialog': False})
+        app.send(*DO_IT, wait={'dialog': False})
         for i in range(15):
             app.send(f'song/Long {i:02}')
             for _ in range(4):

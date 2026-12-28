@@ -48,10 +48,10 @@
 //! | `reduce_motion/<on or off>` | The system's *Reduce motion* setting, as the app sees it from now on |
 //! | `download/<name>` | *Download* on the row of the Bible of exactly that name, in the key window: for one with a licence it opens the question that shows it, which `key/enter` answers |
 //! | `download_from/<address>` | The site *Download* gets its file from, as `bibles/<file>` under it: a server of the driver's on this computer, `http://127.0.0.1:<port>/`. Without this line a driven app has nowhere to ask and says it is offline: it never asks the real site |
-//! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
+//! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/tab` and `key/enter` answer |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
-//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
+//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/tab` and `key/enter` answer |
 //! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |

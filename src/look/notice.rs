@@ -1,6 +1,6 @@
 //! The short messages at the bottom of a window.
 use super::parts;
-use gpui_kit::component::WindowExt;
+use gpui_kit::component::{ActiveTheme, WindowExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::notification::Notification;
@@ -29,11 +29,19 @@ type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct Notice {
     note: Notification,
+    kind: Kind,
     text: SharedString,
     title: Option<SharedString>,
-    urgent: bool,
     action: Option<(SharedString, Act)>,
     ends: Ends,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Info,
+    Success,
+    Warning,
+    Error,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,24 +54,24 @@ enum Ends {
 }
 
 impl Notice {
-    fn new(note: Notification, text: SharedString, urgent: bool) -> Self {
-        Notice { note, text, title: None, urgent, action: None, ends: Ends::Soon }
+    fn new(kind: Kind, text: SharedString) -> Self {
+        Notice { note: Notification::new(), kind, text, title: None, action: None, ends: Ends::Soon }
     }
 
     pub fn info(text: impl Into<SharedString>) -> Self {
-        Self::new(Notification::info(""), text.into(), false)
+        Self::new(Kind::Info, text.into())
     }
 
     pub fn success(text: impl Into<SharedString>) -> Self {
-        Self::new(Notification::success(""), text.into(), false)
+        Self::new(Kind::Success, text.into())
     }
 
     pub fn warning(text: impl Into<SharedString>) -> Self {
-        Self::new(Notification::warning(""), text.into(), true)
+        Self::new(Kind::Warning, text.into())
     }
 
     pub fn error(text: impl Into<SharedString>) -> Self {
-        Self::new(Notification::error(""), text.into(), true)
+        Self::new(Kind::Error, text.into())
     }
 
     /// Of something done that `undo` takes back.
@@ -95,11 +103,12 @@ impl Notice {
     }
 
     pub fn show(self, window: &mut Window, cx: &mut App) {
-        let Notice { mut note, text, title, urgent, action, ends } = self;
+        let Notice { mut note, kind, text, title, action, ends } = self;
         note.style().padding.right = Some(px(8.).into());
         let hovered = Rc::new(Cell::new(false));
         let started = Cell::new(false);
         // The kit draws its own message out of a screen reader's sight, and its × says "Close" in English only.
+        let urgent = matches!(kind, Kind::Warning | Kind::Error);
         let content = move |_: &mut Notification, window: &mut Window, cx: &mut Context<Notification>| {
             if let (Ends::After(left), false) = (ends, started.replace(true)) {
                 let hovered = hovered.clone();
@@ -133,12 +142,21 @@ impl Notice {
             let close = Button::new("notice-close").ghost().small().rounded(px(20.)).icon(Icon::new(IconName::Close));
             let side = crate::settings::scaled(28.);
             let close = close.w(side).h(side).p_0().accessibility_label(t!("Close"));
+            let theme = cx.theme();
+            let (icon, color) = match kind {
+                Kind::Info => (IconName::Info, theme.info),
+                Kind::Success => (IconName::CircleCheck, theme.success),
+                Kind::Warning => (IconName::TriangleAlert, theme.warning),
+                Kind::Error => (IconName::CircleX, theme.danger),
+            };
+            let icon = Icon::new(icon).text_color(color);
             let hovered = hovered.clone();
             h_flex()
                 .id("notice-content")
                 .w_full()
                 .gap_2()
                 .on_hover(move |on, _, _| hovered.set(*on))
+                .child(h_flex().flex_none().self_start().h(side).child(icon))
                 .child(words)
                 .children(act)
                 .child(close.on_click(cx.listener(|note, _, window, cx| {
@@ -147,9 +165,6 @@ impl Notice {
                 })))
                 .into_any_element()
         };
-        let mut note = note.content(content).closable(false).autohide(ends == Ends::Soon);
-        // It is all in the content.
-        note = note.message("");
-        window.push_notification(note, cx);
+        window.push_notification(note.content(content).closable(false).autohide(ends == Ends::Soon), cx);
     }
 }
