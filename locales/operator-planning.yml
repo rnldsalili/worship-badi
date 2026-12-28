@@ -294,13 +294,13 @@ _version: 2
   ko: "예: 예배 시작까지"
   id: "mis. Ibadah dimulai dalam"
 
-"Welcome!\n\nCoffee and tea in the hall after the service":
-  en: "Welcome!\n\nCoffee and tea in the hall after the service"
-  fil: "Maligayang pagdating!\n\nMay kape at tsaa sa bulwagan pagkatapos ng serbisyo"
-  es: "¡Bienvenidos!\n\nCafé y té en el salón después del culto"
-  pt-BR: "Bem-vindos!\n\nCafé e chá no salão depois do culto"
-  ko: "환영합니다!\n\n예배 후 친교실에 커피와 차가 준비되어 있습니다"
-  id: "Selamat datang!\n\nKopi dan teh di aula setelah ibadah"
+"e.g. Welcome!\n\nCoffee and tea in the hall after the service":
+  en: "e.g. Welcome!\n\nCoffee and tea in the hall after the service"
+  fil: "hal. Maligayang pagdating!\n\nMay kape at tsaa sa bulwagan pagkatapos ng serbisyo"
+  es: "p. ej. ¡Bienvenidos!\n\nCafé y té en el salón después del culto"
+  pt-BR: "ex.: Bem-vindos!\n\nCafé e chá no salão depois do culto"
+  ko: "예: 환영합니다!\n\n예배 후 친교실에 커피와 차가 준비되어 있습니다"
+  id: "mis. Selamat datang!\n\nKopi dan teh di aula setelah ibadah"
 
 "e.g. Leave up during the offering":
   en: "e.g. Leave up during the offering"
@@ -905,14 +905,6 @@ _version: 2
   pt-BR: "Exibida em %{day}"
   ko: "%{day} 표시함"
   id: "Ditampilkan %{day}"
-
-"Song title":
-  en: "Song title"
-  fil: "Pamagat ng kanta"
-  es: "Título de la canción"
-  pt-BR: "Título da música"
-  ko: "곡 제목"
-  id: "Judul lagu"
 
 "Writers":
   en: "Writers"
@@ -2962,13 +2954,13 @@ _version: 2
   pt-BR: "Novo culto a partir de uma lista"
   ko: "목록으로 새 예배 만들기"
   id: "Ibadah baru dari daftar"
-"1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon":
-  en: "1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon"
-  fil: "1. Amazing Grace\n2. Pagbasa: Juan 3:16-18\n3. Sermon"
-  es: "1. Sublime gracia\n2. Lectura: Juan 3:16-18\n3. Sermón"
-  pt-BR: "1. Maravilhosa graça\n2. Leitura: João 3:16-18\n3. Sermão"
-  ko: "1. 나 같은 죄인 살리신\n2. 성경 봉독: 요한복음 3:16-18\n3. 설교"
-  id: "1. Amazing Grace\n2. Pembacaan: Yohanes 3:16-18\n3. Khotbah"
+"e.g.\n1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon":
+  en: "e.g.\n1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon"
+  fil: "hal.\n1. Amazing Grace\n2. Pagbasa: Juan 3:16-18\n3. Sermon"
+  es: "p. ej.\n1. Sublime gracia\n2. Lectura: Juan 3:16-18\n3. Sermón"
+  pt-BR: "ex.:\n1. Maravilhosa graça\n2. Leitura: João 3:16-18\n3. Sermão"
+  ko: "예:\n1. 나 같은 죄인 살리신\n2. 성경 봉독: 요한복음 3:16-18\n3. 설교"
+  id: "mis.\n1. Amazing Grace\n2. Pembacaan: Yohanes 3:16-18\n3. Khotbah"
 "Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.":
   en: "Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers."
   fil: "I-paste ang ayos ng serbisyo, isang item sa bawat linya. Hahanapin ang mga kanta at sipi sa Bibliya; magiging header ang iba."
@@ -3175,3 +3167,11 @@ _version: 2
   pt-BR: "Como escolhido no menu Palco"
   ko: "무대 메뉴에서 고른 대로"
   id: "Sesuai pilihan di menu Panggung"
+
+"e.g.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…":
+  en: "e.g.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"
+  fil: "hal.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"
+  es: "p. ej.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"
+  pt-BR: "ex.:\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"
+  ko: "예:\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"
+  id: "mis.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"

@@ -1148,7 +1148,7 @@ impl Operator {
                 title: input(title, title_hint, window, cx),
                 text: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder(t!("Welcome!\n\nCoffee and tea in the hall after the service"))
+                        .placeholder(t!("e.g. Welcome!\n\nCoffee and tea in the hall after the service"))
                         .default_value(text)
                 }),
                 minutes: cx.new(|cx| {

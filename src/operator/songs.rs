@@ -502,14 +502,14 @@ impl Operator {
             let notes = song.notes.clone();
             let tempo = if song.tempo == 0 { String::new() } else { song.tempo.to_string() };
             let editor = SongEditor {
-                title: input(&song.title, tk!("Song title"), window, cx),
-                author: input(&song.author, tk!("Writers"), window, cx),
+                title: input(&song.title, "", window, cx),
+                author: input(&song.author, "", window, cx),
                 copyright: input(&song.copyright, tk!("e.g. Public domain"), window, cx),
                 ccli: input(&song.ccli, tk!("e.g. 4348399"), window, cx),
                 arrangement: input(&song.arrangement, tk!("e.g. V1 C V2 C B C"), window, cx),
                 lyrics: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder("[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…")
+                        .placeholder(t!("e.g.\n[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…"))
                         .default_value(lyrics)
                 }),
                 translation: cx.new(|cx| {

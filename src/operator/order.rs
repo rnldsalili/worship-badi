@@ -202,7 +202,7 @@ pub(super) fn passages(db: &Db, text: &str, bible: Option<i64>, books: &[Book]) 
 
 impl Operator {
     pub(super) fn new_from_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let list = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon")));
+        let list = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("e.g.\n1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon")));
         let this = cx.entity().downgrade();
         dialog::open(Some(list.focus_handle(cx)), window, cx, move |window, cx| {
             let (this, text) = (this.clone(), list.clone());
