@@ -940,7 +940,7 @@ impl ByHand {
                 .child(
                     gpui_kit::component::button::Button::new("fill")
                         .small()
-                        .rounded(px(6.))
+                        .rounded(px(20.))
                         .custom(fill_button(cx))
                         .label(t!("Fill screen"))
                         .on_click(move |_, window, cx| toggle(window, cx)),

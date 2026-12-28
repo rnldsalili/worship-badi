@@ -355,3 +355,48 @@ fn the_backdrops_colour_is_found_where_it_is_drawn() {
         assert_eq!((r, g), (wide, down), "at {x}, {y}");
     }
 }
+
+#[test]
+fn controls_dialogs_and_notices_are_the_shared_ones() {
+    const INSTEAD: [(&str, &str); 15] = [
+        ("open_dialog(", "look::dialog::open"),
+        ("open_alert_dialog(", "look::dialog::ask or ask_final"),
+        ("push_notification(", "look::notice::Notice"),
+        ("Notification::", "look::notice::Notice"),
+        ("ButtonGroup", "parts::segmented"),
+        ("TabBar::", "parts::segmented"),
+        ("DropdownButton", "parts::OpensMenu"),
+        ("DropdownMenu", "parts::OpensMenu, which a screen reader can open"),
+        ("NumberInput::new(", "parts::number"),
+        ("DatePicker::new(", "parts::date"),
+        ("TimeField::new(", "parts::time"),
+        ("Switch::new(", "parts::switch"),
+        (" Input::new(", "parts::field or search_field"),
+        ("(Input::new(", "parts::field or search_field"),
+        ("Textarea::new(", "parts::text_area"),
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut dirs, mut files, mut found) = (vec![root.clone()], 0, vec![]);
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path != root.join("look") {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|extension| extension != "rs") {
+                continue;
+            }
+            files += 1;
+            for (ix, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                if let Some((_, part)) = INSTEAD.iter().find(|(kit, _)| line.contains(kit)) {
+                    found.push(format!("{}:{}: use {part}: {}", path.display(), ix + 1, line.trim()));
+                }
+            }
+        }
+    }
+    assert!(files > 50, "looked at only {files} files");
+    assert!(found.is_empty(), "the kit's own control, dialog or notice outside src/look/:\n{}", found.join("\n"));
+}
