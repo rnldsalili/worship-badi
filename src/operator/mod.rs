@@ -409,14 +409,14 @@ impl Operator {
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
-        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16 or words")));
+        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, words")));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
         let service_name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Service name")));
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         // Placeholders are made once: made again in the new language. The rest is drawn with `t!` each time.
         cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
             this.song_search.update(cx, |s, cx| s.set_placeholder(t!("Search songs"), window, cx));
-            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16 or words"), window, cx));
+            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16, words"), window, cx));
             this.service_name.update(cx, |s, cx| s.set_placeholder(t!("Service name"), window, cx));
             // Service row labels and the song list's "last shown" dates are made when read, not drawn.
             this.refresh_service(window, cx);
@@ -1439,6 +1439,9 @@ impl Operator {
             };
             let title = div()
                 .id("item-title")
+                .role(Role::Heading)
+                .aria_level(1)
+                .aria_label(title.clone())
                 .relative()
                 .truncate()
                 .child(title.clone())
@@ -1960,7 +1963,7 @@ impl Operator {
 
 /// Words over a preview, readable on any slide.
 fn over_preview(words: Cow<'static, str>, cx: &App) -> Div {
-    let words = crate::look::parts::tag(words, crate::look::parts::Tag::Strong, cx);
+    let words = crate::look::parts::tag(words, crate::look::parts::Tag::Strong, cx).max_w(relative(0.96)).text_center();
     div().absolute().inset_0().flex().items_center().justify_center().child(words)
 }
 

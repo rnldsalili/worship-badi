@@ -55,7 +55,9 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str = tk!("How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
-pub const MAIN_BUTTON_FIRST: bool = true;
+pub fn main_button_first() -> bool {
+    true
+}
 /// The look draws minimise, maximise and close as this system does; elsewhere the system or the kit draws them.
 pub const DRAWS_WINDOW_BUTTONS: bool = true;
 

@@ -4344,6 +4344,9 @@ def s_cleared_tag(t: Run) -> None:
     says('logo', 'clear', tag='LIVE', logo=False, cleared=False)
     says('action/operator::QuickText', 'type/Welcome all', 'key/enter', tag='COVERED', text='Welcome all', status='Quick text')
     says('next', tag='LIVE', status='On the screen')
+    # It never takes the slide the audience reads off the screen.
+    says('action/operator::ShowTestPattern', tag='LIVE', test_pattern=False, status='On the screen')
+    t.do('clear')
     says('action/operator::ShowTestPattern', tag='COVERED', test_pattern=True, status='Test pattern')
     says('item/1', 'next', tag='LIVE', test_pattern=False)
     says('item/2', 'clear', tag='CLEARED', slide=False, item=2, live_item=1)
@@ -4556,6 +4559,42 @@ def s_settings_fit(t: Run) -> None:
         fits(f'theme tab {tab}')
         t.do('resize/960/680')
     t.check(not wrong, '; '.join(wrong))
+
+
+def s_screen_reader(t: Run) -> None:
+    """With something reading the windows, every tab, editor, dialog and Settings page draws: a debug build stops at two
+    elements of one id, which a screen reader would hear as one."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('service,bible,display,words')
+
+    def read(window: str) -> None:
+        ask = (f'tell application "System Events" to get role of every UI element of (first window whose name is '
+               f'"{TITLES[window]}") of (first process whose unix id is {app.pid})')
+        asked = subprocess.run(['osascript', '-e', ask], capture_output=True, text=True)
+        t.check(asked.returncode == 0, f'the {window} window can not be read: {asked.stderr.strip()}')
+
+    t.do('resize/1280/800', 'output', wait={'outputs_open': 1})
+    read('operator')
+    for tab in ('key/secondary-1', 'key/secondary-2', 'action/operator::ShowMedia', 'key/secondary-3'):
+        t.do(tab, 'resize/1280/800', 'resize/980/600')
+    t.do('song/Amazing Grace', 'next', 'item/1', 'next', 'clear', 'clear')
+    t.do('edit/1', 'resize/1280/800', 'resize/980/600', 'key/escape')
+    for dialog in ('key/secondary-k', 'key/secondary-j', 'key/secondary-t', 'key/secondary-p', 'action/operator::ShowShortcuts',
+                   'action/operator::ConnectDevices'):
+        t.do(dialog, 'resize/1280/800', 'resize/980/600', 'key/escape', 'quiet/500')
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    read('settings')
+    pages = ['general', 'themes', 'outputs', 'library', 'remote', 'listener']
+    row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
+    t.do('window/settings', 'resize/960/680', row['outputs'], settings_page='outputs')
+    t.do('click/left/875/83', outputs=2)
+    t.do('click/left/875/83', outputs=3)
+    for page in pages:
+        t.do(row[page], 'resize/820/560', 'scroll/600/400/3000', 'resize/960/680', settings_page=page)
+    t.do(row['themes'], 'resize/960/680', FIRST_THEME, settings_tab=0)
+    for tab, click in enumerate(THEME_TABS):
+        t.do(click, 'resize/820/560', 'resize/960/680', settings_tab=tab)
 
 
 def s_duplicate_songs(t: Run) -> None:
@@ -4984,6 +5023,14 @@ def s_title_bar(t: Run) -> None:
                 t.step = f'{language}, {text_size} text, {size}'
                 app._poll(lambda s: s['title_bar_over'] == 0 and s['right_panel_over'] == 0, 3,
                           lambda s: f'over by {s["title_bar_over"]} and {s["right_panel_over"]} points')
+    # Without a message, and with *Clear* on.
+    t.do('message/hide', message=None)
+    t.do('clear', cleared=True)
+    for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
+        t.do(f'general/language/{language}', 'resize/1000/620', 'resize/980/600')
+        t.step = f'{language}, large text, no message'
+        app._poll(lambda s: s['title_bar_over'] == 0 and s['right_panel_over'] == 0, 3,
+                  lambda s: f'over by {s["title_bar_over"]} and {s["right_panel_over"]} points')
 
 
 def s_screen_status(t: Run) -> None:
@@ -5910,7 +5957,8 @@ def s_stage_under_logo(t: Run) -> None:
     last = until(t, stream, 'stage', lambda s: s['next_section'] == 'Bilingual Hymn')
     t.check(last['next_item'] == 'Bilingual Hymn', f'after it comes {last["next_item"]}')
     t.do('action/operator::ShowTestPattern', test_pattern=True)
-    until(t, stream, 'stage', lambda s: s['badge'] == 'test')
+    test = until(t, stream, 'stage', lambda s: s['badge'] == 'test')
+    t.check(test['now_slide'] == last['now_slide'], f'under the test pattern: {test}')
 
 
 def s_stage_whole_song(t: Run) -> None:

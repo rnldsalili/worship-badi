@@ -445,13 +445,14 @@ impl Operator {
             Some(controls::Override::Logo { under, .. }) => &under.text,
             _ => &self.live.read(cx).text,
         };
-        (self.cleared || slides[ix].text == *up).then_some((slides, ix))
+        let test = matches!(self.over, Some(controls::Override::TestPattern));
+        (self.cleared || test || slides[ix].text == *up).then_some((slides, ix))
     }
 
     /// The slides of the item whose words the stage shows, and the one on screen: not a countdown's, media's, or while
-    /// quick text or the test pattern stands in for it.
+    /// quick text stands in for it.
     pub(super) fn words_on_screen(&self) -> Option<(&[SlideItem], usize)> {
-        let other = self.over.as_ref().is_some_and(controls::Override::stands_in);
+        let other = matches!(&self.over, Some(over) if over.stands_in() && !matches!(over, controls::Override::TestPattern));
         let on = self.item_on_screen().filter(|_| !other)?;
         let words = !matches!(on.custom, Some(Item::Countdown { .. } | Item::Media { .. }));
         (words && on.ix < on.slides.len()).then_some((on.slides, on.ix))

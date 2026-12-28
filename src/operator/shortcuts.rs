@@ -277,7 +277,7 @@ impl Render for ShortcutsSheet {
             if s.group != last_group {
                 last_group = s.group;
                 let heading = div().pt_3().pb_1().typed(Type::Label).text_color(crate::look::secondary(false, cx));
-                list = list.child(heading.id(("group", ix)).role(Role::Heading).child(t!(s.group)));
+                list = list.child(heading.id(("group", ix)).role(Role::Heading).aria_label(t!(s.group)).child(t!(s.group)));
             }
             let keys: Vec<_> = s.keys.iter().map(|k| key_text(k)).collect();
             let spoken = keys

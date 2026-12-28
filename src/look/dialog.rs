@@ -167,6 +167,7 @@ pub fn open(
         };
         let main = built.main;
         let on_leave = matches!(built.enter, EnterIs::Leave) || main.is_none();
+        let first_on_leave = on_leave || main.as_ref().is_some_and(|main| main.off);
         let enter: Option<Act> = match built.enter {
             EnterIs::Own(act) => Some(act),
             EnterIs::Main if main.is_some() => main.as_ref().filter(|main| !main.off).map(|main| main.act.clone()),
@@ -178,7 +179,7 @@ pub fn open(
             parts::pill(Button::new("dialog-leave"), true)
                 .label(built.leave.label)
                 .when(done, |button| button.primary())
-                .when(on_leave, |button| button.track_focus(&first))
+                .when(first_on_leave, |button| button.track_focus(&first))
                 .on_click(move |_, window, cx| leave(window, cx))
         };
         let main = main.map(|main| {
@@ -187,10 +188,10 @@ pub fn open(
                 .with_variant(main.variant)
                 .disabled(main.off)
                 .when_some(main.tooltip, |button, tooltip| button.tooltip(tooltip))
-                .when(!on_leave, |button| button.track_focus(&first))
+                .when(!first_on_leave, |button| button.track_focus(&first))
                 .on_click(move |_, window, cx| (main.act)(window, cx))
         });
-        let last = if crate::platform::MAIN_BUTTON_FIRST { (main, Some(left)) } else { (Some(left), main) };
+        let last = if crate::platform::main_button_first() { (main, Some(left)) } else { (Some(left), main) };
         let footer = crate::qa::watched(h_flex())
             .w_full()
             .flex_wrap()

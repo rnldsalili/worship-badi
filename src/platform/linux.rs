@@ -38,7 +38,6 @@ pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 pub const TRANSITION_NOTE: &str =
     tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
-pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 
 pub const BY_HAND: bool = true;
@@ -55,6 +54,14 @@ pub fn copies_plainly(_meta: &std::fs::Metadata) -> bool {
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// KDE and LXQt put it before Cancel, as Windows does; GNOME and those like it put it last.
+pub fn main_button_first() -> bool {
+    static FIRST: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        env("XDG_CURRENT_DESKTOP").is_some_and(|names| names.split(':').any(|name| matches!(name, "KDE" | "LXQt")))
+    });
+    *FIRST
 }
 
 fn category(name: &str) -> Option<String> {

@@ -1279,7 +1279,7 @@ impl Operator {
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
-        let row = self.with_menu(row, (key, m.name.clone().into()), is_sel, None, menu, cx);
+        let row = self.with_menu(row, (key, m.name.clone().into()), (is_sel, true), None, menu, cx);
         div().w_full().h(scaled(ROW_H)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 }

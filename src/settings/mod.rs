@@ -1036,17 +1036,17 @@ fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>, cx: &A
     scrolled(id, list, cx)
 }
 
-/// Down to the window's bottom edge, fading out there while there is more below.
+/// Down to the window's bottom edge, fading out there and at the top while there is more.
 fn scrolled(id: &'static str, list: Div, cx: &App) -> AnyElement {
-    let end = Rc::new(Cell::new(px(0.)));
-    let seen = end.clone();
-    let measure = canvas(move |bounds, _, _| seen.set(bounds.bottom()), |_, _, _, _| {}).absolute().inset_0();
+    let whole = Rc::new(Cell::new(Bounds::default()));
+    let seen = whole.clone();
+    let measure = canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().inset_0();
     let list = div().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(MARGIN)).child(list.relative().child(measure));
     div()
         .size_full()
         .relative()
         .child(div().size_full().child(list).overflow_y_scrollbar().id(id))
-        .child(look::fade_out(px(24.), end, cx).right(px(MARGIN)))
+        .children(look::fades(px(24.), whole, cx).map(|fade| fade.right(px(MARGIN))))
         .into_any_element()
 }
 

@@ -362,16 +362,18 @@ fn output_row(
     let line = h_flex().gap(px(GAP)).child(on).child(title);
     // Fixed, so larger text leaves the columns their room.
     let (x, y) = (px(ROW_PAD), px(12.));
+    // `words` in two outputs' rows say the same.
+    let row = ("output-row", i);
     if columns {
         let look = div().flex_none().w(scaled(LOOK_W)).child(look);
-        return in_card(line.px(x).py(y).child(target_cell().child(target)).child(look).child(actions)).into_any_element();
+        return in_card(line.px(x).py(y).child(target_cell().child(target)).child(look).child(actions)).id(row).into_any_element();
     }
     let below = |name: Cow<'static, str>, menu: AnyElement| v_flex().flex_1().min_w_0().gap_1().child(column_name(name, cx)).child(menu);
     let menus = h_flex()
         .gap(px(GAP))
         .child(below(t!("Where it shows"), target.into_any_element()))
         .child(below(t!("Look"), look.into_any_element()));
-    v_flex().px(x).py(y).gap_3().child(in_card(line.child(actions))).child(in_card(menus)).into_any_element()
+    v_flex().id(row).px(x).py(y).gap_3().child(in_card(line.child(actions))).child(in_card(menus)).into_any_element()
 }
 
 fn output_header(cx: &App) -> AnyElement {

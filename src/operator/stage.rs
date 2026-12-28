@@ -722,9 +722,10 @@ impl Operator {
             None => e.label.clone(),
         };
         let (next, next_section) = self.up_next(cx);
-        // The band keeps the words while the audience's text is cleared, also once another item is loaded.
-        let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix)).or_else(|| {
-            let (slides, ix) = self.words_on_screen().filter(|_| self.cleared)?;
+        // The band keeps the words while the audience's text is cleared or the test pattern is up, also once another item is loaded.
+        let kept = self.cleared || matches!(self.over, Some(controls::Override::TestPattern));
+        let cleared_slide = self.live_ix.filter(|_| kept).and_then(|ix| self.slide_live(ix)).or_else(|| {
+            let (slides, ix) = self.words_on_screen().filter(|_| kept)?;
             Some(Live { text: slides[ix].text.clone(), prose: slides[ix].verses.is_some(), ..live.clone() })
         });
         let named = |live: Live| match &live.media {

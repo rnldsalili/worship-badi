@@ -1243,8 +1243,8 @@ impl Operator {
                 advance: media::advances(&item),
                 narrow: Rc::default(),
                 view: songs::FormView::default(),
-                note: input(asides.note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
-                band_note: input(asides.band_note.clone(), tk!("e.g. Capo 2, bridge twice"), window, cx),
+                note: input(asides.note.clone(), tk!("e.g. Leave it up"), window, cx),
+                band_note: input(asides.band_note.clone(), tk!("e.g. Capo 2"), window, cx),
                 stage_layout: asides.stage_layout.clone(),
                 original_asides: asides,
                 // Notes from a file count as typed: leaving them asks.
@@ -1410,7 +1410,7 @@ impl Operator {
                     Button::new("list-first-service")
                         .icon(IconName::ListOrdered)
                         .on_click(cx.listener(|this, _, window, cx| this.new_from_list(window, cx))),
-                    t!("New service from a list…").into(),
+                    t!("From a list…").into(),
                 ),
                 (
                     Button::new("import-first-service")
@@ -1843,18 +1843,20 @@ impl Operator {
         let plain = |text: &str| width(text, Type::Small);
         let mut whole_tag = true;
         let (mut shown, mut other_w) = (Beside { text: 0., time: tally.is_none() && !time.is_empty(), note: true }, 0.);
-        if other.is_some() || tally.is_none() && (tag.is_some() || text.is_some()) {
+        let mut seen = true;
+        if other.is_some() || tag.is_some() || text.is_some() || is_sel {
             const LEAST: f32 = 44.;
             let icon = |shown: bool| if shown { 16. + gap } else { 0. };
             let mark = 16. * f32::from(scaled_px(1., cx)) + gap;
             let fixed = number.as_ref().map_or(0., |n| n.1) + mark + icon(problem.is_some());
             let title = typed_width(&e.label, title_type, window, cx) + 1.;
-            let room = self.row_room(self.has_dots(key, is_sel), cx) - fixed - title;
+            let word = tag.as_ref().map_or(0., |tag| width(&t!(tag.0), Type::Tag) + 14.);
+            seen = self.sees_dots(key, is_sel, self.row_room(true, cx) < fixed + title + word, window);
+            let room = self.row_room(seen && self.has_dots(key, is_sel), cx) - fixed - title;
             let (time, note) = (plain(&time), icon(note.is_some()));
             let whole = other.as_ref().map_or(0., |other| plain(other));
-            // The title is the last to give way: before it, the tag's word becomes a sign.
-            let word = tag.as_ref().map_or(0., |tag| width(&t!(tag.0), Type::Tag) + 14.);
-            whole_tag = room - word - whole.min(LEAST) - if is_next { time } else { 0. } >= 0.;
+            // The title is the last to give way: before it, the tag's word becomes a sign, but for LIVE.
+            whole_tag = tally == Some(Tally::Live) || room - word - whole.min(LEAST) - if is_next { time } else { 0. } >= 0.;
             let sign = f32::from(scaled_px(parts::TAG_ICON_W, cx)) + gap;
             let tag = if tag.is_none() { 0. } else if whole_tag { word } else { sign };
             let room = room - tag;
@@ -1943,7 +1945,7 @@ impl Operator {
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
             }));
-        let row = self.with_menu(row, (key, e.label.clone()), is_sel, None, menu, cx);
+        let row = self.with_menu(row, (key, e.label.clone()), (is_sel, seen), None, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
         div().w_full().when(header, |d| d.pt(px(if small { 7. } else { 9. }))).child(row).into_any_element()
     }
@@ -2128,7 +2130,9 @@ impl Operator {
                         .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, t!("Text"), window, cx).h_full(), songs::TYPING_H).flex_1())
                         .child(songs::hint(t!("Blank line starts a slide · leave empty to show just the theme's image or video"), cx)),
                 )
-                .child(songs::pair(
+                // "Song default:" and the theme's name.
+                .child(songs::pair_of(
+                    220.,
                     labeled(tk!("Theme"), "", theme_select.into_any_element()),
                     labeled(tk!("Several slides"), "", advance_select.into_any_element()),
                 ))

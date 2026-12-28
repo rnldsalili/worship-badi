@@ -1049,11 +1049,25 @@ impl Operator {
         let add = self.has_dots(key, is_selected).then(|| {
             parts::quiet_icon(("add-song", id as u64), IconName::ListPlus, t!("Add %{name} to the service", name = name))
                 .tooltip(t!("Add to service"))
+                .when(is_selected, |b| b.track_focus(&self.row_menu.beside))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.add_listed(id, window, cx);
                 }))
         });
+        let width = |text: &str, what: Type| match text {
+            "" => 0.,
+            text => typed_width(text, what, window, cx),
+        };
+        let beside = [(song.key.as_str(), Type::Label, 8.), (tag_words.as_ref(), Type::Tag, 22.)]
+            .into_iter()
+            .filter(|part| !part.0.is_empty())
+            .map(|(text, what, space)| width(text, what) + space)
+            .sum::<f32>();
+        let buttons = f32::from(scaled_px(row_menu::ROOM, cx));
+        let tight = is_selected && self.row_room(true, cx) - buttons < width(&song.title, Type::Name) + 1. + beside;
+        let seen = self.sees_dots(key, is_selected, tight, window);
+        let dots = seen && self.has_dots(key, is_selected);
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
         let quiet = crate::look::secondary(is_selected, cx);
         let second = watched(h_flex()).w_full().typed(Type::Small).text_color(quiet);
@@ -1063,18 +1077,8 @@ impl Operator {
             (None, false, None) => Some(second.child(div().min_w_0().truncate().child(song.author.clone()))),
             (None, no_author, Some(day)) => {
                 let after_writers = format!("\u{a0}· {day}");
-                let width = |text: &str, what: Type| match text {
-                    "" => 0.,
-                    text => typed_width(text, what, window, cx),
-                };
-                let beside = [(song.key.as_str(), Type::Label, 8.), (tag_words.as_ref(), Type::Tag, 22.)]
-                    .into_iter()
-                    .filter(|part| !part.0.is_empty())
-                    .map(|(text, what, space)| width(text, what) + space)
-                    .sum::<f32>();
-                let dots = self.has_dots(key, is_selected);
                 let room = self.row_room(dots, cx)
-                    - if dots { f32::from(scaled_px(row_menu::ROOM, cx)) } else { 0. }
+                    - if dots { buttons } else { 0. }
                     - beside
                     - width(&after_writers, Type::Small)
                     - 1.;
@@ -1115,7 +1119,7 @@ impl Operator {
                 })
             })
             .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
-        let row = self.with_menu(row, (key, name), is_selected, add, menu, cx);
+        let row = self.with_menu(row, (key, name), (is_selected, seen), add, menu, cx);
         div().w_full().h(scaled(SONG_ROW_H)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 
@@ -1592,13 +1596,18 @@ pub(super) fn editor_header(
         .pb_3()
         .flex_none()
         // As wide as its words: the buttons go under it before it is cut.
-        .child(parts::title(name.into(), under, small, cx).flex_auto())
+        .child(parts::title(parts::as_heading(name.into(), 1), under, small, cx).flex_auto())
         .child(buttons)
 }
 
 /// Two fields of an editor beside each other, or one above the other where there is no room.
 pub(super) fn pair(a: Div, b: Div) -> Div {
-    let cell = |d: Div| d.flex_1().min_w(scaled(140.));
+    pair_of(140., a, b)
+}
+
+/// `least`: how wide each stays beside the other.
+pub(super) fn pair_of(least: f32, a: Div, b: Div) -> Div {
+    let cell = |d: Div| d.flex_1().min_w(scaled(least));
     h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
 }
 

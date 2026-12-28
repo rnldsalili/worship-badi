@@ -20,7 +20,9 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 pub const TRANSITION_NOTE: &str =
     tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
 pub const MAC_CONVENTIONS: bool = false;
-pub const MAIN_BUTTON_FIRST: bool = false;
+pub fn main_button_first() -> bool {
+    false
+}
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 
 pub const BY_HAND: bool = false;

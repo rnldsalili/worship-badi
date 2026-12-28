@@ -20,7 +20,7 @@
    longer than any verse ends in "…". */
 .slide {
   display: grid;
-  grid-template-columns: 4.9em 1fr;
+  grid-template-columns: minmax(5.2em, max-content) 1fr;
   align-items: start;
   gap: 0 8px;
   width: 100%;
@@ -33,6 +33,9 @@
 .slide .label {
   grid-column: 1;
   grid-row: 1;
+  /* Only the tag widens the column. */
+  width: 0;
+  min-width: 100%;
   padding: 1px 0;
   color: var(--dim);
   font-size: 12px;
@@ -42,7 +45,7 @@
   text-overflow: ellipsis;
 }
 .slide .words { grid-column: 2; grid-row: 1 / span 2; min-width: 0; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow: hidden; }
-.slide .tag { grid-column: 1; grid-row: 2; justify-self: start; box-sizing: border-box; max-width: 100%; margin-top: 2px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 6px; overflow-wrap: anywhere; }
+.slide .tag { grid-column: 1; grid-row: 2; justify-self: start; box-sizing: border-box; max-width: 100%; margin-top: 2px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 6px; }
 .slide .tag:empty { display: none; }
 .slide.cue { border-color: var(--text); border-style: dashed; }
 .slide.cue .tag { border-color: var(--text); background: var(--text); color: var(--bg); }

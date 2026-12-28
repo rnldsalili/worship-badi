@@ -391,17 +391,25 @@ pub fn backdrop(cx: &App) -> impl IntoElement + use<> {
     .inset_0()
 }
 
-/// Over the end of a list whose last row ends at `end`: the backdrop again, stronger towards the bottom, while there is
-/// more below. For the parent's bottom edge.
-pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
+/// Over both edges of the parent, a scrolled view, whose whole list lies at `list`: the backdrop again, stronger towards
+/// the edge, while there is more behind it.
+pub fn fades(height: Pixels, list: Rc<Cell<Bounds<Pixels>>>, cx: &App) -> [Canvas<()>; 2] {
+    [false, true].map(|top| fade(height, top, list.clone(), cx))
+}
+
+fn fade(height: Pixels, top: bool, list: Rc<Cell<Bounds<Pixels>>>, cx: &App) -> Canvas<()> {
     /// The picture's colours hardly change over so little of it.
     const STEP: Pixels = px(8.);
     let (wash, picture) = (palette(cx).wash, cx.try_global::<Shown>().and_then(|s| s.picture.clone()));
-    canvas(
+    let over = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             // Tab brings a control only just into view: the fade would lie over it.
-            if end.get() <= bounds.bottom() + px(1.) || window.last_input_was_keyboard() {
+            let more = match top {
+                true => list.get().top() < bounds.top() - px(1.),
+                false => list.get().bottom() > bounds.bottom() + px(1.),
+            };
+            if !more || window.last_input_was_keyboard() {
                 return;
             }
             let view = Bounds { origin: Point::default(), size: window.viewport_size() };
@@ -411,7 +419,7 @@ pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
                 let under = picture.as_ref().and_then(|picture| pixel(picture, view, part.center()));
                 let [r, g, b] = under.unwrap_or([wash.r, wash.g, wash.b]);
                 let stop = |a: f32, at: f32| linear_color_stop(Rgba { r, g, b, a }, at);
-                window.paint_quad(fill(part, linear_gradient(180., stop(0., 0.), stop(1., 1.))));
+                window.paint_quad(fill(part, linear_gradient(if top { 0. } else { 180. }, stop(0., 0.), stop(1., 1.))));
                 x += STEP;
             }
         },
@@ -419,8 +427,8 @@ pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
     .absolute()
     .left_0()
     .right_0()
-    .bottom_0()
-    .h(height)
+    .h(height);
+    if top { over.top_0() } else { over.bottom_0() }
 }
 
 /// Over something square: what is behind it, the backdrop under `sheet`, outside corners of this radius.

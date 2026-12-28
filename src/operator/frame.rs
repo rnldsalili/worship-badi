@@ -289,8 +289,8 @@ impl Operator {
             .gap(px(PILL_GAP))
             // A button of it has the focus: its keys are the slides' only without an editor (`SLIDE_KEYS`).
             .when(self.editing(), |d| d.key_context("Aside"))
-            .child(self.render_tabs(words, frame, cx))
-            .child(div().flex_1())
+            // It takes the free room itself: a spacer would add a second gap, which `Measured` doesn't count.
+            .child(h_flex().flex_grow(1.).flex_shrink_0().child(self.render_tabs(words, frame, cx)))
             .children(self.render_message_pill(words.message, spare, frame, cx))
             .child(live_pill)
             .child(output_pill.children(crate::qa::on().then(|| {
@@ -425,10 +425,7 @@ impl Operator {
                     .child(div().flex_none().size(px(9.)).rounded_full().bg(dot))
                     .child(parts::heading(t!(status.word)).flex_shrink(0.2).min_w_0().truncate())
                     .when(status.no_background, |d| {
-                        d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary)).when(
-                            !small && !status.locked,
-                            |d| d.child(div().min_w_0().typed(Type::Body).text_color(palette.secondary).truncate().child(t!("no background"))),
-                        )
+                        d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary))
                     }),
             )
             .when(status.locked, |d| {
@@ -495,17 +492,18 @@ impl Operator {
         };
         let running = self.sermon_running();
         // The kit's button is as wide as its words want to be: a long name gets what the other readouts leave.
+        // Figures are of equal width there, as wide as a 0.
+        let wide = |text: &str, what| typed_width(&text.replace(|c: char| c.is_ascii_digit(), "0"), what, window, cx);
         let taken = |time: &str, name: Cow<'static, str>| {
-            let time = typed_width(time, figures, window, cx);
-            // 8 between them, and some for figures of equal width.
+            let time = wide(time, figures);
+            // 8 between them, and some for the rounding of laid-out text.
             time.max(typed_width(&name, Type::Small, window, cx)) + 16.
         };
         let others = taken(&self.clock, t!("Clock")) + service.as_ref().map_or(0., |time| taken(time, t!("Service")));
         let room = frame.right_w - 2. * frame.pad_x() - 2. - others - 8.;
         let of = format!(" / {target}:00");
         // Without the room for the length, the tooltip has it.
-        let wanted = typed_width(&sermon, figures, window, cx)
-            + typed_width(&of, Type::Small, window, cx);
+        let wanted = wide(&sermon, figures) + wide(&of, Type::Small);
         let length = (wanted <= room).then(|| {
             div().pb(scaled(if small { 0. } else { 2.5 })).typed(Type::Small).text_color(palette.secondary).child(of)
         });

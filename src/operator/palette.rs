@@ -175,6 +175,11 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
     })
 }
 
+/// How high the whole list is, in points at the Normal text size. `groups`: the rows of each.
+fn list_end(groups: &[usize]) -> f32 {
+    2. * LIST_PAD + groups.iter().map(|&rows| HEADING_H + rows as f32 * ROW_H).sum::<f32>()
+}
+
 /// Under `most`, in points: where the list ends inside a row, below its words, so it shows that more follows. `groups`:
 /// the rows of each.
 fn list_height(groups: &[usize], most: f32) -> f32 {
@@ -550,13 +555,15 @@ impl Operator {
         let top = if Frame::of(window).small() { 64. } else { 120. };
         let most = px(420.).min(window.viewport_size().height - px(top) - scaled_px(130., cx));
         let k = f32::from(scaled_px(1., cx));
+        let height = list_height(&rows, f32::from(most) / k) * k;
+        let more = height < list_end(&rows) * k;
         let command = groups
             .into_iter()
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
             .placeholder(placeholder)
-            .max_h(px(list_height(&rows, f32::from(most) / k) * k))
+            .max_h(px(height))
             .bordered(false)
             .rounded(PALETTE_RADIUS - px(PALETTE_PAD))
             .empty(move |_, _, cx| {
@@ -575,7 +582,12 @@ impl Operator {
             });
             let hints = [("↑↓", (!targets.is_empty()).then(|| t!("choose"))), ("Enter", enter), ("Esc", Some(t!("close")))];
             let hints = hints.into_iter().filter_map(|(key, what)| Some(frame::key_hint(key, what?, cx)));
+            // The row the list ends in goes out under it, as in Settings.
+            let solid = crate::look::palette(cx).popup;
+            let end = linear_gradient(180., linear_color_stop(Rgba { a: 0., ..solid }, 0.), linear_color_stop(solid, 1.));
             h_flex()
+                .relative()
+                .when(more, |d| d.child(div().absolute().left_0().right_0().bottom_full().h(scaled(0.6 * ROW_H)).bg(end)))
                 .gap_5()
                 .px_3()
                 .py_2()

@@ -14,6 +14,8 @@ pub(super) struct RowMenu {
     /// A row's right-click menu.
     menu: Option<EntityId>,
     selected: FocusHandle,
+    /// The selected row's other button.
+    pub beside: FocusHandle,
     /// Where the slides' menu opens from the keyboard.
     pub slide: FocusHandle,
     /// The library had the operator's last click or key, not the slides: both take their keys with one focus.
@@ -22,8 +24,8 @@ pub(super) struct RowMenu {
 
 impl RowMenu {
     pub fn new(cx: &mut App) -> Self {
-        let (selected, slide) = (cx.focus_handle(), cx.focus_handle());
-        Self { hovered: None, open: None, menu: None, selected, slide, in_library: false }
+        let [selected, beside, slide] = std::array::from_fn(|_| cx.focus_handle());
+        Self { hovered: None, open: None, menu: None, selected, beside, slide, in_library: false }
     }
 
     /// Another tab shows: no row is left to say that the pointer is no longer on it.
@@ -37,6 +39,13 @@ impl Operator {
         selected || self.row_menu.hovered == Some(key) || self.row_menu.open == Some(key)
     }
 
+    /// Whether the buttons a row has are seen, and take room: a selected row whose name they would cut (`tight`) shows
+    /// them only to the pointer and to Tab.
+    pub(super) fn sees_dots(&self, key: RowKey, selected: bool, tight: bool, window: &Window) -> bool {
+        let tabbed = || [&self.row_menu.selected, &self.row_menu.beside].iter().any(|button| button.is_focused(window));
+        self.has_dots(key, selected && (!tight || tabbed()))
+    }
+
     /// Rows then have no tooltip: it would cover the menu.
     pub(super) fn row_menu_open(&self) -> bool {
         self.row_menu.open.is_some() || self.row_menu.menu.is_some()
@@ -46,7 +55,7 @@ impl Operator {
         &self,
         row: Stateful<Div>,
         (key, name): (RowKey, SharedString),
-        selected: bool,
+        (selected, seen): (bool, bool),
         beside: Option<Button>,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static,
         cx: &mut Context<Self>,
@@ -64,7 +73,7 @@ impl Operator {
                 });
             };
             let button = parts::menu_from(button, Anchor::TopRight, on_open, menu.clone());
-            h_flex().absolute().top_0().right(px(6.)).h_full().children(beside).child(button)
+            h_flex().absolute().top_0().right(px(6.)).h_full().when(!seen, |d| d.opacity(0.)).children(beside).child(button)
         });
         let this = cx.entity().downgrade();
         let menu = move |popup: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -80,7 +89,7 @@ impl Operator {
         };
         row.relative()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.row_menu.in_library = true))
-            .when(dots.is_some(), |d| d.pr(px(parts::ROW_PAD - 1.) + scaled_px(room, cx)))
+            .when(dots.is_some() && seen, |d| d.pr(px(parts::ROW_PAD - 1.) + scaled_px(room, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
                     true => this.row_menu.hovered = Some(key),

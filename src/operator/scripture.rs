@@ -949,7 +949,7 @@ impl Operator {
             )
             .child(div().typed(Type::Small).text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
-        let row = self.with_menu(row, (key, name), is_open, None, menu, cx);
+        let row = self.with_menu(row, (key, name), (is_open, true), None, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
         div().w_full().pt_0p5().child(row).into_any_element()
     }

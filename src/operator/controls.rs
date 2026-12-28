@@ -175,6 +175,10 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
+        if self.words_up(cx) {
+            let notice = t!("The test pattern would take the slide off the screen. Press Esc to clear it first.");
+            return Notice::warning(notice).show(window, cx);
+        }
         self.over = Some(Override::TestPattern);
         let theme = self.live.read(cx).theme.clone();
         self.set_live(Live { theme, test_pattern: true, ..Live::default() }, cx);

@@ -70,6 +70,9 @@ impl Render for PrintDialog {
         let why = why.collect::<Vec<_>>().join(" ");
         let what = v_flex()
             .gap_2()
+            .id("what")
+            .role(Role::Group)
+            .aria_label(t!("What to print"))
             .child(
                 RadioGroup::vertical("print-what")
                     .selected_index(Some(self.what))
