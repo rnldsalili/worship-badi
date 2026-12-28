@@ -88,14 +88,18 @@ pub const WINDOW_BUTTONS: Point<Pixels> = point(px(22.), px(30.));
 const PILL_GAP: f32 = 8.;
 const CONTROL_GAP: f32 = 2.;
 const CARET_W: f32 = 27.;
+/// What an audience message gets at least, before the other words go; it takes the free room as well.
+const MESSAGE_W: f32 = 160.;
+const SHORT_MESSAGE_W: f32 = 80.;
 
-/// Which words the title bar has room for, from all of them to none. They go in this order: the names of the tabs not
-/// open, most of an audience message, the output button's word, the rest of the message, the open tab's name, and last
-/// Clear, Black and Logo.
+/// Which words the title bar has room for, from all of them to none. They go in this order: most of an audience message,
+/// the names of the tabs not open, the stage's and the output button's word, the rest of the message, the open tab's
+/// name, and last Clear, Black, Logo and Lock.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Words {
     tabs: bool,
     message: Message,
+    stage: bool,
     output: bool,
     tab: bool,
     live: bool,
@@ -108,22 +112,24 @@ enum Message {
     Icons,
 }
 
-const WORDS: [Words; 7] = {
-    let all = Words { tabs: true, message: Message::Whole, output: true, tab: true, live: true };
-    let tabs = Words { tabs: false, ..all };
-    let short = Words { message: Message::Short, ..tabs };
-    let output = Words { output: false, ..short };
+const WORDS: [Words; 8] = {
+    let all = Words { tabs: true, message: Message::Whole, stage: true, output: true, tab: true, live: true };
+    let short = Words { message: Message::Short, ..all };
+    let tabs = Words { tabs: false, ..short };
+    let stage = Words { stage: false, ..tabs };
+    let output = Words { output: false, ..stage };
     let message = Words { message: Message::Icons, ..output };
     let tab = Words { tab: false, ..message };
-    [all, tabs, short, output, message, tab, Words { live: false, ..tab }]
+    [all, short, tabs, stage, output, message, tab, Words { live: false, ..tab }]
 };
 
 struct Measured {
     tabs: Vec<f32>,
     open_tab: usize,
-    live: [f32; 3],
+    live: [f32; 4],
     output: f32,
-    /// The third pill's icons, the output's own included.
+    stage: f32,
+    /// The controls of the third pill that never have a word.
     icons: usize,
     /// `Message:`, the text and *Hide*.
     message: Option<[f32; 3]>,
@@ -139,16 +145,16 @@ impl Measured {
         let shown = |on: bool, word: f32| if on { button(word) } else { control };
         let tabs: Vec<f32> = self.tabs.iter().enumerate()
             .map(|(ix, &w)| shown(if ix == self.open_tab { words.tab } else { words.tabs }, w)).collect();
-        let [clear, black, logo] = self.live.map(|w| shown(words.live, w));
-        let mut icons = vec![control; self.icons];
-        icons[0] = shown(words.output, self.output);
+        let [clear, black, logo, lock] = self.live.map(|w| shown(words.live, w));
+        let mut output = vec![control; self.icons];
+        output.extend([shown(words.output, self.output) + CARET_W, shown(words.stage, self.stage)]);
         let message = self.message.map_or(0., |[label, text, hide]| PILL_GAP + match words.message {
-            Message::Whole => 2. * PILL_PAD + frame.pad() + 16. * k + 16. + label + text.min(160. * k) + 2. * frame.pad() + hide,
-            Message::Short => 2. * PILL_PAD + frame.pad() + 16. * k + 8. + text.min(80. * k) + 2. * frame.pad() + hide,
+            Message::Whole => 2. * PILL_PAD + frame.pad() + 16. * k + 16. + label + text.min(MESSAGE_W * k) + 2. * frame.pad() + hide,
+            Message::Short => 2. * PILL_PAD + frame.pad() + 16. * k + 8. + text.min(SHORT_MESSAGE_W * k) + 2. * frame.pad() + hide,
             Message::Icons => 2. * PILL_PAD + frame.pad() + 16. * k + control,
         });
         // 6 for the rounding of laid-out text.
-        self.sides + pill(&tabs) + PILL_GAP + message + pill(&[clear + CARET_W, black, logo]) + PILL_GAP + pill(&icons) + 6.
+        self.sides + pill(&tabs) + PILL_GAP + message + pill(&[clear + CARET_W, black, logo, lock]) + PILL_GAP + pill(&output) + 6.
     }
 }
 
@@ -198,14 +204,16 @@ impl Operator {
         let measured = Measured {
             tabs: Self::tabs().map(|(_, _, short, _)| width(&t!(short))).collect(),
             open_tab: Self::tabs().position(|tab| tab.0 == self.tab).unwrap_or(0),
-            live: [t!("Clear"), t!("Black"), t!("Logo")].map(|word| width(&word)),
+            live: [t!("Clear"), t!("Black"), t!("Logo"), t!("Lock")].map(|word| width(&word)),
             output: width(&show).max(width(&hide)),
-            icons: 5 + crate::platform::SPEECH as usize + self.has_inbox(cx) as usize,
+            stage: width(&t!("Stage")),
+            icons: 1 + self.listener.listening() as usize + self.has_inbox(cx) as usize,
             message: self.layers(cx).message.map(|m| [width(&t!("Message:")), width(&m.text), width(&t!("Hide"))]),
             sides: f32::from(left_side(window, frame)) + frame.margin + window_buttons(),
         };
         let room = f32::from(window.viewport_size().width);
         let words = WORDS.into_iter().find(|&words| measured.need(words, frame, k) <= room).unwrap_or(WORDS[WORDS.len() - 1]);
+        let spare = (room - measured.need(words, frame, k)).max(0.);
 
         let output_label = if shown { hide.clone() } else { show.clone() };
         let output = control("output", if shown { IconName::MonitorOff } else { IconName::MonitorPlay }, None, output_label.clone(), frame)
@@ -213,11 +221,18 @@ impl Operator {
                 b.w_auto().px(px(frame.pad())).child(steady_label(output_label, [show, hide]))
             })
             .when(!shown, |b| b.primary())
+            .rounded_r_none()
             .tooltip(match self.practice {
                 Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
                 None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
+        let split = |id, apart: f32| {
+            Button::new(id).ghost().dropdown_caret(true).w(px(CARET_W - apart)).h(px(frame.control())).px(px(0.))
+                .rounded(px(frame.control() / 2.)).rounded_l_none()
+        };
+        // Filled, the two stand apart by the width of the focus ring, which the second would cover.
+        let apart = |filled: bool| if filled { 3. } else { 0. };
         let word = |word: Cow<'static, str>| words.live.then(|| word.into());
         let clear = filled_when(control("clear", IconName::EyeOff, word(t!("Clear")), t!("Clear"), frame), self.cleared)
             .rounded_r_none()
@@ -245,25 +260,22 @@ impl Operator {
         let settings = control("settings", IconName::Settings, None, t!("Settings"), frame)
             .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
             .on_click(|_, _, cx| settings::open(Section::General, cx));
-        // Filled, the two stand apart by the width of the focus ring, which the second would cover.
-        let apart = if self.cleared { 3. } else { 0. };
-        let caret = Button::new("clear-menu").ghost().dropdown_caret(true).w(px(CARET_W - apart)).h(px(frame.control())).px(px(0.));
-        let caret = caret.rounded(px(frame.control() / 2.)).rounded_l_none();
+        let clear_menu = filled_when(split("clear-menu", apart(self.cleared)), self.cleared);
+        let output_menu = split("output-menu", apart(!shown)).when(!shown, |b| b.primary());
+        let lock = self.render_lock(control("lock", IconName::LockOpen, word(t!("Lock")), t!("Lock"), frame), cx);
+        let stage = control("stage", IconName::MonitorSpeaker, words.stage.then(|| t!("Stage").into()), t!("Stage"), frame);
 
         let pill = |id, cx: &App| pill_group(id, px(frame.pill), cx).gap(px(CONTROL_GAP));
         let live_pill = pill("live-group", cx)
-            .child(h_flex().gap(px(apart)).child(clear).child(self.render_clear_menu(filled_when(caret, self.cleared), cx)))
+            .child(h_flex().gap(px(apart(self.cleared))).child(clear).child(self.render_clear_menu(clear_menu, cx)))
             .child(black)
-            .child(logo);
-        let [display, stage, lock] = [("display", IconName::Monitor), ("stage", IconName::MonitorSpeaker), ("lock", IconName::LockOpen)]
-            .map(|(id, icon)| control(id, icon, None, "", frame));
+            .child(logo)
+            .child(lock);
         let output_pill = pill("output-group", cx)
-            .child(output)
-            .child(self.render_display_menu(display, cx))
+            .child(h_flex().gap(px(apart(!shown))).child(output).child(self.render_output_menu(output_menu, cx)))
             .child(self.render_stage_menu(stage, cx))
-            .child(self.render_lock(lock, cx))
-            .children(crate::platform::SPEECH.then(|| {
-                self.render_listen_toggle(control("listen", IconName::Mic, None, "", frame), cx)
+            .children(self.listener.listening().then(|| {
+                self.render_stop_listening(control("listen", IconName::Mic, None, "", frame), cx)
             }))
             .children(self.render_inbox(control("inbox", IconName::Inbox, None, "", frame), cx))
             .child(settings);
@@ -278,7 +290,7 @@ impl Operator {
             .when(self.editing(), |d| d.key_context("Aside"))
             .child(self.render_tabs(words, frame, cx))
             .child(div().flex_1())
-            .children(self.render_message_pill(words.message, frame, cx))
+            .children(self.render_message_pill(words.message, spare, frame, cx))
             .child(live_pill)
             .child(output_pill.children(crate::qa::on().then(|| {
                 let end = f32::from(window.viewport_size().width) - frame.margin - window_buttons();
@@ -324,9 +336,10 @@ impl Operator {
     }
 
     /// An audience message on screen, with *Hide*: as much of it as there is room for, the preview shows it too.
-    fn render_message_pill(&self, words: Message, frame: Frame, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn render_message_pill(&self, words: Message, spare: f32, frame: Frame, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let message = self.layers(cx).message?;
-        let text = |w: f32| div().max_w(scaled(w)).truncate().child(message.text.clone());
+        let text = |w: f32| div().max_w(scaled_px(w, cx) + px(spare)).min_w_0().truncate().child(message.text.clone());
+        let whole: SharedString = format!("{} {}", t!("Message:"), message.text).into();
         let hide = match words {
             Message::Icons => control("hide-message", IconName::Close, None, t!("Hide"), frame),
             _ => Button::new("hide-message").ghost().h(px(frame.control())).rounded(px(frame.control() / 2.))
@@ -334,17 +347,29 @@ impl Operator {
         };
         Some(
             pill_group("message", px(frame.pill), cx)
+                .min_w_0()
+                .flex_shrink(1.)
                 .pl(px(PILL_PAD - 1. + frame.pad()))
                 .text_sm()
                 .font_semibold()
-                .child(Icon::new(IconName::Megaphone).size_4())
-                .map(|d| match words {
-                    Message::Whole => d.child(div().ml_2().flex_none().child(t!("Message:"))).child(text(160.).ml_2()),
-                    Message::Short => d.child(text(80.).ml_2()),
-                    Message::Icons => d,
-                })
                 .child(
-                    hide.tooltip(t!("Hide the audience message"))
+                    h_flex()
+                        .id("message-text")
+                        .role(Role::Label)
+                        .aria_label(whole.clone())
+                        .min_w_0()
+                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+                        .child(Icon::new(IconName::Megaphone).size_4().flex_none())
+                        .map(|d| match words {
+                            Message::Whole => {
+                                d.child(div().ml_2().flex_none().child(t!("Message:"))).child(text(MESSAGE_W).ml_2())
+                            }
+                            Message::Short => d.child(text(SHORT_MESSAGE_W).ml_2()),
+                            Message::Icons => d,
+                        }),
+                )
+                .child(
+                    hide.flex_none().tooltip(t!("Hide the audience message"))
                         .on_click(cx.listener(|this, _, window, cx| this.hide_message(window, cx))),
                 ),
         )
@@ -595,7 +620,7 @@ mod tests {
     fn measured(message: bool) -> Measured {
         // Words of the longest language, at the Normal text size.
         let message = message.then_some([70., 400., 60.]);
-        Measured { tabs: vec![70., 45., 60., 75., 50.], open_tab: 3, live: [60., 50., 45.], output: 120., icons: 7, message, sides: 101. }
+        Measured { tabs: vec![70., 45., 60., 75., 50.], open_tab: 3, live: [60., 50., 45., 55.], output: 120., stage: 60., icons: 3, message, sides: 101. }
     }
 
     #[test]
@@ -603,8 +628,8 @@ mod tests {
         let frame = Frame::at(size(px(1440.), px(900.)));
         let needs = WORDS.map(|words| measured(true).need(words, frame, 1.));
         assert!(needs.windows(2).all(|pair| pair[0] > pair[1]), "{needs:?}");
-        assert_eq!(WORDS[1], Words { tabs: false, ..WORDS[0] });
-        assert_eq!(WORDS[6], Words { tabs: false, message: Message::Icons, output: false, tab: false, live: false });
+        assert_eq!(WORDS[1], Words { message: Message::Short, ..WORDS[0] });
+        assert_eq!(WORDS[7], Words { tabs: false, message: Message::Icons, stage: false, output: false, tab: false, live: false });
     }
 
     #[test]
@@ -613,10 +638,10 @@ mod tests {
         for (message, k) in [(false, 1.), (true, 1.), (false, 1.25), (true, 1.25)] {
             let sides = Measured { sides: 14. + 14. + 138., ..measured(message) };
             for measured in [measured(message), sides] {
-                assert!(measured.need(WORDS[6], frame, k) <= 980., "{message} {k}: {}", measured.need(WORDS[6], frame, k));
+                assert!(measured.need(WORDS[7], frame, k) <= 980., "{message} {k}: {}", measured.need(WORDS[7], frame, k));
             }
         }
-        assert!(measured(false).need(WORDS[5], frame, 1.) <= 980.);
+        assert!(measured(false).need(WORDS[6], frame, 1.) <= 980.);
     }
 
     #[test]

@@ -141,25 +141,40 @@ impl Operator {
 
     pub(super) fn render_clear_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (cleared, l) = (self.cleared, self.layers(cx));
-        let focus = self.focus.clone();
+        let (can_clear, focus, this) = (self.can_clear(cx), self.focus.clone(), cx.entity().downgrade());
+        type Act = fn(&mut Operator, &mut Window, &mut Context<Operator>);
+        let clear_text: Act = |this, window, cx| this.toggle_clear(&ToggleClear, window, cx);
         button
-            .accessibility_label(t!("Clear and layers"))
-            .tooltip(t!(
-                "Clear the background, message or overlay, or everything (%{keys})",
-                keys = key_label("shift-escape")
-            ))
+            .accessibility_label(t!("Clear or show more"))
+            .tooltip(t!("Clear more than the text, or show a text, a message or the overlay"))
             .dropdown_menu(move |menu, _, _| {
+                // With the key as the rest of the app writes it: the kit draws Esc as a sign no keyboard has, and ⇧ before ⌘.
+                let keyed = |label: &'static str, key: &'static str, act: Act| {
+                    let this = this.clone();
+                    let row = move |_: &mut Window, cx: &mut App| {
+                        let key = div().text_xs().text_color(cx.theme().muted_foreground).child(key_label(key));
+                        h_flex().w_full().gap_4().child(div().flex_1().child(t!(label))).child(key)
+                    };
+                    PopupMenuItem::element(row).accessibility_label(t!(label)).on_click(move |_, window, cx| {
+                        _ = this.update(cx, |this, cx| act(this, window, cx));
+                    })
+                };
                 let item = |label: &'static str, action: Box<dyn Action>| PopupMenuItem::new(t!(label)).action(action);
                 // Actions go to the operator, whose handlers run each item.
                 menu.action_context(focus.clone())
-                    .item(item(tk!("Clear text"), Box::new(ToggleClear)).checked(cleared))
+                    .label(t!("Clear"))
+                    .item(keyed(tk!("Clear text"), "escape", clear_text).checked(cleared).disabled(!can_clear))
                     .item(item(tk!("Clear background"), Box::new(ToggleClearBackground)).checked(l.hide_background))
                     .item(item(tk!("Hide message"), Box::new(HideMessage)).disabled(l.message.is_none()))
-                    .item(item(tk!("Overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
+                    .item(keyed(tk!("Clear all"), "shift-escape", Self::clear_all))
                     .separator()
-                    .item(item(tk!("Clear all"), Box::new(ClearAll)))
-                    .separator()
-                    .item(item(tk!("Messages…"), Box::new(OpenMessages)))
+                    .label(t!("Show"))
+                    .item(item(tk!("Quick text…"), Box::new(controls::QuickText)))
+                    .item(item(tk!("Message…"), Box::new(OpenMessages)))
+                    .item(item(tk!("Corner overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
+                    .when(crate::platform::SPEECH, |menu| {
+                        menu.item(keyed(tk!("Captions"), "secondary-shift-c", Self::toggle_captions).checked(l.captions.is_some()))
+                    })
             })
     }
 }

@@ -425,15 +425,12 @@ impl Operator {
         text.into()
     }
 
-    pub(super) fn render_listen_toggle(&self, button: Button, cx: &mut Context<Self>) -> Button {
-        let (listening, language) = (self.listener.speech.is_some(), &self.listener.language);
-        filled_when(button, listening)
-            .accessibility_label(if listening { t!("Listening. Stop listening") } else { t!("Listen") })
-            .tooltip(if listening {
-                t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language)
-            } else {
-                t!("Sermon Listener: queue the Bible references the preacher says (⌘⇧L)")
-            })
+    /// In the title bar while the microphone is on: it says so, and turns it off.
+    pub(super) fn render_stop_listening(&self, button: Button, cx: &mut Context<Self>) -> Button {
+        let language = &self.listener.language;
+        filled_when(button, true)
+            .accessibility_label(t!("Stop listening"))
+            .tooltip(t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
     }
 

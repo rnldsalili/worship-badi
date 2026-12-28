@@ -965,6 +965,11 @@ impl Operator {
         Tally::seen(self.practice.is_some(), shown, self.live.read(cx).black, self.over.as_ref(), self.cleared)
     }
 
+    /// The audience sees a slide now, not something that stands in for it.
+    fn words_up(&self, cx: &mut App) -> bool {
+        self.seen(cx) == Tally::Live && self.live.read(cx).shows_something()
+    }
+
     /// People's phones get the words also while the outputs are hidden.
     fn phones_see(&self, cx: &App) -> bool {
         let prefs = self.prefs.read(cx);
@@ -1026,7 +1031,7 @@ impl Operator {
         })
     }
 
-    fn render_display_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_output_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let target = self.output_target(cx);
         let window_first = self.prefs.read(cx).outputs.first().is_some_and(|o| o.target == outputs::Target::Window);
         let by_hand = !crate::platform::places_windows(cx);
@@ -1070,9 +1075,24 @@ impl Operator {
                     pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
                 });
                 let menu = pick(menu, t!("Window, for screen capture").into_owned(), window_first, outputs::Target::Window);
-                Self::display_tools(menu, &entity).separator().item(
-                    PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
-                )
+                type Act = fn(&mut Operator, &mut Window, &mut Context<Operator>);
+                let item = |label: Cow<'static, str>, act: Act| {
+                    let entity = entity.clone();
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| act(this, window, cx));
+                    })
+                };
+                let (words_up, practising) =
+                    entity.update(cx, |this, cx| (this.words_up(cx), this.practice.is_some())).unwrap_or_default();
+                let practice = if practising { t!("End practice") } else { t!("Practice") };
+                menu.separator()
+                    .item(item(t!("Identify displays"), Self::identify_displays))
+                    // One press of it would take the words the audience is reading off the screen.
+                    .item(item(t!("Show test pattern"), Self::show_test_pattern).disabled(words_up))
+                    .separator()
+                    .item(item(practice, Self::toggle_practice))
+                    .separator()
+                    .item(item(t!("Outputs and looks…"), |_, _, cx| settings::open(Section::Outputs, cx)))
             })
     }
 

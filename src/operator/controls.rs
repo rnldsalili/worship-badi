@@ -251,17 +251,6 @@ impl Operator {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)))
     }
 
-    pub(super) fn display_tools(menu: PopupMenu, entity: &WeakEntity<Self>) -> PopupMenu {
-        let (identify, pattern) = (entity.clone(), entity.clone());
-        menu.separator()
-            .item(PopupMenuItem::new(t!("Identify displays")).on_click(move |_, window, cx| {
-                _ = identify.update(cx, |this, cx| this.identify_displays(window, cx));
-            }))
-            .item(PopupMenuItem::new(t!("Show test pattern")).on_click(move |_, window, cx| {
-                _ = pattern.update(cx, |this, cx| this.show_test_pattern(window, cx));
-            }))
-    }
-
     pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
             Some(Override::Logo { .. }) => Some(t!("LOGO · L to leave")),

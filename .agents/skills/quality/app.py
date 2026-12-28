@@ -4521,8 +4521,8 @@ def s_message(t: Run) -> None:
     t.do('message/hide', message=None, text=VERSE[1])
     if sys.platform == 'darwin':  # the title bar's menus are elsewhere on the others
         time.sleep(0.5)  # a dialog fading out still takes the clicks
-        t.do('resize/1440/900', 'click/left/886/37')
-        t.do('double_click/925/232', dialog=True, press_left=False)  # *Messages…*
+        t.do('resize/1440/900', 'click/left/830/37')
+        t.do('double_click/870/273', dialog=True, press_left=False)  # *Message…*
 
 
 def s_dialog_double_click(t: Run) -> None:
@@ -4603,7 +4603,7 @@ def s_library_panel(t: Run) -> None:
     import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
                    media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
     t.do('item/1', 'next', wait={'audio_playing': True})
-    tabs = {'songs': 'key/secondary-1', 'bible': 'key/secondary-2', 'service': 'key/secondary-3', 'media': click_tab(535, 353)}
+    tabs = {'songs': 'key/secondary-1', 'bible': 'key/secondary-2', 'service': 'key/secondary-3', 'media': 'action/operator::ShowMedia'}
     if sys.platform == 'darwin':
         tabs['listen'] = 'action/operator::ShowListener'
     for tab, opens in tabs.items():

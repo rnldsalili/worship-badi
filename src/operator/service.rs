@@ -1331,7 +1331,6 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let (services, current, name) = (self.services.clone(), self.service_id, self.service_label());
         let today = today_iso();
-        let practising = self.practice.is_some();
         let switch = parts::icon_button("services", IconName::ChevronDown, t!("Services"))
             .tooltip(t!("Open, add, date, check, print, rename, import, export or delete a service"))
             .dropdown_menu(move |menu, _, _| {
@@ -1368,8 +1367,6 @@ impl Operator {
                 let menu = item(menu, t!("Set start time…").into(), Self::choose_start);
                 let menu = item(menu, t!("Check service…").into(), Self::check_service);
                 let menu = if platform::PRINT { item(menu, t!("Print…").into(), Self::open_print) } else { menu };
-                let practice = if practising { t!("End practice") } else { t!("Practice") };
-                let menu = item(menu.separator(), practice.into(), Self::toggle_practice);
                 let menu = item(menu.separator(), t!("Import service…").into(), Self::import_service);
                 let menu = item(menu, t!("Export service…").into(), Self::export_service);
                 item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)

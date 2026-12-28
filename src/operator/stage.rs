@@ -424,80 +424,76 @@ impl Operator {
         let (layout, minutes, showing) = (controls.layout, controls.sermon_minutes, controls.message.is_some());
         let (language, transpose) = (controls.language, controls.transpose);
         let timers = [(false, controls.service), (true, controls.sermon)];
-        // Submenus: the whole menu must fit the smallest window, which cuts off what hangs over its edge.
-        let layouts = entity.clone();
+        type Act = Box<dyn Fn(&mut Operator, &mut Window, &mut Context<Operator>)>;
+        let item = |entity: &WeakEntity<Operator>, label: Cow<'static, str>, act: Act| {
+            let entity = entity.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| _ = entity.update(cx, |this, cx| act(this, window, cx)))
+        };
+        let menu = menu
+            .separator()
+            .item(item(&entity, t!("Stage message…"), Box::new(Self::open_stage_message)))
+            .item(
+                item(&entity, t!("Clear stage message"), Box::new(|this, _, cx| this.send_stage_message("", cx)))
+                    .disabled(!showing),
+            );
+        let on = entity.clone();
         let name = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("Lyrics", |l| l.2);
         let menu = menu.separator().submenu(t!("Layout · %{name}", name = t!(name)), window, cx, move |menu, _, _| {
             StageLayout::ALL.iter().fold(menu, |menu, &(l, _, label)| {
-                let entity = layouts.clone();
-                menu.item(PopupMenuItem::new(t!(label)).checked(layout == l).on_click(move |_, window, cx| {
-                    _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
-                }))
+                let act: Act = Box::new(move |this, window, cx| this.set_stage_layout(l, window, cx));
+                menu.item(item(&on, t!(label), act).checked(layout == l))
             })
         });
-        let languages = entity.clone();
+        let on = entity.clone();
         let name = StageLanguage::ALL.iter().find(|l| l.0 == language).map_or("Both", |l| l.2);
         let menu = menu.submenu(t!("Language · %{name}", name = t!(name)), window, cx, move |menu, _, _| {
             StageLanguage::ALL.iter().fold(menu, |menu, &(l, _, label)| {
-                let entity = languages.clone();
-                menu.item(PopupMenuItem::new(t!(label)).checked(language == l).on_click(move |_, window, cx| {
-                    _ = entity.update(cx, |this, cx| this.set_stage_language(l, window, cx));
-                }))
+                let act: Act = Box::new(move |this, window, cx| this.set_stage_language(l, window, cx));
+                menu.item(item(&on, t!(label), act).checked(language == l))
             })
         });
-        let menu = {
+        let on = entity.clone();
+        let heading = match transpose {
+            0 => t!("Transpose for the band · none"),
+            _ => t!("Transpose for the band · %{steps}", steps = format!("{transpose:+}")),
+        };
+        let menu = menu.submenu(heading, window, cx, move |menu, _, _| {
             let step = |label: &'static str, to: i32| {
-                let entity = entity.clone();
-                PopupMenuItem::new(t!(label)).disabled(to == transpose).on_click(move |_, _, cx| {
-                    _ = entity.update(cx, |this, cx| this.set_transpose(to, cx));
-                })
+                item(&on, t!(label), Box::new(move |this, _, cx| this.set_transpose(to, cx))).disabled(to == transpose)
             };
-            let heading = match transpose {
-                0 => t!("Transpose for the band · none"),
-                _ => t!("Transpose for the band · %{steps}", steps = format!("{transpose:+}")),
-            };
-            menu.separator()
-                .label(heading)
-                .item(step(tk!("Down a semitone"), (transpose - 1).max(-11)))
+            menu.item(step(tk!("Down a semitone"), (transpose - 1).max(-11)))
                 .item(step(tk!("Up a semitone"), (transpose + 1).min(11)))
                 .item(step(tk!("Reset"), 0))
-        };
-        let sermon_keys = key_label("secondary-shift-t");
-        let menu = timers.into_iter().fold(menu.separator().label(t!("Timers")), |menu, (sermon, timer)| {
-            let (toggle_label, reset_label) = match (sermon, timer.since.is_some()) {
-                (false, false) => (t!("Start service timer"), t!("Reset service timer")),
-                (false, true) => (t!("Pause service timer"), t!("Reset service timer")),
-                (true, false) => (t!("Start sermon timer (%{keys})", keys = sermon_keys), t!("Reset sermon timer")),
-                (true, true) => (t!("Pause sermon timer (%{keys})", keys = sermon_keys), t!("Reset sermon timer")),
+        });
+        timers.into_iter().fold(menu.separator(), |menu, (sermon, timer)| {
+            let time = timer.shown(Instant::now());
+            let name = match (sermon, &time) {
+                (false, None) => t!("Service timer"),
+                (false, Some(time)) => t!("Service timer · %{time}", time = elapsed_text(*time)),
+                (true, None) => t!("Sermon timer · %{minutes} min", minutes = minutes),
+                (true, Some(time)) => t!("Sermon timer · %{time}", time = elapsed_text(*time)),
             };
-            let (toggle, reset) = (entity.clone(), entity.clone());
-            menu.item(PopupMenuItem::new(toggle_label).on_click(move |_, _, cx| {
-                _ = toggle.update(cx, |this, cx| this.toggle_timer(sermon, cx));
-            }))
-            .item(
-                PopupMenuItem::new(reset_label)
-                    .disabled(timer.shown(Instant::now()).is_none())
-                    .on_click(move |_, _, cx| _ = reset.update(cx, |this, cx| this.reset_timer(sermon, cx))),
-            )
-        });
-        let lengths = entity.clone();
-        let menu = menu.submenu(t!("Sermon length · %{minutes} min", minutes = minutes), window, cx, move |menu, _, _| {
-            SERMON_LENGTHS.iter().fold(menu, |menu, &m| {
-                let entity = lengths.clone();
-                let item = PopupMenuItem::new(t!("%{minutes} minutes", minutes = m)).checked(m == minutes);
-                menu.item(item.on_click(move |_, window, cx| {
-                    _ = entity.update(cx, |this, cx| this.set_sermon_minutes(m, window, cx));
-                }))
+            let (on, set) = (entity.clone(), time.is_some());
+            menu.submenu(name, window, cx, move |menu, _, _| {
+                let keys = key_label("secondary-shift-t");
+                let (toggle, reset) = match (sermon, timer.since.is_some()) {
+                    (false, false) => (t!("Start service timer"), t!("Reset service timer")),
+                    (false, true) => (t!("Pause service timer"), t!("Reset service timer")),
+                    (true, false) => (t!("Start sermon timer (%{keys})", keys = keys), t!("Reset sermon timer")),
+                    (true, true) => (t!("Pause sermon timer (%{keys})", keys = keys), t!("Reset sermon timer")),
+                };
+                let menu = menu
+                    .item(item(&on, toggle, Box::new(move |this, _, cx| this.toggle_timer(sermon, cx))))
+                    .item(item(&on, reset, Box::new(move |this, _, cx| this.reset_timer(sermon, cx))).disabled(!set));
+                if !sermon {
+                    return menu;
+                }
+                SERMON_LENGTHS.iter().fold(menu.separator().label(t!("Sermon length")), |menu, &m| {
+                    let act: Act = Box::new(move |this, window, cx| this.set_sermon_minutes(m, window, cx));
+                    menu.item(item(&on, t!("%{minutes} minutes", minutes = m), act).checked(m == minutes))
+                })
             })
-        });
-        let (open, clear) = (entity.clone(), entity);
-        menu.separator()
-            .item(PopupMenuItem::new(t!("Stage message…")).on_click(move |_, window, cx| {
-                _ = open.update(cx, |this, cx| this.open_stage_message(window, cx));
-            }))
-            .item(PopupMenuItem::new(t!("Clear stage message")).disabled(!showing).on_click(move |_, _, cx| {
-                _ = clear.update(cx, |this, cx| this.send_stage_message("", cx));
-            }))
+        })
     }
 
     /// The service's time and the sermon's: None with neither.
@@ -697,11 +693,8 @@ impl Operator {
             .accessibility_label(state.clone())
             .tooltip(format!("{state}\n{tip}"))
             .dropdown_menu(move |menu, window, cx| {
-                // With larger text it is taller than the smallest window: there it scrolls.
-                let menu = match large_text(cx) {
-                    true => menu.scrollable(true).max_h(window.viewport_size().height - px(48.)),
-                    false => menu,
-                };
+                // The kit cuts a long menu off at half the window's height, with nothing to say that there is more.
+                let menu = menu.scrollable(true).max_h(window.viewport_size().height - px(48.));
                 let off = entity.clone();
                 let menu = menu.item(PopupMenuItem::new(t!("Off")).checked(chosen.is_none()).on_click(move |_, window, cx| {
                     _ = off.update(cx, |this, cx| this.choose_stage(None, window, cx));
