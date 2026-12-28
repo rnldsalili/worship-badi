@@ -1,4 +1,4 @@
-use super::service::named;
+use super::service::{named, refuse};
 use super::songs::{LIST_PAD, ROW_PAD};
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
@@ -269,6 +269,10 @@ impl Operator {
             }
             if new == name {
                 return true;
+            }
+            if this.bibles.iter().any(|b| b.0 != id && b.1 == new) {
+                refuse(t!("There is already a Bible named \"%{name}\".", name = new), window, cx);
+                return false;
             }
             if this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
                 return false;

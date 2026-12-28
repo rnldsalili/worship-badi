@@ -12,8 +12,7 @@ pub fn init(cx: &mut App) {
 
 static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
 
-/// Kept by a question that may be over a dialog: the kit doesn't say how many are open, so each counts when it opens and
-/// when it is gone.
+/// Kept by a question that may be over a dialog, until it has faded out: the kit doesn't say how many are open.
 pub struct Question(());
 
 impl Question {
@@ -25,7 +24,7 @@ impl Question {
 
 impl Drop for Question {
     fn drop(&mut self) {
-        QUESTIONS.fetch_add(1, Ordering::Relaxed);
+        QUESTIONS.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -42,8 +41,10 @@ impl SecondPress {
         let over = dialog.then_some(questions);
         if click_count <= 1 {
             self.over = over;
+            return false;
         }
-        self.over != over
+        // A question the first press closed is still there while it fades, but what it was over takes clicks already.
+        self.over != over || self.over.is_some_and(|questions| questions > 0)
     }
 }
 
@@ -95,8 +96,9 @@ mod tests {
         // A new click on the open dialog, and a double click on its backdrop.
         assert!(!presses.stops(1, true, 0) && !presses.stops(2, true, 0));
         assert!(presses.stops(2, true, 1), "the click before opened a question over the dialog");
-        assert!(!presses.stops(1, true, 1) && !presses.stops(2, true, 1));
-        assert!(presses.stops(2, false, 1), "the click before closed the dialog");
+        assert!(!presses.stops(1, true, 1) && presses.stops(2, true, 1), "the question it closed is fading out");
+        assert!(!presses.stops(1, true, 1) && presses.stops(2, true, 0));
+        assert!(!presses.stops(1, true, 0) && presses.stops(2, false, 1), "the click before closed the dialog");
         assert!(!presses.stops(1, false, 1) && !presses.stops(2, false, 1), "no dialog, nothing to keep it from");
     }
 

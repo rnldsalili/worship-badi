@@ -2503,7 +2503,6 @@ def s_rename_bible(t: Run) -> None:
     t.do('item/1', 'next', caption='')
     t.do('item/5', 'next', item_title='John 3', live_ix=0, caption='John 3:16 (Short)', text=VERSES[2][3][16])
     seed_bible(app, 'Other', [(43, 'John', 3, {16: 'Other sixteen', 17: 'Other seventeen'})])
-    t.expected_log = ['already a Bible named "Short"']
     t.do(*rename, 'type/Short', 'key/enter', dialog=True, bible='Other', bibles=2)
     t.do('key/escape', dialog=False)
     time.sleep(0.5)  # a dialog fading out still takes the clicks
@@ -4464,6 +4463,12 @@ def s_dialog_double_click(t: Run) -> None:
     t.check([message['name'] for message in saved] == ['Car lights'], f'after a double click on a bin the messages are {saved}')
     t.do('key/escape', 'key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
     t.do(f'download/{CEBUANO}', 'double_click/761/441', dialog=True, bible_download='idle')
+    t.do('reduce_motion/off', f'download/{CEBUANO}', dialog=True)
+    time.sleep(0.5)
+    t.do('click/left/761/441')  # it fades out, and the list under it takes clicks already
+    time.sleep(0.05)
+    t.do('second_click/761/441', dialog=True, bible_download='idle')
+    time.sleep(0.5)
     t.do('key/escape', dialog=False)  # the list: the licence was closed by the first click
 
 

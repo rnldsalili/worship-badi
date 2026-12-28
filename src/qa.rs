@@ -28,6 +28,7 @@
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `double_click/<x>/<y>` | Two left clicks there, the second counted as the second of a double click, as Windows sends them over a title bar |
+//! | `second_click/<x>/<y>` | The second click alone, for one that comes a moment after a `click/` there |
 //! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
 //! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
@@ -305,7 +306,8 @@ enum Command {
     Keys(Vec<Keystroke>),
     Hold(Keystroke),
     Click(MouseButton, Point<Pixels>),
-    DoubleClick(Point<Pixels>),
+    /// Only its second click, else both.
+    DoubleClick(bool, Point<Pixels>),
     /// The left button goes down there, else up.
     Mouse(bool, Point<Pixels>),
     /// So many times, one each so long.
@@ -394,13 +396,14 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             let mut at = || Some(px(f32::from(parts.next()?.parse::<u16>().ok()?)));
             Command::Click(button, point(at()?, at()?))
         }
-        "mouse_down" | "mouse_up" | "double_click" => {
+        "mouse_down" | "mouse_up" | "double_click" | "second_click" => {
             let (x, y) = arg.trim().split_once('/')?;
             let at = |n: &str| Some(px(f32::from(n.parse::<u16>().ok()?)));
             let at = point(at(x)?, at(y)?);
-            match name.eq_ignore_ascii_case("double_click") {
-                true => Command::DoubleClick(at),
-                false => Command::Mouse(name.eq_ignore_ascii_case("mouse_down"), at),
+            match name.to_ascii_lowercase().as_str() {
+                "double_click" => Command::DoubleClick(false, at),
+                "second_click" => Command::DoubleClick(true, at),
+                name => Command::Mouse(name == "mouse_down", at),
             }
         }
         "repeat" => {
@@ -509,9 +512,9 @@ impl Channel {
             }),
             Command::Hold(key) => self.press(key, cx),
             Command::Click(button, at) => self.mouse_down(button, at, 1, cx) && self.mouse_up(button, at, cx),
-            Command::DoubleClick(at) => {
+            Command::DoubleClick(second, at) => {
                 let left = MouseButton::Left;
-                [1, 2].into_iter().all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
+                (if second { 2 } else { 1 }..=2).all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
             }
             Command::Mouse(true, at) => self.mouse_down(MouseButton::Left, at, 1, cx),
             Command::Mouse(false, at) => self.mouse_up(MouseButton::Left, at, cx),
@@ -1160,7 +1163,8 @@ mod tests {
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
-        assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(point(px(20.), px(300.)))));
+        assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(false, point(px(20.), px(300.)))));
+        assert_eq!(parse("second_click/1/2"), Some(Command::DoubleClick(true, point(px(1.), px(2.)))));
         assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
         let right = Keystroke::parse("right").expect("a key");
         assert_eq!(parse("repeat/right/20/33"), Some(Command::Repeat(right, 20, Duration::from_millis(33))));
