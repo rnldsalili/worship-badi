@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::date_picker::{DatePicker, DatePickerEvent, DatePickerState, DateRangePreset};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -78,7 +78,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
 
 impl Render for UsageDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let this_year: i32 = crate::backup::local_time("%Y").parse().unwrap_or(2000);
         let year = |label: SharedString, year: i32| {
             let (from, to) = whole_year(year);

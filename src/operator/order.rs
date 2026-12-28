@@ -216,7 +216,7 @@ impl Operator {
             let hint = t!("Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.");
             let body = v_flex()
                 .gap_2()
-                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(hint))
+                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(hint))
                 .child(parts::text_area(&list, window, cx).h(px(280.)).aria_label(t!("Order of service")));
             dialog.title(t!("New service from a list")).w(scaled_px(520., cx)).child(body).footer(
                 h_flex()

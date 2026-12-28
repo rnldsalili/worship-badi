@@ -10,7 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -37,7 +37,7 @@ fn in_columns(window: &Window, cx: &App) -> bool {
 }
 
 fn column_name(text: Cow<'static, str>, cx: &App) -> Div {
-    div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text)
+    div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(text)
 }
 const LOOK_LABEL_W: f32 = 112.;
 
@@ -418,7 +418,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
             edit_look(&look_name, window, cx, |l| set(l, on))
         })
     };
-    let muted = cx.theme().muted_foreground;
+    let muted = crate::look::secondary(false, cx);
     let field = |label: Cow<'static, str>, control: AnyElement| {
         h_flex()
             .gap_3()

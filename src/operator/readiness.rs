@@ -245,7 +245,7 @@ impl Operator {
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, cx| {
             let theme = cx.theme();
-            let heading = |text: SharedString| div().pt_1().text_xs().font_semibold().text_color(theme.muted_foreground).child(text);
+            let heading = |text: SharedString| div().pt_1().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(text);
             let lines = |id: &'static str, rows: &[Row]| {
                 let rows = rows.iter().enumerate().map(|(ix, row)| render_row((id, ix), row, &this, cx));
                 v_flex().gap_2().children(rows.collect::<Vec<_>>())
@@ -332,7 +332,7 @@ fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>,
     let text = v_flex().flex_1().min_w_0().map(|d| match &row.item {
         Some(item) => d
             .child(div().text_sm().font_medium().truncate().child(item.clone()))
-            .child(div().text_xs().text_color(theme.muted_foreground).child(row.text.clone())),
+            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(row.text.clone())),
         None => d.child(div().text_sm().child(row.text.clone())),
     });
     let button = row.button.map(|(label, act)| {

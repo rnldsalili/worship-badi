@@ -139,7 +139,7 @@ impl Render for BibleList {
         v_flex()
             .track_focus(&self.focus)
             .gap_3()
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(download::about()))
+            .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(download::about()))
             .child(group(rows, cx))
     }
 }
@@ -149,7 +149,7 @@ pub fn press_download(place: usize, window: &mut Window, cx: &mut App) {
     let bible = &BIBLES[place];
     let Some(terms) = bible.terms() else { return window.dispatch_action(Box::new(DownloadBible(place)), cx) };
     ask(window, cx, move |alert, _, cx| {
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         alert
             .confirm()
             .width(scaled_px(480., cx))
@@ -230,7 +230,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
     let download = cx.try_global::<Download>()?;
     let place = download.bible()?;
     let name = BIBLES[place].name;
-    let muted = cx.theme().muted_foreground;
+    let muted = crate::look::secondary(false, cx);
     let line = |text: std::borrow::Cow<'static, str>| div().text_xs().text_color(muted).child(text);
     let cancel = |button: Button| button.small().on_click(|_, window, cx| window.dispatch_action(Box::new(CancelDownload), cx));
     let status = v_flex().w_full().gap_2();

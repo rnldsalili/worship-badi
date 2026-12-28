@@ -148,7 +148,6 @@ impl Panel {
     }
 
     fn render_song(&self, ix: usize, id: i64, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme();
         let card = &self.cards[ix];
         let Some(song) = self.songs.get(&id) else { return div() };
         let keep = card.keep == id;
@@ -199,11 +198,11 @@ impl Panel {
                             .when(keep, |d| d.child(tag(t!("Keep"), Tag::Strong, cx))),
                     )
                     .when(!details.is_empty(), |d| {
-                        d.child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
+                        d.child(div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(details.join(" · ")))
                     })
                     .child(div().text_xs().italic().truncate().child(first))
                     .child(
-                        div().text_xs().text_color(theme.muted_foreground).truncate().child(format!("{uses} · {services}")),
+                        div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(format!("{uses} · {services}")),
                     ),
             )
             .when(!keep, |d| {
@@ -315,7 +314,7 @@ impl Panel {
             .rounded(px(18.))
             .border_1()
             .border_color(theme.border)
-            .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child(header))
+            .child(div().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(header))
             .children(card.group.ids.iter().map(|&id| self.render_song(ix, id, cx)))
             .children(compare)
             .child(actions)
@@ -326,7 +325,7 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scroll = window.use_keyed_state("duplicate-groups-scroll", cx, |_, _| ScrollHandle::new()).read(cx).clone();
         let reveal = self.reveal.take();
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let intro = match self.cards.len() {
             0 if self.loading => t!("Looking for duplicates…"),
             0 => t!("No likely duplicates. Groups marked Not duplicates aren't offered again."),

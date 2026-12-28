@@ -100,6 +100,8 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
         .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(under)))
 }
 
+/// Of everything typed or picked in, a list's rows, menus and tooltips.
+pub const RADIUS: f32 = 14.;
 const PILL: f32 = 40.;
 /// How wide `round` is.
 pub const ROUND: f32 = PILL;

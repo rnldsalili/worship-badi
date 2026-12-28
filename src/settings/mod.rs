@@ -1009,7 +1009,7 @@ fn number(input: &Entity<InputState>, label: impl Into<SharedString>, cx: &App) 
 }
 
 fn about(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div().px_5().py(px(14.)).text_xs().text_color(cx.theme().muted_foreground).child(text.into()).into_any_element()
+    div().px_5().py(px(14.)).text_xs().text_color(crate::look::secondary(false, cx)).child(text.into()).into_any_element()
 }
 
 fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
@@ -1084,7 +1084,7 @@ fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: 
         .min_w_0()
         .gap_0p5()
         .child(div().text_sm().font_bold().child(title.into()))
-        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help.into()))
+        .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(help.into()))
 }
 
 #[cfg(test)]

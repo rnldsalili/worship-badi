@@ -47,7 +47,7 @@ struct PrintDialog {
 
 impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let row = |label: &'static str, control: AnyElement| {
             h_flex().gap_3().child(div().w(scaled(120.)).text_sm().text_color(muted).child(t!(label))).child(control)
         };

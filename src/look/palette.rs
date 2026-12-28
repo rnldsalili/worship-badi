@@ -23,7 +23,16 @@ pub struct Palette {
     /// The words of slides that aren't on screen.
     pub faded: Rgba,
     pub panel: Rgba,
+    /// Of panels and cards, where it only decorates.
     pub line: Rgba,
+    /// The fill, the edge and the sample words of what is typed or picked in; the edge is also an off switch's track.
+    pub field: Rgba,
+    pub field_line: Rgba,
+    pub placeholder: Rgba,
+    /// A switch's, on either track.
+    pub knob: Rgba,
+    /// Over words chosen in a field.
+    pub marked: Rgba,
     pub hover: Rgba,
     pub selection: Rgba,
     pub raised: Rgba,
@@ -37,6 +46,9 @@ pub struct Palette {
     /// Words and icons only, never a fill.
     pub danger: Rgba,
     pub warning: Rgba,
+    /// Under `danger` and `warning` on a button.
+    pub danger_fill: Rgba,
+    pub warning_fill: Rgba,
     pub popup: Rgba,
     pub popup_line: Rgba,
     pub popup_hover: Rgba,
@@ -63,16 +75,23 @@ static DARK_SOFT: Palette = Palette {
     faded: c(0xeeedf3, 0.78),
     panel: white(0.065),
     line: white(0.07),
+    field: c(0x0a0812, 0.34),
+    field_line: c(0xeeedf3, 0.62),
+    placeholder: c(0xeeedf3, 0.66),
+    knob: c(0x16141d, 1.),
+    marked: c(0xdedbea, 0.20),
     hover: white(0.05),
     selection: white(0.09),
     raised: white(0.10),
     primary: c(0xdedbea, 1.),
     primary_text: c(0x25222f, 1.),
-    ring: c(0xdedbea, 0.75),
-    live: c(0xe0605a, 1.),
+    ring: c(0xdedbea, 0.84),
+    live: c(0xff9d96, 1.),
     live_tag: c(0xc9403b, 1.),
     danger: c(0xfbd3cf, 1.),
     warning: c(0xf3dfb4, 1.),
+    danger_fill: c(0x6b2630, 0.55),
+    warning_fill: c(0x5a4316, 0.55),
     popup: c(0x383647, 1.),
     popup_line: white(0.12),
     popup_hover: white(0.11),
@@ -90,16 +109,23 @@ static DARK_MUTED: Palette = Palette {
     faded: c(0xf1f0f5, 0.70),
     panel: c(0x0a0910, 0.34),
     line: white(0.09),
+    field: c(0x050409, 0.30),
+    field_line: c(0xf1f0f5, 0.52),
+    placeholder: c(0xf1f0f5, 0.62),
+    knob: c(0x16141d, 1.),
+    marked: c(0xe9e7f0, 0.20),
     hover: white(0.05),
     selection: white(0.11),
     raised: white(0.11),
     primary: c(0xe9e7f0, 1.),
     primary_text: c(0x1d1a28, 1.),
     ring: c(0xe9e7f0, 0.75),
-    live: c(0xe2544f, 1.),
+    live: c(0xff7f78, 1.),
     live_tag: c(0xc9403b, 1.),
     danger: c(0xf6b3ae, 1.),
     warning: c(0xeecb8c, 1.),
+    danger_fill: c(0x6b2630, 0.55),
+    warning_fill: c(0x5a4316, 0.55),
     popup: c(0x262433, 1.),
     popup_line: white(0.12),
     popup_hover: white(0.11),
@@ -117,16 +143,23 @@ static DARK_NEUTRAL: Palette = Palette {
     faded: c(0xeeeef1, 0.72),
     panel: white(0.045),
     line: white(0.075),
+    field: c(0x08080a, 0.30),
+    field_line: c(0xeeeef1, 0.56),
+    placeholder: c(0xeeeef1, 0.64),
+    knob: c(0x16141d, 1.),
+    marked: c(0xe6e6ea, 0.22),
     hover: white(0.05),
     selection: white(0.10),
     raised: white(0.10),
     primary: c(0xe6e6ea, 1.),
     primary_text: c(0x1d1d22, 1.),
     ring: c(0xe6e6ea, 0.75),
-    live: c(0xe2564f, 1.),
+    live: c(0xff8c85, 1.),
     live_tag: c(0xc9403b, 1.),
     danger: c(0xf7b9b4, 1.),
     warning: c(0xeecb8c, 1.),
+    danger_fill: c(0x6b2630, 0.55),
+    warning_fill: c(0x5a4316, 0.55),
     popup: c(0x2f2f36, 1.),
     popup_line: white(0.12),
     popup_hover: white(0.11),
@@ -144,16 +177,23 @@ static LIGHT_SOFT: Palette = Palette {
     faded: c(0x1c1430, 0.78),
     panel: white(0.66),
     line: c(0x28143c, 0.13),
+    field: white(0.92),
+    field_line: c(0x1c1430, 0.55),
+    placeholder: c(0x1c1430, 0.62),
+    knob: white(1.),
+    marked: c(0x1c1430, 0.18),
     hover: c(0x28143c, 0.05),
     selection: white(0.85),
     raised: c(0x28143c, 0.08),
     primary: c(0x1c1430, 1.),
     primary_text: white(1.),
     ring: c(0x1c1430, 0.7),
-    live: c(0xd92a2a, 1.),
+    live: c(0xc01f1f, 1.),
     live_tag: c(0xd92a2a, 1.),
     danger: c(0x8c1518, 1.),
     warning: c(0x613b00, 1.),
+    danger_fill: c(0xffe1df, 0.75),
+    warning_fill: c(0xffedc9, 0.75),
     popup: c(0xfffdfe, 1.),
     popup_line: c(0x28143c, 0.13),
     popup_hover: c(0x28143c, 0.07),
@@ -171,16 +211,23 @@ static LIGHT_MUTED: Palette = Palette {
     faded: c(0x1b1922, 0.80),
     panel: white(0.50),
     line: c(0x1e192d, 0.10),
+    field: white(0.92),
+    field_line: c(0x1b1922, 0.60),
+    placeholder: c(0x1b1922, 0.62),
+    knob: white(1.),
+    marked: c(0x1c1430, 0.18),
     hover: c(0x1e192d, 0.05),
     selection: white(0.82),
     raised: c(0x1e192d, 0.08),
     primary: c(0x2a2734, 1.),
     primary_text: white(1.),
     ring: c(0x2a2734, 0.7),
-    live: c(0xc7352f, 1.),
+    live: c(0x9c1915, 1.),
     live_tag: c(0xc7352f, 1.),
     danger: c(0x6d0f12, 1.),
     warning: c(0x4c2f00, 1.),
+    danger_fill: c(0xffe1df, 0.75),
+    warning_fill: c(0xffedc9, 0.75),
     popup: c(0xfaf9fc, 1.),
     popup_line: c(0x1e192d, 0.13),
     popup_hover: c(0x1e192d, 0.07),
@@ -198,6 +245,11 @@ static LIGHT_NEUTRAL: Palette = Palette {
     faded: c(0x1f1f23, 0.78),
     panel: white(0.78),
     line: c(0x000000, 0.085),
+    field: white(0.92),
+    field_line: c(0x1f1f23, 0.55),
+    placeholder: c(0x1f1f23, 0.62),
+    knob: white(1.),
+    marked: c(0x1c1430, 0.18),
     hover: c(0x000000, 0.04),
     selection: c(0x000000, 0.07),
     raised: c(0x000000, 0.07),
@@ -208,6 +260,8 @@ static LIGHT_NEUTRAL: Palette = Palette {
     live_tag: c(0xcc332d, 1.),
     danger: c(0x96171a, 1.),
     warning: c(0x7a4b00, 1.),
+    danger_fill: c(0xffe1df, 0.75),
+    warning_fill: c(0xffedc9, 0.75),
     popup: c(0xffffff, 1.),
     popup_line: c(0x000000, 0.12),
     popup_hover: c(0x000000, 0.06),
@@ -302,7 +356,7 @@ impl Palette {
         let more = |c: Hsla, by: f32| c.opacity(by);
 
         theme.font_family = super::FONT.into();
-        theme.radius = px(10.);
+        theme.radius = px(super::parts::RADIUS);
         theme.radius_lg = px(16.);
         // Its own background would be a flat block behind each text editor.
         Arc::make_mut(&mut theme.highlight_theme).style.editor_background = None;
@@ -317,10 +371,11 @@ impl Palette {
         t.input = if self.dark { hsla(white(0.17)) } else { hsla(c(rgb_of(self.line), 0.24)) };
         t.ring = hsla(self.ring);
         t.caret = text;
-        t.selection = primary.opacity(if self.dark { 0.28 } else { 0.18 });
+        t.selection = hsla(self.marked);
         t.overlay = hsla(self.shade);
         t.muted = hsla(self.hover);
-        t.muted_foreground = secondary;
+        // The kit has no colour of its own for a field's sample words: the app's quiet words take `look::secondary`.
+        t.muted_foreground = hsla(self.placeholder);
         t.accent = hsla(self.popup_hover);
         t.accent_foreground = text;
         (t.popover, t.popover_foreground) = (popup, text);
@@ -337,15 +392,15 @@ impl Palette {
         (t.button_secondary, t.button_secondary_hover, t.button_secondary_active) = (t.button, t.button_hover, t.button_active);
         t.button_secondary_foreground = text;
 
-        // No strong colour but the red of what is live: these are for words and icons, on a tint of themselves.
-        let tint = |c: Hsla| (c.opacity(0.14), c.opacity(0.22), c.opacity(0.30));
+        // No strong colour but the red of what is live: these are for words and icons, on a calm fill.
+        let fill = |c: Rgba| (hsla(c), hsla(Rgba { a: c.a + 0.12, ..c }), hsla(Rgba { a: c.a + 0.22, ..c }));
         (t.danger, t.danger_hover, t.danger_active) = (danger, danger.opacity(0.88), danger.opacity(0.78));
         t.danger_foreground = popup;
-        (t.button_danger, t.button_danger_hover, t.button_danger_active) = tint(danger);
+        (t.button_danger, t.button_danger_hover, t.button_danger_active) = fill(self.danger_fill);
         t.button_danger_foreground = danger;
         (t.warning, t.warning_hover, t.warning_active) = (warning, warning.opacity(0.88), warning.opacity(0.78));
         t.warning_foreground = popup;
-        (t.button_warning, t.button_warning_hover, t.button_warning_active) = tint(warning);
+        (t.button_warning, t.button_warning_hover, t.button_warning_active) = fill(self.warning_fill);
         t.button_warning_foreground = warning;
         (t.success, t.success_hover, t.success_active, t.success_foreground) = (primary, t.primary_hover, t.primary_active, primary_text);
         (t.button_success, t.button_success_hover, t.button_success_active) = (t.primary, t.primary_hover, t.primary_active);
@@ -373,7 +428,7 @@ impl Palette {
         let grip = |a: f32| text.opacity(a);
         (t.scrollbar, t.scrollbar_thumb, t.scrollbar_thumb_hover) = (clear, grip(0.28), grip(0.45));
         (t.slider_bar, t.slider_thumb) = (primary, if self.dark { primary } else { popup });
-        (t.switch, t.switch_thumb) = (grip(0.24), if self.dark { hsla(white(1.)) } else { popup });
+        (t.switch, t.switch_thumb) = (hsla(self.field_line), hsla(self.knob));
         (t.progress_bar, t.skeleton) = (primary, raised);
         (t.accordion, t.group_box, t.group_box_foreground) = (clear, hsla(self.panel), text);
         (t.description_list_label, t.description_list_label_foreground) = (hsla(self.hover), secondary);

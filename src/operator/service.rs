@@ -1428,7 +1428,7 @@ impl Operator {
                     let date: SharedString = date.as_deref().map_or(String::new(), |d| date_label(d, &today)).into();
                     let spoken = if date.is_empty() { name.clone() } else { format!("{name}, {date}") };
                     let row = move |_: &mut Window, cx: &mut App| {
-                        let muted = cx.theme().muted_foreground;
+                        let muted = crate::look::secondary(false, cx);
                         h_flex()
                             .w_full()
                             .gap_4()
@@ -1600,13 +1600,13 @@ impl Operator {
                     .pb_1()
                     .gap_2()
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(crate::look::secondary(false, cx))
                     .cursor_pointer()
                     .tooltip(|window, cx| Tooltip::new(t!("Planned times. Click to set the start time").into_owned()).build(window, cx))
                     .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
                     .child(div().flex_grow(1.).flex_shrink_0().max_w_full().truncate().child(run))
                     .when_some(pace, |d, behind| {
-                        let color = if behind > 0 { theme.warning } else { theme.muted_foreground };
+                        let color = if behind > 0 { theme.warning } else { crate::look::secondary(false, cx) };
                         d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
                     }),
             )
@@ -1616,7 +1616,7 @@ impl Operator {
                     .min_h_0()
                     .px(px(LIST_PAD + ROW_PAD))
                     .child(
-                        div().py_2().text_sm().text_color(theme.muted_foreground).child(t!(
+                        div().py_2().text_sm().text_color(crate::look::secondary(false, cx)).child(t!(
                             "Add songs, passages, custom slides, countdowns and headers with +. Or \
                              right-click a song or verse, or press Add to service above its slides."
                         )),
@@ -1647,7 +1647,7 @@ impl Operator {
                     .gap(px(10.))
                     .rounded(px(14.))
                     .cursor_pointer()
-                    .text_color(theme.muted_foreground)
+                    .text_color(crate::look::secondary(false, cx))
                     .hover(|d| d.bg(theme.list_hover))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)))
                     .child(Icon::new(IconName::Search).small())
@@ -1977,13 +1977,13 @@ impl Operator {
         let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
             parts::labeled(t!(label), input).when(!hint.is_empty(), |d| {
-                d.child(div().px(px(6.)).text_xs().text_color(theme.muted_foreground).child(t!(hint)))
+                d.child(div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(t!(hint)))
             })
         };
         let input = |state: &Entity<InputState>| parts::field(state, window, cx).into_any_element();
         let large = large_text(cx);
         let hint = || {
-            div().text_xs().text_color(theme.muted_foreground).child(t!(
+            div().text_xs().text_color(crate::look::secondary(false, cx)).child(t!(
                 "Blank line starts a slide · leave empty to show just the theme's image or video"
             ))
         };
@@ -2050,7 +2050,7 @@ impl Operator {
                         }))
                         .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
-                .child(div().text_xs().text_color(theme.muted_foreground).child(hint))
+                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(hint))
                 .child(note)
         } else {
             v_flex()
@@ -2158,7 +2158,7 @@ pub(super) fn note_line(id: &'static str, note: SharedString, cx: &App) -> impl 
         .min_w_0()
         .gap_1p5()
         .text_xs()
-        .child(Icon::new(IconName::MessageSquareText).xsmall().flex_none().text_color(cx.theme().muted_foreground))
+        .child(Icon::new(IconName::MessageSquareText).xsmall().flex_none().text_color(crate::look::secondary(false, cx)))
         .child(div().relative().flex_1().min_w_0().truncate().child(line.clone()).child(cut_off(line, cut.clone())))
         .tooltip(move |window, cx| match cut.get() {
             true => Tooltip::new(note.clone()).build(window, cx),

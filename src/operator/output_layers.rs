@@ -317,7 +317,7 @@ impl MessagesPanel {
 impl Render for MessagesPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let showing = self.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
         let placeholder = self.text.read(cx).value().contains("{}");
         let ready = self.ready(cx).is_some();

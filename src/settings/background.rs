@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, WindowExt, v_flex};
+use gpui_kit::component::{Icon, Sizable, StyledExt, WindowExt, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -82,7 +82,7 @@ impl Background {
     pub fn rows(&self, cx: &mut Context<SettingsView>) -> [AnyElement; 3] {
         let look = look::look(cx);
         let tiles = self.all().map(|of| self.render_tile(of, look.backdrop == of, cx)).collect::<Vec<_>>();
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let add = v_flex()
             .gap_1p5()
             .child(

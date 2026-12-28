@@ -147,7 +147,7 @@ fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
 fn volume_row(volume: &Entity<SliderState>, label: impl Into<SharedString>, cx: &App) -> Div {
     h_flex()
         .gap_1()
-        .child(Icon::new(IconName::Volume2).small().text_color(cx.theme().muted_foreground))
+        .child(Icon::new(IconName::Volume2).small().text_color(crate::look::secondary(false, cx)))
         .child(div().flex_1().child(Slider::new(volume).accessibility_label(label)))
 }
 
@@ -721,7 +721,7 @@ impl Operator {
                 enter(event, window, cx);
                 false
             };
-            let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+            let (muted, danger) = (crate::look::secondary(false, cx), cx.theme().danger);
             let time = |label: &'static str, input: &Entity<InputState>| {
                 parts::labeled(t!(label), parts::field(input, window, cx)).flex_1()
             };
@@ -889,7 +889,7 @@ impl Operator {
         let volume = self.render_video_volume(live, cx);
         let times = self.media_times(cx);
         let times = (!times.is_empty()).then(|| {
-            div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(times.join(" · ")))
+            div().text_xs().text_color(crate::look::secondary(false, cx)).child(SharedString::from(times.join(" · ")))
         });
         // On one line: with audio playing too, a small window has no room under LIVE for another.
         (times.is_some() || volume.is_some())
@@ -1027,7 +1027,7 @@ impl Operator {
                                 .flex_1()
                                 .min_w(px(times_w))
                                 .child(div().text_size(scaled(13.)).font_semibold().truncate().child(name.clone()))
-                                .child(div().text_xs().text_color(theme.muted_foreground).whitespace_nowrap().child(times))
+                                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).whitespace_nowrap().child(times))
                                 .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
                         )
                         .when(above, |d| d.child(volume(room.min(78.))))
@@ -1060,7 +1060,6 @@ impl Operator {
         let picked: Vec<&Media> = self.bin.picked.iter().filter_map(|id| self.media_file(*id)).collect();
         let picked_item = (picked.len() > 1).then(|| item_of(&picked));
         let none_match = shown.is_empty();
-        let theme = cx.theme();
         let empty = self.bin.files.is_empty();
         let copying = self.bin.copying;
         v_flex()
@@ -1082,7 +1081,7 @@ impl Operator {
             )
             .when(copying > 0, |d| {
                 let text = if copying == 1 { t!("Copying 1 file…") } else { t!("Copying %{count} files…", count = copying) };
-                d.child(div().px(px(LIST_PAD + ROW_PAD)).py_1().text_xs().text_color(theme.muted_foreground).child(text))
+                d.child(div().px(px(LIST_PAD + ROW_PAD)).py_1().text_xs().text_color(crate::look::secondary(false, cx)).child(text))
             })
             .child(
                 v_flex()
@@ -1120,7 +1119,7 @@ impl Operator {
                         d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
                     .when(!empty && none_match, |d| {
-                        d.child(div().px(px(LIST_PAD + ROW_PAD)).py_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
+                        d.child(div().px(px(LIST_PAD + ROW_PAD)).py_2().text_sm().text_color(crate::look::secondary(false, cx)).child(t!("No media matches your search")))
                     }),
             )
             .when_some(picked_item.filter(|_| !picked.is_empty()), |d, show| {
@@ -1133,7 +1132,7 @@ impl Operator {
                         .pl(px(LIST_PAD + ROW_PAD))
                         .pr(px(LIST_PAD))
                         .py_2()
-                        .child(div().flex_1().text_xs().text_color(theme.muted_foreground).child(t!("%{count} picked", count = count)))
+                        .child(div().flex_1().text_xs().text_color(crate::look::secondary(false, cx)).child(t!("%{count} picked", count = count)))
                         .child(
                             parts::chip(Button::new("load-picked"), false)
                                 .label(t!("Load"))
@@ -1280,7 +1279,7 @@ impl Operator {
                         v_flex().max_w(scaled(360.)).child(name.clone()).child(
                             div()
                                 .text_xs()
-                                .text_color(cx.theme().muted_foreground)
+                                .text_color(crate::look::secondary(false, cx))
                                 .child(t!(
                                     "Click to load, %{keys}-click to pick for a slide show",
                                     keys = secondary_label()

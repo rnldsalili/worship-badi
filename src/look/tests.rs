@@ -52,8 +52,8 @@ fn every_word_can_be_read_over_every_preset() {
     });
 }
 
-#[test]
-fn every_word_can_be_read_over_hard_pictures() {
+/// Pictures harder than any preset.
+fn hard_pictures() -> Vec<(&'static str, RgbImage)> {
     let plain = |color: [u8; 3]| RgbImage::from_pixel(64, 40, image::Rgb(color));
     let checks = RgbImage::from_fn(64, 40, |x, y| image::Rgb([if (x / 8 + y / 8) % 2 == 0 { 255 } else { 0 }; 3]));
     let halves = RgbImage::from_fn(64, 40, |x, _| image::Rgb(if x < 32 { [255, 255, 0] } else { [0, 0, 255] }));
@@ -69,12 +69,100 @@ fn every_word_can_be_read_over_hard_pictures() {
         ("yellow", plain([255, 255, 0])),
         ("purple and blue", RgbImage::from_fn(64, 40, |x, _| image::Rgb(if x < 32 { [64, 0, 128] } else { [0, 0, 224] }))),
     ]);
+    pictures
+}
+
+#[test]
+fn every_word_can_be_read_over_hard_pictures() {
+    let pictures = hard_pictures();
     for ((name, picture), (dark, tone)) in pictures.iter().flat_map(|p| modes().map(move |mode| (p, mode))) {
         for blur in [0, 100] {
             let palette = Palette::of(dark, tone);
             let (ratio, place) = lowest(&bake(picture, blur, palette), palette);
             assert!(ratio >= 4.5, "{name} {tone:?}, dark {dark}, blur {blur}: {ratio:.2} on the {place}");
         }
+    }
+}
+
+/// What is drawn on the washed picture and on a popup besides plain words: its name, its colour, what it lies on, and
+/// the contrast it needs. 3 for an edge or an icon, 4.5 for words.
+fn controls(p: &Palette) -> Vec<(&'static str, Rgba, Vec<Rgba>, f32)> {
+    let mut pairs = vec![];
+    for (place, base) in [("backdrop", vec![]), ("panel", vec![p.panel]), ("card", vec![p.panel; 2])] {
+        let on = |tops: &[Rgba]| base.iter().copied().chain(tops.iter().copied()).collect::<Vec<_>>();
+        pairs.extend([
+            ("field edge", p.field_line, on(&[]), 3.),
+            ("field edge, inside", p.field_line, on(&[p.field]), 3.),
+            ("typed words", p.text, on(&[p.field]), 4.5),
+            ("placeholder", p.placeholder, on(&[p.field]), 4.5),
+            ("switch, on", p.primary, on(&[]), 3.),
+            ("knob, on", p.knob, on(&[p.primary]), 3.),
+            ("knob, off", p.knob, on(&[p.field_line]), 3.),
+            ("live", p.live, on(&[]), 3.),
+            ("ring", p.ring, on(&[]), 3.),
+            ("ring round a field", p.ring, on(&[p.field]), 3.),
+            ("danger button", p.danger, on(&[p.danger_fill]), 4.5),
+            ("warning button", p.warning, on(&[p.warning_fill]), 4.5),
+            ("marked words", p.text, on(&[p.field, p.marked]), 4.5),
+        ]);
+        // No row lies on the backdrop itself.
+        if place != "backdrop" {
+            pairs.extend([
+                ("edge of a chosen row", p.ring, on(&[p.selection]), 3.),
+                ("danger icon on a chosen row", p.danger, on(&[p.selection]), 3.),
+                ("warning icon on a chosen row", p.warning, on(&[p.selection]), 3.),
+            ]);
+        }
+    }
+    pairs
+}
+
+#[test]
+fn every_control_shows_on_every_backdrop() {
+    let presets = Preset::ALL.map(|preset| small(&decode(preset.jpeg()).unwrap()));
+    let pictures: Vec<RgbImage> = presets.into_iter().chain(hard_pictures().into_iter().map(|(_, picture)| picture)).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|threads| {
+        for (dark, tone) in modes() {
+            let (pictures, off) = (&pictures, &off);
+            threads.spawn(move || {
+                let p = Palette::of(dark, tone);
+                let mut under = vec![];
+                for picture in pictures {
+                    for blur in [0, 100] {
+                        let baked = bake(picture, blur, p);
+                        under.extend(baked.pixels.pixels().map(|p| [p.0[2], p.0[1], p.0[0]]));
+                    }
+                }
+                under.sort_unstable();
+                under.dedup();
+                let popup = channels(p.popup).map(|v| (v * 255.).round() as u8);
+                under.push(popup);
+                for (name, color, on, least) in controls(p) {
+                    let ratio = |under: &[u8; 3]| {
+                        let drawn = under.map(|v| f32::from(v) / 255.);
+                        contrast(color, on.iter().fold(drawn, |under, c| over(under, *c)))
+                    };
+                    let lowest = under.iter().map(ratio).fold(f32::MAX, f32::min);
+                    if lowest < least {
+                        off.lock().unwrap().push(format!("{tone:?}, dark {dark}: {lowest:.2}, not {least}, for {name} ({} under)", on.len()));
+                    }
+                }
+            });
+        }
+    });
+    let mut off = off.into_inner().unwrap();
+    off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+#[test]
+fn sample_words_dont_pass_for_typed_ones() {
+    for (dark, tone) in modes() {
+        let p = Palette::of(dark, tone);
+        let field = over(over(channels(p.wash), p.panel), p.field);
+        let (typed, sample) = (contrast(p.text, field), contrast(p.placeholder, field));
+        assert!(typed / sample >= 1.7, "{tone:?}, dark {dark}: {sample:.2} beside {typed:.2}");
     }
 }
 
@@ -93,9 +181,8 @@ fn every_word_can_be_read_on_popups_and_filled_controls() {
             ("popup button", p.text, over(popup, p.raised)),
             ("popup, danger", p.danger, popup),
             ("popup, warning", p.warning, popup),
-            ("danger button", p.danger, over(popup, Rgba { a: 0.14, ..p.danger })),
             ("merge, to confirm", p.text, over(popup, Rgba { a: 0.1, ..p.warning })),
-            ("merge, to confirm: its button", p.danger, over(over(popup, Rgba { a: 0.1, ..p.warning }), Rgba { a: 0.14, ..p.danger })),
+            ("merge, to confirm: its button", p.danger, over(over(popup, Rgba { a: 0.1, ..p.warning }), p.danger_fill)),
             ("primary", p.primary_text, channels(p.primary)),
             ("live tag", white, channels(p.live_tag)),
         ];
@@ -105,11 +192,6 @@ fn every_word_can_be_read_on_popups_and_filled_controls() {
         }
         for (name, solid) in [("popup", p.popup), ("primary", p.primary), ("live tag", p.live_tag), ("wash", p.wash)] {
             assert_eq!(solid.a, 1., "{name} is see-through");
-        }
-        // Outlines and dots, WCAG's 3:1.
-        for (name, line) in [("live", p.live), ("ring", p.ring)] {
-            let ratio = contrast(line, channels(p.wash)).min(contrast(line, over(channels(p.wash), p.panel)));
-            assert!(ratio >= 3., "{tone:?}, dark {dark}: {ratio:.2} for the {name} outline");
         }
     }
 }
@@ -249,7 +331,7 @@ fn ttf_weight(file: &[u8]) -> (u16, String) {
 
 #[test]
 fn a_live_outline_is_the_only_red() {
-    let red = |c: Rgba| c.r > 0.7 && c.g < 0.5 && c.b < 0.5;
+    let red = |c: Rgba| c.r > 0.6 && c.g < 0.65 * c.r && c.b < 0.65 * c.r;
     for (dark, tone) in modes() {
         let p = Palette::of(dark, tone);
         assert!(red(p.live) && luminance(channels(p.live)) > 0.);

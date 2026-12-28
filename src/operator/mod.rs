@@ -1500,7 +1500,7 @@ impl Operator {
             let output = (self.practice.is_none() && !self.output_in_use(cx))
                 .then(|| t!("Press %{keys} to show the output on the projector.", keys = key_label("secondary-shift-o")));
             let steps = [Some(load), Some(t!("Press → to show its first slide.")), output].into_iter().flatten();
-            let muted = cx.theme().muted_foreground;
+            let muted = crate::look::secondary(false, cx);
             empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
@@ -2398,9 +2398,9 @@ fn empty_state(icon: IconName, title: impl Into<SharedString>, body: impl Into<S
         .py_8()
         .px_4()
         .text_center()
-        .child(Icon::new(icon).size_8().text_color(cx.theme().muted_foreground))
+        .child(Icon::new(icon).size_8().text_color(crate::look::secondary(false, cx)))
         .child(div().font_semibold().child(title.into()))
-        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(body.into()))
+        .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(body.into()))
 }
 
 /// None also when its theme was deleted.

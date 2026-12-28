@@ -49,7 +49,7 @@ impl Operator {
                 .text_sm()
                 .child(t!("A sermon opens as slides that you can change before you save them. A song goes into your library."))
                 .when(slides, |d| {
-                    d.child(div().text_color(cx.theme().muted_foreground).child(t!(
+                    d.child(div().text_color(crate::look::secondary(false, cx)).child(t!(
                         "Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here."
                     )))
                 });

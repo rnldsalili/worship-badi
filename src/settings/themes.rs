@@ -922,7 +922,7 @@ impl ThemesPage {
                 .gap_1()
                 .text_sm()
                 .font_semibold()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(crate::look::secondary(false, cx))
                 .child(Icon::new(IconName::Check).small())
                 .child(label)
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -1319,7 +1319,7 @@ fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, contr
 }
 
 fn noted(row: AnyElement, note: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let note = div().px_5().pb_3().text_xs().text_color(cx.theme().muted_foreground).child(note.into());
+    let note = div().px_5().pb_3().text_xs().text_color(crate::look::secondary(false, cx)).child(note.into());
     v_flex().child(row).child(note).into_any_element()
 }
 

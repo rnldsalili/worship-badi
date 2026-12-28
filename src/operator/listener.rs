@@ -513,9 +513,9 @@ impl Operator {
                         .children(levels.map(|level| bar(level).flex_none())),
                 )
             })
-            .child(line().pt_2().pb_3().text_color(theme.muted_foreground).child(status))
+            .child(line().pt_2().pb_3().text_color(crate::look::secondary(false, cx)).child(status))
             .when(listening && !heard.is_empty(), |d| {
-                d.child(line().pb_3().italic().text_color(theme.muted_foreground).line_clamp(2).child(heard))
+                d.child(line().pb_3().italic().text_color(crate::look::secondary(false, cx)).line_clamp(2).child(heard))
             })
             .child(rule())
             .child(

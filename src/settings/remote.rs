@@ -259,7 +259,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                 .child(body);
         }
         let status = status(cx);
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let pin = library(cx).1.read(cx).remote_pin.clone();
         let body = match (&status.error, status.port, address()) {
             (Some(error), _, _) => div().text_color(cx.theme().danger).child(error.clone()),

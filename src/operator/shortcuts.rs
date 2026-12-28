@@ -236,7 +236,6 @@ struct ShortcutsSheet {
 
 impl Render for ShortcutsSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let query = self.query.read(cx).value();
         let mut list =
             v_flex().id("shortcuts").role(Role::List).aria_label(t!("Keyboard shortcuts")).max_h(px(440.)).overflow_y_scroll();
@@ -244,7 +243,7 @@ impl Render for ShortcutsSheet {
         for (ix, s) in SHORTCUTS.iter().enumerate().filter(|(_, s)| s.shows && row_matches(&query, s)) {
             if s.group != last_group {
                 last_group = s.group;
-                let heading = div().pt_3().pb_1().text_xs().font_semibold().text_color(theme.muted_foreground);
+                let heading = div().pt_3().pb_1().text_xs().font_semibold().text_color(crate::look::secondary(false, cx));
                 list = list.child(heading.id(("group", ix)).role(Role::Heading).child(t!(s.group)));
             }
             let keys: Vec<_> = s.keys.iter().map(|k| key_text(k)).collect();
@@ -265,7 +264,7 @@ impl Render for ShortcutsSheet {
             );
         }
         if last_group.is_empty() {
-            list = list.child(div().py_3().text_sm().text_color(theme.muted_foreground).child(t!("No shortcut matches")));
+            list = list.child(div().py_3().text_sm().text_color(crate::look::secondary(false, cx)).child(t!("No shortcut matches")));
         }
         v_flex().gap_2().child(Input::new(&self.query).cleanable(true)).child(list)
     }

@@ -643,7 +643,7 @@ impl Operator {
                 .label(t!("Import Bible…"))
                 .tooltip(t!("A USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
-            let muted = cx.theme().muted_foreground;
+            let muted = crate::look::secondary(false, cx);
             let page = v_flex()
                 .px(px(LIST_PAD))
                 .pt_4()
@@ -686,7 +686,7 @@ impl Operator {
                     .w_full()
                     .gap_1p5()
                     .text_xs()
-                    .text_color(cx.theme().muted_foreground)
+                    .text_color(crate::look::secondary(false, cx))
                     .child(Icon::new(IconName::Languages).xsmall().flex_none())
                     .child(name(&second_name))
                     .child(caret()),
@@ -802,7 +802,7 @@ impl Operator {
                             .px(px(ROW_PAD))
                             .py(px(11.))
                             .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_color(crate::look::secondary(false, cx))
                             .truncate()
                             .child(self.reference_hint.clone()),
                     ),
@@ -907,7 +907,7 @@ impl Operator {
                 .role(Role::Button)
                 .aria_label(s.label.clone())
                 .child(div().text_sm().font_semibold().child(s.label.clone()))
-                .child(div().text_xs().text_color(cx.theme().muted_foreground).line_clamp(2).text_ellipsis().child(s.words.clone()))
+                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).line_clamp(2).text_ellipsis().child(s.words.clone()))
                 .on_click(cx.listener(|this, _, window, cx| this.open_suggestion(window, cx)))
         });
         v_flex().px(px(LIST_PAD)).py_2().gap_1().child(self.found_header(t!("Did you mean").into(), cx)).children(row)

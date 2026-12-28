@@ -464,7 +464,7 @@ impl Operator {
             .bordered(false)
             .rounded(px(PALETTE_RADIUS - PALETTE_PAD))
             .empty(move |_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing.clone())
+                div().p_4().text_sm().text_color(crate::look::secondary(false, cx)).child(nothing.clone())
             })
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))

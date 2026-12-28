@@ -226,7 +226,7 @@ impl Operator {
                         .child(div().flex_1().min_w_0().child(missing_arrangement(&name))),
                 )
             })
-            .child(div().text_xs().text_color(theme.muted_foreground).child(t!(
+            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(t!(
                 "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
             )))
             .child(labeled(tk!("Note"), parts::field(&note, window, cx).into_any_element()));

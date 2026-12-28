@@ -858,7 +858,6 @@ impl Operator {
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
         let live = self.song_on_screen().zip(self.live_item_tally(cx));
         let tag_chips = (!self.song_list.tags.is_empty()).then(|| self.render_tag_chips(cx));
-        let theme = cx.theme();
         v_flex()
             .flex_1()
             .min_h_0()
@@ -896,7 +895,7 @@ impl Operator {
                         .pt_1()
                         .text_xs()
                         .font_bold()
-                        .text_color(theme.muted_foreground)
+                        .text_color(crate::look::secondary(false, cx))
                         .child(t!("Closest matches")),
                 )
             })
@@ -931,7 +930,7 @@ impl Operator {
                                 .px(px(ROW_PAD))
                                 .py_2()
                                 .text_sm()
-                                .text_color(theme.muted_foreground)
+                                .text_color(crate::look::secondary(false, cx))
                                 .child(t!("No songs match your search")),
                         )
                     })
@@ -965,7 +964,7 @@ impl Operator {
                     .pt_1p5()
                     .pb(px(14.))
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(crate::look::secondary(false, cx))
                     .truncate()
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(count)
@@ -1296,7 +1295,6 @@ impl Operator {
                 }))
         });
         let header = editor_header(name, song_title, small, delete, true, cx);
-        let theme = cx.theme();
 
         let tab = |ix: usize, label: &'static str| {
             let on = ed.tab == ix;
@@ -1340,7 +1338,7 @@ impl Operator {
                         .min_w(scaled(120.))
                         .truncate()
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(crate::look::secondary(false, cx))
                         .child(hint)
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                 )

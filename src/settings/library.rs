@@ -267,7 +267,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 h_flex()
                     .gap_2()
                     .max_w(relative(0.65))
-                    .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
+                    .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(folder))
                     .child(
                         pill(Button::new("auto-backup-show"), true)
                             .label(t!("Show"))
@@ -369,7 +369,7 @@ fn inbox_rows(cx: &App) -> Div {
         h_flex()
             .gap_2()
             .max_w(relative(0.65))
-            .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(chosen))
+            .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(chosen))
             .child(
                 pill(Button::new("inbox-folder"), true)
                     .label(t!("Choose…"))
@@ -696,7 +696,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
     let question = Question::opens();
     window.open_dialog(cx, move |dialog, _, cx| {
         _ = &question;
-        let muted = cx.theme().muted_foreground;
+        let muted = crate::look::secondary(false, cx);
         let reply = |words: Option<Words>| {
             let answer = answer.clone();
             move || _ = answer.take().map(|answer| answer.send(words))
