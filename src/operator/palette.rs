@@ -13,7 +13,7 @@ actions!(operator, [TogglePalette]);
 
 const MAX_HITS: usize = 8;
 const MIN_VERSE_QUERY: usize = 3;
-const PALETTE_RADIUS: f32 = 26.;
+const PALETTE_RADIUS: Pixels = parts::PANEL;
 const PALETTE_PAD: f32 = 8.;
 /// The kit's list, in points: its edge, a group's heading and a `palette_row`.
 const LIST_PAD: f32 = 4.;
@@ -154,23 +154,22 @@ fn palette_row(icon: Option<IconName>, main: SharedString, end: End, query: &str
         h_flex()
             .flex_1()
             .min_w_0()
-            .h(scaled(34.))
-            .gap(px(12.))
-            .text_size(scaled(14.5))
-            .font_semibold()
-            .children(icon.map(|icon| Icon::new(icon).size(scaled(17.)).flex_none()))
+            .h(scaled(parts::NORMAL))
+            .gap_3()
+            .typed(Type::Name)
+            .children(icon.map(|icon| Icon::new(icon).flex_none()))
             .child(div().min_w_0().max_w(relative(0.7)).flex_none().truncate().child(lit(&main, &query)))
             .child(div().flex_1().min_w_0().text_right().truncate().map(|d| match &end {
                 End::Words(more, _) if more.is_empty() => d,
                 End::Words(more, quoted) => {
                     let more = if *quoted { format!("“{more}”").into() } else { more.clone() };
-                    d.text_size(scaled(13.)).font_normal().text_color(quiet).child(lit(&more, &query))
+                    d.typed(Type::Small).text_color(quiet).child(lit(&more, &query))
                 }
-                End::Key(key) => d.child(h_flex().justify_end().child(Kbd::label(*key))),
+                End::Key(key) => d.child(h_flex().justify_end().child(parts::key_cap(*key, cx))),
                 End::Binding(action, focus) => {
                     let bound = window.highest_precedence_binding_for_action_in(&**action, focus);
                     let key = bound.and_then(|bound| Some(key_label(&bound.keystrokes().first()?.unparse(cx.platform_info().os))));
-                    d.child(h_flex().justify_end().children(key.map(Kbd::label)))
+                    d.child(h_flex().justify_end().children(key.map(|key| parts::key_cap(key, cx))))
                 }
             }))
     })
@@ -559,9 +558,9 @@ impl Operator {
             .placeholder(placeholder)
             .max_h(px(list_height(&rows, f32::from(most) / k) * k))
             .bordered(false)
-            .rounded(px(PALETTE_RADIUS - PALETTE_PAD))
+            .rounded(PALETTE_RADIUS - px(PALETTE_PAD))
             .empty(move |_, _, cx| {
-                div().p_4().text_sm().text_color(crate::look::secondary(false, cx)).child(nothing.clone())
+                div().p_4().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(nothing.clone())
             })
             .on_query(move |query, window, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, window, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
@@ -577,13 +576,13 @@ impl Operator {
             let hints = [("↑↓", (!targets.is_empty()).then(|| t!("choose"))), ("Enter", enter), ("Esc", Some(t!("close")))];
             let hints = hints.into_iter().filter_map(|(key, what)| Some(frame::key_hint(key, what?, cx)));
             h_flex()
-                .gap(px(20.))
-                .px(px(12.))
-                .py(px(10.))
+                .gap_5()
+                .px_3()
+                .py_2()
                 .border_t_1()
                 .border_color(cx.theme().border)
                 .children(hints)
-                .when(again, |d| d.child(div().flex_1().text_right().text_sm().child(t!("Press Enter again to choose it"))))
+                .when(again, |d| d.child(div().flex_1().text_right().typed(Type::Body).child(t!("Press Enter again to choose it"))))
         });
         let colors = crate::look::palette(cx);
         Some(deferred(
@@ -609,7 +608,7 @@ impl Operator {
                         .w(scaled(640.))
                         .h_auto()
                         .p(px(PALETTE_PAD))
-                        .rounded(px(PALETTE_RADIUS))
+                        .rounded(PALETTE_RADIUS)
                         .bg(colors.popup)
                         .border_1()
                         .border_color(colors.popup_line)

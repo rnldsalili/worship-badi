@@ -2,7 +2,7 @@ use crate::look::notice::Notice;
 use super::{library, report};
 use crate::look::dialog::{self, Dialog};
 use crate::db::{Db, UsageSpan};
-use crate::look::parts::{self, words};
+use crate::look::parts::{self, Type, Typed, words};
 use anyhow::Context as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
@@ -99,13 +99,13 @@ impl Render for UsageDialog {
             .pt_2()
             .pb_2()
             .gap_4()
-            .child(div().text_sm().text_color(muted).child(words(t!(
+            .child(div().typed(Type::Body).text_color(muted).child(words(t!(
                 "One row per song, with the number of days it was shown. \"Export day by day…\" saves one row per song and day, whatever the dates."
             ))))
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().text_sm().text_color(muted).child(t!("From and to")))
+                    .child(div().typed(Type::Body).text_color(muted).child(t!("From and to")))
                     .child(parts::date(&self.days, t!("From and to"), |days| days.presets(presets.into_iter().flatten().collect())).flex_1()),
             )
             .child(
@@ -117,7 +117,7 @@ impl Render for UsageDialog {
                             this.count(window, cx);
                         }),
                     ))
-                    .child(div().text_xs().text_color(muted).child(LiveRegion::new("found", found))),
+                    .child(div().typed(Type::Small).text_color(muted).child(LiveRegion::new("found", found))),
             )
     }
 }

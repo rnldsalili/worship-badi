@@ -86,6 +86,7 @@ impl Frame {
 pub const WINDOW_BUTTONS: Point<Pixels> = point(px(22.), px(30.));
 
 const PILL_GAP: f32 = 8.;
+const GRIP: Size<Pixels> = size(px(3.), px(40.));
 const CONTROL_GAP: f32 = 2.;
 const CARET_W: f32 = 27.;
 /// What an audience message gets at least, before the other words go; it takes the free room as well.
@@ -165,8 +166,8 @@ fn control(id: &'static str, icon: IconName, word: Option<SharedString>, name: i
         .ghost()
         .icon(icon)
         .h(px(height))
-        .rounded(px(height / 2.))
-        .font_semibold()
+        .rounded(parts::FULL)
+        .typed(Type::Name)
         .map(|b| match word {
             Some(word) => b.px(px(frame.pad())).label(word),
             None => b.w(px(height)),
@@ -200,7 +201,7 @@ impl Operator {
         let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
         let k = f32::from(scaled_px(1., cx));
         // What the bar really shows, measured in the language showing, says which words fit.
-        let width = |text: &str| text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
+        let width = |text: &str| typed_width(text, Type::Name, window, cx);
         let measured = Measured {
             tabs: Self::tabs().map(|(_, _, short, _)| width(&t!(short))).collect(),
             open_tab: Self::tabs().position(|tab| tab.0 == self.tab).unwrap_or(0),
@@ -229,7 +230,7 @@ impl Operator {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let split = |id, apart: f32| {
             Button::new(id).ghost().dropdown_caret(true).w(px(CARET_W - apart)).h(px(frame.control())).px(px(0.))
-                .rounded(px(frame.control() / 2.)).rounded_l_none()
+                .rounded(parts::FULL).rounded_l_none()
         };
         // Filled, the two stand apart by the width of the focus ring, which the second would cover.
         let apart = |filled: bool| if filled { 3. } else { 0. };
@@ -342,16 +343,15 @@ impl Operator {
         let whole: SharedString = format!("{} {}", t!("Message:"), message.text).into();
         let hide = match words {
             Message::Icons => control("hide-message", IconName::Close, None, t!("Hide"), frame),
-            _ => Button::new("hide-message").ghost().h(px(frame.control())).rounded(px(frame.control() / 2.))
-                .px(px(frame.pad())).font_semibold().label(t!("Hide")),
+            _ => Button::new("hide-message").ghost().h(px(frame.control())).rounded(parts::FULL)
+                .px(px(frame.pad())).typed(Type::Name).label(t!("Hide")),
         };
         Some(
             pill_group("message", px(frame.pill), cx)
                 .min_w_0()
                 .flex_shrink(1.)
                 .pl(px(PILL_PAD - 1. + frame.pad()))
-                .text_sm()
-                .font_semibold()
+                .typed(Type::Name)
                 .child(
                     h_flex()
                         .id("message-text")
@@ -359,7 +359,7 @@ impl Operator {
                         .aria_label(whole.clone())
                         .min_w_0()
                         .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
-                        .child(Icon::new(IconName::Megaphone).size_4().flex_none())
+                        .child(Icon::new(IconName::Megaphone).flex_none())
                         .map(|d| match words {
                             Message::Whole => {
                                 d.child(div().ml_2().flex_none().child(t!("Message:"))).child(text(MESSAGE_W).ml_2())
@@ -427,12 +427,12 @@ impl Operator {
                     .when(status.no_background, |d| {
                         d.child(Icon::new(IconName::ImageOff).small().flex_none().text_color(palette.secondary)).when(
                             !small && !status.locked,
-                            |d| d.child(div().min_w_0().text_sm().text_color(palette.secondary).truncate().child(t!("no background"))),
+                            |d| d.child(div().min_w_0().typed(Type::Body).text_color(palette.secondary).truncate().child(t!("no background"))),
                         )
                     }),
             )
             .when(status.locked, |d| {
-                let lock = Icon::new(IconName::Lock).size(scaled(11.));
+                let lock = Icon::new(IconName::Lock).xsmall();
                 let word = parts::tag(t!("Locked"), parts::Tag::Live, cx);
                 d.child(word.flex().items_center().flex_row_reverse().gap_1().child(lock))
             })
@@ -440,7 +440,7 @@ impl Operator {
             .when(!(small && status.locked), |d| d.child(
                 div()
                     .flex_none()
-                    .text_sm()
+                    .typed(Type::Body)
                     .text_color(palette.secondary)
                     .font_features(TABULAR.clone())
                     .children(position),
@@ -469,17 +469,16 @@ impl Operator {
         let palette = look::palette(cx);
         let frame = Frame::of(window);
         let small = frame.small();
+        let figures = if small { Type::Heading } else { Type::Title };
         let readout = |name: Div, time: Div| {
             v_flex()
                 .min_w_0()
-                .child(name.text_size(scaled(12.)).line_height(relative(1.3)).font_medium().text_color(palette.secondary))
+                .child(name.typed(Type::Small).text_color(palette.secondary))
                 .child(
                     div()
                         .flex_none()
                         .whitespace_nowrap()
-                        .text_size(scaled(if small { 17. } else { 22. }))
-                        .line_height(relative(1.2))
-                        .font_bold()
+                        .typed(figures)
                         .font_features(TABULAR.clone())
                         .child(time),
                 )
@@ -497,23 +496,23 @@ impl Operator {
         let running = self.sermon_running();
         // The kit's button is as wide as its words want to be: a long name gets what the other readouts leave.
         let taken = |time: &str, name: Cow<'static, str>| {
-            let time = text_width(time, if small { 17. } else { 22. } / 16., FontWeight::BOLD, window, cx);
+            let time = typed_width(time, figures, window, cx);
             // 8 between them, and some for figures of equal width.
-            time.max(text_width(&name, 0.75, FontWeight::MEDIUM, window, cx)) + 16.
+            time.max(typed_width(&name, Type::Small, window, cx)) + 16.
         };
         let others = taken(&self.clock, t!("Clock")) + service.as_ref().map_or(0., |time| taken(time, t!("Service")));
         let room = frame.right_w - 2. * frame.pad_x() - 2. - others - 8.;
         let of = format!(" / {target}:00");
         // Without the room for the length, the tooltip has it.
-        let wanted = text_width(&sermon, if small { 17. } else { 22. } / 16., FontWeight::BOLD, window, cx)
-            + text_width(&of, 0.75, FontWeight::MEDIUM, window, cx);
+        let wanted = typed_width(&sermon, figures, window, cx)
+            + typed_width(&of, Type::Small, window, cx);
         let length = (wanted <= room).then(|| {
-            div().pb(scaled(if small { 1. } else { 2.5 })).text_size(scaled(12.)).font_medium().text_color(palette.secondary).child(of)
+            div().pb(scaled(if small { 0. } else { 2.5 })).typed(Type::Small).text_color(palette.secondary).child(of)
         });
         let label = h_flex()
             .max_w(px(room))
             .gap_1()
-            .child(Icon::new(if running { IconName::Pause } else { IconName::Play }).size(scaled(10.)).flex_none())
+            .child(Icon::new(if running { IconName::Pause } else { IconName::Play }).xsmall().flex_none())
             .child(div().min_w_0().truncate().child(t!("Sermon timer")));
         let time = h_flex().items_end().child(div().text_color(colour).child(sermon)).children(length);
         let plain = |name: Cow<'static, str>| div().child(name);
@@ -521,8 +520,8 @@ impl Operator {
             .ghost()
             .h_auto()
             .min_w_0()
-            .px(px(8.))
-            .rounded(px(10.))
+            .px_2()
+            .rounded(px(parts::RADIUS))
             .accessibility_label(name)
             .child(readout(label, time).items_end())
             .tooltip(t!(
@@ -619,7 +618,7 @@ fn library_w(window: f32) -> f32 {
 
 /// The room above the clock and the timers and below them, and their line's own height at the Normal text size.
 pub(super) fn timers_space(frame: Frame) -> (f32, f32, f32) {
-    if frame.small() { (9., frame.pad_y(), 37.) } else { (15., frame.pad_y(), 43.) }
+    if frame.small() { (9., frame.pad_y(), (Type::Small.line() + Type::Heading.line()).ceil()) } else { (15., frame.pad_y(), (Type::Small.line() + Type::Title.line()).ceil()) }
 }
 
 pub(super) fn title_bar(window: &Window) -> TitleBar {
@@ -633,7 +632,7 @@ pub(super) fn title_bar(window: &Window) -> TitleBar {
 pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
     panes.with_handle_appearance(Rc::new(|handle, _, cx| {
         let grip = (handle.state() != ResizeHandleState::Idle).then(|| {
-            div().absolute().left(px(-1.)).w(px(3.)).h(px(40.)).rounded_full().bg(look::palette(cx).secondary)
+            div().absolute().left(px(-1.)).w(GRIP.width).h(GRIP.height).rounded_full().bg(look::palette(cx).secondary)
         });
         Some(div().flex_none().relative().w(px(1.)).h_full().flex().items_center().children(grip).into_any_element())
     }))
@@ -642,9 +641,8 @@ pub(super) fn panes_handle(panes: ResizablePanelGroup) -> ResizablePanelGroup {
 /// A key in a small box, and what it does.
 pub(super) fn key_hint(key: &'static str, what: impl Into<SharedString>, cx: &App) -> Div {
     let palette = look::palette(cx);
-    let boxed = h_flex().justify_center().min_w(scaled(24.)).h(scaled(22.)).px(px(7.)).rounded(px(7.)).bg(palette.raised)
-        .text_size(scaled(11.5)).font_semibold().text_color(palette.text).child(key);
-    h_flex().flex_none().gap(px(6.)).text_size(scaled(12.5)).text_color(palette.secondary).child(boxed).child(what.into())
+    let what = div().typed(Type::Small).text_color(palette.secondary).child(what.into());
+    h_flex().flex_none().gap_2().child(parts::key_cap(key, cx)).child(what)
 }
 
 /// Round a list that Tab gave the keys.

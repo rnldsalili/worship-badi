@@ -1,10 +1,10 @@
 //! The short messages at the bottom of a window.
-use super::parts;
+use super::parts::{self, Type, Typed};
 use gpui_kit::component::{ActiveTheme, WindowExt};
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::cell::Cell;
@@ -124,12 +124,12 @@ impl Notice {
                 })
                 .detach();
             }
-            let said = LiveRegion::new("notice", text.clone()).text_sm();
+            let said = LiveRegion::new("notice", text.clone()).typed(Type::Body);
             let words = v_flex()
                 .flex_1()
                 .min_w_0()
                 .py(px(4.))
-                .children(title.clone().map(|title| LiveRegion::new("notice-title", title).text_sm().font_weight(FontWeight::SEMIBOLD)))
+                .children(title.clone().map(|title| LiveRegion::new("notice-title", title).typed(Type::Name)))
                 .child(if urgent { said.assertive() } else { said });
             let act = action.clone().map(|(label, act)| {
                 parts::pill(Button::new("notice-action"), true).label(label).on_click(cx.listener(move |note, _, window, cx| {
@@ -139,9 +139,7 @@ impl Notice {
                     window.defer(cx, move |window, cx| act(window, cx));
                 }))
             });
-            let close = Button::new("notice-close").ghost().small().rounded(px(20.)).icon(Icon::new(IconName::Close));
-            let side = crate::settings::scaled(28.);
-            let close = close.w(side).h(side).p_0().accessibility_label(t!("Close"));
+            let close = parts::quiet_icon("notice-close", IconName::Close, t!("Close"));
             let theme = cx.theme();
             let (icon, color) = match kind {
                 Kind::Info => (IconName::Info, theme.info),
@@ -156,7 +154,7 @@ impl Notice {
                 .w_full()
                 .gap_2()
                 .on_hover(move |on, _, _| hovered.set(*on))
-                .child(h_flex().flex_none().self_start().h(side).child(icon))
+                .child(h_flex().flex_none().self_start().h(crate::settings::scaled(parts::SMALL)).child(icon))
                 .child(words)
                 .children(act)
                 .child(close.on_click(cx.listener(|note, _, window, cx| {

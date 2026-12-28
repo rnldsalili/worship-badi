@@ -388,7 +388,7 @@ impl Operator {
             });
             let body = v_flex()
                 .gap_3()
-                .child(div().text_sm().child(words(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))))
+                .child(div().typed(Type::Body).child(words(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))))
                 .child(parts::field(&input, t!("Message for the stage"), parts::NORMAL).w_full())
                 .child(h_flex().flex_wrap().gap_2().children(presets));
             let (typed, this) = (input.clone(), this.clone());

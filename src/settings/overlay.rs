@@ -2,7 +2,7 @@ use crate::look::notice::Notice;
 use super::themes::Media;
 use super::{PICKER_W, group, library, report, scaled, setting_row};
 use crate::layers::{Corner, Overlay};
-use crate::look::parts::{self, OpensMenu, picker, pill, slider, words};
+use crate::look::parts::{self, OpensMenu, Type, Typed, picker, pill, slider, words};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::h_flex;
@@ -98,7 +98,7 @@ impl Render for OverlayGroup {
         let name = o.image.file_name().map_or(t!("None").into_owned(), |n| n.to_string_lossy().into_owned());
         let image = h_flex()
             .gap_2()
-            .child(div().max_w(scaled(180.)).truncate().text_sm().child(words(name)))
+            .child(div().max_w(scaled(180.)).truncate().typed(Type::Body).child(words(name)))
             .child(
                 pill(Button::new("overlay-choose"), true)
                     .label(t!("Choose…"))

@@ -4534,10 +4534,11 @@ def s_settings_fit(t: Run) -> None:
                 if (track is not None and track < 72) or name or card:
                     wrong.append(f'{where}, {language}, {size}: track {track}, over a name {name}, past a card {card}')
 
+    normal = ('general/text_size/normal', 'general/language/en', 'resize/960/680')  # the names of the pages grow with the text
     for page in pages[2:]:
-        t.do(row[page], settings_page=page)
+        t.do(*normal, row[page], settings_page=page)
         fits(page)
-    t.do(row['themes'], 'resize/960/680', FIRST_THEME, settings_page='themes', settings_tab=0)
+    t.do(*normal, row['themes'], 'resize/960/680', FIRST_THEME, settings_page='themes', settings_tab=0)
     for tab, click in enumerate(THEME_TABS):
         t.do(click, settings_tab=tab)
         fits(f'theme tab {tab}')
@@ -4562,7 +4563,7 @@ def s_duplicate_songs(t: Run) -> None:
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
-        t.do('click/left/900/330')
+        t.do('click/left/900/300')
         time.sleep(0.5)  # the songs are read off the window's thread
         t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_dialog=True)
         # The first Esc is the question's, as Enter is after it: the list of duplicates is a dialog too.
@@ -6605,7 +6606,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', 'click/left/900/651'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', 'click/left/900/607'
 
 
 def s_remote_words(t: Run) -> None:

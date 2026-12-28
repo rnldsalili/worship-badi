@@ -274,16 +274,17 @@ struct StartupError(SharedString);
 impl Render for StartupError {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::button::{Button, ButtonVariants as _};
-        use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
+        use crate::look::parts::{Type, Typed};
+        use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
         v_flex()
             .size_full()
             .p_6()
             .gap_3()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(div().text_lg().font_semibold().child(t!("Worship Badi can't open your library")))
+            .child(div().typed(Type::Title).child(t!("Worship Badi can't open your library")))
             // Scrolls, so a long error never pushes Quit out of the window.
-            .child(div().id("detail").flex_1().min_h_0().overflow_y_scroll().text_sm().child(self.0.clone()))
+            .child(div().id("detail").flex_1().min_h_0().overflow_y_scroll().typed(Type::Body).child(self.0.clone()))
             .child(
                 h_flex()
                     .justify_end()

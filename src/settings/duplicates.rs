@@ -2,7 +2,7 @@ use crate::look::notice::Notice;
 use super::{library, report};
 use crate::look::double_click::repeated;
 use crate::look::dialog::{self, Dialog, Question, ask_final};
-use crate::look::parts::{Tag, pill, tag, words};
+use crate::look::parts::{self, Tag, Type, Typed, pill, tag, words};
 use crate::db::{Db, MergeReport, Song};
 use crate::duplicates::{self, Group};
 use crate::library::MergedSongs;
@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::{ActiveTheme, Disableable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use anyhow::Context as _;
@@ -168,7 +168,7 @@ impl Panel {
         h_flex()
             .id(("song", id as u64))
             .gap_3()
-            .py_1p5()
+            .py_2()
             .items_start()
             .child(
                 Radio::new(("keep", id as u64))
@@ -187,19 +187,19 @@ impl Panel {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().text_sm().font_bold().truncate().child(words(song.title.clone())))
+                            .child(div().typed(Type::Name).truncate().child(words(song.title.clone())))
                             .when(keep, |d| d.child(tag(t!("Keep"), Tag::Strong, cx))),
                     )
                     .when(!details.is_empty(), |d| {
-                        d.child(div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(details.join(" · "))))
+                        d.child(div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).truncate().child(words(details.join(" · "))))
                     })
-                    .child(div().text_xs().italic().truncate().child(words(first)))
+                    .child(div().typed(Type::Small).italic().truncate().child(words(first)))
                     .child(
-                        div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(format!("{uses} · {services}"))),
+                        div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).truncate().child(words(format!("{uses} · {services}"))),
                     ),
             )
             .when(!keep, |d| {
@@ -229,10 +229,10 @@ impl Panel {
                     .max_h(px(260.))
                     .overflow_y_scroll()
                     .p_3()
-                    .rounded(px(14.))
+                    .rounded(px(parts::RADIUS))
                     .bg(theme.secondary)
-                    .child(div().text_xs().font_semibold().pb_1().child(words(song.title.clone())))
-                    .child(div().text_xs().whitespace_normal().child(words(song.lyrics.clone())))
+                    .child(div().typed(Type::Label).pb_1().child(words(song.title.clone())))
+                    .child(div().typed(Type::Small).whitespace_normal().child(words(song.lyrics.clone())))
             }))
         });
         let actions = h_flex()
@@ -268,10 +268,10 @@ impl Panel {
             .id(("duplicate-group", ix))
             .gap_1()
             .p_4()
-            .rounded(px(18.))
+            .rounded(parts::GROUP)
             .border_1()
             .border_color(theme.border)
-            .child(div().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(words(header)))
+            .child(div().typed(Type::Label).text_color(crate::look::secondary(false, cx)).child(words(header)))
             .children(card.group.ids.iter().map(|&id| self.render_song(ix, id, cx)))
             .children(compare)
             .child(actions)
@@ -292,8 +292,8 @@ impl Render for Panel {
                        arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days.");
         v_flex()
             .gap_3()
-            .child(div().text_sm().child(LiveRegion::new("groups", intro)))
-            .when(!self.cards.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(words(help))))
+            .child(div().typed(Type::Body).child(LiveRegion::new("groups", intro)))
+            .when(!self.cards.is_empty(), |d| d.child(div().typed(Type::Small).text_color(muted).child(words(help))))
             .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, cx)))
     }
 }

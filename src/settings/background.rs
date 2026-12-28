@@ -3,13 +3,13 @@ use super::themes::Media;
 use super::{SettingsView, library, report, setting_row};
 use crate::library::OperatorWindow;
 use crate::look::double_click::repeated;
-use crate::look::parts::{segmented, slider};
+use crate::look::parts::{self, Type, Typed, segmented, slider};
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{Icon, Sizable, StyledExt, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -19,6 +19,7 @@ use std::sync::Arc;
 const COLUMNS: u16 = 5;
 const COLUMNS_LARGE_TEXT: u16 = 4;
 /// Pixels of a tile's picture, drawn at about half of it.
+const TILE_H: Pixels = px(84.);
 const TILE: (u32, u32) = (320, 200);
 
 pub struct Background {
@@ -86,12 +87,13 @@ impl Background {
         let tiles = self.all().map(|of| self.render_tile(of, look.backdrop == of, cx)).collect::<Vec<_>>();
         let muted = crate::look::secondary(false, cx);
         let add = v_flex()
-            .gap_1p5()
+            .gap_2()
             .child(
                 Button::new("add-window-picture")
                     .ghost()
                     .w_full()
-                    .h(px(84.))
+                    .h(TILE_H)
+                    .rounded(parts::PICTURE)
                     .border_1()
                     .border_dashed()
                     .border_color(muted)
@@ -117,8 +119,8 @@ impl Background {
                     .aria_label(t!("Window background"))
                     .grid()
                     .grid_cols(if super::large_text(cx) { COLUMNS_LARGE_TEXT } else { COLUMNS })
-                    .gap_x(px(14.))
-                    .gap_y(px(16.))
+                    .gap_x_3()
+                    .gap_y_4()
                     .children(tiles)
                     .child(add),
             );
@@ -148,7 +150,6 @@ impl Background {
             Backdrop::Own(id) => self.own.iter().find(|(own, _)| *own == id).map_or("", |(_, name)| name).to_string().into(),
         };
         let picture = self.tiles.iter().find(|(tile, _)| *tile == of).and_then(|(_, picture)| picture.clone());
-        let radius = px(13.);
         let around = |color: Rgba, spread: f32| BoxShadow {
             color: color.into(),
             offset: point(px(0.), px(0.)),
@@ -156,18 +157,7 @@ impl Background {
             spread_radius: px(spread),
             inset: false,
         };
-        let check = div()
-            .absolute()
-            .right(px(7.))
-            .bottom(px(7.))
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(palette.primary)
-            .text_color(palette.primary_text)
-            .child(Icon::new(IconName::Check).xsmall());
+        let check = parts::chosen_mark(cx).right_2().bottom_2();
         let button = Button::new(SharedString::from(format!("backdrop-{}", of.key())))
             .ghost()
             .role(Role::RadioButton)
@@ -175,12 +165,12 @@ impl Background {
             .accessibility_label(name.clone())
             .relative()
             .w_full()
-            .h(px(84.))
+            .h(TILE_H)
             .p_0()
-            .rounded(radius)
+            .rounded(parts::PICTURE)
             .bg(palette.raised)
-            .when(chosen, |d| d.shadow(vec![around(palette.primary, 4.), around(palette.popup, 2.)]))
-            .children(picture.map(|p| img(p).absolute().inset_0().size_full().rounded(radius).object_fit(ObjectFit::Cover)))
+            .when(chosen, |d| d.shadow(vec![around(palette.ring, 4.), around(palette.popup, 2.)]))
+            .children(picture.map(|p| img(p).absolute().inset_0().size_full().rounded(parts::PICTURE).object_fit(ObjectFit::Cover)))
             .when(chosen, |d| d.child(check))
             .on_click(cx.listener(move |_, _, window, cx| {
                 save(Look { backdrop: of, ..look::look(cx) }, window, cx);
@@ -190,13 +180,9 @@ impl Background {
             Backdrop::Preset(_) => None,
             Backdrop::Own(id) => Some(
                 div().absolute().right(px(4.)).top(px(4.)).child(
-                    Button::new(("remove-window-picture", id as u64))
-                        .ghost()
-                        .with_size(px(28.))
-                        .rounded(px(14.))
+                    parts::quiet_icon(("remove-window-picture", id as u64), IconName::X, t!("Remove %{name}", name = name))
                         .bg(rgba(0x000000a0))
                         .text_color(white())
-                        .icon(IconName::X)
                         .tooltip(t!("Remove %{name}", name = name))
                         .on_click(cx.listener(move |this, click, window, cx| {
                             // The next picture has moved under it.
@@ -209,7 +195,7 @@ impl Background {
         };
         v_flex()
             .min_w_0()
-            .gap_1p5()
+            .gap_2()
             .child(div().relative().child(button).children(remove))
             .child(tile_name(name))
             .into_any_element()
@@ -217,7 +203,7 @@ impl Background {
 }
 
 fn tile_name(name: impl Into<SharedString>) -> Div {
-    div().px_0p5().truncate().text_xs().font_semibold().child(name.into())
+    div().px_1().truncate().typed(Type::Label).child(name.into())
 }
 
 fn show(look: Look, cx: &mut App) {

@@ -482,7 +482,7 @@ impl Operator {
         };
         let small = Frame::of(window).pill < 44.;
         let rule = || div().mx(px(LIST_PAD)).h_px().flex_none().bg(theme.border);
-        let line = || div().px(px(LIST_PAD + ROW_PAD)).text_xs();
+        let line = || div().px(px(LIST_PAD + ROW_PAD)).typed(Type::Small);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -494,7 +494,6 @@ impl Operator {
                         parts::pill(Button::new("listen-toggle"), small)
                             .flex_1()
                             .primary()
-                            .font_bold()
                             .icon(if listening { IconName::CircleStop } else { IconName::Mic })
                             .label(if listening { t!("Stop listening") } else { t!("Start listening") })
                             .tooltip(t!("Start or stop the Sermon Listener (⇧⌘L)"))
@@ -503,8 +502,8 @@ impl Operator {
             )
             .when(listening, |d| {
                 let bar = |level: u8| {
-                    let height = 4. + 22. * f32::from(level) / f32::from(LEVELS);
-                    div().w(px(4.)).h(px(height)).rounded(px(2.)).bg(if level > 0 { theme.primary } else { theme.switch })
+                    let height = 4. + 20. * f32::from(level) / f32::from(LEVELS);
+                    div().w(px(4.)).h(px(height)).rounded_full().bg(if level > 0 { theme.primary } else { theme.switch })
                 };
                 d.child(
                     h_flex()
@@ -516,8 +515,8 @@ impl Operator {
                         .aria_numeric_value(levels[BARS - 1].into())
                         .mt_3()
                         .mx(px(LIST_PAD + ROW_PAD))
-                        .h(px(26.))
-                        .gap(px(3.))
+                        .h_6()
+                        .gap_1()
                         .overflow_hidden()
                         .children(levels.map(|level| bar(level).flex_none())),
                 )
@@ -530,8 +529,8 @@ impl Operator {
             .child(
                 h_flex()
                     .px(px(LIST_PAD + ROW_PAD))
-                    .h(scaled(45.))
-                    .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_semibold().child(t!("Captions")))
+                    .h(scaled(parts::LARGE))
+                    .child(div().flex_1().min_w_0().typed(Type::Name).child(t!("Captions")))
                     .child(
                         parts::switch("captions", t!("Captions on the output"), captions)
                             .tooltip(t!(CAPTIONS_TIP))
@@ -565,7 +564,7 @@ impl Operator {
                     .overflow_y_scroll()
                     .px(px(LIST_PAD))
                     .py(px(LIST_PAD))
-                    .gap_1p5()
+                    .gap_1()
                     .when(rows.is_empty(), |d| {
                         // Its action, Start listening, is the tab's own first button.
                         d.child(super::songs::library_empty(
@@ -585,14 +584,13 @@ impl Operator {
                                 true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
                                 false => label.clone().into(),
                             })
-                            .rounded(px(16.))
-                            .py_3()
+                            .py_2()
                             .gap_1()
                             .child(
                                 h_flex()
                                     .gap_2()
-                                    .child(div().min_w_0().text_size(scaled(15.)).font_bold().truncate().child(label))
-                                    .when(quoted, |d| d.child(div().flex_none().text_xs().text_color(quiet).child(t!("Quoted"))))
+                                    .child(div().min_w_0().typed(Type::Name).truncate().child(label))
+                                    .when(quoted, |d| d.child(div().flex_none().typed(Type::Small).text_color(quiet).child(t!("Quoted"))))
                                     .child(
                                         parts::chip(Button::new(("heard-load", id)), is_sel)
                                             .ml_auto()
@@ -605,11 +603,11 @@ impl Operator {
                                             })),
                                     ),
                             )
-                            .child(div().text_size(scaled(13.)).line_height(relative(1.4)).line_clamp(2).text_ellipsis().child(text))
+                            .child(div().typed(Type::Body).line_clamp(2).text_ellipsis().child(text))
                             .child(
                                 h_flex()
                                     .gap_2()
-                                    .text_xs()
+                                    .typed(Type::Small)
                                     .text_color(quiet)
                                     .child(div().flex_1().min_w_0().italic().truncate().child(format!("“{snippet}”")))
                                     .child(div().flex_none().whitespace_nowrap().child(clock)),

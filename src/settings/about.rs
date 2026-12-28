@@ -1,9 +1,9 @@
 use super::{scaled_px, setting_row};
 use crate::library::OperatorWindow;
 use crate::look::dialog::{self, Dialog};
-use crate::look::parts::{pill, words};
+use crate::look::parts::{Type, Typed, pill, words};
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{StyledExt, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -58,9 +58,9 @@ fn show_licences(window: &mut Window, cx: &mut App) {
     dialog::open(None, window, cx, move |window, cx| {
         let room = px(440.).min(window.viewport_size().height - scaled_px(170., cx));
         let text = paragraphs.iter().map(|p| {
-            div().when(p.heading, |d| d.pt_3().font_semibold()).when(p.item, |d| d.pl_3()).child(words(p.text.clone()))
+            div().when(p.heading, |d| d.pt_3().typed(Type::Name)).when(p.item, |d| d.pl_3()).child(words(p.text.clone()))
         });
-        let list = v_flex().id("licences-text").max_h(room).overflow_y_scroll().gap_2().text_sm().children(text);
+        let list = v_flex().id("licences-text").max_h(room).overflow_y_scroll().gap_2().typed(Type::Body).children(text);
         Dialog::done(t!("Licences"), list).width(560.)
     });
 }

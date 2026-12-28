@@ -43,9 +43,9 @@ use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
 use crate::look::dialog::{self, Dialog, Question, TextQuestion, ask, ask_final};
-use crate::look::parts::{self, OpensMenu, panel, words};
+use crate::look::parts::{self, OpensMenu, Type, Typed, panel, words};
 use crate::qa::watched;
-use crate::output::{self, Live, Motion, plain_text, render_rounded, render_slide_as, render_text};
+use crate::output::{self, Live, Motion, plain_text, render_rounded, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};
@@ -54,7 +54,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::input::Escape;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem, ShowContextMenu};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -1307,13 +1306,13 @@ impl Operator {
         // one by one, *Edit* first, before the name is cut short.
         let k = f32::from(scaled_px(1., cx));
         let pane = f32::from(self.center_w(window, cx));
-        let button = |text: &str| 56. * k + text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
+        let button = |text: &str| 56. * k + typed_width(text, Type::Name, window, cx);
         let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
         let round = parts::LARGE * k;
         let edits = self.song.is_some() || edit_item.is_some();
         let icons = [
             (self.chapter.is_some(), 2. * round + HEADER_GAP),
-            (true, 2. * HEADER_CONTROL * k + 10.),
+            (true, 2. * parts::NORMAL * k + 2. * parts::PILL_PAD + 2.),
             (matches!(self.custom, Some(Item::Countdown { until: None, .. })), round),
         ];
         let labels = [
@@ -1323,8 +1322,7 @@ impl Operator {
             (edits, button(&t!("Edit"))),
         ];
         let width = |shown: &[(bool, f32)]| shown.iter().filter(|b| b.0).map(|b| b.1 + HEADER_GAP).sum::<f32>();
-        let title = line_width(&self.item_title, 30. * k / f32::from(window.rem_size()),
-            Font { weight: FontWeight::EXTRA_BOLD, ..font(cx.theme().font_family.clone()) }, window);
+        let title = typed_width(&self.item_title, Type::Large, window, cx);
         let room = pane - 48. - title.min(360. * k) - width(&icons);
         let words = (0..=labels.len()).rev().find(|&words| {
             !small && width(&labels[..words]) + width(&labels[words..].iter().map(|b| (b.0, round)).collect::<Vec<_>>()) <= room
@@ -1341,7 +1339,7 @@ impl Operator {
         let views = views.into_iter().filter(|view| !small || view.3 != self.thumbnails).map(|(id, icon, name, grid)| {
             let on = grid == self.thumbnails;
             header_button(id, icon, None, true)
-                .when(!small, |b| b.w(scaled(HEADER_CONTROL)).h(scaled(HEADER_CONTROL - 4.)).toggled(on))
+                .when(!small, |b| parts::round(b, true).toggled(on))
                 .when(on, |b| b.bg(crate::look::palette(cx).selection))
                 .accessibility_label(name.clone())
                 .tooltip(name)
@@ -1349,7 +1347,7 @@ impl Operator {
         }).collect::<Vec<_>>();
         let view_toggle = h_flex().flex_none().map(|d| match small {
             true => d.children(views),
-            false => d.child(parts::pill_group("slide-view", scaled(parts::LARGE).to_pixels(window.rem_size()), cx).gap(px(2.)).children(views)),
+            false => d.child(parts::pill_group("slide-view", scaled(parts::LARGE).to_pixels(window.rem_size()), cx).gap_1().children(views)),
         });
         let position =
             self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
@@ -1361,7 +1359,7 @@ impl Operator {
         let header = (!self.item_title.is_empty()).then(|| {
             let buttons = h_flex()
                 .flex_none()
-                .gap(px(if small { 0. } else { HEADER_GAP }))
+                .gap(px(if small { 4. } else { HEADER_GAP }))
                 .when(self.chapter.is_some(), |d| {
                     let step = [
                         ("prev-ch", IconName::ChevronLeft, t!("Previous chapter"), -1),
@@ -1440,7 +1438,7 @@ impl Operator {
             h_flex()
                 .flex_none()
                 .gap(px(HEADER_GAP))
-                .map(|d| if small { d.px(px(16.)).pt(px(4.)).pb(px(8.)) } else { d.px(px(24.)).pt(px(8.)).pb(px(12.)) })
+                .map(|d| if small { d.px(px(16.)).pt_1().pb_2() } else { d.px(px(24.)).pt_2().pb_3() })
                 .child(parts::title(title, Some(subtitle).filter(|s| !s.is_empty()), small, cx))
                 .child(match small {
                     true => parts::pill_group("slide-tools", px(36.), cx).child(buttons).into_any_element(),
@@ -1499,7 +1497,7 @@ impl Operator {
             empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
-                .child(v_flex().w_full().max_w(scaled(340.)).gap_1().text_sm().text_left().text_color(muted).children(
+                .child(v_flex().w_full().max_w(scaled(340.)).gap_1().typed(Type::Body).text_left().text_color(muted).children(
                     steps.enumerate().map(|(ix, step)| {
                         let number = div().flex_none().w_4().child(format!("{}.", ix + 1));
                         h_flex().items_start().gap_1().child(number).child(div().flex_1().min_w_0().child(step))
@@ -1570,7 +1568,7 @@ impl Operator {
                 div()
                     .flex_none()
                     .px(px(if small { 16. } else { 24. }))
-                    .pb(px(8.))
+                    .pb_2()
                     .child(service::note_line("item-note", note, cx))
             }))
             .child(body)
@@ -1579,8 +1577,8 @@ impl Operator {
             .when(!self.slides.is_empty() && !small, |d| {
                 let hints = hints.iter().chain(item_hints).map(|&(key, what)| frame::key_hint(key, t!(what), cx));
                 d.child(
-                    div().flex_none().px(px(24.)).pt(px(12.)).pb(px(6.))
-                        .child(h_flex().flex_wrap().h(scaled(22.)).overflow_hidden().gap_x(px(20.)).children(hints)),
+                    div().flex_none().px(px(24.)).pt_3().pb_2()
+                        .child(h_flex().flex_wrap().h(scaled(parts::KEY_CAP)).overflow_hidden().gap_x_5().children(hints)),
                 )
             })
             .into_any_element()
@@ -1804,7 +1802,7 @@ impl Operator {
             .when(hint, |d| {
                 d.child(
                     small_line(div())
-                        .text_xs()
+                        .typed(Type::Small)
                         .text_color(palette.secondary)
                         .child(if self.output_waiting() {
                             t!("Waiting for the projector. The output comes back black when it reconnects.")
@@ -1822,7 +1820,7 @@ impl Operator {
                     .map(|d| match self.next_note() {
                         Some(note) => d.child(div().flex_1().min_w_0().child(service::note_line("next-note", note, cx))),
                         None => d.child(
-                            div().flex_1().min_w_0().text_sm().text_right().text_color(palette.secondary).truncate()
+                            div().flex_1().min_w_0().typed(Type::Body).text_right().text_color(palette.secondary).truncate()
                                 .child(self.next_name(section)),
                         ),
                     }),
@@ -1888,10 +1886,10 @@ impl Operator {
                 .flex_1()
                 .min_w_0()
                 .h(px(height))
-                .rounded(px(height / 2.))
+                .rounded(parts::FULL)
                 .accessibility_label(t!("Locked · Unlock"))
                 .child(Icon::new(IconName::Lock).size_5())
-                .child(div().text_base().font_extrabold().truncate().child(t!("Locked · Unlock")))
+                .child(div().typed(Type::Heading).truncate().child(t!("Locked · Unlock")))
                 .tooltip(t!("Unlock the output (%{keys})", keys = key_label("secondary-l")))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.unlocked = Some(Instant::now());
@@ -1899,12 +1897,12 @@ impl Operator {
                 }))
         };
         h_flex()
-            .gap(px(10.))
+            .gap_2()
             .child(
                 Button::new("prev-slide")
                     .w(px(height))
                     .h(px(height))
-                    .rounded(px(height / 2.))
+                    .rounded(parts::FULL)
                     .border_0()
                     .icon(Icon::new(IconName::ArrowLeft).size_5())
                     .accessibility_label(t!("Previous"))
@@ -1917,9 +1915,9 @@ impl Operator {
                     .primary()
                     .flex_1()
                     .h(px(height))
-                    .rounded(px(height / 2.))
+                    .rounded(parts::FULL)
                     .accessibility_label(t!("Next"))
-                    .child(div().text_base().font_extrabold().child(t!("Next")))
+                    .child(div().typed(Type::Heading).child(t!("Next")))
                     .child(Icon::new(IconName::ArrowRight).size_5())
                     .disabled(!self.next_does())
                     .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
@@ -1937,13 +1935,13 @@ impl Operator {
     /// window. `lines` of small text come between the two, with room for one always: the output's hint comes and goes; `timers`: the clock and the timers are under them.
     fn preview_size(&self, lines: usize, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
-        let line = |size: f32| (size * k * std::f32::consts::GOLDEN_RATIO).ceil();
-        let practice = if self.practice.is_some() { practice::STRIP_H + frame.margin } else { 0. };
+        let line = |what: Type| (what.line() * k).ceil();
+        let practice = if self.practice.is_some() { practice::STRIP_H * k + frame.margin } else { 0. };
         let (above, below, readouts) = frame::timers_space(frame);
         let timers = if timers { above + 1. + readouts * k + below } else { 0. };
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
-        let rest = 2. * frame.pad_y() + 2. * line(15.) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
-            + lines.max(1) as f32 * (line(12.) + PREVIEW_GAP);
+        let rest = 2. * frame.pad_y() + 2. * line(Type::Heading) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
+            + lines.max(1) as f32 * (line(Type::Small) + PREVIEW_GAP);
         let aspect = self.output_aspect(cx);
         let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let w = frame.preview_w().min(h * aspect).max(120.).floor();
@@ -2319,7 +2317,7 @@ const PANES_GAP: f32 = 8.;
 const CENTER_LEAST: f32 = 400.;
 const PREVIEW_GAP: f32 = 10.;
 const PREVIEW_LINE: f32 = 3.;
-const PREVIEW_RADIUS: Pixels = px(14.);
+const PREVIEW_RADIUS: Pixels = parts::PICTURE;
 
 /// Under the status, over and under *Next*, and over the buttons.
 fn preview_gaps(frame: Frame) -> [f32; 4] {
@@ -2332,14 +2330,12 @@ fn center_right(frame: Frame) -> f32 {
 }
 
 const HEADER_GAP: f32 = 8.;
-/// List or grid, in their pill.
-const HEADER_CONTROL: f32 = 36.;
 
 /// Of the header over the slides: on its own, or in the one pill of a small window.
 fn header_button(id: &'static str, icon: IconName, word: Option<SharedString>, small: bool) -> Button {
     let button = Button::new(id).icon(icon);
     match word {
-        _ if small => button.ghost().w(px(32.)).h(px(28.)).p_0().rounded(px(14.)),
+        _ if small => button.ghost().w(scaled(parts::SMALL)).h(scaled(parts::SMALL)).p_0().rounded(parts::FULL),
         Some(word) => parts::pill(button.label(word), false),
         None => parts::round(button, false),
     }
@@ -2465,6 +2461,10 @@ fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &A
     line_width(text, size, Font { weight, ..font(cx.theme().font_family.clone()) }, window)
 }
 
+fn typed_width(text: &str, what: Type, window: &Window, cx: &App) -> f32 {
+    text_width(text, what.size() / 16., what.weight(), window, cx)
+}
+
 fn line_width(text: &str, size: f32, font: Font, window: &Window) -> f32 {
     let run = TextRun { len: text.len(), font, color: black(), background_color: None, underline: None, strikethrough: None };
     f32::from(window.text_system().shape_line(text.to_string().into(), window.rem_size() * size, &[run], None).width)
@@ -2483,8 +2483,8 @@ fn empty_state(icon: IconName, title: impl Into<SharedString>, body: impl Into<S
         .px_4()
         .text_center()
         .child(Icon::new(icon).size_8().text_color(crate::look::secondary(false, cx)))
-        .child(div().font_semibold().child(title.into()))
-        .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(body.into()))
+        .child(div().typed(Type::Heading).child(title.into()))
+        .child(div().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(body.into()))
 }
 
 /// None also when its theme was deleted.

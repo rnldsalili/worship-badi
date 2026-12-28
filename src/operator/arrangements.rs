@@ -167,7 +167,7 @@ impl Operator {
                     theme: slide_theme.clone(),
                     ..Live::default()
                 };
-                render_slide_as(&live, card, Motion::Still, window, cx)
+                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
             })
             .collect();
 
@@ -217,7 +217,7 @@ impl Operator {
                     h_flex()
                         .items_start()
                         .gap_1()
-                        .text_xs()
+                        .typed(Type::Small)
                         .text_color(theme.warning)
                         .child(Icon::new(IconName::CircleAlert).xsmall().flex_none().mt_0p5())
                         .child(div().flex_1().min_w_0().child(words(missing_arrangement(&name)))),

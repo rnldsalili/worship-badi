@@ -73,10 +73,10 @@ impl Render for DraggedItem {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         div()
-            .px_2()
+            .px_3()
             .py_1()
-            .rounded_md()
-            .text_sm()
+            .rounded(px(parts::RADIUS))
+            .typed(Type::Body)
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .border_1()
@@ -85,6 +85,11 @@ impl Render for DraggedItem {
             .child(self.label.clone())
     }
 }
+
+/// Of an item's row, in points at the Normal text size.
+const ROW_H: f32 = 48.;
+/// In a small window, which would show too few of them.
+const SMALL_ROW_H: f32 = 38.;
 
 pub(super) struct ServiceRows {
     selected: Option<usize>,
@@ -1417,22 +1422,21 @@ impl Operator {
                 _ = entity.update(cx, |this, cx| act(this, window, cx));
             }))
         };
-        let title_size = if small { 17. } else { 19. };
         // With some room to spare: GPUI adds up the letters without their kerning to see whether to cut a line.
-        let named_w = text_width(&name, title_size / 16., FontWeight::EXTRA_BOLD, window, cx) * 1.1 + 3. + f32::from(scaled_px(13., cx));
+        let named_w = typed_width(&name, Type::Heading, window, cx) * 1.1 + 4. + f32::from(scaled_px(12., cx));
         let named_room = f32::from(self.library_inner(cx) - scaled_px(2. * parts::SMALL, cx)) - 2. * LIST_PAD - ROW_PAD - 4.;
         let named = h_flex()
             .w(px(named_w.min(named_room)))
             .min_w_0()
-            .gap(px(3.))
-            .child(div().flex_1().min_w_0().text_size(scaled(title_size)).line_height(relative(1.3)).font_extrabold().truncate().child(name.clone()))
-            .child(Icon::new(IconName::ChevronDown).size(scaled(13.)).flex_none().text_color(crate::look::secondary(false, cx)));
+            .gap_1()
+            .child(div().flex_1().min_w_0().typed(Type::Heading).truncate().child(name.clone()))
+            .child(Icon::new(IconName::ChevronDown).xsmall().flex_none().text_color(crate::look::secondary(false, cx)));
         // As far left as the rows' words: its own space is outside them.
         let switch = parts::pill(Button::new("services"), true)
             .ghost()
-            .pl(px(6.))
+            .pl_2()
             .pr(px(1.))
-            .ml(px(-6.))
+            .ml(px(-8.))
             .w_full()
             .justify_start()
             .accessibility_label(format!("{}, {name}", t!("Services")))
@@ -1452,7 +1456,7 @@ impl Operator {
                             .w_full()
                             .gap_4()
                             .child(div().flex_1().truncate().child(name.clone()))
-                            .child(div().text_xs().text_color(muted).child(date.clone()))
+                            .child(div().typed(Type::Small).text_color(muted).child(date.clone()))
                     };
                     menu.item(PopupMenuItem::element(row).accessibility_label(spoken).checked(Some(id) == current).on_click(
                         move |_, window, cx| {
@@ -1475,7 +1479,7 @@ impl Operator {
                 item(menu.separator(), &entity, t!("Delete service").into(), Self::delete_service)
             });
         let entity = cx.entity().downgrade();
-        let add = parts::quiet_icon("add-item", Icon::new(IconName::Plus).size(scaled(19.)), t!("Add to the service"))
+        let add = parts::quiet_icon("add-item", IconName::Plus, t!("Add to the service"))
             .tooltip(t!("Add a song, passage, custom slide, countdown or header"))
             .dropdown_menu(move |menu, _, _| {
                 let pick = |menu: PopupMenu, label: &'static str, picks: palette::Picks| {
@@ -1543,10 +1547,10 @@ impl Operator {
             None => (run_label(start, total), String::new()),
         };
         let run = {
-            let width = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
-            let pace = pace.map_or(0., |behind| width(&pace_label(behind), FontWeight::SEMIBOLD) + 8.);
+            let width = |text: &str, what| typed_width(text, what, window, cx);
+            let pace = pace.map_or(0., |behind| width(&pace_label(behind), Type::Label) + 8.);
             let parts = [(1, times), (2, total), (0, date.unwrap_or_default()), (3, items.into())];
-            run_line(&parts, self.row_room(false, cx) - pace, |line| width(line, FontWeight::NORMAL) + 1.)
+            run_line(&parts, self.row_room(false, cx) - pace, |line| width(line, Type::Small) + 1.)
         };
         let shared = ServiceRows {
             selected,
@@ -1582,20 +1586,20 @@ impl Operator {
                 h_flex()
                     .pl(px(LIST_PAD + ROW_PAD))
                     .pr(px(LIST_PAD + 3.))
-                    .min_h(scaled(34.))
+                    .min_h(scaled(parts::NORMAL))
                     .child(title)
                     .child(more)
                     .child(add),
             )
             .child(
-                div().px(px(LIST_PAD + ROW_PAD - 6.)).pb_1().child(
+                div().px(px(LIST_PAD + ROW_PAD - 8.)).pb_1().child(
                     Button::new("service-run")
                         .ghost()
                         .h_auto()
                         .w_full()
-                        .px(px(6.))
+                        .px_2()
                         .py(px(2.))
-                        .rounded(px(8.))
+                        .rounded(parts::TIGHT)
                         .tooltip(t!("Planned times. Click to set the start time"))
                         .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
                         .child(
@@ -1603,13 +1607,12 @@ impl Operator {
                                 .w_full()
                                 .flex_wrap()
                                 .gap_2()
-                                .text_xs()
-                                .font_normal()
+                                .typed(Type::Small)
                                 .text_color(crate::look::secondary(false, cx))
                                 .child(div().flex_grow(1.).flex_shrink_0().max_w_full().truncate().child(run))
                                 .when_some(pace, |d, behind| {
                                     let color = if behind > 0 { theme.warning } else { crate::look::secondary(false, cx) };
-                                    d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
+                                    d.child(div().flex_none().typed(Type::Label).text_color(color).child(pace_label(behind)))
                                 }),
                         ),
                 ),
@@ -1620,7 +1623,7 @@ impl Operator {
                     .min_h_0()
                     .px(px(LIST_PAD + ROW_PAD))
                     .child(
-                        div().py_2().text_sm().text_color(crate::look::secondary(false, cx)).child(t!(
+                        div().py_2().typed(Type::Body).text_color(crate::look::secondary(false, cx)).child(t!(
                             "Add songs, passages, custom slides, countdowns and headers with +. Or \
                              right-click a song or verse, or press Add to service above its slides."
                         )),
@@ -1654,7 +1657,7 @@ impl Operator {
                 div().flex_none().p(px(LIST_PAD)).pt_1().child(
                     Button::new("service-search")
                         .ghost()
-                        .h(scaled(38.))
+                        .h(scaled(parts::LARGE))
                         .w_full()
                         .px(px(ROW_PAD))
                         .rounded(px(parts::RADIUS))
@@ -1663,11 +1666,11 @@ impl Operator {
                         .child(
                             h_flex()
                                 .w_full()
-                                .gap(px(10.))
+                                .gap_2()
                                 .text_color(crate::look::secondary(false, cx))
                                 .child(Icon::new(IconName::Search).small())
-                                .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_normal().truncate().child(t!("Search")))
-                                .child(div().flex_none().text_xs().font_normal().child(key_label("secondary-k"))),
+                                .child(div().flex_1().min_w_0().typed(Type::Body).truncate().child(t!("Search")))
+                                .child(parts::key_cap(key_label("secondary-k"), cx)),
                         ),
                 ),
             )
@@ -1807,8 +1810,7 @@ impl Operator {
         let quiet = crate::look::secondary(is_sel, cx);
         let small = shared.small;
         let time = if start.is_empty() { length } else { start }.clone();
-        let title_size = if small { 13. } else { 14. };
-        let title_weight = if done || !e.available { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
+        let title_type = if done || !e.available { Type::Body } else { Type::Name };
         let other = (shared.alike[ix] && !header).then(|| e.detail.clone());
         let tag = match (tally, is_loaded, is_next) {
             (Some(tally), ..) => Some((tally.name(), tally.kind(), if tally == Tally::Live { IconName::MonitorPlay } else { IconName::EyeOff })),
@@ -1817,31 +1819,30 @@ impl Operator {
             _ => None,
         };
         let text = (tag.is_none() && !e.available).then(|| e.detail.clone());
-        let gap = if small { 10. } else { 12. };
+        let gap = if small { 8. } else { 12. };
         const NUMBER_GAP: f32 = 6.;
         // As wide as the longest, so the rows' icons stand in a line; and what it takes with its space.
         let number = shared.numbers[ix].map(|n| {
-            let width = text_width(&"0".repeat(shared.count.to_string().len()), 0.75, FontWeight::NORMAL, window, cx) + 1.;
+            let width = typed_width(&"0".repeat(shared.count.to_string().len()), Type::Small, window, cx) + 1.;
             (n, width + NUMBER_GAP, width)
         });
-        let width = |text: &str, size: f32, weight| {
-            if text.is_empty() { 0. } else { text_width(text, size / 16., weight, window, cx) + gap }
+        let width = |text: &str, what| {
+            if text.is_empty() { 0. } else { typed_width(text, what, window, cx) + gap }
         };
-        let plain = |text: &str| width(text, 12., FontWeight::NORMAL);
+        let plain = |text: &str| width(text, Type::Small);
         let mut whole_tag = true;
         let (mut shown, mut other_w) = (Beside { text: 0., time: tally.is_none() && !time.is_empty(), note: true }, 0.);
         if other.is_some() || tally.is_none() && (tag.is_some() || text.is_some()) {
             const LEAST: f32 = 44.;
             let icon = |shown: bool| if shown { 16. + gap } else { 0. };
-            let mark = if small { 15. } else { 17. };
-            let mark = mark * f32::from(scaled_px(1., cx)) + gap;
+            let mark = 16. * f32::from(scaled_px(1., cx)) + gap;
             let fixed = number.as_ref().map_or(0., |n| n.1) + mark + icon(problem.is_some());
-            let title = text_width(&e.label, title_size / 16., title_weight, window, cx) + 1.;
+            let title = typed_width(&e.label, title_type, window, cx) + 1.;
             let room = self.row_room(self.has_dots(key, is_sel), cx) - fixed - title;
             let (time, note) = (plain(&time), icon(note.is_some()));
             let whole = other.as_ref().map_or(0., |other| plain(other));
             // The title is the last to give way: before it, the tag's word becomes a sign.
-            let word = tag.as_ref().map_or(0., |tag| width(&t!(tag.0), parts::TAG_TEXT, FontWeight::BOLD) + 14.);
+            let word = tag.as_ref().map_or(0., |tag| width(&t!(tag.0), Type::Tag) + 14.);
             whole_tag = room - word - whole.min(LEAST) - if is_next { time } else { 0. } >= 0.;
             let sign = f32::from(scaled_px(parts::TAG_ICON_W, cx)) + gap;
             let tag = if tag.is_none() { 0. } else if whole_tag { word } else { sign };
@@ -1853,7 +1854,7 @@ impl Operator {
             let beside = shown.text + if shown.time { time } else { 0. } + if shown.note { note } else { 0. };
             other_w = whole.min((room - beside).max(LEAST)) - gap;
         }
-        let quietly = |text: SharedString| div().flex_none().text_xs().text_color(quiet).child(text);
+        let quietly = |text: SharedString| div().flex_none().typed(Type::Small).text_color(quiet).child(text);
         let row = parts::list_row(watched(h_flex()).id(key), is_sel, cx)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
@@ -1863,13 +1864,13 @@ impl Operator {
                 true => d
                     .py(px(if small { 2. } else { 4. }))
                     .gap_2()
-                    .text_xs()
+                    .typed(Type::Small)
                     .text_color(quiet)
-                    .child(div().min_w_0().font_bold().truncate().child(e.label.clone()))
+                    .child(div().min_w_0().typed(Type::Label).truncate().child(e.label.clone()))
                     .children(note)
                     .when(!time.is_empty(), |d| d.child(quietly(time.into()).ml_auto())),
                 false => d
-                    .h(scaled(if small { 38. } else { 49. }))
+                    .h(scaled(if small { SMALL_ROW_H } else { ROW_H }))
                     .gap(px(gap))
                     .children(number.map(|(n, _, width)| {
                         let number = quietly(n.to_string().into()).w(px(width)).text_right().font_features(TABULAR.clone());
@@ -1877,7 +1878,6 @@ impl Operator {
                     }))
                     .child(
                         Icon::new(icon)
-                            .size(scaled(if small { 15. } else { 17. }))
                             .flex_none()
                             .when(done || !e.available, |icon| icon.text_color(quiet)),
                     )
@@ -1889,8 +1889,7 @@ impl Operator {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .text_size(scaled(title_size))
-                                    .font_weight(title_weight)
+                                    .typed(title_type)
                                     .when(done || !e.available, |d| d.text_color(quiet))
                                     .truncate()
                                     .child(e.label.clone()),
@@ -1988,7 +1987,7 @@ impl Operator {
             .map(|s| {
                 let theme = slide_theme.clone();
                 let live = Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() };
-                render_slide_as(&live, card, Motion::Still, window, cx)
+                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
             })
             .collect();
 
@@ -2035,7 +2034,6 @@ impl Operator {
             });
 
         let asides = self.render_asides(ed, cx);
-        let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
             parts::labeled(t!(label), input).when(!hint.is_empty(), |d| {
                 d.child(songs::hint(t!(hint), cx))
@@ -2090,7 +2088,7 @@ impl Operator {
                         .gap_3()
                         .child(labeled(tk!("Count down"), "", mode.into_any_element()))
                         .child(v_flex().w(scaled(140.)).gap_1().child(length).when_some(error, |d, error| {
-                            d.child(div().text_xs().text_color(theme.danger).child(words(t!(error))))
+                            d.child(dialog::problem(t!(error).into()))
                         }))
                         .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
@@ -2103,12 +2101,12 @@ impl Operator {
                 .child(
                     v_flex()
                         .flex_1()
-                        .gap(px(7.))
+                        .gap_2()
                         .child(
                             h_flex()
                                 .gap_2()
-                                .px(px(6.))
-                                .child(div().flex_1().min_w_0().text_size(scaled(12.5)).font_bold().child(words(t!("Text"))))
+                                .px_2()
+                                .child(div().flex_1().min_w_0().typed(Type::Label).child(words(t!("Text"))))
                                 .child(
                                     parts::chip(Button::new("split"), false)
                                         .label(t!("Split into slides"))
@@ -2195,8 +2193,8 @@ pub(super) fn note_line(id: &'static str, note: SharedString, cx: &App) -> impl 
         .role(Role::Note)
         .aria_label(t!("note: %{note}", note = note))
         .min_w_0()
-        .gap_1p5()
-        .text_xs()
+        .gap_1()
+        .typed(Type::Small)
         .child(Icon::new(IconName::MessageSquareText).xsmall().flex_none().text_color(crate::look::secondary(false, cx)))
         .child(div().relative().flex_1().min_w_0().truncate().child(line.clone()).child(cut_off(line, cut.clone())))
         .tooltip(move |window, cx| match cut.get() {

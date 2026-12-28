@@ -49,7 +49,7 @@ impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = crate::look::secondary(false, cx);
         let row = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(scaled(120.)).text_sm().text_color(muted).child(words(t!(label)))).child(control)
+            h_flex().gap_3().child(div().w(scaled(120.)).typed(Type::Body).text_color(muted).child(words(t!(label)))).child(control)
         };
         let choice = |id: &'static str, name: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
             let labels: Vec<_> = labels.iter().map(|&label| t!(label)).collect();
@@ -81,7 +81,7 @@ impl Render for PrintDialog {
                         cx.notify();
                     })),
             )
-            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(words(why))));
+            .when(!why.is_empty(), |d| d.child(div().typed(Type::Small).text_color(muted).child(words(why))));
         let setup = v_flex()
             .gap_2()
             .child(choice("paper", tk!("Paper"), &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix))
