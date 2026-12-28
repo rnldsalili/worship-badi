@@ -82,7 +82,7 @@ impl Operator {
             over => {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
-                    let notice = t!("No logo theme yet. Pick one in Settings → Outputs → Logo theme.");
+                    let notice = t!("No logo theme yet. Pick one in Settings → Outputs → Logo screen.");
                     Notice::warning(notice).action(t!("Open Settings"), |_, cx| settings::open(Section::Outputs, cx)).show(window, cx);
                     return;
                 }

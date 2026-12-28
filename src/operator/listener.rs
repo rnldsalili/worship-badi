@@ -149,7 +149,7 @@ impl Operator {
                 let message = t!(
                     "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. \
                      Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in \
-                     Settings → Sermon Listener.",
+                     Settings → Listener and captions.",
                     name = name
                 );
                 return Notice::warning(message).show(window, cx);

@@ -788,7 +788,7 @@ These four buttons keep their place. While one is on, it is filled. Press it aga
 In a narrow window more of the buttons at the top show only their icons; hover for their names.
 
 To set the logo, pick a theme with the logo as its background in *Settings → Outputs → Logo
-theme*.
+screen*.
 
 #### Quick text
 
@@ -1029,7 +1029,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 
 - The first time, the computer may ask whether Worship Badi may accept incoming connections:
   allow it, or screens can't connect.
-- On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
+- On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
 - *This screen*, the button in its corner, changes that device only and is remembered there. Pick
   its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
@@ -1041,7 +1041,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
-  devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
+  devices on your network. While it is on, the port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
 
 ### Words on people's phones
@@ -1051,15 +1051,15 @@ someone who can't see the screen, or who reads better in larger type.
 
 1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
    phones*. It is off until you turn it on.
-2. *Show how to connect…* now has a third code, **People's phones**. Click *Add the code to the media
-   bin* to show it on the big screen like any picture, or tell people the address under it (for
-   example `192.168.1.20/words`). Add it again if the computer's address changes.
+2. *Show how to connect…* now has a third code, **People's phones**, and the address under it (for
+   example `192.168.1.20/words`) to tell people. To show the code on the big screen like any picture, click
+   *Add to the media bin* under the switch. Add it again if the computer's address changes.
 
 - The page shows the live slide with its copyright line, the Bible reference, and messages to the
   audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
   it only says that one is on the screen.
-- **It follows the live slide even while the output is hidden.** To click through songs before the
-  service without anyone seeing them, use [*Practice*](#practice).
+- **It follows the output:** while the output is hidden, black, cleared or in [*Practice*](#practice), the phones
+  show nothing. A church without a projector turns on *Also while the output is hidden* under the switch.
 - Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
 - Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
   can only read; they can't change anything.
@@ -1080,7 +1080,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
    `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Remote*.
 
 - **Live** shows what is on screen and what comes next, with *Black*, *Clear* and
-  *Logo*. Tap a slide to show it. The big *Next* and *Previous* at the bottom work from every
+  *Logo*. Tap a slide to show it. While the audience doesn't see it, its row says why as on the
+  computer (*HIDDEN*, *BLACK*, *CLEARED*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
   tab.
 - **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
@@ -1153,7 +1154,7 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   recorded.
 - The first time, macOS asks to allow the microphone and speech recognition. If you said no,
   allow them in *System Settings → Privacy & Security*.
-- Pick the language in *Settings → Sermon Listener*. The list shows the dictation languages
+- Pick the language in *Settings → Listener and captions*. The list shows the dictation languages
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
@@ -1182,7 +1183,7 @@ spaces, break into lines between characters.
 Captions are made by the Mac's speech recognizer, so they can be wrong. Like the listener,
 nothing is recorded.
 
-*Settings → Sermon Listener → Captions* sets the lines (1–3), top or bottom, text size and
+*Settings → Listener and captions → Captions* sets the lines (1–3), top or bottom, text size and
 background, and whether the stage display shows them too (off unless you turn it on).
 
 ### Settings
@@ -1192,11 +1193,11 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | Page | Holds |
 | --- | --- |
 | *General* | Light or dark appearance, [the window's background](#window-background), [text size](#text-size), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
-| *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
+| *Themes* | The theme editor. |
+| *Outputs* | Outputs and looks, the logo screen, the corner overlay's image, corner, size, margin and opacity. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
-| *Themes* | The theme editor. |
+| *Listener and captions* | The Sermon Listener's language and microphone, and how captions look (Mac only). |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
 Bahasa Indonesia. The translations are machine-made, so wording may be rough.

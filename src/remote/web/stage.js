@@ -463,6 +463,8 @@
     }
 
     if (timer) fitWidths();
+    // On a phone a time that came or went may give the header another row, and the slides less room.
+    if (layout !== 'song' && boxSizes() !== boxes) drawSlides();
     // A moment after the second turns, so the time shown is already the new one.
     if (soonest < Infinity) ticker = setTimeout(tick, soonest + 8);
   }

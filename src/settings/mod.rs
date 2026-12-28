@@ -51,7 +51,7 @@ impl Section {
         match self {
             Section::General => t!("General"),
             Section::Outputs => t!("Outputs"),
-            Section::Listener => t!("Sermon Listener"),
+            Section::Listener => t!("Listener and captions"),
             Section::Library => t!("Library"),
             Section::Remote => t!("Remote"),
             Section::Themes(_) => t!("Themes"),
@@ -61,11 +61,11 @@ impl Section {
 
 const NAV: [(IconName, Section); 6] = [
     (IconName::Settings, Section::General),
+    (IconName::Palette, Section::Themes(None)),
     (IconName::Monitor, Section::Outputs),
-    (IconName::Mic, Section::Listener),
     (IconName::Folder, Section::Library),
     (IconName::MonitorSmartphone, Section::Remote),
-    (IconName::Palette, Section::Themes(None)),
+    (IconName::Mic, Section::Listener),
 ];
 
 fn shown(section: Section) -> bool {
@@ -85,7 +85,7 @@ fn sidebar_w(cx: &App) -> Pixels {
 }
 
 fn nav_w(cx: &App) -> Pixels {
-    px(56.) + scaled_px(162., cx)
+    px(56.) + scaled_px(166., cx)
 }
 
 enum Open {
@@ -672,7 +672,7 @@ impl SettingsView {
         let current = logo.as_ref().map(|t| t.id);
         let entity = cx.entity().downgrade();
         let shown = logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into());
-        picker("logo-theme", t!("Logo theme"), shown, parts::NORMAL, cx)
+        picker("logo-theme", t!("Logo screen"), shown, parts::NORMAL, cx)
             .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
@@ -823,7 +823,7 @@ impl SettingsView {
         let logo_picker = self.render_logo_picker(cx);
         let logo = group(
             [setting_row(
-                t!("Logo theme"),
+                t!("Logo screen"),
                 t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
                     logo as its background."),
                 logo_picker,

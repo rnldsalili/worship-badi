@@ -315,14 +315,6 @@ _version: 2
   ko: "무대 화면"
   id: "Layar panggung"
 
-"Sermon Listener":
-  en: "Sermon Listener"
-  fil: "Tagapakinig"
-  es: "Oyente del sermón"
-  pt-BR: "Ouvinte do sermão"
-  ko: "설교 리스너"
-  id: "Pendengar Khotbah"
-
 "Inbox":
   en: "Inbox"
   fil: "Inbox"

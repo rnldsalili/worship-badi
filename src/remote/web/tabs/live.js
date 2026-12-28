@@ -58,11 +58,6 @@
 
   function drawStage(stage) {
     var badge = stage.badge;
-    R.show(nodes.badge, !!badge);
-    if (badge) {
-      nodes.badge.className = 'badge ' + badge;
-      R.setText(nodes.badge, { black: t('BLACK'), logo: t('LOGO'), cleared: t('CLEARED') }[badge]);
-    }
     R.setText(nodes.title, stage.title);
     nodes.black.classList.toggle('on', badge === 'black');
     nodes.clear.classList.toggle('on', badge === 'cleared');
@@ -116,13 +111,23 @@
     drawLive(live, true);
   }
 
+  /* Why the audience doesn't see the live slide, in the computer's own words. */
+  var OFF = {
+    practice: t('PRACTICE'), hidden: t('HIDDEN'), black: t('BLACK'), covered: t('COVERED'), logo: t('LOGO'), cleared: t('CLEARED')
+  };
+
   var marked = [];
   function drawLive(next, force) {
     if (!next) return;
     var moved = !live || live.live !== next.live || live.token !== next.token;
     live = next;
+    R.show(nodes.badge, !!live.off);
+    if (live.off) {
+      nodes.badge.className = 'badge ' + live.off;
+      R.setText(nodes.badge, OFF[live.off]);
+    }
     marked.forEach(function (row) {
-      row.classList.remove('live', 'cue');
+      row.classList.remove('live', 'held', 'cue');
       row.removeAttribute('aria-current');
       row.lastChild.textContent = '';
     });
@@ -130,7 +135,7 @@
     // The position is about the slides this phone has: until those come, nothing is marked.
     if (!slides || live.token !== slides.token) return;
     mark(live.cue, 'cue', t('NEXT'));
-    mark(live.live, 'live', t('LIVE'));
+    mark(live.live, live.off ? 'held' : 'live', live.off ? OFF[live.off] : t('LIVE'));
     if (moved || force) scrollToLive(false);
   }
 
@@ -138,8 +143,8 @@
     var row = ix === null ? null : rows[ix];
     if (!row) return;
     row.classList.add(cls);
-    // The word is in the button's name too ("LIVE", "NEXT"); the slide on screen is also the list's current one.
-    if (cls === 'live') row.setAttribute('aria-current', 'true');
+    // The word is in the button's name too ("LIVE", "NEXT"); the live slide is also the list's current one.
+    if (cls !== 'cue') row.setAttribute('aria-current', 'true');
     row.lastChild.textContent = word;
     marked.push(row);
   }

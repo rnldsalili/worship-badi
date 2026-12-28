@@ -4257,7 +4257,7 @@ def s_settings_pages(t: Run) -> None:
     off in any language, with large text too."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680')
     for page in reversed(pages):
@@ -4299,7 +4299,7 @@ def s_output_list(t: Run) -> None:
         return [output['name'] for output in json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))]
 
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', 'click/left/100/123', settings_page='outputs', outputs=1)
+    t.do('window/settings', 'resize/960/680', 'click/left/100/162', settings_page='outputs', outputs=1)
     t.do('double_click/875/83', outputs=2)
     t.do('click/left/875/83', outputs=3)
     first, *_ = names()
@@ -4317,7 +4317,7 @@ def s_output_list(t: Run) -> None:
 def s_theme_editor(t: Run) -> None:
     """Settings' Themes page opens a theme by click and by key, and goes back; a new theme opens at once, a deleted one
     leaves every theme; the window's own keys work after each step."""
-    themes = 'click/left/100/279' if sys.platform == 'darwin' else 'click/left/100/240'
+    themes = 'click/left/100/123'
     app = t.start()
 
     def names() -> list[str]:
@@ -4382,7 +4382,7 @@ def s_settings_fit(t: Run) -> None:
     edit_song_theme(app, outline={'color': 0, 'width': 4})
     app.launch()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'outputs', *(['listener'] if sys.platform == 'darwin' else []), 'library', 'remote', 'themes']
+    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     # A look of one's own, then two more outputs: only those have a bin.
     t.do('window/settings', 'resize/960/680', row['outputs'], 'resize/960/680', 'click/left/872/278', 'key/down', 'key/enter')
@@ -4399,7 +4399,7 @@ def s_settings_fit(t: Run) -> None:
                 if (track is not None and track < 72) or name or card:
                     wrong.append(f'{where}, {language}, {size}: track {track}, over a name {name}, past a card {card}')
 
-    for page in pages[1:-1]:
+    for page in pages[2:]:
         t.do(row[page], settings_page=page)
         fits(page)
     t.do(row['themes'], 'resize/960/680', FIRST_THEME, settings_page='themes', settings_tab=0)
@@ -4423,7 +4423,7 @@ def s_duplicate_songs(t: Run) -> None:
     count = len(SONGS) + 2
     t.do(f'import/{folder}', wait={'songs': count})
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', f'click/left/100/{201 if sys.platform == "darwin" else 162}', settings_page='library')
+    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='library')
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
@@ -5582,8 +5582,12 @@ def s_remote_stage(t: Run) -> None:
             t.check(first == 'now', f'it got {first} first')
             ran = json.loads(now) - next(json.loads(data) for name, data in got if name == 'stage')['sermon']['from']
             t.check(1200 <= ran < 8000, f'its sermon timer would read {ran} ms')
+        t.step = 'turn off with a screen connected'
+        t.app.wait({'remote_screens': 1})
+        t.do('action/operator::ConnectDevices', 'quiet/300', 'key/shift-tab', 'key/enter', 'quiet/300', 'key/enter', remote_url=f'http://{host}:{port}', remote_screens=1)
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
+    t.do('key/escape', 'quiet/500', 'action/operator::ConnectDevices', 'quiet/300', 'key/shift-tab', 'key/enter', wait={'remote_url': None})
 
 
 def stage_events(address: tuple[str, int], kept: list):
@@ -5862,8 +5866,8 @@ def s_remote_pin(t: Run) -> None:
 def s_remote_phone(t: Run) -> None:
     """A phone runs the service: Next and a slide jump reach the output and the phone's
     stream, an old token or list version is refused as stale, moving, removing and Undo change the open service,
-    and the output lock refuses what changes the screen."""
-    t.start('service,remote')
+    and the output lock refuses what changes the screen. A slide is only called live while the audience sees it."""
+    t.start('window,service,remote')
     address = remote_address(t)
     ok = lambda body: phone(address, body)
     with phone_stream(address) as signed_in:
@@ -5875,7 +5879,22 @@ def s_remote_phone(t: Run) -> None:
         t.step = 'next'
         t.check(ok({'cmd': 'next'}) == (200, {'ok': True}), 'next was refused')
         t.app.wait({'live_ix': 0, 'text': VERSE[0]})
-        until(t, stream, 'live', lambda live: live['live'] == 0 and live['token'] == slides['token'])
+        off = lambda why, hidden=False: until(t, stream, 'live', lambda live: (live['live'], live['off'], live['hidden']) == (0, why, hidden))
+        t.check(off('hidden', True)['token'] == slides['token'], 'the slide is of another list')
+        t.step = 'why the audience does not see it'
+        t.do('output', wait={'outputs_open': 1})
+        off(None)
+        for command, why in (('clear', 'cleared'), ('black', 'black')):
+            t.do(command)
+            off(why)
+            t.do(command)
+            off(None)
+        t.do('output', wait={'outputs_open': 0})
+        off('hidden', True)
+        t.do('action/operator::TogglePractice', wait={'practice': True})
+        until(t, stream, 'live', lambda live: (live['off'], live['hidden']) == ('practice', True))
+        t.do('action/operator::TogglePractice', practice=False)
+        t.do('item/1', 'next', live_ix=0, text=VERSE[0])
         t.step = 'slide jump'
         t.check(ok({'cmd': 'slide', 'index': 2, 'token': slides['token']}) == (200, {'ok': True}), 'the jump was refused')
         t.app.wait({'live_ix': 2, 'text': VERSE[2]})
@@ -6344,9 +6363,14 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
     return stream
 
 
+# In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', 'click/left/900/651'
+
+
 def s_remote_words(t: Run) -> None:
     """The words on people's phones and for a video stream: nothing of the phones' page
-    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    while its switch is off; on, the phones are empty until an output is open, unless a switch says otherwise, and both
+    follow the screen through Clear, Black, the logo, a picture, a message and the
     output lock, are empty in practice, and get no event but their own; a room of 200 phones is counted and doesn't
     hold the slides up."""
     def status(path: str) -> int:
@@ -6356,7 +6380,7 @@ def s_remote_words(t: Run) -> None:
             return connection.getresponse().status
         finally:
             connection.close()
-    app = t.start('songs,service,logo,remote')
+    app = t.start('window,songs,service,logo,remote')
     address = remote_address(t)
     t.step = 'switched off'
     for path in ('/words', '/events?for=words'):
@@ -6387,7 +6411,18 @@ def s_remote_words(t: Run) -> None:
             want = lines(text) if text else []
             return both(lambda w: w['state'] == state and w['lines'] == want)
         step('nothing live', 'nothing')
-        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        t.step = 'the output is hidden'
+        t.do('song/Amazing Grace', 'next', outputs_open=0)
+        until(t, obs, 'stream', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
+        t.do('key/secondary-,', wait={'settings_open': True})
+        t.do('window/settings', 'resize/960/1000', SETTINGS_REMOTE, WORDS_WHILE_HIDDEN, settings_page='remote')
+        until(t, phones, 'words', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
+        t.do(WORDS_WHILE_HIDDEN)
+        until(t, phones, 'words', lambda w: w['state'] == 'nothing' and not w['lines'])
+        t.do('key/secondary-w', wait={'settings_open': False})
+        t.step = 'the output opens'
+        t.do('output', wait={'outputs_open': 1})
+        until(t, phones, 'words', lambda w: w['state'] == 'words' and w['lines'] == lines(VERSE[0]))
         for command in ('clear', 'black', 'logo'):
             step(command, 'nothing', command)
             step(f'{command} off', 'words', command, text=VERSE[0])
@@ -6404,11 +6439,13 @@ def s_remote_words(t: Run) -> None:
         until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
         step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
         t.do('lock', locked=False)
+        t.do('output', wait={'outputs_open': 0})
         step('practice', 'nothing', 'action/operator::TogglePractice')
         sent.clear()
         t.do('song/Amazing Grace', 'next', 'next', 'key/secondary-j', 'type/Practised', 'key/enter', practice=True,
              text=VERSE[1], message='Practised')
         t.do('action/operator::TogglePractice', practice=False, text='')
+        t.do('output', wait={'outputs_open': 1})
         step('after practice', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
         t.check(len(sent) == 2, f'sent in practice: {sent[:-2]}')
         t.step = 'a full room'

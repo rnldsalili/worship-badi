@@ -475,7 +475,7 @@ pub fn script_words(js: &str) -> Vec<String> {
 /// `/`: which page this device is for. Opened on TVs, so no script but the arrow keys'.
 fn chooser_page(lang: &str) -> String {
     fill(CHOOSER_HTML, "Worship Badi", serde_json::Map::new(), lang)
-        .replace("{{stage}}", &escape(&t!("Stage screen", locale = lang)))
+        .replace("{{stage}}", &escape(&t!("Stage display", locale = lang)))
         .replace("{{stage_help}}", &escape(&t!("The words and timers for the band and the preacher", locale = lang)))
         .replace("{{remote}}", &escape(&t!("Remote", locale = lang)))
         .replace("{{remote_help}}", &escape(&t!("Run the slides from this phone", locale = lang)))
@@ -688,7 +688,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     fn routes_serve_the_pages_and_nothing_else() {
         let root = get("/");
         assert!(root.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{root}");
-        assert!(root.contains("href=\"/stage\"") && root.contains("href=\"/remote\"") && root.contains("Stage screen"));
+        assert!(root.contains("href=\"/stage\"") && root.contains("href=\"/remote\"") && root.contains("Stage display"));
         for path in ["/stage", "/STAGE", "/Stage/"] {
             let page = get(path);
             assert!(page.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{path}");

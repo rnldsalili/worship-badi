@@ -283,13 +283,13 @@ _version: 2
   ko: "아직 없음"
   id: "Belum ada"
 
-"Logo theme":
-  en: "Logo theme"
-  fil: "Tema ng logo"
-  es: "Tema del logo"
-  pt-BR: "Tema do logo"
-  ko: "로고 테마"
-  id: "Tema logo"
+"Logo screen":
+  en: "Logo screen"
+  fil: "Screen ng logo"
+  es: "Pantalla del logo"
+  pt-BR: "Tela do logo"
+  ko: "로고 화면"
+  id: "Layar logo"
 
 "L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background.":
   en: "L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background."
@@ -334,6 +334,13 @@ _version: 2
   pt-BR: "Idioma do Ouvinte do sermão"
   ko: "설교 리스너 언어"
   id: "Bahasa Pendengar Khotbah"
+"Listener and captions":
+  en: "Listener and captions"
+  fil: "Tagapakinig, caption"
+  es: "Oyente y subtítulos"
+  pt-BR: "Ouvinte e legendas"
+  ko: "리스너와 자막"
+  id: "Pendengar, subtitel"
 
 "None on this Mac: add a dictation language":
   en: "None on this Mac: add a dictation language"
@@ -2327,13 +2334,27 @@ _version: 2
   pt-BR: "Mostrar a letra nos celulares das pessoas"
   ko: "사람들의 휴대폰에 가사 표시"
   id: "Tampilkan teks di ponsel jemaat"
-"Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to project songs may not cover showing them on people's phones: ask your licence provider.":
-  en: "Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to project songs may not cover showing them on people's phones: ask your licence provider."
-  fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN, kahit nakatago ang output. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
-  es: "Cualquiera en esta red Wi-Fi puede seguir la letra, sin PIN, también con la salida oculta. Una licencia para proyectar canciones puede no cubrir mostrarlas en los teléfonos de la gente: consulta a quien te da la licencia."
-  pt-BR: "Qualquer pessoa neste Wi-Fi pode acompanhar a letra, sem PIN, mesmo com a saída oculta. Uma licença para projetar músicas pode não cobrir mostrá-las nos celulares das pessoas: pergunte a quem fornece sua licença."
-  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 출력이 숨겨져 있을 때도 마찬가지입니다. 곡을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
-  id: "Siapa pun di Wi-Fi ini bisa ikut membaca, tanpa PIN, juga saat output disembunyikan. Lisensi untuk memproyeksikan lagu mungkin tidak mencakup menampilkannya di ponsel jemaat: tanyakan kepada pemberi lisensi Anda."
+"Also while the output is hidden":
+  en: "Also while the output is hidden"
+  fil: "Pati kapag nakatago ang output"
+  es: "También con la salida oculta"
+  pt-BR: "Também com a saída oculta"
+  ko: "출력이 숨겨져 있을 때도"
+  id: "Juga saat output tersembunyi"
+"For a church without a projector. Off, people's phones are empty until an output is open.":
+  en: "For a church without a projector. Off, people's phones are empty until an output is open."
+  fil: "Para sa simbahang walang projector. Kapag naka-off, walang laman ang phone ng mga tao hangga't walang bukas na output."
+  es: "Para una iglesia sin proyector. Si está desactivado, los teléfonos de la gente quedan vacíos hasta que haya una salida abierta."
+  pt-BR: "Para uma igreja sem projetor. Desativado, os celulares das pessoas ficam vazios até uma saída ser aberta."
+  ko: "프로젝터가 없는 교회를 위한 설정입니다. 끄면 출력이 열릴 때까지 사람들의 휴대폰에는 아무것도 나오지 않습니다."
+  id: "Untuk gereja tanpa proyektor. Jika mati, ponsel jemaat kosong sampai ada output yang terbuka."
+"Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider.":
+  en: "Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider."
+  fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
+  es: "Cualquiera en esta red Wi-Fi puede seguir la letra, sin PIN. Una licencia para proyectar canciones puede no cubrir mostrarlas en los teléfonos de la gente: consulta a quien te da la licencia."
+  pt-BR: "Qualquer pessoa neste Wi-Fi pode acompanhar a letra, sem PIN. Uma licença para projetar músicas pode não cobrir mostrá-las nos celulares das pessoas: pergunte a quem fornece sua licença."
+  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 곡을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
+  id: "Siapa pun di Wi-Fi ini bisa ikut membaca, tanpa PIN. Lisensi untuk memproyeksikan lagu mungkin tidak mencakup menampilkannya di ponsel jemaat: tanyakan kepada pemberi lisensi Anda."
 "People's phones":
   en: "People's phones"
   fil: "Phone ng mga tao"
@@ -2355,13 +2376,6 @@ _version: 2
   pt-BR: "ou abra %{address}"
   ko: "또는 %{address}을(를) 여세요"
   id: "atau buka %{address}"
-"Add the code to the media bin":
-  en: "Add the code to the media bin"
-  fil: "Idagdag ang code sa media bin"
-  es: "Agregar el código a la galería multimedia"
-  pt-BR: "Adicionar o código à galeria de mídia"
-  ko: "미디어 보관함에 코드 추가"
-  id: "Tambahkan kode ke koleksi media"
 "Add to the media bin":
   en: "Add to the media bin"
   fil: "Idagdag sa media bin"
@@ -2369,6 +2383,20 @@ _version: 2
   pt-BR: "Adicionar à mídia"
   ko: "미디어 보관함에 추가"
   id: "Tambahkan ke media"
+"Code for people's phones":
+  en: "Code for people's phones"
+  fil: "Code para sa phone ng mga tao"
+  es: "Código para los teléfonos de la gente"
+  pt-BR: "Código para os celulares das pessoas"
+  ko: "사람들의 휴대폰용 코드"
+  id: "Kode untuk ponsel jemaat"
+"A picture of the QR code people scan, to project before the service.":
+  en: "A picture of the QR code people scan, to project before the service."
+  fil: "Larawan ng QR code na ii-scan ng mga tao, para i-project bago ang service."
+  es: "Una imagen del código QR que la gente escanea, para proyectarla antes del culto."
+  pt-BR: "Uma imagem do código QR que as pessoas escaneiam, para projetar antes do culto."
+  ko: "사람들이 스캔할 QR 코드 그림입니다. 예배 전에 화면에 띄우세요."
+  id: "Gambar kode QR yang dipindai jemaat, untuk diproyeksikan sebelum ibadah."
 "Words on phones":
   en: "Words on phones"
   fil: "Mga salita sa phone"
@@ -2390,6 +2418,20 @@ _version: 2
   pt-BR: "%{count} pessoas acompanhando a letra"
   ko: "%{count}명이 따라 보는 중"
   id: "%{count} orang ikut membaca"
+"Turn off phones and screens?":
+  en: "Turn off phones and screens?"
+  fil: "I-off ang mga phone at screen?"
+  es: "¿Desactivar los teléfonos y las pantallas?"
+  pt-BR: "Desativar celulares e telas?"
+  ko: "휴대폰과 화면 연결을 끌까요?"
+  id: "Matikan ponsel dan layar?"
+"%{connected}. Turning off disconnects them all at once.":
+  en: "%{connected}. Turning off disconnects them all at once."
+  fil: "%{connected}. Kapag in-off, sabay-sabay silang madidiskonekta."
+  es: "%{connected}. Al desactivar, se desconectan todos a la vez."
+  pt-BR: "%{connected}. Ao desativar, todos são desconectados de uma vez."
+  ko: "%{connected}. 끄면 모두 한꺼번에 연결이 끊깁니다."
+  id: "%{connected}. Jika dimatikan, semuanya langsung terputus."
 # The samples (src/settings/library.rs)
 
 "Samples":

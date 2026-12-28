@@ -77,9 +77,10 @@ impl Operator {
         }
         if choice == self.remote.choice {
             if let Some(feed) = &self.remote.feed {
-                feed.update(cx, |feed, _| {
+                feed.update(cx, |feed, cx| {
                     feed.pin(pin);
                     feed.words(words);
+                    feed.soon(cx);
                 });
             }
             return;
@@ -352,7 +353,7 @@ impl Operator {
     /// `slides` comes before `live`, so a phone has the slides a position is about.
     fn phone_events(&self, cx: &App) -> Vec<(&'static str, Rc<str>)> {
         let (token, slides) = self.kept_slides();
-        let live = wire::Live { token, live: self.live_ix, cue: self.cue, locked: self.output_locked };
+        let live = wire::Live { token, live: self.live_ix, cue: self.cue, locked: self.output_locked, off: self.off_air(cx), hidden: !self.output_shown(cx) };
         vec![
             ("slides", slides),
             ("live", json("live", &live)),
@@ -527,9 +528,37 @@ impl Operator {
         if self.practice.is_some() { Live::default() } else { self.live.read(cx).clone() }
     }
 
+    /// `pages_live` for people's phones, which are empty while the output is hidden, unless the church wants otherwise.
+    fn phones_live(&self, cx: &App) -> Live {
+        match self.output_shown(cx) || self.prefs.read(cx).remote_words_hidden {
+            true => self.pages_live(cx),
+            false => Live::default(),
+        }
+    }
+
+    /// `output_open`, without the windows themselves.
+    fn output_shown(&self, cx: &App) -> bool {
+        let open = cx.windows();
+        self.outputs.iter().any(|w| w.handle.is_some_and(|handle| open.contains(&handle)))
+    }
+
+    fn off_air(&self, cx: &App) -> Option<wire::Off> {
+        let (live, prefs) = (self.live.read(cx), self.prefs.read(cx));
+        let phones = prefs.remote_words && prefs.remote_words_hidden;
+        match &self.over {
+            _ if self.practice.is_some() => Some(wire::Off::Practice),
+            _ if !phones && !self.output_shown(cx) => Some(wire::Off::Hidden),
+            _ if live.black => Some(wire::Off::Black),
+            _ if live.test_pattern => Some(wire::Off::Covered),
+            Some(controls::Override::Logo { .. }) => Some(wire::Off::Logo),
+            Some(_) => Some(wire::Off::Covered),
+            None => self.cleared.then_some(wire::Off::Cleared),
+        }
+    }
+
     /// None when off, or hidden on the screen.
     fn pages_captions(&self, cx: &App) -> Option<String> {
-        let live = self.pages_live(cx);
+        let live = self.phones_live(cx);
         let captions = live.layers.captions.as_ref().filter(|_| !wire::hidden(&live))?;
         Some(super::stage::caption_text(&captions.previous, &captions.current))
     }
@@ -709,7 +738,7 @@ impl RemoteFeed {
             send(&mut self.sent_pages, server, "stream", json("stream", &operator.stream_words(cx)));
         }
         if counts.readers > 0 {
-            send(&mut self.sent_pages, server, "words", json("words", &wire::Words::for_phones(&operator.pages_live(cx))));
+            send(&mut self.sent_pages, server, "words", json("words", &wire::Words::for_phones(&operator.phones_live(cx))));
         }
         if counts.captioned == 0 {
             return;

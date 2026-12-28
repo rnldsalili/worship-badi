@@ -251,6 +251,18 @@ body.lost #status {
   font-weight: 700;
 }
 
+/* A phone held upright: 10% of its height is far too wide a letter. The title has a row of its own, every time is whole,
+   and what comes after the next slide is on its own line. */
+@media (max-width: 600px) and (orientation: portrait) {
+  #header, #next-bar { -webkit-flex-wrap: wrap; flex-wrap: wrap; height: auto; padding: 6px 12px; font-size: 17px; line-height: 1.4; }
+  #header > *, #next-bar > * { -webkit-flex: none; flex: none; max-width: 100%; margin: 0 12px 0 0; }
+  #title, #then, #on-screen, #media, #next-then { -webkit-flex: 0 0 100%; flex: 0 0 100%; margin-right: 0; }
+  #clock { margin: 0 0 0 auto; }
+  #next-section { -webkit-flex: 1 1 0; flex: 1 1 0; }
+  #note { height: auto; max-height: 5.6em; padding: 6px 12px; font-size: 17px; line-height: 1.4; white-space: normal; }
+  #banner { height: auto; min-height: 1rem; padding: 6px 12px; font-size: 26px; }
+  body.lost #status { font-size: 26px; }
+}
 @media (prefers-reduced-motion: reduce) {
   #banner.flash { -webkit-animation: none; animation: none; }
   #buttons { -webkit-transition: none; transition: none; }
