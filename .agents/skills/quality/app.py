@@ -3580,10 +3580,17 @@ def s_window_text_size(t: Run) -> None:
     t.step = 'the song list after Large'
     app._poll(lambda s: s['song_row_height'] > row * 1.2, 5, f'a song row kept its height, {row}')
     t.check(query(app.dir / 'library.db', "select value from settings where key = 'text_size'") == 'large', 'not saved')
+    t.do('window/settings', 'general/text_size/small', 'resize/830/560', 'window/operator')
+    t.do('resize/1000/600', wait={'rem_sizes': [14, 14, None, 16]})
+    t.step = 'the song list after Small'
+    app._poll(lambda s: s['song_row_height'] < row * 0.95, 5, f'a song row kept its height, {row}')
+    t.check(query(app.dir / 'library.db', "select value from settings where key = 'text_size'") == 'small', 'not saved')
     t.do('stage', wait={'stage_open': False})
 
     def on_output() -> float:
         """The text size of Amazing Grace's first slide, drawn anew."""
+        # Another song first, so that the slide is a new one each time.
+        t.do('song/Doxology', 'next', text=DOXOLOGY)
         t.do('output', wait={'outputs_open': 1})
         before = app.state()['output_renders']
         t.do('song/Amazing Grace', 'next', text=VERSE[0])
@@ -3591,18 +3598,23 @@ def s_window_text_size(t: Run) -> None:
         app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
         return settled_renders(app, 'output_text')['text_size']
 
-    large = on_output()
-    t.check(app.state()['rem_sizes'][2] == 16, f'the output grew too: {app.state()["rem_sizes"]}')
+    small = on_output()
+    t.check(app.state()['rem_sizes'][2] == 16, f'the output shrank too: {app.state()["rem_sizes"]}')
     result = app.stop()
     t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
     app.launch()
     t.step = 'after a restart'
-    app.wait({'rem_sizes': [20, None, None, None]})
-    t.do('key/secondary-,', wait={'settings_open': True})
-    t.do('window/settings', 'general/text_size/normal', 'resize/820/560', 'window/operator')
-    t.do('resize/980/600', wait={'rem_sizes': [16, 16, None, None]})
-    normal = on_output()
-    t.check(large == normal, f'the output drew {large} with large text, {normal} with normal')
+    app.wait({'rem_sizes': [14, None, None, None]})
+    drawn = {'small': small}
+    for size, rem in (('large', 20), ('normal', 16)):
+        t.do('key/secondary-,', wait={'settings_open': True})
+        t.do('window/settings', f'general/text_size/{size}', 'resize/820/560', 'window/operator')
+        t.do('resize/980/600', 'resize/990/600', wait={'rem_sizes': [rem, rem, None, None]})
+        drawn[size] = on_output()
+        t.check(app.state()['rem_sizes'][2] == 16, f'the output changed too: {app.state()["rem_sizes"]}')
+        t.do('output', wait={'outputs_open': 0})
+        t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
+    t.check(len(set(drawn.values())) == 1, f'the output drew {drawn}')
 
 
 def s_display_output(t: Run) -> None:
@@ -4250,7 +4262,7 @@ def s_settings_fit(t: Run) -> None:
     wrong = []
 
     def fits(where: str) -> None:
-        for size, languages in (('large', ('en', 'fil', 'es', 'pt-BR', 'ko', 'id')), ('normal', ('en',))):
+        for size, languages in (('large', ('en', 'fil', 'es', 'pt-BR', 'ko', 'id')), ('normal', ('en',)), ('small', ('en',))):
             for language in languages:
                 t.do(f'general/text_size/{size}', f'general/language/{language}', 'resize/820/560')
                 state = t.do('resize/820/560')  # what the draw before it measured
@@ -4632,7 +4644,7 @@ def s_title_bar(t: Run) -> None:
     t.do('item/1', 'next', 'key/secondary-j', 'type/Will the owner of a blue car please come to the desk', 'key/enter',
          'key/secondary-shift-t', text=VERSE[0], sermon_timer='running')
     t.do('key/secondary-,', wait={'settings_open': True})
-    for text_size in ('normal', 'large'):
+    for text_size in ('small', 'normal', 'large'):
         for language in ('en', 'fil', 'es', 'pt-BR', 'ko', 'id'):
             t.do(f'general/text_size/{text_size}', f'general/language/{language}')
             for size in ('980/600', '1100/700', '1440/900'):

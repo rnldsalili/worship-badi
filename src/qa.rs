@@ -118,7 +118,7 @@
 //! | `intel_notice` | The notice that this is the Intel version is up |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
-//! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, or 20 in the first two with Settings' *Text size* at *Large*; null for a window that isn't open |
+//! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, but in the first two 14 or 20 with Settings' *Text size* at *Small* or *Large*; null for a window that isn't open |
 //! | `song_row_height` | The height the first row of the song list was laid out at last, in points; null before it was, or when it is scrolled off |
 //! | `background_at` | The second the video behind the slides is at, to a tenth; null with none, or none open |
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |

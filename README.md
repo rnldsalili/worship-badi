@@ -1191,7 +1191,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, [the window's background](#window-background), [text size](#larger-text), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
+| *General* | Light or dark appearance, [the window's background](#window-background), [text size](#text-size), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
 | *Library* | The library's files and backups, the song usage report. |
@@ -1210,14 +1210,15 @@ Bahasa Indonesia. The translations are machine-made, so wording may be rough.
 - *Tone*: *Soft*, *Muted* or *Neutral*, from the most colour to the least.
 - *Blur*: how soft the picture is. The words stay readable at any setting.
 
-#### Larger text
+#### Text size
 
-*Settings → General → Text size → Large* makes the words, buttons and lists in Worship Badi's own
-windows a quarter larger, at once. What the audience, the stage display and the phones show and what
-you print stay the same.
+*Settings → General → Text size* sets how large the words, buttons and lists in Worship Badi's own
+windows are, at once: *Small* is an eighth smaller than *Normal* and shows more at a time, *Large* is
+a quarter larger. What the audience, the stage display and the phones show and what you print stay
+the same.
 
-In a small window some buttons then show only their icon; point at one to read what it does. A
-larger window brings the words back.
+In a small window some buttons show only their icon, more of them with *Large*; point at one to read
+what it does. A larger window brings the words back.
 
 ### Library
 

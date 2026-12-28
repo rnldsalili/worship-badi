@@ -357,15 +357,17 @@ pub fn follow_system_appearance(window: &Window) {
 /// Only the app's own windows: outputs, the stage display, phones and print don't use the kit's root, which reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TextSize {
+    Small,
     Normal,
     Large,
 }
 
 impl TextSize {
-    const ALL: [TextSize; 2] = [TextSize::Normal, TextSize::Large];
+    const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Normal, TextSize::Large];
 
     fn parse(value: Option<&str>) -> TextSize {
         match value {
+            Some("small") => TextSize::Small,
             Some("large") => TextSize::Large,
             _ => TextSize::Normal,
         }
@@ -373,6 +375,7 @@ impl TextSize {
 
     fn key(self) -> &'static str {
         match self {
+            TextSize::Small => "small",
             TextSize::Normal => "normal",
             TextSize::Large => "large",
         }
@@ -380,6 +383,7 @@ impl TextSize {
 
     fn label(self) -> Cow<'static, str> {
         match self {
+            TextSize::Small => t!("Small"),
             TextSize::Normal => t!("Normal"),
             TextSize::Large => t!("Large"),
         }
@@ -387,6 +391,7 @@ impl TextSize {
 
     fn rem(self) -> Pixels {
         match self {
+            TextSize::Small => px(14.),
             TextSize::Normal => px(NORMAL_REM),
             TextSize::Large => px(20.),
         }
@@ -1130,8 +1135,9 @@ mod tests {
     }
 
     #[test]
-    fn fixed_sizes_are_theirs_at_normal_and_grow_with_large() {
+    fn fixed_sizes_are_theirs_at_normal_and_follow_small_and_large() {
         for pt in [10., 47.5, 340.] {
+            assert_eq!(scaled(pt).to_pixels(TextSize::Small.rem()), px(pt * 0.875));
             assert_eq!(scaled(pt).to_pixels(TextSize::Normal.rem()), px(pt));
             assert_eq!(scaled(pt).to_pixels(TextSize::Large.rem()), px(pt * 1.25));
         }
