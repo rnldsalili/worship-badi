@@ -21,6 +21,7 @@
 .slide {
   display: grid;
   grid-template-columns: minmax(5.2em, max-content) 1fr;
+  grid-template-rows: auto 1fr;
   align-items: start;
   gap: 0 8px;
   width: 100%;
