@@ -981,7 +981,7 @@ def seed_long_service(app: App) -> None:
 
 
 def seed_old_library(app: App) -> None:
-    """The library as 0.2.0 left it: what migrations 3 and 4 add taken out again (src/db.rs),
+    """The library as 0.2.0 left it: what migration 3 adds taken out again (src/db.rs),
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:

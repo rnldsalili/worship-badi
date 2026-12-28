@@ -289,7 +289,7 @@ pub struct Db {
 }
 
 /// 1, plus one per migration.
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 3;
 
 #[derive(Debug)]
 pub struct NewerLibrary(pub i32);
@@ -441,6 +441,8 @@ PRAGMA user_version = 2;
 ///   own ids are never used again: a notice's *Undo* may still hold one. The highest `song_id` is `NEXT_SONG_ID`'s
 ///   mark too: a row with the data `{}` holds only an id, as the one added here for songs deleted before this version
 ///   (an id over 32 bits there came from a damaged package).
+/// - `window_pictures`: the user's own pictures for the app's windows, small JPEGs. An id is never used again: the look
+///   keeps the picture of the one it last drew.
 const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
@@ -467,23 +469,17 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
     SELECT ids.value FROM settings, json_tree(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '[]' END) AS ids
         WHERE settings.key = 'duplicates_dismissed' AND ids.type = 'integer'
 ) WHERE id BETWEEN 1 AND 4294967295 HAVING MAX(id) IS NOT NULL;
-PRAGMA user_version = 3;
-";
-
-/// `window_pictures`: the user's own pictures for the app's windows, small JPEGs. An id is never used again: the look
-/// keeps the picture of the one it last drew.
-const MIGRATE_V4: &str = "
 CREATE TABLE window_pictures (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     picture BLOB NOT NULL
 );
-PRAGMA user_version = 4;
+PRAGMA user_version = 3;
 ";
 
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL). Each has no `BEGIN` or
 /// `COMMIT` (`migrate` runs them in one transaction) and ends with its `PRAGMA user_version`.
-const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
+const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
 
 /// Bible in the top 33 bits, then 10 bits each for book, chapter and verse: one Bible is one rowid range in Bible order.
 /// Not wider: FTS5 finds a phrase four times slower when consecutive rowids are far apart.
