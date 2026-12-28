@@ -153,6 +153,7 @@ pub fn bind_keys(cx: &mut App) {
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
     listener::bind_keys(cx);
+    service::bind_keys(cx);
     crate::look::dialog::bind_keys(cx);
 }
 
@@ -177,6 +178,8 @@ pub struct Operator {
     prefs: Entity<Prefs>,
     focus: FocusHandle,
     library_focus: FocusHandle,
+    /// The service's rows are one stop for Tab.
+    service_focus: FocusHandle,
     library_drawn: Rc<Cell<Pixels>>,
     audio_shown: bool,
     editor_focus: FocusHandle,
@@ -438,6 +441,7 @@ impl Operator {
             prefs,
             focus,
             library_focus: cx.focus_handle(),
+            service_focus: cx.focus_handle().tab_stop(true),
             library_drawn: Rc::default(),
             audio_shown: false,
             editor_focus: cx.focus_handle(),
@@ -919,7 +923,8 @@ impl Operator {
         let ks = &event.keystroke;
         let m = ks.modifiers;
         // Shift is allowed: "+" is shift-= on most layouts.
-        if !self.focus.is_focused(window) || m.control || m.alt || m.platform || m.function {
+        let ours = self.focus.is_focused(window) || self.service_focus.is_focused(window);
+        if !ours || m.control || m.alt || m.platform || m.function {
             return;
         }
         let target = match ks.key.as_str() {
@@ -2183,6 +2188,14 @@ impl Tally {
             Tally::Live => tk!("LIVE"),
             Tally::Cleared => tk!("CLEARED"),
             Tally::Cued => tk!("NEXT"),
+        }
+    }
+
+    fn kind(self) -> parts::Tag {
+        match self {
+            Tally::Live => parts::Tag::Live,
+            Tally::Cleared => parts::Tag::Quiet,
+            Tally::Cued => parts::Tag::Strong,
         }
     }
 

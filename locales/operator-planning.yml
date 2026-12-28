@@ -230,14 +230,6 @@ _version: 2
   ko: "머리글 이름 변경"
   id: "Ganti nama judul bagian"
 
-"The service order is removed, and this can't be undone. Its songs and passages stay in the library.":
-  en: "The service order is removed, and this can't be undone. Its songs and passages stay in the library."
-  fil: "Aalisin ang ayos ng serbisyo, at hindi na ito maibabalik. Mananatili sa library ang mga kanta at sipi nito."
-  es: "Se elimina el orden del culto y no se puede deshacer. Sus canciones y pasajes quedan en la biblioteca."
-  pt-BR: "A ordem do culto é apagada, e não é possível desfazer. As músicas e passagens continuam na biblioteca."
-  ko: "예배 순서가 삭제되며 되돌릴 수 없습니다. 곡과 본문은 라이브러리에 남습니다."
-  id: "Susunan ibadah dihapus, dan ini tidak bisa dibatalkan. Lagu dan bacaan Alkitabnya tetap ada di pustaka."
-
 "Removed \"%{name}\"":
   en: "Removed \"%{name}\""
   fil: "Inalis ang \"%{name}\""
@@ -342,13 +334,21 @@ _version: 2
   ko: "예배 가져오기…"
   id: "Impor ibadah…"
 
-"Open, add, date, check, print, rename, import, export or delete a service":
-  en: "Open, add, date, check, print, rename, import, export or delete a service"
-  fil: "Buksan, magdagdag, lagyan ng petsa, suriin, i-print, palitan ang pangalan, i-import, i-export o i-delete ang serbisyo"
-  es: "Abrir, agregar, fechar, revisar, imprimir, cambiar de nombre, importar, exportar o eliminar un culto"
-  pt-BR: "Abrir, adicionar, datar, verificar, imprimir, renomear, importar, exportar ou apagar um culto"
-  ko: "예배 열기, 추가, 날짜 지정, 점검, 인쇄, 이름 변경, 가져오기, 내보내기, 삭제"
-  id: "Buka, tambah, beri tanggal, periksa, cetak, ganti nama, impor, ekspor, atau hapus ibadah"
+"Open, add or import a service":
+  en: "Open, add or import a service"
+  fil: "Buksan, magdagdag o mag-import ng serbisyo"
+  es: "Abrir, agregar o importar un culto"
+  pt-BR: "Abrir, adicionar ou importar um culto"
+  ko: "예배 열기, 추가, 가져오기"
+  id: "Buka, tambah, atau impor ibadah"
+
+"Rename, date, check, print, copy, export or delete this service":
+  en: "Rename, date, check, print, copy, export or delete this service"
+  fil: "Palitan ang pangalan, lagyan ng petsa, suriin, i-print, kopyahin, i-export o i-delete ang serbisyong ito"
+  es: "Cambiar de nombre, fechar, revisar, imprimir, copiar, exportar o eliminar este culto"
+  pt-BR: "Renomear, datar, verificar, imprimir, copiar, exportar ou apagar este culto"
+  ko: "이 예배의 이름 변경, 날짜 지정, 점검, 인쇄, 복사, 내보내기, 삭제"
+  id: "Ganti nama, beri tanggal, periksa, cetak, salin, ekspor, atau hapus ibadah ini"
 
 "Duplicate service":
   en: "Duplicate service"
@@ -398,13 +398,13 @@ _version: 2
   ko: "예배 내보내기…"
   id: "Ekspor ibadah…"
 
-"Delete \"%{name}\"…":
-  en: "Delete \"%{name}\"…"
-  fil: "I-delete ang \"%{name}\"…"
-  es: "Eliminar \"%{name}\"…"
-  pt-BR: "Apagar \"%{name}\"…"
-  ko: "\"%{name}\" 삭제…"
-  id: "Hapus \"%{name}\"…"
+"Delete service":
+  en: "Delete service"
+  fil: "I-delete ang serbisyo"
+  es: "Eliminar culto"
+  pt-BR: "Apagar culto"
+  ko: "예배 삭제"
+  id: "Hapus ibadah"
 
 "Add to the service":
   en: "Add to the service"
@@ -453,14 +453,6 @@ _version: 2
   pt-BR: "Mídia…"
   ko: "미디어…"
   id: "Media…"
-
-"Double-click to rename":
-  en: "Double-click to rename"
-  fil: "I-double-click para palitan ang pangalan"
-  es: "Doble clic para cambiar el nombre"
-  pt-BR: "Clique duas vezes para renomear"
-  ko: "두 번 클릭하여 이름 변경"
-  id: "Klik dua kali untuk mengganti nama"
 
 "Planned times. Click to set the start time":
   en: "Planned times. Click to set the start time"
@@ -1081,6 +1073,14 @@ _version: 2
   pt-BR: "Apagado: \"%{name}\""
   ko: "\"%{name}\" 삭제됨"
   id: "\"%{name}\" dihapus"
+
+"Deleted \"%{name}\". \"%{next}\" is open now.":
+  en: "Deleted \"%{name}\". \"%{next}\" is open now."
+  fil: "Na-delete ang \"%{name}\". Bukas na ngayon ang \"%{next}\"."
+  es: "Se eliminó \"%{name}\". Ahora está abierto \"%{next}\"."
+  pt-BR: "Apagado: \"%{name}\". Agora está aberto \"%{next}\"."
+  ko: "\"%{name}\" 삭제됨. 이제 \"%{next}\"이(가) 열려 있습니다."
+  id: "\"%{name}\" dihapus. Sekarang \"%{next}\" yang terbuka."
 
 "Theme for all %{count} listed songs":
   en: "Theme for all %{count} listed songs"
@@ -3051,6 +3051,13 @@ _version: 2
   pt-BR: "Novo culto a partir de uma lista…"
   ko: "목록으로 새 예배 만들기…"
   id: "Ibadah baru dari daftar…"
+"From a list…":
+  en: "From a list…"
+  fil: "Mula sa listahan…"
+  es: "A partir de una lista…"
+  pt-BR: "A partir de uma lista…"
+  ko: "목록으로 만들기…"
+  id: "Dari daftar…"
 "New service from a list":
   en: "New service from a list"
   fil: "Bagong serbisyo mula sa listahan"

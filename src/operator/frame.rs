@@ -1,6 +1,6 @@
 //! The operator window around its panes: the title bar's controls, the sizes, and what the screen shows in words.
 use super::*;
-use crate::look::parts::{self, PILL_PAD, Tag, pill_group};
+use crate::look::parts::{self, PILL_PAD, pill_group};
 use crate::look;
 use gpui_kit::base::ResizeHandleState;
 use gpui_kit::component::resizable::ResizablePanelGroup;
@@ -572,12 +572,7 @@ pub(super) fn key_hint(key: &'static str, what: impl Into<SharedString>, cx: &Ap
 }
 
 pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {
-    let kind = match tally {
-        Tally::Live => Tag::Live,
-        Tally::Cleared => Tag::Quiet,
-        Tally::Cued => Tag::Strong,
-    };
-    parts::tag(t!(tally.name()), kind, cx)
+    parts::tag(t!(tally.name()), tally.kind(), cx)
 }
 
 #[cfg(test)]

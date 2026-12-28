@@ -1647,6 +1647,13 @@ _version: 2
   pt-BR: "Com o foco nas abas: outra aba"
   ko: "탭에 포커스가 있을 때: 다른 탭"
   id: "Saat fokus di tab: tab lain"
+"With the focus on the service's list: select another item":
+  en: "With the focus on the service's list: select another item"
+  fil: "Kapag nasa listahan ng serbisyo ang focus: pumili ng ibang item"
+  es: "Con el foco en la lista del culto: seleccionar otro elemento"
+  pt-BR: "Com o foco na lista do culto: selecionar outro item"
+  ko: "예배 목록에 포커스가 있을 때: 다른 항목 선택"
+  id: "Saat fokus di daftar ibadah: pilih item lain"
 "Songs tab":
   en: "Songs tab"
   fil: "Tab na Mga kanta"

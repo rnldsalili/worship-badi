@@ -364,10 +364,11 @@ Open the *Service* tab with ⌘3. Here you plan a service order ahead of time.
 
 #### Create and manage services
 
-The service's name is its title. Double-click it (or choose *Rename…* in the menu beside it) to
-rename; Enter keeps the name, Esc goes back.
+The service's name is its title, and opens the menu with all your services. The *⋯* beside it has what
+you do with the open one: *Rename…* (Enter keeps the name, Esc goes back) and the rest below. *Undo* in
+the notice brings a deleted service back whole.
 
-The menu beside the name:
+These two menus:
 
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
@@ -384,7 +385,7 @@ service is coming up, that one opens instead, and a notice says so.
 
 #### Service from a list
 
-Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+Someone sends you the order of service? Choose *New service from a list…* in the menu on the
 name (or in ⌘K), paste it, one item on each line, and press *Create*.
 
 - Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
@@ -480,7 +481,7 @@ running when you load it again; the timer button in the slide header restarts a 
 
 #### Practice
 
-*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+*Practice* in ⌘K lets you try a service, or teach
 someone, with nothing on the audience's screen. If the output is on, the app asks first, then
 closes it.
 
@@ -609,7 +610,7 @@ again doesn't start it over.
 A service package is one `.wbservice` file with everything a service needs. Plan at home, send
 the file, and the operator gets it all.
 
-**Export:** *Export service…* in the services menu saves the open service, named after the
+**Export:** *Export service…* in the *⋯* beside the service's name saves the open service, named after the
 service and its date. The file holds its songs, themes, background pictures and videos, media
 files, the songs' backing tracks, and the text of its Bible passages.
 
@@ -704,7 +705,7 @@ the screen until you press *Next*. Esc clears what you typed, then closes the pa
 
 ### Print
 
-Press ⌘P, or choose *Print…* in the services menu. You can print:
+Press ⌘P, or choose *Print…* in the *⋯* beside the service's name. You can print:
 
 - **The run sheet** of the open service: its name and date, the items with their numbers
   with headers as dividers, each song's writers, key, tempo and order, the passage, countdown or
@@ -1441,6 +1442,7 @@ field.
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ← → · Home / End | with the focus on the tabs: another tab |
+| ↑ ↓ | with the focus on the service's list: select another item |
 | ⇧F10 · Menu key | the menu of the selected row or the live slide (the first one while none is live), as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | Esc | in an editor: close it; asks first if something changed |

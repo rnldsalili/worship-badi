@@ -1181,6 +1181,8 @@ DO_IT = ['key/tab', 'key/enter']
 AT_LEFT = lambda n: ['key/shift-tab'] * (n if sys.platform == 'win32' else n + 1) + ['key/enter']
 # From the slide editor's title to its text: *Split into slides* is between.
 TO_SLIDE_TEXT = ['key/tab'] * 2
+# The name of the open service, which opens the list of them, and the "⋯" beside it.
+SERVICES, SERVICE_ACTIONS = 'click/left/90/107', 'click/left/229/107'
 # *Options for this service…* of the selected song in the service: Load, Edit and Replace with… are before it in the row's
 # menu. A passage has no Edit.
 ITEM_OPTIONS = ['key/secondary-3', 'key/shift-f10', *['key/down'] * 4, 'key/enter']
@@ -3842,11 +3844,11 @@ def s_keys_after_a_dialog(t: Run) -> None:
     t.start('service,window')
     t.do('item/1', 'next', live_ix=0)
     menu = ['key/secondary-3', 'key/shift-f10']
-    # The menu on the service's name, from its end up: Set start time, New service from a list.
-    button = ['quiet/300', 'key/secondary-3', 'click/left/164/107']
+    # Set start time in the menu of the open service, and New service from a list in the one on its name.
+    button = ['quiet/300', 'key/secondary-3']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
                   [*menu, *['key/down'] * 5, 'key/enter'], [*menu, *['key/down'] * 6, 'key/enter'],
-                  *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
+                  [*button, SERVICE_ACTIONS, *['key/down'] * 3, 'key/enter'], [*button, SERVICES, *['key/down'] * 2, 'key/enter']):
         t.do(*opens, dialog=True)
         t.do('key/escape', 'key/right', dialog=False, live_ix=1)
         t.do('key/left', live_ix=0)
@@ -4164,11 +4166,11 @@ def s_service_date_and_start(t: Run) -> None:
         finally:
             db.close()
 
-    # Both are in the menu on the service's name, from its end up.
-    t.do('key/secondary-3', 'click/left/164/107', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    # Rename…, Set date…, Set start time….
+    t.do('key/secondary-3', SERVICE_ACTIONS, *['key/down'] * 3, 'key/enter', 'quiet/300')
     t.do('key/1', 'key/1', 'key/enter')
     t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
-    t.do('click/left/164/107', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do(SERVICE_ACTIONS, *['key/down'] * 2, 'key/enter', 'quiet/300')
     t.do('key/right', 'key/enter')
     tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
     t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
@@ -4862,6 +4864,31 @@ def s_screen_status(t: Run) -> None:
     t.do('output', wait={'outputs_open': 0}, status='Output hidden')
     t.do('action/operator::TogglePractice', status='Practice')
     t.do('item/1', 'next', 'black', status='Practice')
+
+
+def s_service_deleted(t: Run) -> None:
+    """Deleting the open service opens another one at once, and Undo opens it again as it was, with what is on screen
+    still its own."""
+    t.start('service')
+    import_service(t, 'Gone', [{**custom('One', 'First\n\nLast'), 'note': 'Stand up'}, custom('Two', 'Second')])
+    gone = t.app.state()['service_id']
+    t.do('item/1', 'next', live_ix=0, live_item=1)
+    t.do('key/secondary-3', SERVICE_ACTIONS, 'key/up', 'key/enter', service_items=4, dialog=False, text='First', live_item=None)
+    t.do('key/secondary-z', service_id=gone, service_items=2, live_item=1, text='First', note='Stand up')
+    t.do('next', 'next', 'next', item=2, text='Second')
+
+
+def s_service_list_keys(t: Run) -> None:
+    """With the focus on the service's list ↑ and ↓ select a row and load nothing, Enter loads it, and the other keys
+    still move the slides."""
+    t.start('service')
+    import_service(t, 'Keys', [custom('One', 'First\n\nLast'), custom('Two', 'Second'), custom('Three', 'Third')])
+    # From the field that renames the service: "⋯", +, the times, the list.
+    t.do('item/1', 'next', 'key/secondary-3', SERVICE_ACTIONS, 'key/down', 'key/enter', *['key/tab'] * 4, item=1, live_ix=0)
+    t.do('key/down', 'key/down', item=1, live_ix=0)
+    t.do('key/right', item=1, live_ix=1)
+    t.do('key/up', 'key/enter', item=2, live_ix=None, text='Last')
+    t.do('key/.', black=True)
 
 
 def s_item_options(t: Run) -> None:

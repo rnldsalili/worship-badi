@@ -98,6 +98,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         tk!("With the focus on the tabs: another tab"),
         &["PrevTab", "NextTab", "FirstTab", "LastTab"],
     ),
+    row(LIBRARY, &["up", "down"], tk!("With the focus on the service's list: select another item"), &["PrevRow", "NextRow"]),
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
     row(LIBRARY, &["escape"], tk!("Close an editor; asks first if something changed"), &["Escape"]),
