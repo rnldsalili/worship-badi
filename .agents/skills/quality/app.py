@@ -4268,6 +4268,30 @@ def s_settings_pages(t: Run) -> None:
     t.do('key/secondary-w', wait={'settings_open': False}, settings_page=None)
 
 
+def s_output_list(t: Run) -> None:
+    """A double click on *Add output* adds one and on *Remove* removes one. *Rename output* stays open on
+    Enter without a name."""
+    app = t.start()
+
+    def names() -> list[str]:
+        return [output['name'] for output in json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'outputs'"))]
+
+    t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', settings_page='outputs', outputs=1)
+    t.do('double_click/875/83', outputs=2)
+    t.do('click/left/875/83', outputs=3)
+    first, *_ = names()
+    t.do('double_click/908/236', outputs=2)
+    t.check(names() == [first, 'Output 3'], f'after a double click on Remove the outputs are {names()}')
+    rename = 'click/left/877/236'
+    t.do(rename, 'key/secondary-a', 'key/backspace', 'key/enter', settings_dialog=True)
+    t.check(names() == [first, 'Output 3'], f'after an empty name the outputs are {names()}')
+    t.do('type/Lobby', 'key/enter', settings_dialog=False)
+    time.sleep(0.5)  # a dialog fading out still takes the clicks
+    t.do(rename, 'key/secondary-a', 'type/Hall', 'key/shift-enter', settings_dialog=False)
+    t.check(names() == [first, 'Hall'], f'after the renames the outputs are {names()}')
+
+
 def s_theme_editor(t: Run) -> None:
     """Settings' Themes page opens a theme by click and by key, and goes back; a new theme opens at once, a deleted one
     leaves every theme; the window's own keys work after each step."""

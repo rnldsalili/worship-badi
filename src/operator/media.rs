@@ -1,6 +1,7 @@
 use super::songs::{LIST_PAD, ROW_GAP, ROW_PAD};
 use super::*;
 use crate::db::{Clip, Media};
+use crate::look::double_click::repeated;
 use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
 use crate::video::Player;
 use gpui_kit::component::button::ButtonVariant;
@@ -1139,7 +1140,11 @@ impl Operator {
                         .child(
                             parts::chip(Button::new("add-picked"), false)
                                 .label(t!("Add to service"))
-                                .on_click(cx.listener(move |this, _, window, cx| _ = this.add_to_service(add.clone(), window, cx))),
+                                .on_click(cx.listener(move |this, click, window, cx| {
+                                    if !repeated(click) {
+                                        this.add_to_service(add.clone(), window, cx);
+                                    }
+                                })),
                         )
                         .child(
                             Button::new("clear-picked")

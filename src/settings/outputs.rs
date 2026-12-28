@@ -1,4 +1,5 @@
 use super::{group, in_card, icon_button, library, over_group, picker, quiet_danger, report, row_title, scaled, scaled_px};
+use crate::look::double_click::repeated;
 use crate::look::parts::{Tag, pill, tag};
 use crate::operator::{ask, lines_label};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
@@ -96,18 +97,25 @@ fn ask_name(
             }
         }
     };
-    let enter = commit.clone();
+    let submit = commit.clone();
+    // Enter alone is the dialog's own.
     window
         .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                enter(window, cx);
+            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. }) {
+                submit(window, cx);
             }
         })
         .detach();
     let field = input.clone();
     window.open_dialog(cx, move |dialog, _, cx| {
         let commit = commit.clone();
-        dialog.title(title.clone()).w(scaled_px(380., cx)).child(super::field(&input, 330., cx).w_full()).footer(
+        let enter = commit.clone();
+        let enter = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            enter(window, cx);
+            false
+        };
+        let field = super::field(&input, 330., cx).w_full();
+        dialog.title(title.clone()).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
             h_flex()
                 .gap_2()
                 .justify_end()
@@ -166,7 +174,10 @@ pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
         v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body)
     };
     let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, columns, cx));
-    let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|_, window, cx| {
+    let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|click, window, cx| {
+        if repeated(click) {
+            return;
+        }
         edit_outputs(window, cx, |list| {
             let name = t!("Output %{n}", n = list.len() + 1).into_owned();
             list.push(Output { name, target: Target::Window, ..Output::default() });
@@ -299,7 +310,11 @@ fn output_row(
         }))
         // The first output is the audience's; it can be turned off but not removed.
         .when(i > 0, |d| {
-            d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |_, window, cx| {
+            d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |click, window, cx| {
+                // The next output has moved up under it.
+                if repeated(click) {
+                    return;
+                }
                 edit_outputs(window, cx, |list| {
                     if i < list.len() {
                         list.remove(i);
