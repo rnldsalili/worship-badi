@@ -71,7 +71,7 @@ fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     };
     if report(added(), window, cx).is_some() {
         cx.set_global(MediaAdded);
-        Notice::success(t!("Added 1 file to the media bin.")).show(window, cx);
+        Notice::success(t!("Added 1 file to Media.")).show(window, cx);
     }
 }
 
@@ -252,7 +252,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         }
         if let Some(code) = address().filter(|_| reading).map(|ip| remote::words_qr(&ip, port)) {
             let add = pill(Button::new("remote-words-code"), true)
-                .label(t!("Add to the media bin"))
+                .label(t!("Add to Media"))
                 .on_click(move |_, window, cx| add_code(&code, window, cx));
             let help = t!("A picture of the QR code people scan, to project before the service.");
             words.push(setting_row(t!("Code for people's phones"), help, add, cx).into_any_element());

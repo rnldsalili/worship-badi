@@ -99,6 +99,8 @@ pub struct OtherWords {
     pub id: i64,
     pub title: String,
     pub song: Song,
+    /// The first line that differs, here and in the import; either is empty where those words ended before.
+    pub differs: Option<(String, String)>,
     pub loses_chords: bool,
     /// The import has other sections, and an order here stays: it may leave some out, or everything.
     pub check_order: bool,
@@ -122,6 +124,8 @@ impl OtherWords {
             id: mine.id,
             title: mine.title.clone(),
             song: song.clone(),
+            differs: crate::find::first_difference(&mine.lyrics, &song.lyrics)
+                .zip(crate::find::first_difference(&song.lyrics, &mine.lyrics)),
             loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
             check_order: (keeps_order || !mine.arrangements.is_empty()) && !was.keys().eq(now.keys()),
             check_translation: !mine.translation.trim().is_empty() && song.translation.trim().is_empty() && was != now,
@@ -252,6 +256,14 @@ pub struct Media {
 
 /// (id, name, date `yyyy-mm-dd`, start in minutes after local midnight).
 pub type ServiceRow = (i64, String, Option<String>, Option<u32>);
+
+/// A service taken out of the library whole, until Undo puts it back or the app quits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeletedService {
+    pub row: ServiceRow,
+    pub items: Vec<ServiceItem>,
+    sample: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ServiceItem {
@@ -1144,10 +1156,16 @@ impl Db {
 
     /// Insert when id == 0, else update.
     pub fn save_song(&self, song: &Song) -> Result<i64> {
+        // Words saved over with none stay among the deleted songs. Read before the savepoint, as `delete_song` does.
+        let emptied = match song.id != 0 && song.lyrics.trim().is_empty() {
+            true => self.song(song.id)?.filter(|was| !was.lyrics.trim().is_empty()),
+            false => None,
+        };
         // A savepoint, not a transaction: `add_songs` saves inside its own.
         self.conn.execute_batch("SAVEPOINT save_song")?;
-        let saved =
-            self.write_song(song.id, song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
+        let kept = emptied.map_or(Ok(()), |was| self.keep_version(&was).map(drop));
+        let saved = kept.and_then(|()| self.write_song(song.id, song));
+        let saved = saved.and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -2098,17 +2116,31 @@ impl Db {
         Ok(copy)
     }
 
-    pub fn delete_service(&self, id: i64) -> Result<()> {
-        self.in_transaction(|| self.drop_service(id))
+    /// The service as it was, for `restore_service`.
+    pub fn delete_service(&self, id: i64) -> Result<DeletedService> {
+        self.in_transaction(|| {
+            let row = self.services()?.into_iter().find(|s| s.0 == id).with_context(|| format!("service {id} not found"))?;
+            Ok(DeletedService { row, items: self.service_items(id)?, sample: self.drop_service(id)? })
+        })
     }
 
-    /// Inside the caller's transaction.
-    pub fn drop_service(&self, id: i64) -> Result<()> {
-        crate::samples::forget_service(self, id)?;
+    /// Whether it was the sample service. Inside the caller's transaction.
+    pub fn drop_service(&self, id: i64) -> Result<bool> {
+        let sample = crate::samples::forget_service(self, id)?;
         self.mark_items(id)?;
         self.mark_id("services", id)?;
         self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
-        Ok(())
+        Ok(sample)
+    }
+
+    /// With the ids it and its items had, which nothing has taken since (`mark_id`).
+    pub fn restore_service(&self, gone: &DeletedService) -> Result<()> {
+        self.in_transaction(|| {
+            let (id, name, date, start) = &gone.row;
+            self.conn.execute("INSERT INTO services (id, name, date, start) VALUES (?1, ?2, ?3, ?4)", params![id, name, date, start])?;
+            self.write_service_items(*id, &gone.items)?;
+            if gone.sample { crate::samples::remember_service(self, *id) } else { Ok(()) }
+        })
     }
 
     /// Before row `id` of `table` goes: its id stays taken (`next_id`).
@@ -2144,7 +2176,12 @@ impl Db {
     }
 
     pub fn save_service_items(&self, service: i64, items: &[ServiceItem]) -> Result<Vec<i64>> {
-        let tx = write_tx(&self.conn)?;
+        self.in_transaction(|| self.write_service_items(service, items))
+    }
+
+    /// Inside the caller's transaction.
+    fn write_service_items(&self, service: i64, items: &[ServiceItem]) -> Result<Vec<i64>> {
+        let tx = &self.conn;
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
             bail!("service {service} not found");
         }
@@ -2168,7 +2205,6 @@ impl Db {
                 }
             }
         }
-        tx.commit()?;
         Ok(ids)
     }
 
@@ -2501,9 +2537,8 @@ impl Db {
         Ok(())
     }
 
-    /// Unless a theme shows the file, a song plays it or a service holds it: then nothing is deleted and those are
-    /// returned, named for the operator.
-    pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
+    /// The themes that show the file, the songs that play it and the services that hold it, named for the operator.
+    pub fn media_users(&self, id: i64) -> Result<Vec<String>> {
         let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
         let mut users: Vec<String> = self
             .themes()?
@@ -2529,6 +2564,13 @@ impl Db {
                 users.push(name);
             }
         }
+        Ok(users)
+    }
+
+    /// Unless it has `media_users`: then nothing is deleted and those are returned.
+    pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
+        let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
+        let users = self.media_users(id)?;
         if users.is_empty() {
             let tx = write_tx(&self.conn)?;
             // As `delete_theme` does: a song restored later must not name a file that is gone or has taken its id.
@@ -3072,6 +3114,7 @@ mod tests {
         db.delete_theme(theme)?;
         db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
+        assert_eq!(db.media_users(track)?, ["song \"Amazing Grace\""]);
         assert_eq!(db.delete_media(track)?, ["song \"Amazing Grace\""]);
         let row = db.delete_song(grace.id)?.unwrap();
         assert!(db.delete_media(track)?.is_empty());
@@ -3117,6 +3160,7 @@ mod tests {
             let (added, other) = db.add_songs(&batch)?;
             assert_eq!((added, other.len()), (1, 1), "the new one goes in at once");
             assert_eq!((other[0].id, other[0].title.as_str(), &other[0].song), (mine.id, "Amazing Grace", &batch[0]));
+            assert_eq!(other[0].differs, Some(("".into(), "Twas grace that taught".into())));
             assert!(other[0].loses_chords && other[0].check_order && other[0].check_translation);
             assert_eq!(db.song(mine.id)?, Some(mine.clone()), "nothing changed before the answer");
             db.conn.execute("UPDATE songs SET changed = 7 WHERE id = ?1", [mine.id])?;
@@ -3256,6 +3300,24 @@ mod tests {
         assert!(db.add_other_words(&other, Words::New).is_err());
         assert_eq!((db.song(mine.id)?, all_words(&db)), (Some(mine), before));
         assert!(db.search_songs("fixed")?.is_empty() && db.deleted_songs()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn words_saved_over_with_none_can_be_restored() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-emptied-song")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let mut a = Song { id: db.save_song(&song("A", "words"))?, ..song("A", "words") };
+        a.lyrics = "other words".into();
+        db.save_song(&a)?;
+        assert_eq!(db.deleted_songs()?, [], "an ordinary edit keeps nothing");
+        db.save_song(&Song { lyrics: " \n".into(), ..a.clone() })?;
+        let kept = db.deleted_songs()?;
+        assert_eq!(kept.iter().map(|s| (s.song_id, s.older)).collect::<Vec<_>>(), [(a.id, true)]);
+        // It has no words to lose any more.
+        db.save_song(&Song { lyrics: String::new(), ..a.clone() })?;
+        assert_eq!(db.deleted_songs()?.len(), 1);
+        assert_eq!(db.restore_song(kept[0].id)?.lyrics, "other words");
         Ok(())
     }
 
@@ -3612,6 +3674,30 @@ mod tests {
         used.sort_unstable();
         used.dedup();
         assert_eq!((used.len(), *used.last().unwrap()), (count, 7), "{used:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_deleted_service_comes_back_whole() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let sunday = db.create_service("Sunday")?;
+        db.set_service_date(sunday, Some("2026-12-27"))?;
+        db.set_service_start(sunday, Some(600))?;
+        let item = |t: &str| ServiceItem { note: t.into(), planned_minutes: Some(5), ..ServiceItem::new(custom(t)) };
+        db.save_service_items(sunday, &[item("a"), item("b")])?;
+        let (row, items) = (db.services()?, db.service_items(sunday)?);
+
+        let gone = db.delete_service(sunday)?;
+        assert!(db.services()?.is_empty() && db.service_items(sunday)?.is_empty());
+        let other = db.create_service("Other")?;
+        let new = db.save_service_items(other, &[item("c")])?;
+        assert!(other != sunday && items.iter().all(|it| it.id != new[0]), "an id was given again");
+
+        db.restore_service(&gone)?;
+        assert_eq!(db.services()?.into_iter().find(|s| s.0 == sunday), row.into_iter().next());
+        assert_eq!(db.service_items(sunday)?, items);
+        assert!(db.restore_service(&gone).is_err(), "it was put back twice");
+        assert!(db.delete_service(999).is_err());
         Ok(())
     }
 

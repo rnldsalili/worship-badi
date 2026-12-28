@@ -1179,10 +1179,15 @@ DO_IT = ['key/tab', 'key/enter']
 # From a dialog's main button to one at the left of the footer, counted from the right, pressed: *Cancel* is between but
 # on Windows, where the main button is before it.
 AT_LEFT = lambda n: ['key/shift-tab'] * (n if sys.platform == 'win32' else n + 1) + ['key/enter']
-# From the slide editor's title to its text: the theme, how it advances, the note and *Split into slides* are between.
-TO_SLIDE_TEXT = ['key/tab'] * 5
+# From the slide editor's title to its text: *Split into slides* is between.
+TO_SLIDE_TEXT = ['key/tab'] * 2
+# The name of the open service, which opens the list of them, and the "⋯" beside it.
+SERVICES, SERVICE_ACTIONS = 'click/left/90/107', 'click/left/229/107'
+# *Options for this service…* of the selected song in the service: Load, Edit and Replace with… are before it in the row's
+# menu. A passage has no Edit.
+ITEM_OPTIONS = ['key/secondary-3', 'key/shift-f10', *['key/down'] * 4, 'key/enter']
 # Tab presses from the song editor's title to its lyrics box.
-LYRICS_TABS = 4
+LYRICS_TABS = 2
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1306,8 +1311,7 @@ def s_editor_stills(t: Run) -> None:
     t.do('edit/3', editor='item')
     still('the item editor')
     t.do('key/secondary-s', editor=None)
-    # *Options for this service…* in the row menu, sixth from its end.
-    t.do('item/1', 'key/secondary-3', 'key/shift-f10', *['key/up'] * 6, 'key/enter', editor='item')
+    t.do('item/1', *ITEM_OPTIONS, editor='item')
     still("a song's options")
 
 
@@ -2191,6 +2195,10 @@ def s_bible_passage(t: Run) -> None:
     t.do('key/secondary-2', 'type/jn 3:16', live_ix=1, item_title='Psalms 23',
          bible_hint='↵  John 3:16 · For God so loved the world, that he gave his only begotten Son.')
     t.do('type/0', bible_hint='John 3 has no verse 160')
+    t.do('key/secondary-a', 'type/zzqx vvv', bible_hint='↵  Search for "zzqx vvv"')
+    t.do('key/enter', wait={'bible_hint': 'No verse matches "zzqx vvv"'}, live_ix=1)
+    t.do('type/v', bible_hint='↵  Search for "zzqx vvvv"')
+    t.do('key/secondary-a', 'key/backspace', bible_hint='')
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
@@ -2337,7 +2345,7 @@ def s_bible_close_words(t: Run) -> None:
         data = answer.get('data', {})
         t.check(data.get('close') == close and len(data.get('verses', [])) == found, f'{typed}: {status} {answer}')
     t.do('key/secondary-2', 'click/left/60/106', 'key/up', 'key/enter', dialog=True, bibles=2)
-    t.do('key/enter', wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
+    t.do(*DO_IT, wait={'bibles': 1, 'bible': 'QAV'}, dialog=False)
     t.do('key/secondary-2', 'type/redeemar', 'key/enter', verse_hits=0)
     time.sleep(0.3)
     t.expect(verse_hits=0, verse_hits_for=None)
@@ -2395,6 +2403,9 @@ def s_listener(t: Run) -> None:
     text = 'Turn with me to John three sixteen please and Psalm 23 verse 2 says. Back to John 3 16 and verse 17 says'
     t.do(f'hear/{text}', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'], caption='Psalms 23:2 (QAV)')
     t.do(f'hear/{text} so, and the next verse says', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
+    # The bin over the list.
+    t.do('click/left/260/260', heard=[], caption='Psalms 23:2 (QAV)')
+    t.do('key/secondary-z', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
 
 
 def s_listener_loaded(t: Run) -> None:
@@ -2614,7 +2625,7 @@ def s_check_service(t: Run) -> None:
         t.eventually(lambda: app.state()['check'] is not None, 'the check never came')
         return app.state()['check']
 
-    items = ['1. Amazing Grace: No CCLI song number · No copyright', '2. Bilingual Hymn: No CCLI song number · No copyright']
+    items = ['2 songs have no CCLI number or copyright line: Amazing Grace, Bilingual Hymn']
     t.expect(check=None)
     found = check()
     t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
@@ -2637,8 +2648,8 @@ def s_check_service(t: Run) -> None:
     db.close()
     app.launch()
     found = check()
-    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected', 'The output is hidden',
-                          'Stage display disconnected. It comes back when the display reconnects.',
+    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected',
+                          'Stage display disconnected. It comes back when the display reconnects.', 'The output is hidden',
                           'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
             f'found {found}')
     t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
@@ -3822,7 +3833,9 @@ def s_clicker(t: Run) -> None:
 
 
 def s_draft_kept(t: Run) -> None:
-    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    """A Bible reference typed while a song has unsaved edits asks first: Esc keeps editing, *Discard* drops them, and
+    Enter saves them. Esc in the editor is Cancel, which asks too, and never clears the screen. A song without a title
+    can't be saved, and one that loses all its words asks and can be had back."""
     t.start('songs,bible')
     t.do('song/Amazing Grace', 'next', live_ix=0)
     t.do('key/secondary-n', 'type/Draft Song')
@@ -3830,8 +3843,23 @@ def s_draft_kept(t: Run) -> None:
     t.do('key/escape', item_title='Amazing Grace', songs=3)
     t.do('key/secondary-s', item_title='Draft Song', songs=4)
     t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
-    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do(*AT_LEFT(1), item_title='Psalms 23', cue_ix=0, songs=4, editor=None)
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', 'key/enter', item_title='Psalms 23', songs=5, editor=None)
     t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+    # Esc: from a field, and with nothing typed.
+    t.do('next', live_ix=0, cleared=False)
+    t.do('key/secondary-n', 'key/escape', editor=None, dialog=False, cleared=False)
+    t.do('key/secondary-n', 'type/Third', 'key/escape', editor='song', dialog=True, cleared=False)
+    t.do('key/escape', editor='song', dialog=False, cleared=False)
+    # Without its title it stays, however it is saved.
+    t.do(*['key/backspace'] * 5, *['key/tab'] * LYRICS_TABS, 'type/words', 'key/secondary-s', editor='song', songs=5)
+    t.do('key/escape', 'key/enter', editor='song', dialog=False, songs=5)
+    t.do('key/escape', *AT_LEFT(1), editor=None, songs=5, cleared=False)
+    t.do('song/Doxology', 'action/operator::EditSlide', editor='song', slides=1)
+    t.do('key/secondary-a', 'key/backspace', 'key/secondary-s', editor='song', dialog=True)
+    t.do('key/escape', editor='song', dialog=False)
+    t.do('key/secondary-s', 'key/enter', editor=None, dialog=False, slides=0)
+    t.do('restore_song/Doxology', 'song/Doxology', slides=1)
 
 
 def s_keys_after_a_dialog(t: Run) -> None:
@@ -3839,11 +3867,11 @@ def s_keys_after_a_dialog(t: Run) -> None:
     t.start('service,window')
     t.do('item/1', 'next', live_ix=0)
     menu = ['key/secondary-3', 'key/shift-f10']
-    # The menu on the service's name, from its end up: Set start time, New service from a list.
-    button = ['quiet/300', 'key/secondary-3', 'click/left/164/107']
+    # Set start time in the menu of the open service, and New service from a list in the one on its name.
+    button = ['quiet/300', 'key/secondary-3']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
-                  [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
-                  *([*button, *['key/up'] * n, 'key/enter'] for n in (6, 10))):
+                  [*menu, *['key/down'] * 5, 'key/enter'], [*menu, *['key/down'] * 6, 'key/enter'],
+                  [*button, SERVICE_ACTIONS, *['key/down'] * 3, 'key/enter'], [*button, SERVICES, *['key/down'] * 2, 'key/enter']):
         t.do(*opens, dialog=True)
         t.do('key/escape', 'key/right', dialog=False, live_ix=1)
         t.do('key/left', live_ix=0)
@@ -3863,11 +3891,11 @@ def s_link_while_typing(t: Run) -> None:
     t.do('next', live_ix=0)
     t.do('key/secondary-1', 'song/Amazing Grace', 'type/lc1', item_title='Amazing Grace', live_ix=None, logo=False)
     t.do('edit/3', 'type/zz', *['item/1'] * 3, editor='item', item=None, dialog=True)
-    t.do('key/enter', editor=None, item=1, dialog=False)
+    t.do(*AT_LEFT(1), editor=None, item=1, dialog=False)
 
 
 def s_quit_asks(t: Run) -> None:
-    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    """Quit asks while an output is open, then about unsaved edits, once however often it is pressed; otherwise it
     quits at once."""
     app = t.start('songs,window')
     quit = 'action/app::Quit'
@@ -4211,11 +4239,11 @@ def s_service_date_and_start(t: Run) -> None:
         finally:
             db.close()
 
-    # Both are in the menu on the service's name, from its end up.
-    t.do('key/secondary-3', 'click/left/164/107', *['key/up'] * 6, 'key/enter', 'quiet/300')
+    # Rename…, Set date…, Set start time….
+    t.do('key/secondary-3', SERVICE_ACTIONS, *['key/down'] * 3, 'key/enter', 'quiet/300')
     t.do('key/1', 'key/1', 'key/enter')
     t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
-    t.do('click/left/164/107', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do(SERVICE_ACTIONS, *['key/down'] * 2, 'key/enter', 'quiet/300')
     t.do('key/right', 'key/enter')
     tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
     t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
@@ -4547,6 +4575,9 @@ def s_duplicate_songs(t: Run) -> None:
 def s_palette(t: Run) -> None:
     """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
     t.start('songs')
+    # Nothing to go back to yet: Enter by habit takes no action, also in a box emptied again.
+    t.do('key/secondary-k', 'key/enter', 'type/bla', 'key/backspace', 'key/backspace', 'key/backspace', 'key/enter', black=False, cleared=False, outputs_open=0)
+    t.do('key/escape')
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     t.do('key/secondary-k', 'type/doxo', item_title='Amazing Grace')
     t.do('key/enter', item_title='Doxology', cue_ix=0, live_ix=None, text=VERSE[0])
@@ -4669,8 +4700,10 @@ def s_editor_keys(t: Run) -> None:
         for y in range(90, 790, 80):
             for x in range(350, 930, 140):
                 if y > 130 or x < 600:  # not Cancel and Save
-                    # Esc: out of a menu, or of a question.
-                    typed(f'click/left/{x}/{y}', 'key/escape')
+                    typed(f'click/left/{x}/{y}')
+                    # Esc: out of a menu, else the question about what was typed, which another keeps editing from.
+                    if t.do('key/escape', live_ix=0, cleared=False)['dialog']:
+                        t.do('key/escape')
 
     def beside() -> None:
         # The library's empty part, a row, its header's name, another tab's list, the gap between panels, the title bar.
@@ -4681,6 +4714,7 @@ def s_editor_keys(t: Run) -> None:
         typed('key/secondary-k', 'key/escape')
         t.do('key/secondary-3')
 
+    discard = ['click/left/766/112', *AT_LEFT(1)]
     lyrics, details = 'click/left/372/170', 'click/left/444/170'
     t.do('edit/1', editor='song')
     typed(details)
@@ -4689,11 +4723,11 @@ def s_editor_keys(t: Run) -> None:
     typed(lyrics)
     everywhere()
     beside()
-    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do(*discard, editor=None, live_ix=0)
     t.do('edit/3', editor='item')
     everywhere()
     beside()
-    t.do('click/left/766/112', 'key/enter', editor=None, live_ix=0)
+    t.do(*discard, editor=None, live_ix=0)
     t.do('edit/1', 'click/left/1098/210', 'type/2', editor='song', live_ix=1)
     t.do('type/.', black=True)
 
@@ -4961,10 +4995,58 @@ def s_next_at_the_edges(t: Run) -> None:
     t.do('double_click/1133/658', locked=False, live_ix=0, text=VERSE[0])
     time.sleep(0.6)
     t.do('click/left/1133/658', live_ix=1, text=VERSE[1])
+def s_service_deleted(t: Run) -> None:
+    """Deleting the open service opens another one at once, and Undo opens it again as it was, with what is on screen
+    still its own."""
+    t.start('service')
+    import_service(t, 'Gone', [{**custom('One', 'First\n\nLast'), 'note': 'Stand up'}, custom('Two', 'Second')])
+    gone = t.app.state()['service_id']
+    t.do('item/1', 'next', live_ix=0, live_item=1)
+    t.do('key/secondary-3', SERVICE_ACTIONS, 'key/up', 'key/enter', service_items=4, dialog=False, text='First', live_item=None)
+    t.do('key/secondary-z', service_id=gone, service_items=2, live_item=1, text='First', note='Stand up')
+    t.do('next', 'next', 'next', item=2, text='Second')
+
+
+def s_service_list_keys(t: Run) -> None:
+    """With the focus on the service's list ↑ and ↓ select a row and load nothing, Enter loads it, and the other keys
+    still move the slides."""
+    t.start('service')
+    import_service(t, 'Keys', [custom('One', 'First\n\nLast'), custom('Two', 'Second'), custom('Three', 'Third')])
+    # From the field that renames the service: "⋯", +, the times, the list.
+    t.do('item/1', 'next', 'key/secondary-3', SERVICE_ACTIONS, 'key/down', 'key/enter', *['key/tab'] * 4, item=1, live_ix=0)
+    t.do('key/down', 'key/down', item=1, live_ix=0)
+    t.do('key/right', item=1, live_ix=1)
+    t.do('key/up', 'key/enter', item=2, live_ix=None, text='Last')
+    t.do('key/.', black=True)
+
+
+def s_add_from_row(t: Run) -> None:
+    """The button at the end of a song's row adds that song to the service and loads nothing."""
+    t.start('songs,service')
+    # The third row's: Lantern Road's is under it, and Doxology is loaded.
+    t.do('key/secondary-1', 'song/Doxology', 'next', item_title='Doxology', live_ix=0)
+    t.do('click/left/225/275', item_title='Doxology', service_items=5, live_ix=0, live_item=None)
+
+
+def s_item_options(t: Run) -> None:
+    """What goes for an item in this service only: a passage has its notes there, a song its choices too, and nothing on
+    the screen or in the library changes."""
+    t.start('service,bible')
+    passage = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17, 'label': 'John 3:16'}
+    import_service(t, 'Options', [passage, custom('Two', 'Second')])
+    t.do('item/2', 'next', 'item/1', live_ix=None, text='Second')
+    t.do(*ITEM_OPTIONS[:-2], 'key/enter', 'type/Read slowly', editor='item', dialog=False)
+    t.do('key/escape', dialog=True)
+    t.do('key/enter', editor=None, dialog=False, item=1, note='Read slowly', text='Second')
+    t.do('service/QA Service', 'item/1', 'next', text=VERSE[0], live_ix=0)
+    # Lines per slide, two fields before the notes: 1.
+    t.do(*ITEM_OPTIONS, 'key/shift-tab', 'key/enter', 'key/down', 'key/down', 'key/down', 'key/enter', editor='item', slides=3)
+    t.do('key/secondary-s', editor=None, slides=6, live_ix=0)
+    t.do('song/Amazing Grace', slides=3)
 
 
 def s_practice(t: Run) -> None:
-    """Practice mode: nothing opens an output in it, and ⌘⇧O ends it with an output
+    """Practice mode: nothing opens an output in it, and ⇧⌘O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
     the lock, a countdown. Nothing practised counts as used or is offered to resume; phones and screens are told."""
     app = t.start('service,window,overlay,logo,remote')
@@ -4982,7 +5064,7 @@ def s_practice(t: Run) -> None:
              'key/secondary-shift-t', overlay=True, hide_background=True, message='Practised', sermon_timer='running')
         t.check(phone(address, {'cmd': 'stage_message', 'text': 'Faster'}) == (200, {'ok': True}), 'no stage message')
         t.app.wait({'stage_message': 'Faster'})
-        # The logo over a quick text, black, all of it locked: ⌘⇧O is still the way out.
+        # The logo over a quick text, black, all of it locked: ⇧⌘O is still the way out.
         t.do('key/secondary-t', 'type/Testing', 'key/enter', 'logo', 'black', 'lock', quick_text=False, logo=True,
              black=True, locked=True)
         clean = dict(practice=False, text='', item=None, item_title='', live_ix=None, live_item=None, cue_ix=None, logo=False,
@@ -5384,6 +5466,20 @@ def s_sermon_notes(t: Run) -> None:
     t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
     (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
     t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+
+
+def s_add_from_menu(t: Run) -> None:
+    """The service's + adds a song, a passage or a media file from ⌘K, each after the one before, and loads none."""
+    app = t.start('songs,bible,service')
+    t.do('song/Doxology', 'next', 'key/secondary-3', 'resize/1280/800', tab='service', text=DOXOLOGY)
+    pick = lambda n: ['click/left/252/108', *['key/down'] * n, 'key/enter']
+    t.do(*pick(1), 'type/Doxology', 'key/enter', service_items=5, item=None, item_title='Doxology', live_ix=0)
+    t.do(*pick(2), 'type/John 3:16', 'key/enter', service_items=6, item_title='Doxology', text=DOXOLOGY)
+    t.do(*pick(3), 'type/picture', 'key/enter', service_items=7, item_title='Doxology', text=DOXOLOGY)
+    kinds = [row['kind'] for row in service_rows(app)]
+    t.check(kinds[-3:] == ['song', 'passage', 'media'], f'the service is {kinds}')
+    # Esc adds nothing.
+    t.do(*pick(1), 'type/Doxology', 'key/escape', 'key/escape', service_items=7)
 
 
 def s_replace_item(t: Run) -> None:
@@ -5908,10 +6004,10 @@ def s_stage_item_choices(t: Run) -> None:
         t.do('service/Choices', 'item/2', 'next', text='Slide B')
         until(t, stage, 'note', lambda note: note == '')
         until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'B')
-        # From the row's menu: Load, Edit, Replace with…, Note…, Note for the band…, Stage layout.
-        t.do('key/secondary-3', 'key/shift-f10', *['key/down'] * 5, 'key/enter', 'type/Twice', 'key/enter', live_item=2)
+        # In its editor, after the text: the theme, how it advances, the note, the one for the band and the stage layout.
+        t.do('edit/2', *TO_SLIDE_TEXT, *['key/tab'] * 4, 'type/Twice', 'key/secondary-s', editor=None, live_item=2)
         until(t, stage, 'note', lambda note: note == 'Twice')
-        t.do('key/shift-f10', *['key/down'] * 6, 'key/right', *['key/down'] * 4, 'key/enter', live_item=2)
+        t.do('edit/2', *TO_SLIDE_TEXT, *['key/tab'] * 5, 'key/enter', *['key/down'] * 5, 'key/enter', 'key/secondary-s', editor=None, live_item=2)
         until(t, stage, 'stage', lambda s: s['layout'] == 'timer')
         t.do('item/3', 'next', text='Slide C')
         until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'C')
@@ -6376,7 +6472,7 @@ def s_remote_songs(t: Run) -> None:
 
 
 def s_remote_tools(t: Run) -> None:
-    """A phone's Tools tab: it starts and pauses the sermon timer as ⌘⇧T does,
+    """A phone's Tools tab: it starts and pauses the sermon timer as ⇧⌘T does,
     sends and clears the stage message; it has no command for an audience message; the output lock refuses the
     overlay and leaves the timers and the stage message alone."""
     t.start('remote')

@@ -15,17 +15,6 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The command palette's rows for this module: English keys, which the palette translates.
-pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 5] {
-    [
-        (tk!("Messages"), Some(Box::new(OpenMessages))),
-        (tk!("Hide message"), Some(Box::new(HideMessage))),
-        (tk!("Toggle overlay"), Some(Box::new(ToggleOverlay))),
-        (tk!("Clear background"), Some(Box::new(ToggleClearBackground))),
-        (tk!("Clear all"), Some(Box::new(ClearAll))),
-    ]
-}
-
 impl Operator {
     pub(super) fn layer_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &OpenMessages, window, cx| this.open_messages(window, cx)))

@@ -2,6 +2,7 @@
 //! or sent. Loading a heard reference only cues it.
 use super::songs::{LIST_PAD, ROW_PAD};
 use super::stage::time_of_day;
+use super::service::Removed;
 use super::*;
 use crate::bible::{Reference, STANDARD_BOOKS};
 use crate::layers::Captions;
@@ -10,7 +11,6 @@ use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use cpal::{FromSample, Sample as _, SampleFormat, SizedSample, StreamConfig};
 use gpui_kit::component::speech::{AudioFormat, AudioInput, AudioSink, SpeechError, SpeechEvent, SpeechState};
 use gpui_kit::component::speech::{SpeechStatus, SystemRecognizer};
-use gpui_kit::component::Disableable;
 use std::time::Duration;
 
 actions!(operator, [ToggleListening, ShowListener, ToggleCaptions]);
@@ -42,15 +42,19 @@ pub(super) fn bind_keys(cx: &mut App) {
 }
 
 /// English keys, which the palette translates.
-pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> {
+type PaletteRow = (&'static str, Option<Box<dyn Action>>);
+
+/// The ones that change nothing the audience sees, and the one that does.
+pub(super) fn palette_actions(listening: bool, captions: bool) -> (Vec<PaletteRow>, Option<PaletteRow>) {
     if !crate::platform::SPEECH {
-        return vec![];
+        return (vec![], None);
     }
-    vec![
-        (tk!("Start/stop listening (Sermon Listener)"), Some(Box::new(ToggleListening))),
-        (tk!("Captions on the output (on/off)"), Some(Box::new(ToggleCaptions))),
-        (tk!("Listen tab"), Some(Box::new(ShowListener))),
-    ]
+    let listen = if listening { tk!("Stop listening") } else { tk!("Start listening") };
+    let captions = if captions { tk!("Hide the captions") } else { tk!("Show captions of the sermon") };
+    (
+        vec![(listen, Some(Box::new(ToggleListening))), (tk!("Listen tab"), Some(Box::new(ShowListener)))],
+        Some((captions, Some(Box::new(ToggleCaptions)))),
+    )
 }
 
 const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⇧⌘C). Machine-made on this Mac, so \
@@ -383,6 +387,26 @@ impl Operator {
         self.cue_passage(reference, true, window, cx);
     }
 
+    fn clear_heard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let heard = std::mem::take(&mut self.listener.queue.entries);
+        let count = heard.len();
+        if count == 0 {
+            return;
+        }
+        let removed = Removed::Heard(heard, self.listener.selected.take());
+        let message = match count {
+            1 => t!("Cleared 1 reference"),
+            n => t!("Cleared %{count} references", count = n),
+        };
+        self.offer_undo(removed, message.into(), window, cx);
+    }
+
+    pub(super) fn put_back_heard(&mut self, heard: Vec<listener::Entry>, selected: Option<u64>) {
+        self.listener.queue.put_back(heard);
+        self.listener.selected = self.listener.selected.or(selected);
+        self.forget_heard_texts();
+    }
+
     fn heard_label(&self, r: &Reference) -> String {
         let book = self.books.iter().find(|b| b.number == r.book).map(|b| b.name.as_str());
         let english = (r.book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
@@ -475,18 +499,6 @@ impl Operator {
                             .label(if listening { t!("Stop listening") } else { t!("Start listening") })
                             .tooltip(t!("Start or stop the Sermon Listener (⇧⌘L)"))
                             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
-                    )
-                    .child(
-                        parts::round(Button::new("listen-clear"), small)
-                            .icon(IconName::Trash)
-                            .accessibility_label(t!("Clear queue"))
-                            .tooltip(t!("Clear queue"))
-                            .disabled(rows.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.listener.queue.entries.clear();
-                                this.listener.selected = None;
-                                cx.notify();
-                            })),
                     ),
             )
             .when(listening, |d| {
@@ -531,6 +543,20 @@ impl Operator {
                 d.child(line().pb_3().text_color(theme.warning).child(note))
             })
             .child(rule())
+            .when(!rows.is_empty(), |d| {
+                d.child(
+                    h_flex()
+                        .justify_between()
+                        .pl(px(LIST_PAD + ROW_PAD))
+                        .pr(px(LIST_PAD))
+                        .pt_2()
+                        .child(parts::section(t!("References heard"), cx).flex_1().min_w_0())
+                        .child(
+                            parts::icon_button("listen-clear", IconName::Trash, t!("Clear queue"))
+                                .on_click(cx.listener(|this, _, window, cx| this.clear_heard(window, cx))),
+                        ),
+                )
+            })
             .child(
                 v_flex()
                     .id("listen-queue")
@@ -567,10 +593,10 @@ impl Operator {
                                     .gap_2()
                                     .child(div().min_w_0().text_size(scaled(15.)).font_bold().truncate().child(label))
                                     .when(quoted, |d| d.child(div().flex_none().text_xs().text_color(quiet).child(t!("Quoted"))))
-                                    // A long reference gives way; the time never wraps or clips.
-                                    .child(div().ml_auto().flex_none().whitespace_nowrap().text_xs().text_color(quiet).child(clock))
                                     .child(
                                         parts::chip(Button::new(("heard-load", id)), is_sel)
+                                            .ml_auto()
+                                            .flex_none()
                                             .label(t!("Load"))
                                             .tooltip(t!("Load this passage, cued (Enter)"))
                                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -580,7 +606,14 @@ impl Operator {
                                     ),
                             )
                             .child(div().text_size(scaled(13.)).line_height(relative(1.4)).line_clamp(2).text_ellipsis().child(text))
-                            .child(div().text_xs().italic().truncate().text_color(quiet).child(format!("“{snippet}”")))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .text_xs()
+                                    .text_color(quiet)
+                                    .child(div().flex_1().min_w_0().italic().truncate().child(format!("“{snippet}”")))
+                                    .child(div().flex_none().whitespace_nowrap().child(clock)),
+                            )
                             // One click selects, a double click loads: a click never shows anything.
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 this.focus_list(window, cx);

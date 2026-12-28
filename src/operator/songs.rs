@@ -2,7 +2,7 @@ use super::*;
 use crate::{find, song};
 use gpui_kit::component::Placement;
 use gpui_kit::base::input::{MoveDown, MoveUp, TextDecoration};
-use gpui_kit::component::input::{InputEvent, Position, TextareaState};
+use gpui_kit::component::input::{IndentInline, InputEvent, OutdentInline, Position, TextareaState};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -28,6 +28,8 @@ pub(super) struct SongList {
     found_by: String,
     pub(super) close: bool,
     lines: HashMap<i64, Option<SharedString>>,
+    /// The listed songs only their words tell from another, each with the line that does once a row showed it.
+    alike: HashMap<i64, Option<SharedString>>,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -36,6 +38,13 @@ struct ShownToday {
     day: i64,
     ids: std::collections::HashSet<i64>,
     pending: Vec<Song>,
+}
+
+/// The songs whose title and writers another of `songs` has too.
+pub(super) fn alike(songs: &[SongHead]) -> Vec<i64> {
+    let mut seen: HashMap<(&str, &str), usize> = HashMap::with_capacity(songs.len());
+    songs.iter().for_each(|s| *seen.entry((&s.title, &s.author)).or_default() += 1);
+    songs.iter().filter(|s| seen[&(s.title.as_str(), s.author.as_str())] > 1).map(|s| s.id).collect()
 }
 
 impl ShownToday {
@@ -134,6 +143,10 @@ struct CleanedUp {
 }
 
 impl SongEditor {
+    fn untitled(&self, cx: &App) -> bool {
+        self.title.read(cx).value().trim().is_empty()
+    }
+
     pub(super) fn focus_tab(&self, window: &mut Window, cx: &mut App) {
         match self.tab {
             0 => self.lyrics.update(cx, |s, cx| s.focus(window, cx)),
@@ -241,6 +254,7 @@ impl Operator {
             self.songs = songs;
             (self.song_list.close, self.song_list.found_by) = (close, found_by);
             self.song_list.lines.clear();
+            self.song_list.alike = alike(&self.songs).into_iter().map(|id| (id, None)).collect();
         }
         self.reset_song_rows();
         let center = was_empty || self.songs.is_empty();
@@ -368,6 +382,25 @@ impl Operator {
         line
     }
 
+    fn alike_line(&mut self, id: i64) -> Option<SharedString> {
+        if self.song_list.alike.get(&id)?.is_none() {
+            let line = self.telling_line(id, &self.songs).unwrap_or_default();
+            self.song_list.alike.insert(id, Some(line));
+        }
+        self.song_list.alike[&id].clone().filter(|line| !line.is_empty())
+    }
+
+    /// The first line of song `id` that one of `songs` with its title and writers has not.
+    pub(super) fn telling_line(&self, id: i64, songs: &[SongHead]) -> Option<SharedString> {
+        let own = songs.iter().find(|s| s.id == id)?;
+        let twins: Vec<i64> = songs.iter().filter(|s| s.title == own.title && s.author == own.author).map(|s| s.id).collect();
+        let (own, others): (Vec<_>, Vec<_>) =
+            self.db.bare_songs(&twins).inspect_err(|e| log::error!("{e:#}")).ok()?.into_iter().partition(|s| s.id == id);
+        let lyrics = &own.first()?.lyrics;
+        let telling = others.iter().filter_map(|other| find::first_difference(lyrics, &other.lyrics)).find(|line| !line.is_empty());
+        telling.or_else(|| find::first_lines(lyrics, 1).pop()).map(SharedString::from)
+    }
+
     pub(super) fn found_line(&self, song: &SongHead, query: &str, close: bool) -> Option<SharedString> {
         if !song.in_lyrics {
             return None;
@@ -384,6 +417,12 @@ impl Operator {
 
     pub(super) fn full_song(&self, id: i64) -> Option<Song> {
         self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
+    }
+
+    fn add_listed(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(song) = self.listed_song(id) {
+            self.add_to_service(Item::song(id, song.title.clone()), window, cx);
+        }
     }
 
     fn move_song(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -524,7 +563,7 @@ impl Operator {
                 key: input(&song.key, tk!("e.g. G"), window, cx),
                 tempo: cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder("BPM")
+                        .placeholder(t!("e.g. 72"))
                         .default_value(tempo)
                         .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
                 }),
@@ -563,13 +602,55 @@ impl Operator {
         });
     }
 
+    /// Saves what the open editor has, then does `then`. A song that loses all its words asks first. When it can't be
+    /// saved, the editor stays and says why.
+    pub(super) fn save_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.item_editor.is_some() {
+            if self.save_item(window, cx) {
+                then(self, window, cx);
+            }
+            return;
+        }
+        let Some(ed) = &mut self.editor else { return };
+        if ed.untitled(cx) {
+            ed.tab = 0;
+            ed.title.update(cx, |s, cx| s.focus(window, cx));
+            return cx.notify();
+        }
+        let empties = !ed.original.lyrics.trim().is_empty() && ed.lyrics.read(cx).value().trim().is_empty();
+        if !empties {
+            if self.save_song(window, cx) {
+                then(self, window, cx);
+            }
+            return;
+        }
+        let question = Question::new(
+            t!("Save \"%{name}\" without lyrics?", name = ed.title.read(cx).value().trim()),
+            t!("The song as it was stays for 30 days in Settings → Library → Recently deleted."),
+            t!("Save without lyrics"),
+        );
+        let (this, then) = (cx.entity().downgrade(), Cell::new(Some(then)));
+        ask(question.leave(t!("Keep editing")), window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                if this.save_song(window, cx) && let Some(then) = then.take() {
+                    then(this, window, cx);
+                }
+            });
+        });
+    }
+
     /// Saves the editor's song without taking over the next press. The loaded one is rebuilt in place, so corrected
     /// words on screen change at once (when unlocked, if the output is locked), also behind another item loaded since.
-    /// A new song is loaded; another saved one only while nothing is on screen.
-    pub(super) fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &self.editor else { return };
+    /// A new song is loaded; another saved one only while nothing is on screen. False when it failed.
+    fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(editor) = &self.editor else { return false };
         let song = editor.value(cx);
-        let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
+        let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return false };
         let new = song.id == 0;
         let song = Song { id, title: song.title.trim().into(), ..song };
         self.editor = None;
@@ -588,6 +669,7 @@ impl Operator {
             self.load_song(song, cx);
         }
         window.focus(&self.focus, cx);
+        true
     }
 
     fn transpose_song(&mut self, semitones: i32, window: &mut Window, cx: &mut Context<Self>) {
@@ -748,7 +830,7 @@ impl Operator {
         (song != editor.original).then_some(song.title)
     }
 
-    /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
+    /// Runs `then` now, or once the operator has saved or thrown away the editor's changes. A
     /// custom slide or countdown editor closes either way.
     pub(super) fn unless_unsaved(
         &mut self,
@@ -775,31 +857,43 @@ impl Operator {
         let open = Rc::new(());
         self.asking_to_discard = Rc::downgrade(&open);
         let what = match &self.item_editor {
-            Some(_) => tk!("Discard changes to this slide?"),
-            None => tk!("Discard changes to this song?"),
+            Some(_) => tk!("Save changes to this slide?"),
+            None => tk!("Save changes to this song?"),
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
         let heading = match title.trim() {
             "" => t!(what),
-            title => t!("Discard changes to \"%{name}\"?", name = title),
+            title => t!("Save changes to \"%{name}\"?", name = title),
         };
-        let question = Question::new(heading, t!("Your edits haven't been saved."), t!("Discard")).leave(t!("Keep editing"));
+        let (discard, discarded) = (this.clone(), then.clone());
+        let question = Question::new(heading, t!("Your edits haven't been saved."), t!("Save"))
+            .harmless()
+            .leave(t!("Keep editing"))
+            .other(t!("Discard"), move |window, cx| {
+                if let Some(then) = discarded.take() {
+                    _ = discard.update(cx, |this, cx| {
+                        this.editor = None;
+                        this.item_editor = None;
+                        then(this, window, cx);
+                    });
+                }
+            });
         ask(question, window, cx, move |window, cx| {
             // Kept as long as the question is open.
             _ = &open;
             if let Some(then) = then.take() {
                 _ = this.update(cx, |this, cx| {
-                    this.editor = None;
-                    this.item_editor = None;
-                    then(this, window, cx);
+                    // A song that can't be saved stays open, and Esc may ask again before this question has faded out.
+                    this.asking_to_discard = std::rc::Weak::new();
+                    this.save_editor(window, cx, then);
                 });
             }
         });
     }
 
 
-    pub(super) fn render_songs(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_songs(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
         let live = self.song_on_screen().map(|id| (id, self.seen(cx)));
         let tag_chips = (!self.song_list.tags.is_empty()).then(|| self.render_tag_chips(cx));
@@ -889,19 +983,10 @@ impl Operator {
                     .into_any_element()
             })
             .child({
-                let count: SharedString = match self.songs.len() {
-                    0 => t!("0 songs"),
-                    1 => t!("1 song · right-click to add to the service"),
-                    n => t!("%{count} songs · right-click to add to the service", count = n),
-                }
-                .into();
-                let tip = count.clone();
-                let fits = text_width(&count, 0.75, FontWeight::NORMAL, window, cx) <= self.row_room(false, cx);
                 let count = match self.songs.len() {
-                    0 => count,
-                    _ if fits => count,
-                    1 => t!("1 song").into(),
-                    n => t!("%{count} songs", count = n).into(),
+                    0 => t!("0 songs"),
+                    1 => t!("1 song"),
+                    n => t!("%{count} songs", count = n),
                 };
                 div()
                     .id("song-count")
@@ -911,7 +996,6 @@ impl Operator {
                     .text_xs()
                     .text_color(crate::look::secondary(false, cx))
                     .truncate()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(words(count))
             })
     }
@@ -924,7 +1008,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(id) = self.songs.get(ix).map(|song| song.id) else { return div().into_any_element() };
-        let line = self.listed_line(id);
+        let line = self.listed_line(id).or_else(|| self.alike_line(id));
         let song = &self.songs[ix];
         let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
         let key = ("song", id as u64);
@@ -936,11 +1020,7 @@ impl Operator {
         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
             menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                _ = e1.update(cx, |this, cx| {
-                    if let Some(s) = this.listed_song(id) {
-                        this.add_to_service(Item::song(id, s.title.clone()), window, cx);
-                    }
-                });
+                _ = e1.update(cx, |this, cx| this.add_listed(id, window, cx));
             }))
             .separator()
             .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
@@ -959,6 +1039,14 @@ impl Operator {
             }))
         };
         let name = SharedString::from(song.title.clone());
+        let add = self.has_dots(key, is_selected).then(|| {
+            parts::quiet_icon(("add-song", id as u64), IconName::ListPlus, t!("Add %{name} to the service", name = name))
+                .tooltip(t!("Add to service"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.add_listed(id, window, cx);
+                }))
+        });
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
         let quiet = crate::look::secondary(is_selected, cx);
         let second = watched(h_flex()).w_full().text_xs().text_color(quiet);
@@ -977,7 +1065,9 @@ impl Operator {
                     .filter(|part| !part.0.is_empty())
                     .map(|(text, size, weight, space)| width(text, size, weight) + space)
                     .sum::<f32>();
-                let room = self.row_room(self.has_dots(key, is_selected), cx)
+                let dots = self.has_dots(key, is_selected);
+                let room = self.row_room(dots, cx)
+                    - if dots { f32::from(scaled_px(row_menu::ROOM, cx)) } else { 0. }
                     - beside
                     - width(&after_writers, 12., FontWeight::NORMAL)
                     - 1.;
@@ -1018,7 +1108,7 @@ impl Operator {
                 })
             })
             .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
-        let row = self.with_menu(row, key, name, is_selected, menu, cx);
+        let row = self.with_menu(row, (key, name), is_selected, add, menu, cx);
         div().w_full().h(scaled(SONG_ROW_H)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 
@@ -1205,10 +1295,6 @@ impl Operator {
 
         let order_picker = self.render_order_picker(cx);
         let labeled = |label: &'static str, input: AnyElement| parts::labeled(t!(label), input);
-        let pair = |a: Div, b: Div| {
-            let cell = |d: Div| d.flex_1().min_w(scaled(140.));
-            h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
-        };
 
         let (name, song_title) = match ed.original.id {
             0 => (t!("New song"), None),
@@ -1229,7 +1315,9 @@ impl Operator {
                     this.confirm_delete(id, title, window, cx);
                 }))
         });
-        let header = editor_header(name, song_title, small, delete, true, cx);
+        let header = editor_header(name, song_title, small, delete, !ed.untitled(cx), cx);
+        let Some(ed) = &self.editor else { return div() };
+        let untitled = ed.untitled(cx) && song != ed.original;
 
         let tabs = parts::segmented(
             "song-editor-tab",
@@ -1250,61 +1338,24 @@ impl Operator {
             labeled(label, parts::field(state, t!(label), parts::LARGE).w_full().into_any_element())
         };
         let body = if ed.tab == 0 {
-            let (hint, tip): (SharedString, SharedString) = match cleaned_note.clone() {
-                Some(note) => (note.clone(), note),
-                None => (
-                    t!("[Chorus] section · [G] chord").into(),
-                    t!("[Chorus] on its own line starts a section · blank line starts a slide · \
-                        [G] before a syllable is a chord for the band")
-                    .into(),
-                ),
+            let said = match cleaned_note.clone() {
+                Some(note) => hint(note, cx),
+                None => hint(t!("Blank line: new slide · [Chorus]: section · [G]: chord"), cx),
             };
-            let tools = h_flex()
-                .flex_wrap()
-                .justify_end()
-                .items_center()
-                .gap_2()
-                .px(px(6.))
-                .child(
-                    div()
-                        .id("lyrics-hint")
-                        .flex_1()
-                        .min_w(scaled(120.))
-                        .truncate()
-                        .text_xs()
-                        .text_color(crate::look::secondary(false, cx))
-                        .child(hint)
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+            let full = |window: &mut Window, cx: &mut App| {
+                let full = t!("[Chorus] on its own line starts a section · blank line starts a slide · \
+                               [G] before a syllable is a chord for the band");
+                Tooltip::new(full.into_owned()).build(window, cx)
+            };
+            let said = said.id("lyrics-hint").flex_1().min_w_0().when(cleaned_note.is_none(), |d| d.tooltip(full));
+            let said = h_flex().gap_2().child(said).when(cleaned_note.is_some(), |row| {
+                row.child(
+                    parts::chip(Button::new("revert-clean-up"), false)
+                        .label(t!("Revert"))
+                        .tooltip(t!("Put back the lyrics and fields as they were before Clean up"))
+                        .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
                 )
-                .when(cleaned_note.is_some(), |row| {
-                    row.child(
-                        parts::chip(Button::new("revert-clean-up"), false)
-                            .label(t!("Revert"))
-                            .tooltip(t!("Put back the lyrics and fields as they were before Clean up"))
-                            .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
-                    )
-                })
-                .child(
-                    parts::switch("show-translation", t!("Translation"), ed.show_translation)
-                        .label(SharedString::from(t!("Translation")))
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            if let Some(ed) = &mut this.editor {
-                                ed.show_translation = *on;
-                            }
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    parts::chip(Button::new("clean-up-lyrics"), false)
-                        .ghost()
-                        .icon(IconName::Sparkles)
-                        .label(t!("Clean up"))
-                        .tooltip(t!(
-                            "Headings to [Section] markers, chord lines above the words inline, \
-                             a CCLI footer into the empty fields, spacing tidied"
-                        ))
-                        .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
-                );
+            });
             let column = |state: &Entity<TextareaState>, label: &'static str| {
                 let area = parts::text_area(state, t!(label), window, cx).text_size(scaled(14.5)).line_height(relative(1.66));
                 ed.view.follow(state, area.h_full(), TYPING_H).flex_1().min_w_0()
@@ -1313,11 +1364,12 @@ impl Operator {
                 .flex_1()
                 .gap_3()
                 .child(pair(
-                    entry(tk!("Title"), &ed.title),
+                    entry(tk!("Title"), &ed.title)
+                        .when(untitled, |d| d.child(dialog::problem(t!("A song needs a title to be saved.").into()))),
                     entry(tk!("Writers"), &ed.author),
                 ))
                 .child(
-                    v_flex().flex_1().gap_1p5().child(tools).child(
+                    v_flex().flex_1().gap_1p5().child(said).child(
                         div()
                             .flex()
                             .when(ed.width.get() - beside - card_w < scaled_px(400., cx), |d| d.flex_col())
@@ -1365,7 +1417,7 @@ impl Operator {
                                 .gap_3()
                                 .child(entry(tk!("Key"), &ed.key).flex_1())
                                 .child(labeled(tk!("Transpose"), transpose)),
-                            entry(tk!("Tempo"), &ed.tempo),
+                            entry(tk!("Tempo (BPM)"), &ed.tempo),
                         ))
                         .child(entry(tk!("Tags"), &ed.tags)),
                 )
@@ -1388,6 +1440,34 @@ impl Operator {
                 ))
                 .into_any_element()
         };
+        let tools = (ed.tab == 0).then(|| {
+            h_flex()
+                .gap_2()
+                .child(
+                    parts::switch("show-translation", t!("Translation"), ed.show_translation)
+                        .small()
+                        .label(SharedString::from(t!("Translation")))
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.show_translation = *on;
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    parts::chip(Button::new("clean-up-lyrics"), false)
+                        .ghost()
+                        .px_1p5()
+                        .icon(IconName::Sparkles)
+                        .label(t!("Clean up"))
+                        .tooltip(t!(
+                            "Headings to [Section] markers, chord lines above the words inline, \
+                             a CCLI footer into the empty fields, spacing tidied"
+                        ))
+                        .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
+                )
+        });
+        let tabs = h_flex().flex_wrap().justify_between().gap_2().child(tabs).children(tools);
         let form = v_flex().gap_4().child(tabs).child(body);
 
         let slides = slides.iter().map(|s| s.label.clone()).zip(renders).collect::<Vec<_>>();
@@ -1402,7 +1482,7 @@ impl Operator {
             },
             |_, _, _, _| {},
         );
-        let body = editor_body("editor-body", under, small, &ed.view, form, preview);
+        let body = editor_body("editor-body", under, small, &ed.view, form, Some(preview));
         div().size_full().relative().child(measure.absolute().size_full()).child(v_flex().size_full().child(header).child(body))
     }
 }
@@ -1496,10 +1576,7 @@ pub(super) fn editor_header(
                 // The pointer often rests here as the editor opens: keep the bubble off the preview.
                 .tooltip_placement(Placement::Left)
                 .disabled(!savable)
-                .on_click(cx.listener(|this, _, window, cx| match this.item_editor {
-                    Some(_) => this.save_item(window, cx),
-                    None => this.save_song(window, cx),
-                })),
+                .on_click(cx.listener(|this, _, window, cx| this.save_editor(window, cx, |_, _, _| {}))),
         );
     h_flex()
         .flex_wrap()
@@ -1508,8 +1585,21 @@ pub(super) fn editor_header(
         .pt_2()
         .pb_3()
         .flex_none()
-        .child(parts::title(name.into(), under, small, cx).min_w(scaled(if small { 150. } else { 230. })))
+        // As wide as its words: the buttons go under it before it is cut.
+        .child(parts::title(name.into(), under, small, cx).flex_auto())
         .child(buttons)
+}
+
+/// Two fields of an editor beside each other, or one above the other where there is no room.
+pub(super) fn pair(a: Div, b: Div) -> Div {
+    let cell = |d: Div| d.flex_1().min_w(scaled(140.));
+    h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
+}
+
+/// What a field of an editor is for, under it.
+#[track_caller]
+pub(super) fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(text))
 }
 
 /// A text field of an editor is at least so high: five lines of lyrics and its edge.
@@ -1561,8 +1651,19 @@ impl FormView {
                 window.on_next_frame(|window, _| window.refresh());
             }
         };
-        // After the field, which works out where the caret is.
-        div().relative().min_h(scaled(height)).child(area).child(canvas(follow, |_, _, _, _| {}).absolute().size_full())
+        // After the field, which works out where the caret is. Tab leaves it, as it leaves a field of one line.
+        div()
+            .capture_action(|_: &IndentInline, window, cx| {
+                window.focus_next(cx);
+                cx.stop_propagation();
+            })
+            .capture_action(|_: &OutdentInline, window, cx| {
+                window.focus_prev(cx);
+                cx.stop_propagation();
+            })
+            .relative().min_h(scaled(height))
+            .child(area)
+            .child(canvas(follow, |_, _, _, _| {}).absolute().size_full())
     }
 }
 
@@ -1573,18 +1674,18 @@ pub(super) fn editor_body(
     small: bool,
     view: &FormView,
     form: Div,
-    preview: Stateful<Div>,
+    preview: Option<Stateful<Div>>,
 ) -> Stateful<Div> {
     let pad = px(editor_pad(small));
     let scrolls = |d: Stateful<Div>| d.pl(pad).overflow_y_scroll().track_scroll(&view.scroll);
     let form = form.w_full().min_h_full().flex_none();
     match under {
-        true => scrolls(v_flex().id(id)).child(form).child(preview.w_full()),
+        true => scrolls(v_flex().id(id)).child(form).children(preview.map(|d| d.w_full())),
         false => h_flex()
             .id(id)
             .items_start()
             .child(scrolls(v_flex().id("editor-form")).flex_1().min_w_0().h_full().child(form))
-            .child(preview.h_full()),
+            .children(preview.map(|d| d.h_full())),
     }
     .flex_1()
     .min_h_0()
@@ -1713,8 +1814,18 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, ShownToday, Song, copyright_line, slide_with, song_slides};
+    use super::{Item, ShownToday, Song, SongHead, alike, copyright_line, slide_with, song_slides};
     use crate::db::Db;
+
+    #[test]
+    fn songs_of_one_title_and_writer_are_alike() {
+        let head = |id, title: &str, author: &str| SongHead {
+            id, title: title.into(), author: author.into(), key: String::new(), tags: String::new(), in_lyrics: false,
+        };
+        let songs = [head(1, "Grace", ""), head(2, "Grace", "Newton"), head(3, "Grace", ""), head(4, "Joy", "")];
+        assert_eq!(alike(&songs), [1, 3]);
+        assert!(alike(&songs[..2]).is_empty());
+    }
 
     #[test]
     fn the_copyright_line_says_only_what_is_true() {

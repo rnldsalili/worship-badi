@@ -230,14 +230,6 @@ _version: 2
   ko: "머리글 이름 변경"
   id: "Ganti nama judul bagian"
 
-"The service order is removed, and this can't be undone. Its songs and passages stay in the library.":
-  en: "The service order is removed, and this can't be undone. Its songs and passages stay in the library."
-  fil: "Aalisin ang ayos ng serbisyo, at hindi na ito maibabalik. Mananatili sa library ang mga kanta at sipi nito."
-  es: "Se elimina el orden del culto y no se puede deshacer. Sus canciones y pasajes quedan en la biblioteca."
-  pt-BR: "A ordem do culto é apagada, e não é possível desfazer. As músicas e passagens continuam na biblioteca."
-  ko: "예배 순서가 삭제되며 되돌릴 수 없습니다. 곡과 본문은 라이브러리에 남습니다."
-  id: "Susunan ibadah dihapus, dan ini tidak bisa dibatalkan. Lagu dan bacaan Alkitabnya tetap ada di pustaka."
-
 "Removed \"%{name}\"":
   en: "Removed \"%{name}\""
   fil: "Inalis ang \"%{name}\""
@@ -342,13 +334,21 @@ _version: 2
   ko: "예배 가져오기…"
   id: "Impor ibadah…"
 
-"Open, add, date, check, print, rename, import, export or delete a service":
-  en: "Open, add, date, check, print, rename, import, export or delete a service"
-  fil: "Buksan, magdagdag, lagyan ng petsa, suriin, i-print, palitan ang pangalan, i-import, i-export o i-delete ang serbisyo"
-  es: "Abrir, agregar, fechar, revisar, imprimir, cambiar de nombre, importar, exportar o eliminar un culto"
-  pt-BR: "Abrir, adicionar, datar, verificar, imprimir, renomear, importar, exportar ou apagar um culto"
-  ko: "예배 열기, 추가, 날짜 지정, 점검, 인쇄, 이름 변경, 가져오기, 내보내기, 삭제"
-  id: "Buka, tambah, beri tanggal, periksa, cetak, ganti nama, impor, ekspor, atau hapus ibadah"
+"Open, add or import a service":
+  en: "Open, add or import a service"
+  fil: "Buksan, magdagdag o mag-import ng serbisyo"
+  es: "Abrir, agregar o importar un culto"
+  pt-BR: "Abrir, adicionar ou importar um culto"
+  ko: "예배 열기, 추가, 가져오기"
+  id: "Buka, tambah, atau impor ibadah"
+
+"Rename, date, check, print, copy, export or delete this service":
+  en: "Rename, date, check, print, copy, export or delete this service"
+  fil: "Palitan ang pangalan, lagyan ng petsa, suriin, i-print, kopyahin, i-export o i-delete ang serbisyong ito"
+  es: "Cambiar de nombre, fechar, revisar, imprimir, copiar, exportar o eliminar este culto"
+  pt-BR: "Renomear, datar, verificar, imprimir, copiar, exportar ou apagar este culto"
+  ko: "이 예배의 이름 변경, 날짜 지정, 점검, 인쇄, 복사, 내보내기, 삭제"
+  id: "Ganti nama, beri tanggal, periksa, cetak, salin, ekspor, atau hapus ibadah ini"
 
 "Duplicate service":
   en: "Duplicate service"
@@ -398,13 +398,13 @@ _version: 2
   ko: "예배 내보내기…"
   id: "Ekspor ibadah…"
 
-"Delete \"%{name}\"…":
-  en: "Delete \"%{name}\"…"
-  fil: "I-delete ang \"%{name}\"…"
-  es: "Eliminar \"%{name}\"…"
-  pt-BR: "Apagar \"%{name}\"…"
-  ko: "\"%{name}\" 삭제…"
-  id: "Hapus \"%{name}\"…"
+"Delete service":
+  en: "Delete service"
+  fil: "I-delete ang serbisyo"
+  es: "Eliminar culto"
+  pt-BR: "Apagar culto"
+  ko: "예배 삭제"
+  id: "Hapus ibadah"
 
 "Add to the service":
   en: "Add to the service"
@@ -446,13 +446,13 @@ _version: 2
   ko: "성경 본문…"
   id: "Bacaan Alkitab…"
 
-"Double-click to rename":
-  en: "Double-click to rename"
-  fil: "I-double-click para palitan ang pangalan"
-  es: "Doble clic para cambiar el nombre"
-  pt-BR: "Clique duas vezes para renomear"
-  ko: "두 번 클릭하여 이름 변경"
-  id: "Klik dua kali untuk mengganti nama"
+"Media…":
+  en: "Media…"
+  fil: "Media…"
+  es: "Multimedia…"
+  pt-BR: "Mídia…"
+  ko: "미디어…"
+  id: "Media…"
 
 "Planned times. Click to set the start time":
   en: "Planned times. Click to set the start time"
@@ -1066,6 +1066,14 @@ _version: 2
   ko: "\"%{name}\" 삭제됨"
   id: "\"%{name}\" dihapus"
 
+"Deleted \"%{name}\". \"%{next}\" is open now.":
+  en: "Deleted \"%{name}\". \"%{next}\" is open now."
+  fil: "Na-delete ang \"%{name}\". Bukas na ngayon ang \"%{next}\"."
+  es: "Se eliminó \"%{name}\". Ahora está abierto \"%{next}\"."
+  pt-BR: "Apagado: \"%{name}\". Agora está aberto \"%{next}\"."
+  ko: "\"%{name}\" 삭제됨. 이제 \"%{next}\"이(가) 열려 있습니다."
+  id: "\"%{name}\" dihapus. Sekarang \"%{next}\" yang terbuka."
+
 
 
 
@@ -1085,29 +1093,29 @@ _version: 2
   ko: "1곡의 테마를 바꿨습니다"
   id: "Tema 1 lagu diubah"
 
-"Discard changes to this slide?":
-  en: "Discard changes to this slide?"
-  fil: "Itapon ang mga pagbabago sa slide na ito?"
-  es: "¿Descartar los cambios de esta diapositiva?"
-  pt-BR: "Descartar as alterações neste slide?"
-  ko: "이 슬라이드의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada slide ini?"
+"Save changes to this slide?":
+  en: "Save changes to this slide?"
+  fil: "I-save ang mga pagbabago sa slide na ito?"
+  es: "¿Guardar los cambios de esta diapositiva?"
+  pt-BR: "Salvar as alterações neste slide?"
+  ko: "이 슬라이드의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada slide ini?"
 
-"Discard changes to this song?":
-  en: "Discard changes to this song?"
-  fil: "Itapon ang mga pagbabago sa kantang ito?"
-  es: "¿Descartar los cambios de esta canción?"
-  pt-BR: "Descartar as alterações nesta música?"
-  ko: "이 곡의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada lagu ini?"
+"Save changes to this song?":
+  en: "Save changes to this song?"
+  fil: "I-save ang mga pagbabago sa kantang ito?"
+  es: "¿Guardar los cambios de esta canción?"
+  pt-BR: "Salvar as alterações nesta música?"
+  ko: "이 곡의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada lagu ini?"
 
-"Discard changes to \"%{name}\"?":
-  en: "Discard changes to \"%{name}\"?"
-  fil: "Itapon ang mga pagbabago sa \"%{name}\"?"
-  es: "¿Descartar los cambios de \"%{name}\"?"
-  pt-BR: "Descartar as alterações em \"%{name}\"?"
-  ko: "\"%{name}\"의 변경 사항을 버릴까요?"
-  id: "Buang perubahan pada \"%{name}\"?"
+"Save changes to \"%{name}\"?":
+  en: "Save changes to \"%{name}\"?"
+  fil: "I-save ang mga pagbabago sa \"%{name}\"?"
+  es: "¿Guardar los cambios de \"%{name}\"?"
+  pt-BR: "Salvar as alterações em \"%{name}\"?"
+  ko: "\"%{name}\"의 변경 사항을 저장할까요?"
+  id: "Simpan perubahan pada \"%{name}\"?"
 
 "Your edits haven't been saved.":
   en: "Your edits haven't been saved."
@@ -1116,14 +1124,6 @@ _version: 2
   pt-BR: "Suas alterações não foram salvas."
   ko: "편집한 내용이 저장되지 않았습니다."
   id: "Suntingan Anda belum disimpan."
-
-"Your edits to \"%{name}\" haven't been saved.":
-  en: "Your edits to \"%{name}\" haven't been saved."
-  fil: "Hindi pa na-save ang mga binago mo sa \"%{name}\"."
-  es: "Tus cambios en \"%{name}\" no se han guardado."
-  pt-BR: "Suas alterações em \"%{name}\" não foram salvas."
-  ko: "\"%{name}\"에서 편집한 내용이 저장되지 않았습니다."
-  id: "Suntingan Anda pada \"%{name}\" belum disimpan."
 
 "Quit while the output is on?":
   en: "Quit while the output is on?"
@@ -1139,14 +1139,6 @@ _version: 2
   pt-BR: "Encerrar e fechar a saída"
   ko: "종료하고 출력 닫기"
   id: "Keluar dan tutup output"
-
-"Quit without saving?":
-  en: "Quit without saving?"
-  fil: "Umalis nang hindi nagse-save?"
-  es: "¿Salir sin guardar?"
-  pt-BR: "Encerrar sem salvar?"
-  ko: "저장하지 않고 종료할까요?"
-  id: "Keluar tanpa menyimpan?"
 
 "The output closes and its screen shows what is behind it.":
   en: "The output closes and its screen shows what is behind it."
@@ -1171,6 +1163,38 @@ _version: 2
   pt-BR: "Continuar editando"
   ko: "계속 편집"
   id: "Lanjutkan mengedit"
+
+"Save \"%{name}\" without lyrics?":
+  en: "Save \"%{name}\" without lyrics?"
+  fil: "I-save ang \"%{name}\" nang walang liriko?"
+  es: "¿Guardar \"%{name}\" sin letra?"
+  pt-BR: "Salvar \"%{name}\" sem letra?"
+  ko: "\"%{name}\"을(를) 가사 없이 저장할까요?"
+  id: "Simpan \"%{name}\" tanpa lirik?"
+
+"The song as it was stays for 30 days in Settings → Library → Recently deleted.":
+  en: "The song as it was stays for 30 days in Settings → Library → Recently deleted."
+  fil: "Mananatili ang kanta gaya ng dati sa loob ng 30 araw sa Mga Setting → Library → Kamakailang na-delete."
+  es: "La canción como estaba se guarda 30 días en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "A música como estava fica por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "이전 곡은 30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에 남아 있습니다."
+  id: "Lagu sebelumnya tersimpan selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
+
+"Save without lyrics":
+  en: "Save without lyrics"
+  fil: "I-save nang walang liriko"
+  es: "Guardar sin letra"
+  pt-BR: "Salvar sem letra"
+  ko: "가사 없이 저장"
+  id: "Simpan tanpa lirik"
+
+"A song needs a title to be saved.":
+  en: "A song needs a title to be saved."
+  fil: "Kailangan ng pamagat ang kanta para ma-save."
+  es: "La canción necesita un título para guardarse."
+  pt-BR: "A música precisa de um título para ser salva."
+  ko: "곡을 저장하려면 제목이 필요합니다."
+  id: "Lagu perlu judul agar bisa disimpan."
 
 "New song (%{keys})":
   en: "New song (%{keys})"
@@ -1260,21 +1284,13 @@ _version: 2
   ko: "곡 %{count}개"
   id: "%{count} lagu"
 
-"1 song · right-click to add to the service":
-  en: "1 song · right-click to add to the service"
-  fil: "1 kanta · i-right-click para idagdag sa serbisyo"
-  es: "1 canción · clic derecho para agregarla al culto"
-  pt-BR: "1 música · clique com o botão direito para adicionar ao culto"
-  ko: "곡 1개 · 오른쪽 클릭하여 예배에 추가"
-  id: "1 lagu · klik kanan untuk menambahkan ke ibadah"
-
-"%{count} songs · right-click to add to the service":
-  en: "%{count} songs · right-click to add to the service"
-  fil: "%{count} kanta · i-right-click para idagdag sa serbisyo"
-  es: "%{count} canciones · clic derecho para agregar al culto"
-  pt-BR: "%{count} músicas · clique com o botão direito para adicionar ao culto"
-  ko: "곡 %{count}개 · 오른쪽 클릭하여 예배에 추가"
-  id: "%{count} lagu · klik kanan untuk menambahkan ke ibadah"
+"Add %{name} to the service":
+  en: "Add %{name} to the service"
+  fil: "Idagdag ang %{name} sa serbisyo"
+  es: "Agregar %{name} al culto"
+  pt-BR: "Adicionar %{name} ao culto"
+  ko: "%{name}을(를) 예배에 추가"
+  id: "Tambahkan %{name} ke ibadah"
 
 "Stop filtering by this tag":
   en: "Stop filtering by this tag"
@@ -1332,13 +1348,13 @@ _version: 2
   ko: "한 줄에 [Chorus]만 쓰면 섹션이 시작됩니다 · 빈 줄은 새 슬라이드 · 음절 앞의 [G]는 밴드용 코드입니다"
   id: "[Chorus] di barisnya sendiri memulai bagian · baris kosong memulai slide · [G] sebelum suku kata adalah akor untuk band"
 
-"[Chorus] section · [G] chord":
-  en: "[Chorus] section · [G] chord"
-  fil: "[Chorus] bahagi · [G] chord"
-  es: "[Chorus] sección · [G] acorde"
-  pt-BR: "[Chorus] seção · [G] acorde"
-  ko: "[Chorus] 섹션 · [G] 코드"
-  id: "[Chorus] bagian · [G] akor"
+"Blank line: new slide · [Chorus]: section · [G]: chord":
+  en: "Blank line: new slide · [Chorus]: section · [G]: chord"
+  fil: "Blangkong linya: bagong slide · [Chorus]: bahagi · [G]: chord"
+  es: "Línea en blanco: nueva diapositiva · [Chorus]: sección · [G]: acorde"
+  pt-BR: "Linha em branco: novo slide · [Chorus]: seção · [G]: acorde"
+  ko: "빈 줄: 새 슬라이드 · [Chorus]: 섹션 · [G]: 코드"
+  id: "Baris kosong: slide baru · [Chorus]: bagian · [G]: akor"
 
 "Details":
   en: "Details"
@@ -1428,13 +1444,21 @@ _version: 2
   ko: "반음 올리기: 코드와 키"
   id: "Naikkan setengah nada: akor dan kunci"
 
-"Tempo":
-  en: "Tempo"
-  fil: "Tempo"
-  es: "Tempo"
-  pt-BR: "Andamento"
-  ko: "템포"
-  id: "Tempo"
+"Tempo (BPM)":
+  en: "Tempo (BPM)"
+  fil: "Tempo (BPM)"
+  es: "Tempo (BPM)"
+  pt-BR: "Andamento (BPM)"
+  ko: "템포 (BPM)"
+  id: "Tempo (BPM)"
+
+"e.g. 72":
+  en: "e.g. 72"
+  fil: "hal. 72"
+  es: "p. ej., 72"
+  pt-BR: "ex.: 72"
+  ko: "예: 72"
+  id: "mis. 72"
 
 "Tags":
   en: "Tags"
@@ -1528,29 +1552,101 @@ _version: 2
   ko: "검은 화면"
   id: "Hitam"
 
-"Show or hide outputs":
-  en: "Show or hide outputs"
-  fil: "Ipakita o itago ang mga output"
-  es: "Mostrar u ocultar salidas"
-  pt-BR: "Mostrar ou ocultar saídas"
-  ko: "출력 표시 또는 숨기기"
-  id: "Tampilkan atau sembunyikan output"
+"Back from black":
+  en: "Back from black"
+  fil: "Bumalik mula sa itim"
+  es: "Volver del negro"
+  pt-BR: "Voltar do preto"
+  ko: "검은 화면 끝내기"
+  id: "Kembali dari hitam"
 
-"Toggle stage display":
-  en: "Toggle stage display"
-  fil: "I-on/i-off ang stage display"
-  es: "Activar o desactivar la pantalla de escenario"
-  pt-BR: "Ligar ou desligar a tela de palco"
-  ko: "무대 화면 켜기/끄기"
-  id: "Nyalakan/matikan layar panggung"
+"Show the text again":
+  en: "Show the text again"
+  fil: "Ipakita ulit ang teksto"
+  es: "Volver a mostrar el texto"
+  pt-BR: "Mostrar o texto de novo"
+  ko: "텍스트 다시 표시"
+  id: "Tampilkan teks lagi"
 
-"Start/pause sermon timer":
-  en: "Start/pause sermon timer"
-  fil: "Simulan/i-pause ang timer ng sermon"
-  es: "Iniciar/pausar el temporizador del sermón"
-  pt-BR: "Iniciar/pausar o cronômetro do sermão"
-  ko: "설교 타이머 시작/일시정지"
-  id: "Mulai/jeda pengatur waktu khotbah"
+"Show the logo":
+  en: "Show the logo"
+  fil: "Ipakita ang logo"
+  es: "Mostrar el logo"
+  pt-BR: "Mostrar o logo"
+  ko: "로고 표시"
+  id: "Tampilkan logo"
+
+"Leave the logo":
+  en: "Leave the logo"
+  fil: "Alisin ang logo"
+  es: "Quitar el logo"
+  pt-BR: "Tirar o logo"
+  ko: "로고 끝내기"
+  id: "Keluar dari logo"
+
+"Lock the output":
+  en: "Lock the output"
+  fil: "I-lock ang output"
+  es: "Bloquear la salida"
+  pt-BR: "Bloquear a saída"
+  ko: "출력 잠금"
+  id: "Kunci output"
+
+"Unlock the output":
+  en: "Unlock the output"
+  fil: "I-unlock ang output"
+  es: "Desbloquear la salida"
+  pt-BR: "Desbloquear a saída"
+  ko: "출력 잠금 해제"
+  id: "Buka kunci output"
+
+"Show the outputs":
+  en: "Show the outputs"
+  fil: "Ipakita ang mga output"
+  es: "Mostrar las salidas"
+  pt-BR: "Mostrar as saídas"
+  ko: "출력 표시"
+  id: "Tampilkan output"
+
+"Hide the outputs":
+  en: "Hide the outputs"
+  fil: "Itago ang mga output"
+  es: "Ocultar las salidas"
+  pt-BR: "Ocultar as saídas"
+  ko: "출력 숨기기"
+  id: "Sembunyikan output"
+
+"Show the stage display":
+  en: "Show the stage display"
+  fil: "Ipakita ang stage display"
+  es: "Mostrar la pantalla de escenario"
+  pt-BR: "Mostrar a tela de palco"
+  ko: "무대 화면 표시"
+  id: "Tampilkan layar panggung"
+
+"Hide the stage display":
+  en: "Hide the stage display"
+  fil: "Itago ang stage display"
+  es: "Ocultar la pantalla de escenario"
+  pt-BR: "Ocultar a tela de palco"
+  ko: "무대 화면 숨기기"
+  id: "Sembunyikan layar panggung"
+
+"Start the sermon timer":
+  en: "Start the sermon timer"
+  fil: "Simulan ang timer ng sermon"
+  es: "Iniciar el temporizador del sermón"
+  pt-BR: "Iniciar o cronômetro do sermão"
+  ko: "설교 타이머 시작"
+  id: "Mulai timer khotbah"
+
+"Pause the sermon timer":
+  en: "Pause the sermon timer"
+  fil: "I-pause ang timer ng sermon"
+  es: "Pausar el temporizador del sermón"
+  pt-BR: "Pausar o cronômetro do sermão"
+  ko: "설교 타이머 일시정지"
+  id: "Jeda timer khotbah"
 
 "Next service item":
   en: "Next service item"
@@ -1666,13 +1762,13 @@ _version: 2
   ko: "%{name} (찾을 수 없음)"
   id: "%{name} (tidak ditemukan)"
 
-"%{title} in this service":
-  en: "%{title} in this service"
-  fil: "%{title} sa serbisyong ito"
-  es: "%{title} en este culto"
-  pt-BR: "%{title} neste culto"
-  ko: "이 예배의 %{title}"
-  id: "%{title} di ibadah ini"
+"Options for this service":
+  en: "Options for this service"
+  fil: "Mga opsyon para sa serbisyong ito"
+  es: "Opciones para este culto"
+  pt-BR: "Opções para este culto"
+  ko: "이 예배용 옵션"
+  id: "Opsi untuk ibadah ini"
 
 "These apply in this service only: the song itself, and loading it from Songs, stay as they are.":
   en: "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
@@ -1836,17 +1932,17 @@ _version: 2
   ko: "예정 길이가 없습니다. 이후 시간은 이 항목을 0분으로 계산합니다"
   id: "Tidak ada durasi rencana: waktu sesudahnya menganggapnya tidak memakan waktu"
 
-"Its file was deleted from the media bin":
-  en: "Its file was deleted from the media bin"
-  fil: "Na-delete ang file nito sa media bin"
+"Its file was deleted from Media":
+  en: "Its file was deleted from Media"
+  fil: "Na-delete ang file nito sa Media"
   es: "Su archivo se eliminó de la galería multimedia"
   pt-BR: "O arquivo foi apagado da galeria de mídia"
   ko: "파일이 미디어 보관함에서 삭제되었습니다"
   id: "Berkasnya dihapus dari koleksi media"
 
-"%{n} of its %{total} files were deleted from the media bin":
-  en: "%{n} of its %{total} files were deleted from the media bin"
-  fil: "%{n} sa %{total} file nito ang na-delete sa media bin"
+"%{n} of its %{total} files were deleted from Media":
+  en: "%{n} of its %{total} files were deleted from Media"
+  fil: "%{n} sa %{total} file nito ang na-delete sa Media"
   es: "Se eliminaron %{n} de sus %{total} archivos de la galería multimedia"
   pt-BR: "%{n} dos %{total} arquivos foram apagados da galeria de mídia"
   ko: "파일 %{total}개 중 %{n}개가 미디어 보관함에서 삭제되었습니다"
@@ -1876,21 +1972,21 @@ _version: 2
   ko: "순서: %{problem}"
   id: "Urutan: %{problem}"
 
-"No CCLI song number":
-  en: "No CCLI song number"
-  fil: "Walang numero ng kanta sa CCLI"
-  es: "Sin número de canción CCLI"
-  pt-BR: "Sem número da música na CCLI"
-  ko: "CCLI 곡 번호 없음"
-  id: "Tidak ada nomor lagu CCLI"
+"1 song has no CCLI number or copyright line":
+  en: "1 song has no CCLI number or copyright line"
+  fil: "1 kanta ang walang numero sa CCLI o linya ng copyright"
+  es: "1 canción no tiene número CCLI o línea de copyright"
+  pt-BR: "1 música não tem número CCLI ou linha de direitos autorais"
+  ko: "CCLI 번호나 저작권 표시가 없는 곡 1개"
+  id: "1 lagu tidak punya nomor CCLI atau baris hak cipta"
 
-"No copyright":
-  en: "No copyright"
-  fil: "Walang copyright"
-  es: "Sin copyright"
-  pt-BR: "Sem direitos autorais"
-  ko: "저작권 정보 없음"
-  id: "Tidak ada hak cipta"
+"%{count} songs have no CCLI number or copyright line":
+  en: "%{count} songs have no CCLI number or copyright line"
+  fil: "%{count} kanta ang walang numero sa CCLI o linya ng copyright"
+  es: "%{count} canciones no tienen número CCLI o línea de copyright"
+  pt-BR: "%{count} músicas não têm número CCLI ou linha de direitos autorais"
+  ko: "CCLI 번호나 저작권 표시가 없는 곡 %{count}개"
+  id: "%{count} lagu tidak punya nomor CCLI atau baris hak cipta"
 
 "Theme \"%{theme}\" is missing its background file \"%{file}\"":
   en: "Theme \"%{theme}\" is missing its background file \"%{file}\""
@@ -2104,13 +2200,13 @@ _version: 2
   ko: "나중에 파일을 다시 가져올 수 있습니다."
   id: "Anda dapat mengimpor berkasnya lagi nanti."
 
-"No reference or verse matches \"%{input}\"":
-  en: "No reference or verse matches \"%{input}\""
-  fil: "Walang sanggunian o talatang tugma sa \"%{input}\""
-  es: "Ninguna referencia ni versículo coincide con \"%{input}\""
-  pt-BR: "Nenhuma referência ou versículo corresponde a \"%{input}\""
-  ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
-  id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
+"No verse matches \"%{input}\"":
+  en: "No verse matches \"%{input}\""
+  fil: "Walang talatang tugma sa \"%{input}\""
+  es: "Ningún versículo coincide con \"%{input}\""
+  pt-BR: "Nenhum versículo corresponde a \"%{input}\""
+  ko: "\"%{input}\"와(과) 일치하는 구절이 없습니다"
+  id: "Tidak ada ayat yang cocok dengan \"%{input}\""
 
 "Closest matches for \"%{words}\"":
   en: "Closest matches for \"%{words}\""
@@ -2159,14 +2255,6 @@ _version: 2
   pt-BR: "%{place} não tem versículo %{verse}"
   ko: "%{place}에는 %{verse}절이 없습니다"
   id: "%{place} tidak memiliki ayat %{verse}"
-
-"Type a reference, or words to search for":
-  en: "Type a reference, or words to search for"
-  fil: "Mag-type ng sanggunian, o mga salitang hahanapin"
-  es: "Escribe una referencia o palabras para buscar"
-  pt-BR: "Digite uma referência ou palavras para buscar"
-  ko: "장절이나 검색할 단어를 입력하세요"
-  id: "Ketik referensi, atau kata yang ingin dicari"
 
 "Search for \"%{input}\"":
   en: "Search for \"%{input}\""
@@ -2925,6 +3013,13 @@ _version: 2
   pt-BR: "Novo culto a partir de uma lista…"
   ko: "목록으로 새 예배 만들기…"
   id: "Ibadah baru dari daftar…"
+"From a list…":
+  en: "From a list…"
+  fil: "Mula sa listahan…"
+  es: "A partir de una lista…"
+  pt-BR: "A partir de uma lista…"
+  ko: "목록으로 만들기…"
+  id: "Dari daftar…"
 "New service from a list":
   en: "New service from a list"
   fil: "Bagong serbisyo mula sa listahan"
@@ -3098,21 +3193,45 @@ _version: 2
   ko: "곡 제목이나 가사, 또는 성경 장절을 입력하세요"
   id: "Ketik judul atau kata-kata lagu, atau referensi Alkitab"
 
-"Note for the band…":
-  en: "Note for the band…"
-  fil: "Tala para sa banda…"
-  es: "Nota para la banda…"
-  pt-BR: "Nota para a banda…"
-  ko: "밴드에게 보일 메모…"
-  id: "Catatan untuk band…"
+"Add a song: its title or words":
+  en: "Add a song: its title or words"
+  fil: "Magdagdag ng kanta: ang pamagat o mga salita nito"
+  es: "Añadir una canción: su título o letra"
+  pt-BR: "Adicionar uma música: o título ou a letra"
+  ko: "곡 추가: 제목이나 가사"
+  id: "Tambahkan lagu: judul atau kata-katanya"
 
-"Note for the band, shown on the stage display":
-  en: "Note for the band, shown on the stage display"
-  fil: "Tala para sa banda, makikita sa stage display"
-  es: "Nota para la banda; se ve en la pantalla de escenario"
-  pt-BR: "Nota para a banda; aparece na tela de palco"
-  ko: "밴드에게 보일 메모 (무대 화면에 표시)"
-  id: "Catatan untuk band, tampil di layar panggung"
+"Add a Bible passage: John 3:16 or words":
+  en: "Add a Bible passage: John 3:16 or words"
+  fil: "Magdagdag ng sipi: Juan 3:16 o mga salita"
+  es: "Añadir un pasaje: Juan 3:16 o palabras"
+  pt-BR: "Adicionar uma passagem: João 3:16 ou palavras"
+  ko: "성경 본문 추가: 요한복음 3:16 또는 단어"
+  id: "Tambahkan bacaan: Yohanes 3:16 atau kata-kata"
+
+"Add media: the file's name":
+  en: "Add media: the file's name"
+  fil: "Magdagdag ng media: ang pangalan ng file"
+  es: "Añadir multimedia: el nombre del archivo"
+  pt-BR: "Adicionar mídia: o nome do arquivo"
+  ko: "미디어 추가: 파일 이름"
+  id: "Tambahkan media: nama filenya"
+
+"Note for the band":
+  en: "Note for the band"
+  fil: "Tala para sa banda"
+  es: "Nota para la banda"
+  pt-BR: "Nota para a banda"
+  ko: "밴드에게 보일 메모"
+  id: "Catatan untuk band"
+
+"The stage display shows it with this item":
+  en: "The stage display shows it with this item"
+  fil: "Ipinapakita ito ng stage display kasama ng item na ito"
+  es: "La pantalla de escenario la muestra con este elemento"
+  pt-BR: "A tela de palco a mostra com este item"
+  ko: "무대 화면에 이 항목과 함께 표시됩니다"
+  id: "Layar panggung menampilkannya bersama item ini"
 
 "e.g. Capo 2, bridge twice":
   en: "e.g. Capo 2, bridge twice"

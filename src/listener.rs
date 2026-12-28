@@ -757,6 +757,12 @@ impl Queue {
         self.entries.insert(0, entry);
         self.entries.truncate(MAX_ENTRIES);
     }
+
+    /// Those `entries` held before, under what was heard since.
+    pub fn put_back(&mut self, before: Vec<Entry>) {
+        self.entries.extend(before);
+        self.entries.truncate(MAX_ENTRIES);
+    }
 }
 
 #[cfg(test)]
@@ -1055,6 +1061,11 @@ mod tests {
         assert_eq!(queue.entries.len(), 2);
         assert_eq!(queue.entries[0].snippet, "again", "newest first");
         assert_ne!(queue.entries[0].id, queue.entries[1].id);
+
+        let cleared = std::mem::take(&mut queue.entries);
+        queue.push(r(45, 8, Some(28), None), false, "since".into(), "10:06".into(), start);
+        queue.put_back(cleared);
+        assert_eq!(queue.entries.iter().map(|e| e.snippet.as_str()).collect::<Vec<_>>(), ["since", "again", "John 3:16"]);
     }
 
     #[test]

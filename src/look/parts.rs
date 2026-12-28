@@ -124,7 +124,10 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
         .flex_1()
         .min_w(px(60.))
         .child(div().text_size(scaled(size)).line_height(relative(1.25)).font_extrabold().truncate().child(name))
-        .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))))
+        // Never what makes the whole as wide as it is.
+        .children(under.map(|under| {
+            div().w_0().min_w_full().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))
+        }))
 }
 
 /// Of everything typed or picked in, a list's rows, menus and tooltips.
@@ -460,6 +463,18 @@ pub enum Tag {
 }
 
 pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
+    tag_of(text.into(), kind, cx)
+}
+
+/// How wide a `tag_icon` is, in points at the Normal text size.
+pub const TAG_ICON_W: f32 = 26.;
+
+/// `tag` where its word has no room. The row's tooltip has the word.
+pub fn tag_icon(icon: impl Into<Icon>, kind: Tag, cx: &App) -> Div {
+    tag_of(icon.into().size(scaled(TAG_TEXT)), kind, cx).w(scaled(TAG_ICON_W)).py(px(2.)).flex().justify_center()
+}
+
+fn tag_of(content: impl IntoElement, kind: Tag, cx: &App) -> Div {
     let p = palette(cx);
     // Quiet has no fill of its own: on a selected row, light on light, its words would be hard to read.
     let (bg, fg, line) = match kind {
@@ -479,7 +494,7 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .font_bold()
         .bg(bg)
         .text_color(fg)
-        .child(text.into())
+        .child(content)
 }
 
 /// The name of a part of a list or a form.

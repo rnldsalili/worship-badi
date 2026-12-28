@@ -2600,9 +2600,9 @@ _version: 2
   pt-BR: "ou abra %{address}"
   ko: "또는 %{address}을(를) 여세요"
   id: "atau buka %{address}"
-"Add to the media bin":
-  en: "Add to the media bin"
-  fil: "Idagdag sa media bin"
+"Add to Media":
+  en: "Add to Media"
+  fil: "Idagdag sa Media"
   es: "Agregar a multimedia"
   pt-BR: "Adicionar à mídia"
   ko: "미디어 보관함에 추가"
@@ -2729,6 +2729,22 @@ _version: 2
   ko: "새 가사 사용"
   id: "Pakai lirik baru"
 
+"Yours: \"%{line}\"":
+  en: "Yours: \"%{line}\""
+  fil: "Sa iyo: \"%{line}\""
+  es: "La tuya: \"%{line}\""
+  pt-BR: "A sua: \"%{line}\""
+  ko: "내 가사: \"%{line}\""
+  id: "Milik Anda: \"%{line}\""
+
+"New: \"%{line}\"":
+  en: "New: \"%{line}\""
+  fil: "Bago: \"%{line}\""
+  es: "La nueva: \"%{line}\""
+  pt-BR: "A nova: \"%{line}\""
+  ko: "새 가사: \"%{line}\""
+  id: "Baru: \"%{line}\""
+
 "Keep mine":
   en: "Keep mine"
   fil: "Panatilihin ang sa akin"
@@ -2745,13 +2761,13 @@ _version: 2
   ko: "둘 다 유지"
   id: "Simpan keduanya"
 
-"Use the new words changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted.":
-  en: "Use the new words changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted."
-  fil: "Binabago lang ng Gamitin ang bagong liriko ang liriko at ang kasama nito. Mananatili ang tema, mga tag at mga tala na ibinigay mo sa kanta, pati ang nasa screen ngayon. Sa loob ng 30 araw, maibabalik mo ang dating liriko sa Mga Setting → Library → Kamakailang na-delete."
-  es: "Usar la letra nueva cambia solo la letra y lo que viene con ella. El tema, las etiquetas y las notas que diste a una canción se conservan, y también lo que está ahora en pantalla. Durante 30 días puedes recuperar la letra anterior en Ajustes → Biblioteca → Eliminadas recientemente."
-  pt-BR: "Usar a letra nova muda só a letra e o que vem com ela. O tema, as tags e as notas que você deu a uma música ficam, e também o que está na tela agora. Por 30 dias você pode recuperar a letra antiga em Ajustes → Biblioteca → Apagadas recentemente."
-  ko: "새 가사 사용은 가사와 함께 온 정보만 바꿉니다. 곡에 지정한 테마, 태그, 메모는 그대로이고 지금 화면에 나온 내용도 그대로입니다. 30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 이전 가사를 되돌릴 수 있습니다."
-  id: "Pakai lirik baru hanya mengubah lirik dan yang menyertainya. Tema, tag, dan catatan yang Anda berikan pada lagu tetap, begitu juga yang sedang tampil di layar. Selama 30 hari Anda dapat mengembalikan lirik lama di Pengaturan → Pustaka → Baru dihapus."
+"\"Use the new words\" changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted.":
+  en: "\"Use the new words\" changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted."
+  fil: "Binabago lang ng \"Gamitin ang bagong liriko\" ang liriko at ang kasama nito. Mananatili ang tema, mga tag at mga tala na ibinigay mo sa kanta, pati ang nasa screen ngayon. Sa loob ng 30 araw, maibabalik mo ang dating liriko sa Mga Setting → Library → Kamakailang na-delete."
+  es: "\"Usar la letra nueva\" cambia solo la letra y lo que viene con ella. El tema, las etiquetas y las notas que diste a una canción se conservan, y también lo que está ahora en pantalla. Durante 30 días puedes recuperar la letra anterior en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "\"Usar a letra nova\" muda só a letra e o que vem com ela. O tema, as tags e as notas que você deu a uma música ficam, e também o que está na tela agora. Por 30 dias você pode recuperar a letra antiga em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "\"새 가사 사용\"은 가사와 함께 온 정보만 바꿉니다. 곡에 지정한 테마, 태그, 메모는 그대로이고 지금 화면에 나온 내용도 그대로입니다. 30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 이전 가사를 되돌릴 수 있습니다."
+  id: "\"Pakai lirik baru\" hanya mengubah lirik dan yang menyertainya. Tema, tag, dan catatan yang Anda berikan pada lagu tetap, begitu juga yang sedang tampil di layar. Selama 30 hari Anda dapat mengembalikan lirik lama di Pengaturan → Pustaka → Baru dihapus."
 
 "The new words have no chords, yours do: %{songs}.":
   en: "The new words have no chords, yours do: %{songs}."

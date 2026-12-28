@@ -77,6 +77,12 @@ pub(super) enum StageLayout {
     SongChords,
 }
 
+/// What an item may ask of the stage while it is on screen, by its settings value, and its name.
+pub(super) fn item_layouts() -> impl Iterator<Item = (Option<&'static str>, &'static str)> {
+    let layouts = StageLayout::ALL.iter().map(|&(_, key, label)| (Some(key), label));
+    std::iter::once((None, tk!("As chosen in the Stage menu"))).chain(layouts)
+}
+
 impl StageLayout {
     const ALL: [(StageLayout, &str, &str); 7] = [
         (StageLayout::Lyrics, "lyrics", tk!("Lyrics")),
@@ -274,30 +280,6 @@ impl Operator {
         self.stage_controls.item = found.or_else(elsewhere).unwrap_or_default();
     }
 
-    pub(super) fn stage_layout_menu(
-        menu: PopupMenu,
-        this: &WeakEntity<Operator>,
-        id: i64,
-        window: &mut Window,
-        cx: &mut Context<PopupMenu>,
-    ) -> PopupMenu {
-        let Some(op) = this.upgrade() else { return menu };
-        let row = op.read(cx).service.iter().find(|e| e.id == id);
-        let chosen = row.and_then(|e| StageLayout::known(e.stage_layout.as_deref()));
-        let this = this.clone();
-        menu.submenu(t!("Stage layout"), window, cx, move |menu, _, _| {
-            let layouts = StageLayout::ALL.iter().map(|&(layout, key, label)| (Some(layout), Some(key), label));
-            std::iter::once((None, None, tk!("As chosen in the Stage menu"))).chain(layouts).fold(menu, |menu, (layout, key, label)| {
-                let this = this.clone();
-                menu.item(PopupMenuItem::new(t!(label)).checked(chosen == layout).on_click(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        this.update_item(id, |it| it.stage_layout = key.map(Into::into), window, cx);
-                    });
-                }))
-            })
-        })
-    }
-
     fn set_stage_layout(&mut self, layout: StageLayout, window: &mut Window, cx: &mut Context<Self>) {
         let key = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("lyrics", |l| l.1);
         let saved = self.db.set_setting("stage_layout", key);
@@ -332,6 +314,10 @@ impl Operator {
         timer.toggle(Instant::now());
         self.tick_timers(cx);
         cx.notify();
+    }
+
+    pub(super) fn sermon_timer_runs(&self) -> bool {
+        self.stage_controls.sermon.since.is_some()
     }
 
     pub(super) fn restore_stage(&mut self, Aside(service, sermon, message, transpose): Aside, cx: &mut Context<Self>) {

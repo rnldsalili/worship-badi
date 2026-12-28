@@ -1,6 +1,6 @@
 //! The operator window around its panes: the title bar's controls, the sizes, and what the screen shows in words.
 use super::*;
-use crate::look::parts::{self, PILL_PAD, Tag, pill_group};
+use crate::look::parts::{self, PILL_PAD, pill_group};
 use crate::look;
 use gpui_kit::base::ResizeHandleState;
 use gpui_kit::component::resizable::ResizablePanelGroup;
@@ -433,7 +433,7 @@ impl Operator {
             )
             .when(status.locked, |d| {
                 let lock = Icon::new(IconName::Lock).size(scaled(11.));
-                let word = parts::tag(t!("Locked"), Tag::Live, cx);
+                let word = parts::tag(t!("Locked"), parts::Tag::Live, cx);
                 d.child(word.flex().items_center().flex_row_reverse().gap_1().child(lock))
             })
             // The slides beside it say the place too: there the lock and the words get its room.
@@ -651,12 +651,7 @@ pub(super) fn rows_ring(focus: &FocusHandle, window: &Window, cx: &App) -> Optio
 }
 
 pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {
-    let kind = match tally {
-        Tally::Live => Tag::Live,
-        Tally::Cued => Tag::Strong,
-        _ => Tag::Quiet,
-    };
-    parts::tag(t!(tally.name()), kind, cx)
+    parts::tag(t!(tally.name()), tally.kind(), cx)
 }
 
 #[cfg(test)]

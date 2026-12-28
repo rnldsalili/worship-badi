@@ -4,7 +4,7 @@ use gpui_kit::component::menu::ContextMenuExt;
 
 pub(super) type RowKey = (&'static str, u64);
 
-/// Beside a row's own space at its end: what the row says gives way to the button.
+/// Beside a row's own space at its end, for each button there: what the row says gives way to them.
 pub(super) const ROOM: f32 = 26.;
 
 pub(super) struct RowMenu {
@@ -45,12 +45,13 @@ impl Operator {
     pub(super) fn with_menu(
         &self,
         row: Stateful<Div>,
-        key: RowKey,
-        name: SharedString,
+        (key, name): (RowKey, SharedString),
         selected: bool,
+        beside: Option<Button>,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let room = ROOM * if beside.is_some() { 2. } else { 1. };
         let dots = self.has_dots(key, selected).then(|| {
             let this = cx.entity().downgrade();
             // No tooltip: the row's own shows here too.
@@ -63,7 +64,7 @@ impl Operator {
                 });
             };
             let button = parts::menu_from(button, Anchor::TopRight, on_open, menu.clone());
-            h_flex().absolute().top_0().right(px(6.)).h_full().child(button)
+            h_flex().absolute().top_0().right(px(6.)).h_full().children(beside).child(button)
         });
         let this = cx.entity().downgrade();
         let menu = move |popup: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -79,7 +80,7 @@ impl Operator {
         };
         row.relative()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.row_menu.in_library = true))
-            .when(dots.is_some(), |d| d.pr(px(parts::ROW_PAD - 1.) + scaled_px(ROOM, cx)))
+            .when(dots.is_some(), |d| d.pr(px(parts::ROW_PAD - 1.) + scaled_px(room, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
                     true => this.row_menu.hovered = Some(key),

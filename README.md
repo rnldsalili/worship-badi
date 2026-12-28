@@ -146,7 +146,7 @@ samples in [*Settings → Library → Samples*](#samples).
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
 2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* beside a translation (1.3 to 1.5 MB),
    or *Import Bible…* for one you have ([formats](#bible)).
-3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
+3. **Plan the service.** Point at a song and press *Add to service*, the button at its end. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
 4. **Open the output.** Pick the projector in the menu beside *Show output*, then press ⇧⌘O.
@@ -251,7 +251,7 @@ Use the same section markers in it.
 - *Lines per slide* counts a line and its translation as one.
 - A section the translation lacks shows alone.
 - Loading a song from *Songs* shows its translation. A song in a service can hide it
-  (right-click → *Translation*).
+  (right-click → *Options for this service…*).
 
 #### Find a song
 
@@ -265,7 +265,7 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
 - When nothing matches, the list shows the *Closest matches*: a small spelling mistake
   (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
 - Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
-  read its first lines.
+  read its first lines. Songs with the same title and writers show their first line, to tell them apart.
 - Click a tag above the list to see only songs with it. Click *All* to see every song again.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
@@ -363,10 +363,11 @@ Open the *Service* tab with ⌘3. Here you plan a service order ahead of time.
 
 #### Create and manage services
 
-The service's name is its title. Double-click it (or choose *Rename…* in the menu beside it) to
-rename; Enter keeps the name, Esc goes back.
+The service's name is its title, and opens the menu with all your services. The *⋯* beside it has what
+you do with the open one: *Rename…* (Enter keeps the name, Esc goes back) and the rest below. *Undo* in
+the notice brings a deleted service back whole.
 
-The menu beside the name:
+These two menus:
 
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
@@ -383,7 +384,7 @@ service is coming up, that one opens instead, and a notice says so.
 
 #### Service from a list
 
-Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+Someone sends you the order of service? Choose *New service from a list…* in the menu on the
 name (or in ⌘K), paste it, one item on each line, and press *Create*.
 
 - Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
@@ -406,8 +407,8 @@ new custom slide, split so that no slide is too long to read. Change what you li
 
 #### Add items
 
-- **From Songs or Bible:** right-click a song, a verse in the search results, or a chapter. The
-  item goes after the selected item.
+- **From Songs or Bible:** press *Add to service* at the end of a song's row, or right-click a song, a verse
+  in the search results, or a chapter. The item goes after the selected item.
 - **What is loaded now:** press *Add to service* in the slide header.
 - **With *+* in the Service tab:** go to Songs or Bible to find one, or add one of these:
 
@@ -424,7 +425,8 @@ countdown editor). A note icon in the list shows it on hover. While the item is 
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
 *Next*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
-The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
+The band can have a note too: right-click → *Options for this service…* → *Note for the band*
+("Capo 2, bridge twice"); a custom slide and a countdown have it in their editor. The stage
 display shows it on one line under the header while the item is on screen, or while it is loaded
 before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.
 
@@ -434,8 +436,8 @@ A song in the service can differ from the song in your library, for this service
 play one of its named arrangements, in another theme, with other lines per slide, or without
 its translation.
 
-- Right-click it → *Arrangement*, *Theme*, *Lines per slide* or *Translation*.
-- Or choose *Options for this service…* for all of them, with a preview.
+- Right-click it → *Options for this service…* for all of them, with a preview.
+- *Arrangement* is in that menu itself too.
 
 Rest the pointer on its row to see what was changed. The song itself, and loading
 it from *Songs*, stay as they were. If the song later loses that arrangement, the item plays its
@@ -541,7 +543,7 @@ Problems:
 - song orders with problems
 - arrangements a song no longer has
 - missing background files
-- media files deleted from the media bin, or missing, and missing backing tracks
+- media files deleted from *Media*, or missing, and missing backing tracks
 - empty custom slides without an image or video
 - *Until* countdowns already past on the service day
 
@@ -607,7 +609,7 @@ again doesn't start it over.
 A service package is one `.wbservice` file with everything a service needs. Plan at home, send
 the file, and the operator gets it all.
 
-**Export:** *Export service…* in the services menu saves the open service, named after the
+**Export:** *Export service…* in the *⋯* beside the service's name saves the open service, named after the
 service and its date. The file holds its songs, themes, background pictures and videos, media
 files, the songs' backing tracks, and the text of its Bible passages.
 
@@ -678,7 +680,7 @@ Drop files from Finder, File Explorer or your file manager onto the window to im
 | PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
-| Pictures, videos, audio, PDFs | Added to the media bin. |
+| Pictures, videos, audio, PDFs | Added to *Media*. |
 | Anything else | Left alone, with a notice naming it. |
 
 ### Command palette
@@ -702,7 +704,7 @@ the screen until you press *Next*. Esc clears what you typed, then closes the pa
 
 ### Print
 
-Press ⌘P, or choose *Print…* in the services menu. You can print:
+Press ⌘P, or choose *Print…* in the *⋯* beside the service's name. You can print:
 
 - **The run sheet** of the open service: its name and date, the items with their numbers
   with headers as dividers, each song's writers, key, tempo and order, the passage, countdown or
@@ -990,7 +992,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
-*Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
+*Options for this service…* → *Stage layout*, or open the editor of a custom slide or countdown. The stage has it while that item is on screen, then goes back to the one chosen in the
 menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
 #### One language
@@ -1156,7 +1158,8 @@ God so loved the world, that he…"), the verse is listed too, marked *Quoted*. 
 Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
 passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
 
-The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
+The same reference heard again within two minutes stays one row. *Clear queue*, the bin above
+the list, empties it; *Undo* or ⌘Z brings the references back.
 
 #### Microphone, language and privacy
 
@@ -1467,6 +1470,7 @@ key in the app, grouped, with a search field. On a Mac the menu bar has the live
 | Enter | with the focus on the slides: show the selected one |
 | ⇧F10 · Menu key | the menu of the selected row or the live slide (the first one while none is live), as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
+| Esc | in an editor: close it; asks first if something changed |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
 | ⌘M · ⌃⌘F | minimize the window · fill the screen with it (Mac) |

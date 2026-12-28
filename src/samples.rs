@@ -155,12 +155,24 @@ pub fn keep_song(db: &Db, id: i64) -> Result<()> {
     if added.songs.len() < before { added.save(db) } else { Ok(()) }
 }
 
-pub fn forget_service(db: &Db, id: i64) -> Result<()> {
+/// Whether service `id`, about to go, was the sample one.
+pub fn forget_service(db: &Db, id: i64) -> Result<bool> {
     let mut added = Added::load(db)?;
     if added.service != id || id == 0 {
-        return Ok(());
+        return Ok(false);
     }
     added.service = 0;
+    added.save(db)?;
+    Ok(true)
+}
+
+/// The sample service is back with its id, unless another one was added meanwhile.
+pub fn remember_service(db: &Db, id: i64) -> Result<()> {
+    let mut added = Added::load(db)?;
+    if added.service != 0 {
+        return Ok(());
+    }
+    added.service = id;
     added.save(db)
 }
 

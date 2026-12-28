@@ -145,6 +145,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", SelectNext, Some(ROWS)),
         KeyBinding::new("up", SelectPrev, Some(ROWS)),
         KeyBinding::new("enter", ShowSelected, Some(SLIDE_ROWS)),
+        KeyBinding::new("escape", Escape, Some("Editor && !Input && !PopupMenu")),
         // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
         KeyBinding::new("pagedown", NextSlide, None),
         KeyBinding::new("pageup", PrevSlide, None),
@@ -261,6 +262,8 @@ pub struct Operator {
     /// The same for ⌘K.
     palette_close_search: Option<Task<()>>,
     suggestion: Option<scripture::Suggestion>,
+    /// The text the last search found nothing for.
+    found_nothing: Option<SharedString>,
     hit_rows: ListState,
 
     services: Vec<service::Service>,
@@ -407,14 +410,14 @@ impl Operator {
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
-        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));
+        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16 or words")));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
         let service_name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Service name")));
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         // Placeholders are made once: made again in the new language. The rest is drawn with `t!` each time.
         cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
             this.song_search.update(cx, |s, cx| s.set_placeholder(t!("Search songs"), window, cx));
-            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16, or words to find"), window, cx));
+            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16 or words"), window, cx));
             this.service_name.update(cx, |s, cx| s.set_placeholder(t!("Service name"), window, cx));
             // Service row labels and the song list's "last shown" dates are made when read, not drawn.
             this.refresh_service(window, cx);
@@ -525,6 +528,7 @@ impl Operator {
             close_search: None,
             palette_close_search: None,
             suggestion: None,
+            found_nothing: None,
             hit_rows: ListState::new(0, ListAlignment::Top, px(200.)),
             services: vec![],
             service_id: None,
@@ -654,10 +658,11 @@ impl Operator {
             .ok()
     }
 
-    /// Quits; asks first while an output is open (its display would show the desktop) or an edit isn't saved.
+    /// Quits; asks first while an output is open (its display would show the desktop), then about an edit that isn't
+    /// saved.
     fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (output, draft) = (self.output_open(cx), self.draft(cx));
-        if !output && draft.is_none() {
+        let output = self.output_open(cx);
+        if !output && self.draft(cx).is_none() {
             return cx.quit();
         }
         // Asked from Settings, perhaps in front of this window.
@@ -667,18 +672,20 @@ impl Operator {
         if self.quit_asked.get() && window.has_active_dialog(cx) {
             return;
         }
+        if !output {
+            return self.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+        }
         self.quit_asked.set(true);
-        let title = if output { t!("Quit while the output is on?") } else { t!("Quit without saving?") };
-        let closes = output.then(|| t!("The output closes and its screen shows what is behind it."));
-        let unsaved = draft.map(|title| match title.trim() {
-            "" => t!("Your edits haven't been saved."),
-            title => t!("Your edits to \"%{name}\" haven't been saved.", name = title),
+        let closes = t!("The output closes and its screen shows what is behind it.");
+        let (asked, this) = (self.quit_asked.clone(), cx.entity().downgrade());
+        let question =
+            Question::new(t!("Quit while the output is on?"), closes, t!("Quit and close the output")).on_leave(move |_, _| asked.set(false));
+        ask_final(question, window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                this.quit_asked.set(false);
+                this.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+            });
         });
-        let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
-        let asked = self.quit_asked.clone();
-        let act = if output { t!("Quit and close the output") } else { t!("Quit") };
-        let question = Question::new(title, description, act).on_leave(move |_, _| asked.set(false));
-        ask_final(question, window, cx, |_, cx| cx.quit());
     }
 
     fn reset_position(&mut self) {
@@ -1127,7 +1134,7 @@ impl Operator {
             self.keep_row_in_view(cx);
         }
         let body = match self.tab {
-            0 => self.render_songs(window, cx).into_any_element(),
+            0 => self.render_songs(cx).into_any_element(),
             1 => self.render_bible(cx).into_any_element(),
             listener::TAB => self.render_listener(window, cx).into_any_element(),
             media::TAB => self.render_media(cx).into_any_element(),
@@ -1277,6 +1284,8 @@ impl Operator {
                 .size_full()
                 .track_focus(&self.editor_focus)
                 .key_context("Editor")
+                // Esc is Cancel: from a field, which passes it on, and from anything else in the editor.
+                .on_action(cx.listener(|this, _: &Escape, window, cx| this.cancel_edit(window, cx)))
                 .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
                     if !this.editor_focus.contains_focused(window, cx) {
                         this.rest_focus(window, cx);
@@ -1467,24 +1476,14 @@ impl Operator {
                                 .loading(adding_samples(cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
                         )
-                        .child(
-                            parts::pill(Button::new("welcome-import-songs"), true)
-                                .icon(IconName::FileUp)
-                                .label(t!("Import songs…"))
-                                .on_click(|_, window, cx| settings::import_songs(window, cx)),
-                        )
-                        .child(
-                            parts::pill(Button::new("welcome-import-bible"), true)
-                                .icon(IconName::BookOpen)
-                                .label(t!("Import Bible…"))
-                                .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
-                        )
-                        .child(
-                            parts::pill(Button::new("welcome-new-song"), true)
-                                .icon(IconName::Plus)
-                                .label(t!("New song"))
-                                .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
-                        ),
+                        .when(self.tab != 1, |d| {
+                            d.child(
+                                parts::pill(Button::new("welcome-bible"), true)
+                                    .icon(IconName::BookOpen)
+                                    .label(t!("Get a Bible"))
+                                    .on_click(cx.listener(|this, _, window, cx| this.set_tab(1, window, cx))),
+                            )
+                        }),
                 )
                 .into_any_element()
         } else if self.slides.is_empty() {
@@ -1998,10 +1997,7 @@ impl Render for Operator {
                     this.edit_slide(ix, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
-                Some(_) => this.save_item(window, cx),
-                None => this.save_song(window, cx),
-            }))
+            .on_action(cx.listener(|this, _: &SaveSong, window, cx| this.save_editor(window, cx, |_, _, _| {})))
             .on_action(cx.listener(|this, _: &ShowSongs, window, cx| this.set_tab(0, window, cx)))
             .on_action(cx.listener(|this, _: &ShowBible, window, cx| this.set_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &ShowService, window, cx| this.set_tab(2, window, cx)))
@@ -2422,6 +2418,14 @@ impl Tally {
     /// A screen reader may spell out a word in capitals.
     fn spoken(self) -> String {
         t!(self.name()).to_lowercase()
+    }
+
+    fn kind(self) -> parts::Tag {
+        match self {
+            Tally::Live => parts::Tag::Live,
+            Tally::Cued => parts::Tag::Strong,
+            _ => parts::Tag::Quiet,
+        }
     }
 
     fn tag(self, cx: &App) -> Div {
