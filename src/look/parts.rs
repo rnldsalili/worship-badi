@@ -279,10 +279,12 @@ pub fn date(state: &Entity<DatePickerState>, name: impl Into<SharedString>, chan
     Framed::new(state.clone(), NORMAL, picker)
 }
 
+type Focused = Box<dyn Fn(&Window, &App) -> bool>;
+
 /// A control of the kit's that draws no edge, in a field's.
 #[derive(IntoElement)]
 pub struct Framed {
-    focused: Box<dyn Fn(&Window, &App) -> bool>,
+    focused: Focused,
     base: Div,
     height: f32,
     control: AnyElement,
