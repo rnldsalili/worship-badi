@@ -2120,8 +2120,8 @@ def s_video_short_loop(t: Run) -> None:
         minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
     time.sleep(1.5)
     if minimised and not hidden(app.pid, 'output'):
-        # Not a multiple of the loop, which shows the same picture again after half a second.
-        smooth(t, 'a half-second loop', every=.65)
+        # On macOS a grab takes about as long as the loop, which then shows the same picture again.
+        smooth(t, 'a half-second loop', every=.65 if sys.platform == 'darwin' else 0.)
 
 
 def s_song_use(t: Run) -> None:
