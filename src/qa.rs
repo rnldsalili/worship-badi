@@ -239,8 +239,9 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::DeleteSong(_) | Command::VideoTimes(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Hold(_) | Command::Action(_) | Command::Download(_) | Command::DeleteSong(_) | Command::VideoTimes(_) | Command::Edit(_) | Command::Replace(_));
                                 let done = channel.run(command, cx);
+                                // The next key goes to what the last frame shows.
                                 if keys {
                                     channel.draw(cx);
                                 }
