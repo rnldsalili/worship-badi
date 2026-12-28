@@ -267,8 +267,11 @@ impl Operator {
             if !named(&new, window, cx) {
                 return false;
             }
-            if new == name || this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
+            if new == name {
                 return true;
+            }
+            if this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
+                return false;
             }
             // A heard verse it doesn't have says so by its name.
             this.forget_heard_texts();
