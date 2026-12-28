@@ -73,7 +73,10 @@ impl Operator {
                 });
             };
             let button = parts::menu_from(button, Anchor::TopRight, on_open, menu.clone());
-            h_flex().absolute().top_0().right(px(6.)).h_full().when(!seen, |d| d.opacity(0.)).children(beside).child(button)
+            let buttons = h_flex().absolute().top_0().right_0().h_full().children(beside).child(button);
+            let width = if seen { parts::SMALL * room / ROOM } else { 0. };
+            // Without a width while nobody sees them: nothing of the row is then under them.
+            div().absolute().top_0().right(px(6.)).h_full().w(scaled(width)).when(!seen, |d| d.opacity(0.)).child(buttons)
         });
         let this = cx.entity().downgrade();
         let menu = move |popup: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
