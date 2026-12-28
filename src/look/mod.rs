@@ -400,7 +400,8 @@ pub fn fade_out(height: Pixels, end: Rc<Cell<Pixels>>, cx: &App) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            if end.get() <= bounds.bottom() + px(1.) {
+            // Tab brings a control only just into view: the fade would lie over it.
+            if end.get() <= bounds.bottom() + px(1.) || window.last_input_was_keyboard() {
                 return;
             }
             let view = Bounds { origin: Point::default(), size: window.viewport_size() };
