@@ -1,7 +1,6 @@
 use super::*;
 use crate::layers::{self, Message, MessageStyle, Saved, fill};
 use crate::look::double_click::repeated;
-use gpui_kit::component::Disableable;
 use gpui_kit::component::input::{Enter, InputEvent};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use std::time::Duration;
@@ -130,12 +129,13 @@ impl Operator {
             let open = panel.read(cx);
             let showing = open.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
             let (ready, operator, shows) = (open.ready(cx).is_some(), open.operator.clone(), panel.clone());
-            let hide = Button::new("message-hide").label(t!("Hide message")).disabled(!showing).on_click(move |_, window, cx| {
+            let hide = Button::new("message-hide").label(t!("Hide message")).on_click(move |_, window, cx| {
                 window.close_dialog(cx);
                 _ = operator.update(cx, |op, cx| op.hide_message(window, cx));
             });
             let show = move |window: &mut Window, cx: &mut App| shows.update(cx, |panel, cx| panel.show(window, cx));
-            Dialog::new(t!("Messages"), panel.clone()).width(560.).extra(hide).main(t!("Show"), show).main_off(!ready)
+            let dialog = Dialog::new(t!("Messages"), panel.clone()).width(480.).main(t!("Show"), show).main_off(!ready);
+            if showing { dialog.extra(hide) } else { dialog }
         });
     }
 
@@ -179,6 +179,15 @@ impl Operator {
     }
 }
 
+/// How fast a ticker goes, in hundredths of the screen's width a second.
+const SPEEDS: [(&str, f32); 3] = [(tk!("Slow"), 7.), (tk!("Normal"), 12.), (tk!("Fast"), 22.)];
+
+/// The nearest of `SPEEDS`: any speed could be chosen once.
+fn speed_ix(speed: f32) -> usize {
+    let far = |ix: &usize| (SPEEDS[*ix].1 - speed).abs();
+    (0..SPEEDS.len()).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(1)
+}
+
 /// The Messages dialog's body: its own view, so it redraws as fields change.
 struct MessagesPanel {
     operator: WeakEntity<Operator>,
@@ -191,7 +200,8 @@ struct MessagesPanel {
     value: Entity<InputState>,
     style: MessageStyle,
     size: Entity<SliderState>,
-    speed: Entity<SliderState>,
+    /// *How messages look* is open.
+    look: bool,
     minutes: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
@@ -212,9 +222,8 @@ impl MessagesPanel {
                 .min(0.)
                 .max(240.)
         });
-        let slider = |(min, max): (f32, f32), v: f32| SliderState::new().min(min).max(max).step(1.).default_value(v);
-        let size = cx.new(|_| slider(MessageStyle::SIZES, style.size));
-        let speed = cx.new(|_| slider(MessageStyle::SPEEDS, style.speed));
+        let (min, max) = MessageStyle::SIZES;
+        let size = cx.new(|_| SliderState::new().min(min).max(max).step(1.).default_value(style.size));
         let typed = |event: &InputEvent, cx: &mut Context<Self>| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -226,11 +235,6 @@ impl MessagesPanel {
             cx.subscribe_in(&size, window, |this, _, e: &SliderEvent, _, cx| {
                 if let SliderEvent::Change(v) = e {
                     this.set_style(cx, |s| s.size = v.start());
-                }
-            }),
-            cx.subscribe_in(&speed, window, |this, _, e: &SliderEvent, _, cx| {
-                if let SliderEvent::Change(v) = e {
-                    this.set_style(cx, |s| s.speed = v.start());
                 }
             }),
             cx.subscribe_in(&minutes, window, |this, input, e, _, cx| {
@@ -249,7 +253,7 @@ impl MessagesPanel {
             value,
             style,
             size,
-            speed,
+            look: false,
             minutes,
             _subscriptions: subscriptions,
         }
@@ -389,7 +393,14 @@ impl Render for MessagesPanel {
             h_flex().gap_3().child(div().w(scaled(136.)).text_sm().child(words(t!(label)))).child(div().flex_1().child(control))
         };
         let size = parts::slider(&self.size, t!("Text size"), format!("{:.0}%", style.size), false);
-        let speed = parts::slider(&self.speed, t!("Ticker speed"), format!("{:.0}%/s", style.speed), !style.ticker);
+        let speed = parts::segmented(
+            "ticker-speed",
+            t!("Ticker speed"),
+            &SPEEDS.map(|(name, _)| t!(name)),
+            speed_ix(style.speed),
+            cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.speed = SPEEDS[*ix].1)),
+            cx,
+        );
         let ticker = parts::switch("message-ticker", t!("Ticker"), style.ticker)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.set_style(cx, |s| s.ticker = *on)));
         let divider = || div().h_px().flex_none().bg(line);
@@ -397,12 +408,13 @@ impl Render for MessagesPanel {
             .gap_3()
             .child(parts::field(&self.text, t!("Message"), parts::NORMAL).w_full())
             .when(placeholder, |d| {
-                d.child(parts::field(&self.value, t!("What {} in the message says"), parts::NORMAL).w_full())
+                let value = parts::field(&self.value, t!("Number or name"), parts::NORMAL).w_full();
+                d.child(labelled(tk!("Number or name"), value.into_any_element()))
             })
             .child(divider())
             .child(parts::heading(t!("Saved messages")))
             .child(saved)
-            .child(
+            .children(save_name.as_ref().map(|_| {
                 h_flex()
                     .gap_2()
                     // Enter would show the message.
@@ -411,30 +423,49 @@ impl Render for MessagesPanel {
                     .child(
                         parts::pill(Button::new("save-message"), true)
                             .label(if updates { t!("Update saved message") } else { t!("Save message") })
-                            .disabled(save_name.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    ),
-            )
+                    )
+            }))
             .child(divider())
             .child(
-                v_flex()
-                    .child(parts::heading(t!("How messages look")))
-                    .child(div().text_xs().text_color(muted).child(words(t!("Changes apply the next time a message is shown.")))),
+                h_flex().child(
+                    Button::new("message-look")
+                        .ghost()
+                        .ml(px(-10.))
+                        .icon(if self.look { IconName::ChevronDown } else { IconName::ChevronRight })
+                        .label(t!("How messages look"))
+                        .aria_expanded(self.look)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.look = !this.look;
+                            cx.notify();
+                        })),
+                ),
             )
-            .child(labelled(tk!("Position"), position.into_any_element()))
-            .child(labelled(tk!("Text size"), size.w_full().into_any_element()))
-            .child(labelled(
-                tk!("Ticker"),
-                h_flex().gap_3().child(ticker).child(speed.w_auto().flex_1()).into_any_element(),
-            ))
-            .child(labelled(
-                tk!("Auto-hide"),
-                h_flex()
-                    .gap_2()
-                    .on_action(|_: &Enter, _, _| {})
-                    .child(parts::number(&self.minutes, t!("Auto-hide minutes"), parts::NORMAL))
-                    .child(div().text_xs().text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
-                    .into_any_element(),
-            ))
+            .when(self.look, |d| {
+                d.child(div().text_xs().text_color(muted).child(words(t!("Changes apply the next time a message is shown."))))
+                    .child(labelled(tk!("Position"), position.into_any_element()))
+                    .child(labelled(tk!("Text size"), size.w_full().into_any_element()))
+                    .child(labelled(tk!("Ticker"), ticker.into_any_element()))
+                    .when(style.ticker, |d| d.child(labelled(tk!("Ticker speed"), speed.into_any_element())))
+                    .child(labelled(
+                        tk!("Auto-hide"),
+                        h_flex()
+                            .gap_2()
+                            .on_action(|_: &Enter, _, _| {})
+                            .child(parts::number(&self.minutes, t!("Auto-hide minutes"), parts::NORMAL))
+                            .child(div().text_xs().text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
+                            .into_any_element(),
+                    ))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::speed_ix;
+
+    #[test]
+    fn a_speed_chosen_before_there_were_three_is_the_nearest_of_them() {
+        assert_eq!([2., 9., 10., 12., 18., 40.].map(speed_ix), [0, 0, 1, 1, 2, 2]);
     }
 }

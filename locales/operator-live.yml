@@ -792,6 +792,20 @@ _version: 2
   pt-BR: "Velocidade do letreiro"
   ko: "흐름 속도"
   id: "Kecepatan teks berjalan"
+"Slow":
+  en: "Slow"
+  fil: "Mabagal"
+  es: "Lento"
+  pt-BR: "Lento"
+  ko: "느리게"
+  id: "Lambat"
+"Fast":
+  en: "Fast"
+  fil: "Mabilis"
+  es: "Rápido"
+  pt-BR: "Rápido"
+  ko: "빠르게"
+  id: "Cepat"
 "Auto-hide":
   en: "Auto-hide"
   fil: "Auto-hide"
@@ -2997,13 +3011,13 @@ _version: 2
   ko: "출력 표시 위치"
   id: "Tempat output tampil"
 
-"What {} in the message says":
-  en: "What {} in the message says"
-  fil: "Ang sinasabi ng {} sa mensahe"
-  es: "Lo que dice {} en el mensaje"
-  pt-BR: "O que {} diz na mensagem"
-  ko: "메시지의 {}에 들어갈 말"
-  id: "Isi {} dalam pesan"
+"Number or name":
+  en: "Number or name"
+  fil: "Numero o pangalan"
+  es: "Número o nombre"
+  pt-BR: "Número ou nome"
+  ko: "번호 또는 이름"
+  id: "Nomor atau nama"
 
 "Bible reference or words":
   en: "Bible reference or words"

@@ -3828,7 +3828,7 @@ def s_keys_after_a_dialog(t: Run) -> None:
     button = ['quiet/300', 'key/secondary-3', 'click/left/164/107']
     for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
                   [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
-                  *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
+                  *([*button, *['key/up'] * n, 'key/enter'] for n in (6, 10))):
         t.do(*opens, dialog=True)
         t.do('key/escape', 'key/right', dialog=False, live_ix=1)
         t.do('key/left', live_ix=0)
@@ -4197,10 +4197,10 @@ def s_service_date_and_start(t: Run) -> None:
             db.close()
 
     # Both are in the menu on the service's name, from its end up.
-    t.do('key/secondary-3', 'click/left/164/107', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do('key/secondary-3', 'click/left/164/107', *['key/up'] * 6, 'key/enter', 'quiet/300')
     t.do('key/1', 'key/1', 'key/enter')
     t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
-    t.do('click/left/164/107', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do('click/left/164/107', *['key/up'] * 7, 'key/enter', 'quiet/300')
     t.do('key/right', 'key/enter')
     tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
     t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
@@ -4539,7 +4539,7 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('type/Closing', 'double_click/790/199', dialog=False, live_ix=None)
     t.check(sorted(headers()) == sorted([*before, 'Closing']), f'after a double click on Add the headers are {headers()}')
     t.do('key/secondary-j', dialog=True)
-    t.do('double_click/886/248', dialog=True)
+    t.do('double_click/846/248', dialog=True)
     saved = json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'messages'"))
     t.check([message['name'] for message in saved] == ['Car lights'], f'after a double click on a bin the messages are {saved}')
     # A saved message by the keys: its row is after the field, Enter takes it and goes to what it lacks.

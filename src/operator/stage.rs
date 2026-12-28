@@ -209,6 +209,9 @@ pub(super) struct StageControls {
     item: (SharedString, Option<StageLayout>),
 }
 
+/// The service's time and the sermon's.
+type Readouts = (Option<SharedString>, Option<(SharedString, Pace)>);
+
 pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>, i32);
 
 impl StageControls {
@@ -235,7 +238,7 @@ impl StageControls {
         self.service.since.is_some() || self.sermon.since.is_some()
     }
 
-    fn readouts(&self, now: Instant) -> (Option<SharedString>, Option<(SharedString, Pace)>) {
+    fn readouts(&self, now: Instant) -> Readouts {
         let service = self.service.shown(now).map(|e| elapsed_text(e).into());
         let sermon = self.sermon.shown(now).map(|e| {
             let (text, pace) = sermon_text(e, self.sermon_minutes);
@@ -496,8 +499,8 @@ impl Operator {
         })
     }
 
-    /// The service's time and the sermon's: None with neither.
-    pub(super) fn timer_readouts(&self) -> Option<(Option<SharedString>, Option<(SharedString, Pace)>)> {
+    /// None with neither.
+    pub(super) fn timer_readouts(&self) -> Option<Readouts> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
         (service.is_some() || sermon.is_some()).then_some((service, sermon))
     }
