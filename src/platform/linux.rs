@@ -35,6 +35,7 @@ mod pdf;
 pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
 pub const MAC_CONVENTIONS: bool = false;
+pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 
 pub const BY_HAND: bool = true;

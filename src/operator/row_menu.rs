@@ -1,11 +1,11 @@
 //! Only the hovered, the selected and the menu-open row have "⋯", so a long list costs no more to draw.
 use super::*;
-use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
+use gpui_kit::component::menu::ContextMenuExt;
 
 pub(super) type RowKey = (&'static str, u64);
 
 /// Beside a row's own space at its end: what the row says gives way to the button.
-pub(super) const ROOM: f32 = 22.;
+pub(super) const ROOM: f32 = 26.;
 
 pub(super) struct RowMenu {
     hovered: Option<RowKey>,
@@ -46,6 +46,7 @@ impl Operator {
         &self,
         row: Stateful<Div>,
         key: RowKey,
+        name: SharedString,
         selected: bool,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static,
         cx: &mut Context<Self>,
@@ -53,19 +54,15 @@ impl Operator {
         let dots = self.has_dots(key, selected).then(|| {
             let this = cx.entity().downgrade();
             // No tooltip: the row's own shows here too.
-            let button = Button::new(("dots", key.1))
-                .small()
-                .ghost()
-                .icon(IconName::Ellipsis)
-                .accessibility_label(t!("More actions"))
-                .when(selected, |b| b.track_focus(&self.row_menu.selected))
-                .dropdown_menu_with_anchor(Anchor::TopRight, menu.clone())
-                .on_open_change(move |open, _, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        this.row_menu.open = open.then_some(key);
-                        this.redraw([Some(&this.panes.library)], cx);
-                    });
+            let button = parts::quiet_icon(("dots", key.1), IconName::Ellipsis, t!("More actions for %{name}", name = name))
+                .when(selected, |b| b.track_focus(&self.row_menu.selected));
+            let on_open = move |open: &bool, _: &mut Window, cx: &mut App| {
+                _ = this.update(cx, |this, cx| {
+                    this.row_menu.open = open.then_some(key);
+                    this.redraw([Some(&this.panes.library)], cx);
                 });
+            };
+            let button = parts::menu_from(button, Anchor::TopRight, on_open, menu.clone());
             h_flex().absolute().top_0().right(px(6.)).h_full().child(button)
         });
         let this = cx.entity().downgrade();
@@ -82,7 +79,7 @@ impl Operator {
         };
         row.relative()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.row_menu.in_library = true))
-            .when(dots.is_some(), |d| d.pr(px(super::songs::ROW_PAD - 1.) + scaled_px(ROOM, cx)))
+            .when(dots.is_some(), |d| d.pr(px(parts::ROW_PAD - 1.) + scaled_px(ROOM, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 match hovered {
                     true => this.row_menu.hovered = Some(key),

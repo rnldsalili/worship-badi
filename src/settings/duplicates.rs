@@ -1,14 +1,15 @@
+use crate::look::notice::Notice;
 use super::{library, report};
 use crate::look::double_click::repeated;
-use crate::look::parts::{Tag, pill, tag};
+use crate::look::dialog::{self, Dialog, Question, ask_final};
+use crate::look::parts::{Tag, pill, tag, words};
 use crate::db::{Db, MergeReport, Song};
 use crate::duplicates::{self, Group};
 use crate::library::MergedSongs;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{ActiveTheme, Disableable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,15 +25,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
     panel.update(cx, |panel, cx| panel.reload(window, cx));
     // Inside the Settings window even at its smallest.
     let width = (window.viewport_size().width - px(64.)).min(px(860.));
-    window.open_dialog(cx, move |dialog, _, _| {
-        let done = pill(Button::new("duplicates-done"), true).label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx));
-        let panel = panel.clone();
-        dialog
-            .title(t!("Duplicate songs"))
-            .w(width)
-            .content(move |content, _, _| content.overflow_hidden().child(panel.clone()))
-            .footer(h_flex().justify_end().child(done))
-    });
+    dialog::open(None, window, cx, move |_, _| Dialog::done(t!("Duplicate songs"), panel.clone()).exact_width(width));
 }
 
 struct Card {
@@ -40,7 +33,6 @@ struct Card {
     keep: i64,
     left_out: HashSet<i64>,
     compare: bool,
-    preview: Option<MergeReport>,
 }
 
 impl Card {
@@ -58,8 +50,6 @@ struct Panel {
     uses: HashMap<i64, i64>,
     services: HashMap<i64, Vec<String>>,
     cards: Vec<Card>,
-    /// The card whose question about the merge is brought into view.
-    reveal: Option<usize>,
 }
 
 impl Panel {
@@ -77,10 +67,9 @@ impl Panel {
                 group,
                 left_out: HashSet::new(),
                 compare: false,
-                preview: None,
             })
             .collect();
-        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards, reveal: None })
+        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
     }
 
     /// Reads the library again through a connection of its own, off this thread: the outputs share it.
@@ -125,12 +114,20 @@ impl Panel {
         }
     }
 
-    fn preview(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_merge(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let card = &self.cards[ix];
-        let preview = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx);
-        self.cards[ix].preview = preview;
-        self.reveal = Some(ix);
-        cx.notify();
+        let Some(preview) = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx) else { return };
+        let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
+        let (this, group) = (cx.entity().downgrade(), card.group.ids.clone());
+        let question = Question::new(t!("Merge into \"%{title}\"?", title = title), summary(&title, &preview, false), t!("Merge"));
+        ask_final(question, window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                // A read that landed under the question may have moved it.
+                if let Some(ix) = this.cards.iter().position(|card| card.group.ids == group) {
+                    this.merge(ix, window, cx);
+                }
+            });
+        });
     }
 
     fn merge(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -141,15 +138,15 @@ impl Panel {
         cx.default_global::<MergedSongs>().0.extend(merged.iter().map(|&id| (id, keep)));
         // The operator reloads songs and follows the merge whenever the prefs change.
         prefs.update(cx, |_, cx| cx.notify());
-        window.push_notification(Notification::success(summary(&title, &done, true)), cx);
+        Notice::success(summary(&title, &done, true)).show(window, cx);
         // Gone at once, not when the library is read again.
         self.cards.remove(ix);
         self.reload(window, cx);
     }
 
-    fn render_song(&self, ix: usize, id: i64, cx: &mut Context<Self>) -> Div {
+    fn render_song(&self, ix: usize, id: i64, cx: &mut Context<Self>) -> Stateful<Div> {
         let card = &self.cards[ix];
-        let Some(song) = self.songs.get(&id) else { return div() };
+        let Some(song) = self.songs.get(&id) else { return div().id("gone") };
         let keep = card.keep == id;
         let first = first_line(&song.lyrics);
         let details: Vec<String> = [
@@ -169,6 +166,7 @@ impl Panel {
             None => t!("In no service"),
         };
         h_flex()
+            .id(("song", id as u64))
             .gap_3()
             .py_1p5()
             .items_start()
@@ -182,7 +180,6 @@ impl Panel {
                         let card = &mut this.cards[ix];
                         card.keep = id;
                         card.left_out.remove(&id);
-                        card.preview = None;
                         cx.notify();
                     })),
             )
@@ -194,24 +191,23 @@ impl Panel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().text_sm().font_bold().truncate().child(song.title.clone()))
+                            .child(div().text_sm().font_bold().truncate().child(words(song.title.clone())))
                             .when(keep, |d| d.child(tag(t!("Keep"), Tag::Strong, cx))),
                     )
                     .when(!details.is_empty(), |d| {
-                        d.child(div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(details.join(" · ")))
+                        d.child(div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(details.join(" · "))))
                     })
-                    .child(div().text_xs().italic().truncate().child(first))
+                    .child(div().text_xs().italic().truncate().child(words(first)))
                     .child(
-                        div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(format!("{uses} · {services}")),
+                        div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(format!("{uses} · {services}"))),
                     ),
             )
             .when(!keep, |d| {
                 d.child(
-                    Checkbox::new(("merge", id as u64)).label(SharedString::from(t!("Merge"))).checked(!card.left_out.contains(&id)).on_click(
+                    Checkbox::new(("merge", id as u64)).label(SharedString::from(t!("Merge"))).accessibility_label(t!("Merge %{song}", song = song.title)).checked(!card.left_out.contains(&id)).on_click(
                         cx.listener(move |this, checked: &bool, _, cx| {
                             let card = &mut this.cards[ix];
                             if *checked { card.left_out.remove(&id) } else { card.left_out.insert(id) };
-                            card.preview = None;
                             cx.notify();
                         }),
                     ),
@@ -219,7 +215,7 @@ impl Panel {
             })
     }
 
-    fn render_card(&self, ix: usize, scroll: &ScrollHandle, reveal: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_card(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
         let card = &self.cards[ix];
         let header = format!("{} · {}", t!("%{percent}% likely", percent = card.group.confidence), card.group.reason);
@@ -235,78 +231,39 @@ impl Panel {
                     .p_3()
                     .rounded(px(14.))
                     .bg(theme.secondary)
-                    .child(div().text_xs().font_semibold().pb_1().child(song.title.clone()))
-                    .child(div().text_xs().whitespace_normal().child(song.lyrics.clone()))
+                    .child(div().text_xs().font_semibold().pb_1().child(words(song.title.clone())))
+                    .child(div().text_xs().whitespace_normal().child(words(song.lyrics.clone())))
             }))
         });
-        let actions = match &card.preview {
-            Some(preview) => {
-                let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
-                let question = v_flex()
-                    .gap_2()
-                    .p_3()
-                    .rounded(px(14.))
-                    .bg(theme.warning.opacity(0.1))
-                    .child(div().text_xs().child(summary(&title, preview, false)))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .justify_end()
-                            .child(pill(Button::new(("cancel", ix)), true).label(t!("Cancel")).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.cards[ix].preview = None;
-                                    cx.notify();
-                                },
-                            )))
-                            .child(
-                                pill(Button::new(("merge", ix)), true)
-                                    .label(t!("Merge"))
-                                    .with_variant(ButtonVariant::Danger)
-                                    .on_click(cx.listener(move |this, _, window, cx| this.merge(ix, window, cx))),
-                            ),
-                    );
-                let scroll = scroll.clone();
-                v_flex().child(question).on_children_prepainted(move |question, window, cx| {
-                    let below = question[0].bottom() - scroll.bounds().bottom();
-                    crate::qa::settings_fit(|fit| fit.question_below = Some(f32::from(below).max(0.)));
-                    if reveal && below > px(0.) {
-                        scroll.set_offset(scroll.offset() - point(px(0.), below));
-                        window.defer(cx, |window, _| window.refresh());
-                    }
-                })
-            }
-            None => v_flex().child(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        pill(Button::new(("compare", ix)), true)
-                            .label(if card.compare { t!("Hide lyrics") } else { t!("Compare lyrics") })
-                            .ghost()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cards[ix].compare ^= true;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        pill(Button::new(("not-duplicates", ix)), true)
-                            .label(t!("Not duplicates"))
-                            .on_click(cx.listener(move |this, click, window, cx| {
-                                // The next songs have moved up under it.
-                                if !repeated(click) {
-                                    this.not_duplicates(ix, window, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        pill(Button::new(("merge-preview", ix)), true)
-                            .label(t!("Merge…"))
-                            .primary()
-                            .disabled(card.merged().is_empty())
-                            .on_click(cx.listener(move |this, _, window, cx| this.preview(ix, window, cx))),
-                    ),
-            ),
-        };
+        let actions = h_flex()
+            .gap_2()
+            .justify_end()
+            .child(
+                pill(Button::new(("compare", ix)), true)
+                    .label(if card.compare { t!("Hide lyrics") } else { t!("Compare lyrics") })
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.cards[ix].compare ^= true;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                pill(Button::new(("not-duplicates", ix)), true)
+                    .label(t!("Not duplicates"))
+                    .on_click(cx.listener(move |this, click, window, cx| {
+                        // The next songs have moved up under it.
+                        if !repeated(click) {
+                            this.not_duplicates(ix, window, cx);
+                        }
+                    })),
+            )
+            .child(
+                pill(Button::new(("merge-preview", ix)), true)
+                    .label(t!("Merge…"))
+                    .primary()
+                    .disabled(card.merged().is_empty())
+                    .on_click(cx.listener(move |this, _, window, cx| this.ask_merge(ix, window, cx))),
+            );
         v_flex()
             .id(("duplicate-group", ix))
             .gap_1()
@@ -314,7 +271,7 @@ impl Panel {
             .rounded(px(18.))
             .border_1()
             .border_color(theme.border)
-            .child(div().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(header))
+            .child(div().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(words(header)))
             .children(card.group.ids.iter().map(|&id| self.render_song(ix, id, cx)))
             .children(compare)
             .child(actions)
@@ -322,9 +279,7 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scroll = window.use_keyed_state("duplicate-groups-scroll", cx, |_, _| ScrollHandle::new()).read(cx).clone();
-        let reveal = self.reveal.take();
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = crate::look::secondary(false, cx);
         let intro = match self.cards.len() {
             0 if self.loading => t!("Looking for duplicates…"),
@@ -335,20 +290,11 @@ impl Render for Panel {
         };
         let help = t!("Pick the song to keep. Merging moves the others' service items, song usage and named \
                        arrangements to it, fills its empty details from them, then deletes them.");
-        let content = v_flex()
-            .flex_none()
-            .gap_3()
-            .child(div().text_sm().child(intro))
-            .when(!self.cards.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(help)))
-            .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, &scroll, reveal == Some(ix), cx)));
         v_flex()
-            .relative()
-            .flex_1()
-            .overflow_hidden()
-            // The scrollbar is in the dialog's margin, not over the cards.
-            .mr(px(-12.))
-            .child(v_flex().id("duplicate-groups").size_full().overflow_y_scroll().track_scroll(&scroll).pr(px(12.)).child(content))
-            .vertical_scrollbar(&scroll)
+            .gap_3()
+            .child(div().text_sm().child(LiveRegion::new("groups", intro)))
+            .when(!self.cards.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(words(help))))
+            .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, cx)))
     }
 }
 

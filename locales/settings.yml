@@ -275,13 +275,13 @@ _version: 2
   ko: "각 곡의 첫 슬라이드 저작권 줄에 표시됩니다."
   id: "Ditampilkan di baris hak cipta pada slide pertama setiap lagu."
 
-"e.g. 1234567":
-  en: "e.g. 1234567"
-  fil: "hal. 1234567"
-  es: "p. ej., 1234567"
-  pt-BR: "ex.: 1234567"
-  ko: "예: 1234567"
-  id: "mis. 1234567"
+"None yet":
+  en: "None yet"
+  fil: "Wala pa"
+  es: "Ninguno todavía"
+  pt-BR: "Nenhum ainda"
+  ko: "아직 없음"
+  id: "Belum ada"
 
 "Logo theme":
   en: "Logo theme"
@@ -759,13 +759,13 @@ _version: 2
   ko: "표시 방식 \"%{name}\"을(를) 삭제할까요?"
   id: "Hapus preset \"%{name}\"?"
 
-"Outputs that use it go back to %{look}.":
-  en: "Outputs that use it go back to %{look}."
-  fil: "Babalik sa %{look} ang mga output na gumagamit nito."
-  es: "Las salidas que lo usan vuelven a %{look}."
-  pt-BR: "As saídas que o usam voltam para %{look}."
-  ko: "이 방식을 쓰는 출력은 %{look}(으)로 돌아갑니다."
-  id: "Output yang memakainya kembali ke %{look}."
+"Outputs that use it go back to %{look}. This can't be undone.":
+  en: "Outputs that use it go back to %{look}. This can't be undone."
+  fil: "Babalik sa %{look} ang mga output na gumagamit nito. Hindi na ito maibabalik."
+  es: "Las salidas que lo usan vuelven a %{look}. No se puede deshacer."
+  pt-BR: "As saídas que o usam voltam para %{look}. Não é possível desfazer."
+  ko: "이 방식을 쓰는 출력은 %{look}(으)로 돌아갑니다. 되돌릴 수 없습니다."
+  id: "Output yang memakainya kembali ke %{look}. Tindakan ini tidak bisa dibatalkan."
 
 "Slide's own":
   en: "Slide's own"
@@ -2525,3 +2525,131 @@ _version: 2
   pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias, e também uma música como estava antes de uma importação lhe dar letra nova. Ao restaurar uma versão anterior, a atual vem para cá no lugar dela."
   ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남고, 가져오기로 가사가 바뀌기 전의 곡도 남습니다. 이전 버전을 복원하면 지금 버전이 대신 여기로 옵니다."
   id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari, begitu juga lagu seperti sebelum impor memberinya lirik baru. Memulihkan versi lama menaruh versi sekarang di sini sebagai gantinya."
+
+"Merge %{song}":
+  en: "Merge %{song}"
+  fil: "Pagsamahin ang %{song}"
+  es: "Combinar %{song}"
+  pt-BR: "Mesclar %{song}"
+  ko: "%{song} 합치기"
+  id: "Gabung %{song}"
+
+"Merge into \"%{title}\"?":
+  en: "Merge into \"%{title}\"?"
+  fil: "Pagsamahin sa \"%{title}\"?"
+  es: "¿Combinar en \"%{title}\"?"
+  pt-BR: "Mesclar em \"%{title}\"?"
+  ko: "\"%{title}\"에 합칠까요?"
+  id: "Gabung ke \"%{title}\"?"
+
+"Add the sample service":
+  en: "Add the sample service"
+  fil: "Idagdag ang sample na serbisyo"
+  es: "Añadir el culto de ejemplo"
+  pt-BR: "Adicionar o culto de exemplo"
+  ko: "샘플 예배 추가"
+  id: "Tambah contoh ibadah"
+
+"Remove the sample service":
+  en: "Remove the sample service"
+  fil: "Alisin ang sample na serbisyo"
+  es: "Quitar el culto de ejemplo"
+  pt-BR: "Remover o culto de exemplo"
+  ko: "샘플 예배 제거"
+  id: "Hapus contoh ibadah"
+
+"Choose folder…":
+  en: "Choose folder…"
+  fil: "Pumili ng folder…"
+  es: "Elegir carpeta…"
+  pt-BR: "Escolher pasta…"
+  ko: "폴더 선택…"
+  id: "Pilih folder…"
+
+"Choose the Inbox folder…":
+  en: "Choose the Inbox folder…"
+  fil: "Pumili ng folder ng inbox…"
+  es: "Elegir la carpeta de la bandeja de entrada…"
+  pt-BR: "Escolher a pasta da caixa de entrada…"
+  ko: "수신함 폴더 선택…"
+  id: "Pilih folder kotak masuk…"
+
+"Choose the backup folder…":
+  en: "Choose the backup folder…"
+  fil: "Pumili ng folder ng backup…"
+  es: "Elegir la carpeta de copias…"
+  pt-BR: "Escolher a pasta de backup…"
+  ko: "백업 폴더 선택…"
+  id: "Pilih folder cadangan…"
+
+"Show the backup folder":
+  en: "Show the backup folder"
+  fil: "Ipakita ang folder ng backup"
+  es: "Mostrar la carpeta de copias"
+  pt-BR: "Mostrar a pasta de backup"
+  ko: "백업 폴더 보기"
+  id: "Tampilkan folder cadangan"
+
+"Turn off the Inbox":
+  en: "Turn off the Inbox"
+  fil: "I-off ang inbox"
+  es: "Desactivar la bandeja de entrada"
+  pt-BR: "Desativar a caixa de entrada"
+  ko: "수신함 끄기"
+  id: "Matikan kotak masuk"
+
+"Delete %{name}":
+  en: "Delete %{name}"
+  fil: "I-delete ang %{name}"
+  es: "Eliminar %{name}"
+  pt-BR: "Apagar %{name}"
+  ko: "%{name} 삭제"
+  id: "Hapus %{name}"
+
+"Rename %{name}…":
+  en: "Rename %{name}…"
+  fil: "I-rename ang %{name}…"
+  es: "Renombrar %{name}…"
+  pt-BR: "Renomear %{name}…"
+  ko: "%{name} 이름 변경…"
+  id: "Ganti nama %{name}…"
+
+"Look for %{output}":
+  en: "Look for %{output}"
+  fil: "Look para sa %{output}"
+  es: "Aspecto de %{output}"
+  pt-BR: "Visual de %{output}"
+  ko: "%{output} 표시 방식"
+  id: "Preset untuk %{output}"
+
+"Where it shows, for %{output}":
+  en: "Where it shows, for %{output}"
+  fil: "Kung saan ipinapakita ang %{output}"
+  es: "Dónde se muestra %{output}"
+  pt-BR: "Onde %{output} aparece"
+  ko: "%{output} 표시 위치"
+  id: "Tempat tampil %{output}"
+
+"Choose the overlay's image…":
+  en: "Choose the overlay's image…"
+  fil: "Pumili ng larawan ng overlay…"
+  es: "Elegir la imagen de la superposición…"
+  pt-BR: "Escolher a imagem da sobreposição…"
+  ko: "오버레이 이미지 선택…"
+  id: "Pilih gambar overlay…"
+
+"Remove the overlay's image":
+  en: "Remove the overlay's image"
+  fil: "Alisin ang larawan ng overlay"
+  es: "Quitar la imagen de la superposición"
+  pt-BR: "Remover a imagem da sobreposição"
+  ko: "오버레이 이미지 제거"
+  id: "Hapus gambar overlay"
+
+"Translation in italic":
+  en: "Translation in italic"
+  fil: "Naka-italic ang salin"
+  es: "Traducción en cursiva"
+  pt-BR: "Tradução em itálico"
+  ko: "번역을 기울임으로"
+  id: "Terjemahan miring"

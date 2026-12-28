@@ -186,8 +186,8 @@ impl Operator {
                 let selected = self.service_sel;
                 self.shift_item(id, by.into(), window, cx);
                 self.service_sel = selected;
-                let note = Notification::info(t!("A phone moved \"%{name}\"", name = name)).id::<PhoneMoved>();
-                window.push_notification(note, cx);
+                let note = Notice::info(t!("A phone moved \"%{name}\"", name = name)).id::<PhoneMoved>();
+                note.show(window, cx);
             }
             Remove { id, version } => {
                 let ix = self.phone_entry(id, version)?;
@@ -289,7 +289,7 @@ impl Operator {
                 }
                 let item = self.item_title.to_string();
                 let note = t!("A phone set the theme for \"%{item}\" to \"%{theme}\"", item = item, theme = name);
-                window.push_notification(Notification::info(note).id::<PhoneMoved>(), cx);
+                Notice::info(note).id::<PhoneMoved>().show(window, cx);
             }
             SongTheme { theme } => return self.phone_uses_theme("song_theme", theme, window, cx),
             BibleTheme { theme } => return self.phone_uses_theme("bible_theme", theme, window, cx),
@@ -305,7 +305,7 @@ impl Operator {
             "song_theme" => t!("A phone set the theme for songs to \"%{theme}\"", theme = name),
             _ => t!("A phone set the theme for Bible passages to \"%{theme}\"", theme = name),
         };
-        window.push_notification(Notification::info(note).id::<PhoneMoved>(), cx);
+        Notice::info(note).id::<PhoneMoved>().show(window, cx);
         Ok(None)
     }
 
@@ -324,7 +324,7 @@ impl Operator {
             return t!("The song's theme").into_owned();
         }
         let prefs = self.prefs.read(cx);
-        t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned()
+        t!("Song default: %{theme}", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned()
     }
 
     fn phone_adds(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) -> Answer {
@@ -337,8 +337,8 @@ impl Operator {
         let added = self.add_item(crate::db::ServiceItem::new(item), window, cx);
         self.service_sel = selected;
         added.ok_or(Refusal::NotFound)?;
-        let note = Notification::info(t!("A phone added \"%{name}\"", name = name)).id::<PhoneMoved>();
-        window.push_notification(note, cx);
+        let note = Notice::info(t!("A phone added \"%{name}\"", name = name)).id::<PhoneMoved>();
+        note.show(window, cx);
         Ok(Some(serde_json::json!({ "service": self.service_label() })))
     }
 

@@ -21,7 +21,7 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| {
                 if let Some(path) = this.report(written, window, cx) {
                     let message = t!("Exported \"%{name}\" to %{path}", name = name, path = path.display());
-                    window.push_notification(Notification::success(message), cx);
+                    Notice::success(message).show(window, cx);
                 }
             });
         })
@@ -125,8 +125,8 @@ impl Operator {
                     this.reload_services(Some(id), window, cx);
                     this.set_tab(2, window, cx);
                     let message = summary.message(&name);
-                    let note = if summary.warn() { Notification::warning(message) } else { Notification::success(message) };
-                    window.push_notification(note, cx);
+                    let note = if summary.warn() { Notice::warning(message) } else { Notice::success(message) };
+                    note.show(window, cx);
                     None
                 });
                 match again {
@@ -135,7 +135,7 @@ impl Operator {
                     Ok(Some(_)) => {
                         let message = t!("The library kept changing while %{file} was imported, so it wasn't. Import it again.",
                             file = file);
-                        _ = this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(message), cx));
+                        _ = this.update_in(cx, |_, window, cx| Notice::error(message).show(window, cx));
                         break;
                     }
                     _ => break,

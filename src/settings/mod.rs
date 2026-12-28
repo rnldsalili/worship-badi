@@ -9,19 +9,19 @@ mod remote;
 mod themes;
 mod usage;
 
+use crate::look::notice::Notice;
 use crate::db::Db;
 use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
 use crate::look;
-use crate::look::parts::{heading, panel, segmented};
+use crate::look::parts::{self, OpensMenu, as_heading, field, heading, number, panel, picker, segmented, words};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::slider::{Slider, SliderState};
-use gpui_kit::component::{ActiveTheme, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, StyledExt, Theme as UiTheme, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -75,7 +75,8 @@ fn shown(section: Section) -> bool {
 const MAX_LINES: usize = 20;
 
 const MARGIN: f32 = 14.;
-const CONTROL: f32 = 34.;
+/// The most a picker beside its row's words takes, at the Normal text size.
+const PICKER_W: f32 = 260.;
 const TITLE_H: f32 = 56.;
 
 /// Of the window, for the list of pages and the space around it.
@@ -409,6 +410,7 @@ const NORMAL_REM: f32 = 16.;
 pub fn apply_text_size(cx: &mut App) {
     let rem = TextSize::load(cx).rem();
     UiTheme::update(cx, |theme| theme.font_size = rem);
+    look::notice::place(rem, cx);
 }
 
 /// `pt` at the Normal text size: for a fixed size that has to hold text. Never in an output, the stage display, print,
@@ -434,7 +436,7 @@ fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Op
     result
         .map_err(|e| {
             log::error!("{e:#}");
-            window.push_notification(Notification::error(format!("{e:#}")), cx)
+            Notice::error(format!("{e:#}")).show(window, cx)
         })
         .ok()
 }
@@ -479,7 +481,7 @@ impl SettingsView {
                 .min(0.)
                 .max(MAX_LINES as f64)
         });
-        let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder(t!("e.g. 1234567")));
+        let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder(t!("None yet")));
         let backup_keep = library::keep_input(window, cx);
         let port = prefs.remote_port.map_or(String::new(), |p| p.to_string());
         let remote_port = cx.new(|cx| InputState::new(window, cx).default_value(port).placeholder(t!("Automatic")));
@@ -510,7 +512,7 @@ impl SettingsView {
             // Text made once, made again in the new language; the rest is drawn with `t!` each time.
             cx.observe_global_in::<i18n::Language>(window, |this, window, cx| {
                 window.set_window_title(&t!("Settings"));
-                this.ccli.update(cx, |s, cx| s.set_placeholder(t!("e.g. 1234567"), window, cx));
+                this.ccli.update(cx, |s, cx| s.set_placeholder(t!("None yet"), window, cx));
                 this.remote_port.update(cx, |s, cx| s.set_placeholder(t!("Automatic"), window, cx));
             }),
         ];
@@ -637,9 +639,9 @@ impl SettingsView {
         let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == self.ui_language).unwrap_or_default();
         let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
         let entity = cx.entity().downgrade();
-        picker("ui-language")
-            .label(if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() })
-            .accessibility_label(t!("Language"))
+        let shown = if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() };
+        picker("ui-language", t!("Language"), shown, parts::NORMAL, cx)
+            .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, code: &'static str| {
                     let entity = entity.clone();
@@ -669,9 +671,9 @@ impl SettingsView {
         let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
         let current = logo.as_ref().map(|t| t.id);
         let entity = cx.entity().downgrade();
-        picker("logo-theme")
-            .label(logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into()))
-            .accessibility_label(t!("Logo theme"))
+        let shown = logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into());
+        picker("logo-theme", t!("Logo theme"), shown, parts::NORMAL, cx)
+            .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
                     let entity = entity.clone();
@@ -688,9 +690,9 @@ impl SettingsView {
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let saved = self.listener_locale.clone();
         let entity = cx.entity().downgrade();
-        picker("listener-language")
-            .label(crate::platform::language_name(&saved))
-            .accessibility_label(t!("Sermon Listener language"))
+        let shown = crate::platform::language_name(&saved);
+        picker("listener-language", t!("Sermon Listener language"), shown, parts::NORMAL, cx)
+            .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 // Asks the system about every language, so only when the menu opens.
                 let locales = gpui_kit::component::speech::SystemRecognizer::supported_locales();
@@ -716,9 +718,8 @@ impl SettingsView {
         let saved = self.listener_input.clone();
         let entity = cx.entity().downgrade();
         let label = |name: &str| if name.is_empty() { t!("System default").into_owned() } else { name.to_string() };
-        picker("listener-input")
-            .label(label(&saved))
-            .accessibility_label(t!("Sermon Listener microphone"))
+        picker("listener-input", t!("Sermon Listener microphone"), label(&saved), parts::NORMAL, cx)
+            .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 std::iter::once(String::new()).chain(crate::platform::microphones()).fold(menu, |menu, name| {
                     let entity = entity.clone();
@@ -739,6 +740,7 @@ impl SettingsView {
         let language = self.render_language_picker(cx);
         let tabs = segmented(
             "appearance",
+            t!("Appearance"),
             &Appearance::ALL.map(Appearance::label),
             Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0),
             cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)),
@@ -747,70 +749,74 @@ impl SettingsView {
         let text_size = self.text_size;
         let sizes = segmented(
             "text-size",
+            t!("Text size"),
             &TextSize::ALL.map(TextSize::label),
             TextSize::ALL.iter().position(|s| *s == text_size).unwrap_or(0),
             cx.listener(|this, ix: &usize, window, cx| this.set_text_size(TextSize::ALL[*ix], window, cx)),
             cx,
         );
         let background = self.background.as_ref().map(|b| b.rows(cx)).into_iter().flatten();
-        page("general")
-            .child(group(
-                std::iter::once(
-                    setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
-                        .into_any_element(),
-                )
-                .chain(background),
-                cx,
-            ))
-            .child(group(
-                [
-                    setting_row(
-                        t!("Text size"),
-                        t!("For Worship Badi's own windows. The output, the stage display and print stay the same."),
-                        sizes,
-                        cx,
+        page(
+            "general",
+            [
+                group(
+                    std::iter::once(
+                        setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
+                            .into_any_element(),
                     )
-                    .into_any_element(),
-                    setting_row(
-                        t!("Language"),
-                        if crate::platform::MAC_CONVENTIONS {
-                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
-                                and save panels follow the Mac's language.")
-                        } else {
-                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
-                                and save panels follow the system's language.")
-                        },
-                        language,
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
-                cx,
-            ))
-            .child(section(
-                t!("Song slides"),
+                    .chain(background),
+                    cx,
+                ).into_any_element(),
                 group(
                     [
                         setting_row(
-                            t!("Lines per slide"),
-                            t!("Longer song slides are split evenly. 0 = no limit."),
-                            number(&self.lines, t!("Lines per slide"), cx),
+                            t!("Text size"),
+                            t!("For Worship Badi's own windows. The output, the stage display and print stay the same."),
+                            sizes,
                             cx,
                         )
                         .into_any_element(),
                         setting_row(
-                            t!("CCLI licence number"),
-                            t!("Shown in the copyright line on each song's first slide."),
-                            field(&self.ccli, 200., cx),
+                            t!("Language"),
+                            if crate::platform::MAC_CONVENTIONS {
+                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                    and save panels follow the Mac's language.")
+                            } else {
+                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                    and save panels follow the system's language.")
+                            },
+                            language,
                             cx,
                         )
                         .into_any_element(),
                     ],
                     cx,
+                ).into_any_element(),
+                section(
+                    t!("Song slides"),
+                    group(
+                        [
+                            setting_row(
+                                t!("Lines per slide"),
+                                t!("Longer song slides are split evenly. 0 = no limit."),
+                                number(&self.lines, t!("Lines per slide"), parts::NORMAL),
+                                cx,
+                            )
+                            .into_any_element(),
+                            setting_row(
+                                t!("CCLI licence number"),
+                                t!("Shown in the copyright line on each song's first slide."),
+                                field(&self.ccli, t!("CCLI licence number"), parts::NORMAL).w(scaled(200.)),
+                                cx,
+                            )
+                            .into_any_element(),
+                        ],
+                        cx,
+                    ),
+                    cx,
                 ),
-                cx,
-            ))
-            .into_any_element()
+            ],
+        )
     }
 
     fn render_outputs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -826,41 +832,45 @@ impl SettingsView {
             .into_any_element()],
             cx,
         );
-        outputs::render(window, cx)
-            .child(section(t!("Logo"), logo, cx))
-            .child(section(t!("Overlay"), div().children(self.overlay.clone()), cx))
-            .into_any_element()
+        let under = [
+            section(t!("Logo"), logo, cx),
+            section(t!("Overlay"), div().children(self.overlay.clone()), cx),
+        ];
+        page("outputs", outputs::render(window, cx).into_iter().chain(under))
     }
 
     fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
         let (listener_language, listener_input) = (self.render_listener_language(cx), self.render_listener_input(cx));
-        page("listener")
-            .child(section(
-                t!("Recognition"),
-                group(
-                    [
-                        setting_row(
-                            t!("Language"),
-                            t!("Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
-                                dictation languages installed under System Settings → Keyboard → Dictation that work offline."),
-                            listener_language,
-                            cx,
-                        )
-                        .into_any_element(),
-                        setting_row(
-                            t!("Microphone"),
-                            t!("What the Sermon Listener and captions hear. A change counts from the next start."),
-                            listener_input,
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
+        page(
+            "listener",
+            [
+                section(
+                    t!("Recognition"),
+                    group(
+                        [
+                            setting_row(
+                                t!("Language"),
+                                t!("Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
+                                    dictation languages installed under System Settings → Keyboard → Dictation that work offline."),
+                                listener_language,
+                                cx,
+                            )
+                            .into_any_element(),
+                            setting_row(
+                                t!("Microphone"),
+                                t!("What the Sermon Listener and captions hear. A change counts from the next start."),
+                                listener_input,
+                                cx,
+                            )
+                            .into_any_element(),
+                        ],
+                        cx,
+                    ),
                     cx,
                 ),
-                cx,
-            ))
-            .child(section(t!("Captions"), div().children(self.captions.clone()), cx))
-            .into_any_element()
+                section(t!("Captions"), div().children(self.captions.clone()), cx),
+            ],
+        )
     }
 }
 
@@ -967,64 +977,32 @@ impl Render for SettingsView {
 }
 
 fn page_title(name: impl Into<SharedString>) -> Div {
-    div().flex_1().min_w_0().truncate().text_size(scaled(24.)).font_extrabold().child(name.into())
+    div().flex_1().min_w_0().text_size(scaled(24.)).font_extrabold().child(as_heading(name.into(), 1))
 }
 
-fn page(id: &'static str) -> Stateful<Div> {
-    v_flex().id(id).size_full().overflow_y_scroll().pr(px(MARGIN + 2.)).pb(px(2.)).gap(px(MARGIN))
+/// Its `children`, scrolled so that the control Tab reaches is in view.
+fn page(id: &'static str, children: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+    let list = v_flex().w_full().flex_none().pr(px(MARGIN + 2.)).pb(px(2.)).gap(px(MARGIN)).children(children);
+    div().size_full().child(list).overflow_y_scrollbar().id(id).into_any_element()
 }
 
-fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> Div {
-    v_flex().gap(px(10.)).child(over_group(Some(title.into()), None, None, cx)).child(body)
+fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> AnyElement {
+    let title = title.into();
+    v_flex().id(title.clone()).gap(px(10.)).child(over_group(Some(title), None, None, cx)).child(body).into_any_element()
 }
 
 fn over_group(title: Option<SharedString>, help: Option<SharedString>, add: Option<AnyElement>, cx: &App) -> Div {
-    let words = v_flex()
+    let texts = v_flex()
         .flex_1()
         .min_w(scaled(300.))
         .gap_1()
-        .children(title.map(heading))
-        .children(help.map(|help| div().text_xs().text_color(look::secondary(false, cx)).child(help)));
-    h_flex().pt_1p5().px(px(6.)).gap_x_5().gap_y_2().flex_wrap().items_end().child(words).children(add)
-}
-
-fn picker(id: impl Into<ElementId>) -> Button {
-    Button::new(id)
-        .h(scaled(CONTROL))
-        .px(scaled(13.))
-        .rounded(px(13.))
-        .border_0()
-        .font_semibold()
-        .max_w(scaled(260.))
-        .dropdown_caret(true)
-}
-
-fn field(input: &Entity<InputState>, width: f32, cx: &App) -> Input {
-    Input::new(input).w(scaled(width)).h(scaled(CONTROL)).rounded(px(13.)).bg(look::palette(cx).raised)
-}
-
-fn number(input: &Entity<InputState>, label: impl Into<SharedString>, cx: &App) -> NumberInput {
-    let fill = look::palette(cx).raised;
-    NumberInput::new(input).flex_none().w(scaled(120.)).h(scaled(CONTROL)).rounded(px(13.)).bg(fill).accessibility_label(label)
+        .children(title.map(|title| heading(title)))
+        .children(help.map(|help| div().text_xs().text_color(look::secondary(false, cx)).child(words(help))));
+    h_flex().pt_1p5().px(px(6.)).gap_x_5().gap_y_2().flex_wrap().items_end().child(texts).children(add)
 }
 
 fn about(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div().px_5().py(px(14.)).text_xs().text_color(crate::look::secondary(false, cx)).child(text.into()).into_any_element()
-}
-
-fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
-    let side = scaled(28.);
-    Button::new(id).small().ghost().w(side).h(side).rounded(px(20.)).icon(icon).tooltip(label.clone()).accessibility_label(label)
-}
-
-fn quiet_danger(cx: &App) -> ButtonCustomVariant {
-    let danger = cx.theme().danger;
-    ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
-}
-
-fn note_track(track: &[Bounds<Pixels>]) {
-    let width = track.iter().map(|b| f32::from(b.size.width)).fold(f32::MAX, f32::min);
-    crate::qa::settings_fit(|fit| fit.track = Some(fit.track.map_or(width, |least| least.min(width))));
+    div().px_5().py(px(14.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(text)).into_any_element()
 }
 
 /// `row`, which tells the QA channel how far one of its children is past its ends.
@@ -1041,19 +1019,9 @@ fn in_card(row: Div) -> Div {
     })
 }
 
-/// A track long enough to aim at, and the value beside it.
+/// The least a `parts::slider` needs: a track one can aim at, and its value.
 fn slider_least(cx: &App) -> Pixels {
     px(76. + 12.) + scaled_px(54., cx)
-}
-
-fn slider(state: &Entity<SliderState>, label: impl Into<SharedString>, value: String) -> Div {
-    h_flex()
-        .w(scaled(260.))
-        .gap_3()
-        .child(div().flex_1().on_children_prepainted(|track, _, _| note_track(&track)).child(Slider::new(state).accessibility_label(label)))
-        .child(
-            div().w(scaled(54.)).whitespace_nowrap().text_sm().font_semibold().text_right().font_features(themes::tabular_digits()).child(value),
-        )
 }
 
 pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
@@ -1083,8 +1051,8 @@ fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: 
     v_flex()
         .min_w_0()
         .gap_0p5()
-        .child(div().text_sm().font_bold().child(title.into()))
-        .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(help.into()))
+        .child(div().text_sm().font_bold().child(words(title)))
+        .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(help)))
 }
 
 #[cfg(test)]

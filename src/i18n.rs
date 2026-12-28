@@ -32,12 +32,16 @@ pub fn apply(cx: &mut App) {
     let chosen = cx.global::<Library>().db.setting(SETTING).ok().flatten().unwrap_or_default();
     let code = resolve(&chosen, &system_languages());
     rust_i18n::set_locale(code);
-    // The kit reads the same global today; set through its API too in case its rust-i18n ever differs. It has no fil
-    // or id strings, so its built-in words show English there: give dialogs their buttons (`.cancel_text(t!("Cancel"))`).
+    // The kit reads the same global today; set through its API too in case its rust-i18n ever differs.
     gpui_kit::component::set_locale(code);
     cx.set_global(Language);
     cx.set_menus(crate::menus());
     cx.refresh_windows();
+}
+
+/// Whether the kit has its own few words in the chosen language: it shows them in English otherwise, and takes none of ours.
+pub fn kit_speaks() -> bool {
+    !["fil", "id"].contains(&&*rust_i18n::locale())
 }
 
 pub fn system_language() -> &'static str {

@@ -1,7 +1,6 @@
 use super::*;
 use crate::platform;
 use gpui_kit::component::input::InputEvent;
-use std::cell::Cell;
 
 actions!(operator, [ShowShortcuts]);
 
@@ -102,8 +101,14 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
     row(LIBRARY, &["secondary-k"], tk!("Command palette"), &["TogglePalette"]),
-    // The kit's own key, for any menu a right click opens; `open_row_menu` finds the selected row's or the slide's.
-    row(LIBRARY, &["shift-f10"], tk!("The menu of the selected row or the live slide, as a right click opens it"), &[]),
+    // Shift+F10 is the kit's own key, for any menu a right click opens; `open_row_menu` finds the selected row's or the
+    // slide's.
+    row(
+        LIBRARY,
+        &["shift-f10", "menu"],
+        tk!("The menu of the selected row or the live slide, as a right click opens it"),
+        &["ShowContextMenu"],
+    ),
     row(SERVICES, &["]"], tk!("Load the next service item, first slide cued"), &["NextItem"]),
     row(SERVICES, &["["], tk!("Load the previous service item, first slide cued"), &["PrevItem"]),
     row(SERVICES, &["alt-up"], tk!("Move the selected service item up"), &["MoveItemUp"]),
@@ -235,10 +240,12 @@ struct ShortcutsSheet {
 }
 
 impl Render for ShortcutsSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The search stays in sight above it, and the dialog's own scrollbar is never needed.
+        let room = px(440.).min(window.viewport_size().height - scaled_px(210., cx));
         let query = self.query.read(cx).value();
         let mut list =
-            v_flex().id("shortcuts").role(Role::List).aria_label(t!("Keyboard shortcuts")).max_h(px(440.)).overflow_y_scroll();
+            v_flex().id("shortcuts").role(Role::List).aria_label(t!("Keyboard shortcuts")).max_h(room).overflow_y_scroll();
         let mut last_group = "";
         for (ix, s) in SHORTCUTS.iter().enumerate().filter(|(_, s)| s.shows && row_matches(&query, s)) {
             if s.group != last_group {
@@ -266,7 +273,7 @@ impl Render for ShortcutsSheet {
         if last_group.is_empty() {
             list = list.child(div().py_3().text_sm().text_color(crate::look::secondary(false, cx)).child(t!("No shortcut matches")));
         }
-        v_flex().gap_2().child(Input::new(&self.query).cleanable(true)).child(list)
+        v_flex().gap_2().child(parts::search_field(&self.query, t!("Search the shortcuts"), parts::NORMAL).w_full()).child(list)
     }
 }
 
@@ -282,14 +289,8 @@ impl Operator {
             }),
             query: query.clone(),
         });
-        let first = Cell::new(true);
-        window.open_dialog(cx, move |dialog, window, cx| {
-            // A dialog with nothing focused inside takes no Esc and leaves the keys dead.
-            if first.replace(false) {
-                query.update(cx, |q, cx| q.focus(window, cx));
-            }
-            dialog.title(t!("Keyboard Shortcuts")).w(scaled_px(560., cx)).child(sheet.clone())
-        });
+        let field = query.focus_handle(cx);
+        dialog::open(Some(field), window, cx, move |_, _| Dialog::done(t!("Keyboard Shortcuts"), sheet.clone()).width(560.));
     }
 }
 

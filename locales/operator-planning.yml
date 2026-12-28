@@ -230,13 +230,13 @@ _version: 2
   ko: "머리글 이름 변경"
   id: "Ganti nama judul bagian"
 
-"The service order is removed. Its songs and passages stay in the library.":
-  en: "The service order is removed. Its songs and passages stay in the library."
-  fil: "Aalisin ang ayos ng serbisyo. Mananatili sa library ang mga kanta at sipi nito."
-  es: "Se elimina el orden del culto. Sus canciones y pasajes quedan en la biblioteca."
-  pt-BR: "A ordem do culto é apagada. As músicas e passagens continuam na biblioteca."
-  ko: "예배 순서가 삭제됩니다. 곡과 본문은 라이브러리에 남습니다."
-  id: "Susunan ibadah dihapus. Lagu dan bacaan Alkitabnya tetap ada di pustaka."
+"The service order is removed, and this can't be undone. Its songs and passages stay in the library.":
+  en: "The service order is removed, and this can't be undone. Its songs and passages stay in the library."
+  fil: "Aalisin ang ayos ng serbisyo, at hindi na ito maibabalik. Mananatili sa library ang mga kanta at sipi nito."
+  es: "Se elimina el orden del culto y no se puede deshacer. Sus canciones y pasajes quedan en la biblioteca."
+  pt-BR: "A ordem do culto é apagada, e não é possível desfazer. As músicas e passagens continuam na biblioteca."
+  ko: "예배 순서가 삭제되며 되돌릴 수 없습니다. 곡과 본문은 라이브러리에 남습니다."
+  id: "Susunan ibadah dihapus, dan ini tidak bisa dibatalkan. Lagu dan bacaan Alkitabnya tetap ada di pustaka."
 
 "Removed \"%{name}\"":
   en: "Removed \"%{name}\""

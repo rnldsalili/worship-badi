@@ -1,19 +1,19 @@
-use super::{about, group, library, number, report, scaled_px, setting_row};
+use crate::look::notice::Notice;
+use super::{about, group, library, report, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
-use crate::look::double_click::{Question, repeated};
-use crate::look::parts::pill;
-use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, ask, bible_rows};
+use crate::look::dialog::{self, Dialog, Question, ask_final};
+use crate::look::double_click::{self, repeated};
+use crate::look::parts::{self, number, pill, switch, words};
+use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, bible_rows};
 use crate::songfile::{self, Imported};
 use crate::{backup, download, samples};
 use anyhow::{Context as _, anyhow};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -70,79 +70,82 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
         pill(Button::new(id), true).label(label).on_click(move |_, window, cx| action(window, cx))
     };
-    super::page("library")
-        .child(section(
-            t!("Songs"),
-            group(
-                [
-                    setting_row(
-                        t!("Import songs"),
-                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
-                            FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
-                            Songs already here are skipped."),
-                        button("import-songs", t!("Import…"), import_songs),
-                        cx,
-                    )
-                    .into_any_element(),
-                    setting_row(
-                        t!("Song usage report"),
-                        t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
-                        button("export-usage", t!("Export…"), super::usage::open),
-                        cx,
-                    )
-                    .into_any_element(),
-                    setting_row(
-                        t!("Find duplicates"),
-                        t!("Songs imported twice, say from two apps under slightly different titles: compare them, \
-                            then merge each group into the song you keep."),
-                        button("find-duplicates", t!("Find…"), super::duplicates::open),
-                        cx,
-                    )
-                    .into_any_element(),
-                    setting_row(
-                        t!("Export songs"),
-                        t!("Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
-                            or ChordPro with the chords for the band."),
-                        // Format names: the same in every language.
-                        h_flex()
-                            .gap_2()
-                            .child(button("export-songs", "OpenLyrics…".into(), |window, cx| export_songs(false, window, cx)))
-                            .child(button("export-chordpro", "ChordPro…".into(), |window, cx| export_songs(true, window, cx))),
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
-                cx,
+    super::page(
+        "library",
+        [
+            section(
+                t!("Songs"),
+                group(
+                    [
+                        setting_row(
+                            t!("Import songs"),
+                            t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
+                                FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
+                                Songs already here are skipped."),
+                            button("import-songs", t!("Import…"), import_songs),
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            t!("Song usage report"),
+                            t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
+                            button("export-usage", t!("Export…"), super::usage::open),
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            t!("Find duplicates"),
+                            t!("Songs imported twice, say from two apps under slightly different titles: compare them, \
+                                then merge each group into the song you keep."),
+                            button("find-duplicates", t!("Find…"), super::duplicates::open),
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            t!("Export songs"),
+                            t!("Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
+                                or ChordPro with the chords for the band."),
+                            // Format names: the same in every language.
+                            h_flex()
+                                .gap_2()
+                                .child(button("export-songs", "OpenLyrics…".into(), |window, cx| export_songs(false, window, cx)))
+                                .child(button("export-chordpro", "ChordPro…".into(), |window, cx| export_songs(true, window, cx))),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ],
+                    cx,
+                ),
             ),
-        ))
-        .child(section(t!("Recently deleted"), deleted_rows(cx)))
-        .child(section(t!("Bibles to download"), bibles(cx)))
-        .child(section(t!("Inbox"), inbox_rows(cx)))
-        .child(section(
-            t!("Backup"),
-            group(
-                [
-                    setting_row(
-                        t!("Back up library"),
-                        t!("Songs, Bibles, themes, settings and backgrounds in one .zip file."),
-                        button("back-up", t!("Back up…"), back_up),
-                        cx,
-                    )
-                    .into_any_element(),
-                    setting_row(
-                        t!("Restore from backup"),
-                        t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
-                        button("restore", t!("Restore…"), restore),
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
-                cx,
+            section(t!("Recently deleted"), deleted_rows(cx)),
+            section(t!("Bibles to download"), bibles(cx)),
+            section(t!("Inbox"), inbox_rows(cx)),
+            section(
+                t!("Backup"),
+                group(
+                    [
+                        setting_row(
+                            t!("Back up library"),
+                            t!("Songs, Bibles, themes, settings and backgrounds in one .zip file."),
+                            button("back-up", t!("Back up…"), back_up),
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            t!("Restore from backup"),
+                            t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
+                            button("restore", t!("Restore…"), restore),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ],
+                    cx,
+                ),
             ),
-        ))
-        .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
-        .child(section(t!("Samples"), sample_rows(cx)))
-        .into_any_element()
+            section(t!("Automatic backups"), auto_backup_rows(keep, cx)),
+            section(t!("Samples"), sample_rows(cx)),
+        ],
+    )
 }
 
 fn bibles(cx: &App) -> Div {
@@ -159,11 +162,13 @@ fn sample_rows(cx: &App) -> Div {
         .gap_2()
         .child(
             button("add-samples", t!("Add"))
+                .accessibility_label(t!("Add the sample service"))
                 .loading(adding)
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(AddSamples), cx)),
         )
         .child(
             button("remove-samples", t!("Remove"))
+                .accessibility_label(t!("Remove the sample service"))
                 .disabled(adding || !samples::added(&library(cx).0))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(RemoveSamples), cx)),
         );
@@ -229,7 +234,7 @@ pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
     cx.default_global::<ChangedSongs>().0.push(song.id);
     // The operator reads its songs and service again when the prefs change.
     prefs.update(cx, |_, cx| cx.notify());
-    window.push_notification(Notification::success(t!("Restored \"%{name}\"", name = song.title)), cx);
+    Notice::success(t!("Restored \"%{name}\"", name = song.title)).show(window, cx);
     window.refresh();
 }
 
@@ -247,7 +252,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                     t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
                         below. Backgrounds and media files are backed up only to a folder you choose.")
                 },
-                Switch::new("auto-backup").checked(settings.on).accessibility_label(t!("Automatic backups")).on_click(
+                switch("auto-backup", t!("Automatic backups"), settings.on).on_click(
                     |on: &bool, window, cx| {
                         if report(library(cx).0.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
                             auto_backup_changed(window, cx);
@@ -267,15 +272,17 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 h_flex()
                     .gap_2()
                     .max_w(relative(0.65))
-                    .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(folder))
+                    .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(folder)))
                     .child(
                         pill(Button::new("auto-backup-show"), true)
                             .label(t!("Show"))
+                            .accessibility_label(t!("Show the backup folder"))
                             .on_click(|_, window, cx| show_backup_folder(window, cx)),
                     )
                     .child(
                         pill(Button::new("auto-backup-folder"), true)
                             .label(t!("Choose…"))
+                            .accessibility_label(t!("Choose the backup folder…"))
                             .on_click(|_, window, cx| choose_backup_folder(window, cx)),
                     ),
                 cx,
@@ -285,7 +292,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 t!("Keep the last"),
                 t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
                     there are never touched."),
-                number(keep, t!("Automatic backups to keep"), cx),
+                number(keep, t!("Automatic backups to keep"), parts::NORMAL),
                 cx,
             )
             .into_any_element(),
@@ -345,10 +352,9 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
 fn inbox_rows(cx: &App) -> Div {
     let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
     let chosen = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
-    let auto = Switch::new("inbox-auto")
-        .checked(dir.is_some() && crate::inbox::is_auto(&library(cx).0))
+    let on = dir.is_some() && crate::inbox::is_auto(&library(cx).0);
+    let auto = switch("inbox-auto", t!("Import new files by themselves"), on)
         .disabled(dir.is_none())
-        .accessibility_label(t!("Import new files by themselves"))
         .on_click(|on: &bool, window, cx| {
             if report(crate::inbox::set_auto(&library(cx).0, *on), window, cx).is_some() {
                 window.refresh();
@@ -369,16 +375,16 @@ fn inbox_rows(cx: &App) -> Div {
         h_flex()
             .gap_2()
             .max_w(relative(0.65))
-            .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(chosen))
+            .child(div().min_w_0().text_xs().truncate().text_color(crate::look::secondary(false, cx)).child(words(chosen)))
             .child(
                 pill(Button::new("inbox-folder"), true)
                     .label(t!("Choose…"))
+                    .accessibility_label(t!("Choose the Inbox folder…"))
                     .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
             )
             .when(dir.is_some(), |row| {
-                row.child(pill(Button::new("inbox-off"), true).label(t!("Turn off")).on_click(|_, window, cx| {
-                    set_inbox_dir("", window, cx);
-                }))
+                let off = pill(Button::new("inbox-off"), true).label(t!("Turn off")).accessibility_label(t!("Turn off the Inbox"));
+                row.child(off.on_click(|_, window, cx| set_inbox_dir("", window, cx)))
             }),
         cx,
     );
@@ -474,14 +480,8 @@ fn offer_backup_folder(window: AnyWindowHandle, operator: &WeakEntity<Operator>,
     }
     let message = t!("Worship Badi backs up your library once a day, on this computer only. Choose an external or synced \
         folder to still have a backup if this computer fails.");
-    let choose = |_: &mut Notification, _: &mut Window, cx: &mut Context<Notification>| {
-        Button::new("choose-backup-folder").small().label(t!("Choose…")).on_click(cx.listener(|this, _, window, cx| {
-            this.dismiss(window, cx);
-            choose_backup_folder(window, cx);
-        }))
-    };
-    let notice = Notification::info(message).id::<BackupFolderNotice>().action(choose);
-    _ = window.update(cx, |_, window, cx| window.push_notification(notice, cx));
+    let notice = Notice::info(message).id::<BackupFolderNotice>().action(t!("Choose folder…"), choose_backup_folder);
+    _ = window.update(cx, |_, window, cx| notice.show(window, cx));
 }
 
 /// `last_backup`: yyyy-mm-dd.
@@ -545,7 +545,7 @@ fn auto_backup_unreadable(file: &str, window: AnyWindowHandle, cx: &mut App) {
     }
     let message = t!("Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. \
         Move it out of the folder if it isn't a backup.", file = file);
-    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
+    _ = window.update(cx, |_, window, cx| Notice::warning(message).show(window, cx));
 }
 
 fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
@@ -554,7 +554,7 @@ fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
         return;
     }
     let message = t!("Automatic backup failed: %{error}. Check the folder in Settings → Library.", error = format!("{e:#}"));
-    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
+    _ = window.update(cx, |_, window, cx| Notice::warning(message).show(window, cx));
 }
 
 pub fn import_songs(window: &mut Window, cx: &mut App) {
@@ -612,15 +612,15 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
         let notification = match imported {
             Ok((imported, _)) => {
                 let summary = songfile::import_summary(imported, &failed);
-                if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) }
+                if failed.is_empty() { Notice::success(summary) } else { Notice::warning(summary) }
             }
             Err(e) => {
                 log::error!("{e:#}");
-                Notification::error(format!("{e:#}"))
+                Notice::error(format!("{e:#}"))
             }
         };
         // Gone with its window, if that closed meanwhile; the songs are in either way.
-        _ = handle.update(cx, |_, window, cx| window.push_notification(notification, cx));
+        _ = handle.update(cx, |_, window, cx| notification.show(window, cx));
     })
     .detach();
 }
@@ -693,45 +693,33 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         about.push(t!("The new words have other lines, so check the translation under them afterwards: %{songs}.", songs = names));
     }
     let about: Vec<SharedString> = about.into_iter().map(SharedString::from).collect();
-    let question = Question::opens();
-    window.open_dialog(cx, move |dialog, _, cx| {
-        _ = &question;
+    let over = double_click::Question::opens();
+    dialog::open(None, window, cx, move |_, cx| {
+        _ = &over;
         let muted = crate::look::secondary(false, cx);
         let reply = |words: Option<Words>| {
             let answer = answer.clone();
-            move || _ = answer.take().map(|answer| answer.send(words))
+            move |window: &mut Window, cx: &mut App| {
+                _ = answer.take().map(|answer| answer.send(words));
+                if words.is_some() {
+                    window.close_dialog(cx);
+                }
+            }
         };
-        let button = |id: &'static str, label: Cow<'static, str>, words: Words| {
-            let reply = reply(Some(words));
-            pill(Button::new(id), true).label(label).on_click(move |_, window, cx| {
-                reply();
-                window.close_dialog(cx);
-            })
-        };
-        let (enter, close) = (reply(Some(Words::New)), reply(None));
-        let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1().children(titles.clone());
-        dialog
-            .title(heading.clone())
-            .w(scaled_px(480., cx))
-            .overlay_closable(false)
-            .close_button(false)
-            .child(v_flex().gap_3().child(list).children(about.iter().map(|a| div().text_sm().text_color(muted).child(a.clone()))))
-            .footer(
-                // The main one first, so that the dialog opens on it.
-                h_flex()
-                    .flex_row_reverse()
-                    .gap_2()
-                    .child(button("words-new", t!("Use the new words"), Words::New).primary())
-                    .child(button("words-mine", t!("Keep mine"), Words::Mine))
-                    .child(button("words-both", t!("Keep both"), Words::Both)),
-            )
-            // Closed as its buttons do: the kit would give the keyboard to the window, not to a dialog under this one.
-            .on_ok(move |_, window, cx| {
-                enter();
-                window.close_dialog(cx);
-                false
-            })
-            .on_close(move |_, _, _| close())
+        let both = reply(Some(Words::Both));
+        let both = Button::new("words-both").label(t!("Keep both")).on_click(move |_, window, cx| both(window, cx));
+        let mine = reply(Some(Words::Mine));
+        let mine = Button::new("words-mine").label(t!("Keep mine")).on_click(move |_, window, cx| mine(window, cx));
+        let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1();
+        let list = list.children(titles.iter().enumerate().map(|(ix, title)| div().id(ix).child(words(title.clone()))));
+        let about = about.iter().map(|about| div().text_sm().text_color(muted).child(words(about.clone())));
+        Dialog::new(heading.clone(), v_flex().gap_3().child(list).children(about))
+            .width(520.)
+            .stays_when_pressed_beside()
+            .on_leave(reply(None))
+            .extra(both)
+            .extra(mine)
+            .main(t!("Use the new words"), reply(Some(Words::New)))
     });
     async move { answered.await.unwrap_or(None) }
 }
@@ -764,7 +752,7 @@ fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
                     } else {
                         t!("Exported %{count} songs to %{folder}", count = n, folder = folder)
                     };
-                    window.push_notification(Notification::success(message), cx);
+                    Notice::success(message).show(window, cx);
                 }
             });
         })
@@ -800,7 +788,7 @@ fn back_up(window: &mut Window, cx: &mut App) {
             }
             _ = cx.update(|window, cx| {
                 if let Some(zip) = report(written, window, cx) {
-                    window.push_notification(Notification::success(t!("Backed up to %{file}", file = zip.display())), cx);
+                    Notice::success(t!("Backed up to %{file}", file = zip.display())).show(window, cx);
                 }
             });
         })
@@ -872,28 +860,18 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
-    ask(window, cx, move |alert, _, _| {
-        let (on_ok, on_close) = (unpacked.clone(), unpacked.clone());
-        alert
-            .confirm()
-            .title(t!("Restore this backup?"))
-            .description(description.clone())
-            .ok_text(t!("Restore and restart"))
-            .cancel_text(t!("Cancel"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                if let Some(unpacked) = on_ok.take()
-                    && report(unpacked.stage(), window, cx).is_some()
-                {
-                    relaunch(window, cx);
-                }
-                true
-            })
-            // Deleting the unpacked copy (all the backup's media) waits on the disk: not on this thread.
-            .on_close(move |_, _, cx| {
-                let unpacked = on_close.take();
-                cx.background_spawn(async move { drop(unpacked) }).detach();
-            })
+    let left = unpacked.clone();
+    let question = Question::new(t!("Restore this backup?"), description, t!("Restore and restart")).on_leave(move |_, cx| {
+        // Deleting the unpacked copy (all the backup's media) waits on the disk: not on this thread.
+        let unpacked = left.take();
+        cx.background_spawn(async move { drop(unpacked) }).detach();
+    });
+    ask_final(question, window, cx, move |window, cx| {
+        if let Some(unpacked) = unpacked.take()
+            && report(unpacked.stage(), window, cx).is_some()
+        {
+            relaunch(window, cx);
+        }
     });
 }
 

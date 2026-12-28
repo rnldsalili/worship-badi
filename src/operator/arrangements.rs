@@ -1,4 +1,4 @@
-use super::service::{Entry, ItemEditor, named, refuse};
+use super::service::{Entry, ItemEditor};
 use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
 use super::*;
 
@@ -11,7 +11,6 @@ pub(super) struct SongOptions {
 type Choice = (SharedString, bool, Item);
 
 impl Operator {
-
     /// Adding, renaming and deleting named orders all wait for Save.
     pub(super) fn render_order_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(ed) = &self.editor else { return div().into_any_element() };
@@ -20,8 +19,8 @@ impl Operator {
             ed.orders.iter().enumerate().map(|(i, o)| if i == 0 { t!("Default").into() } else { o.0.clone().into() }).collect();
         let ix = ed.order_ix;
         let entity = cx.entity().downgrade();
-        parts::picker(Button::new("song-orders"), cx)
-            .label(names[ix].clone())
+        parts::picker("song-orders", t!("Arrangement"), names[ix].clone(), parts::LARGE, cx)
+            .w_full()
             .dropdown_menu(move |menu, _, _| {
                 let menu = names.iter().enumerate().fold(menu, |menu, (i, name)| {
                     let entity = entity.clone();
@@ -56,16 +55,15 @@ impl Operator {
     fn new_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New arrangement"), tk!("e.g. Short"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, name, window, cx| {
-            let Some(ed) = &mut this.editor else { return true };
+            let Some(ed) = &mut this.editor else { return Ok(()) };
             if !name_free(&ed.orders, &name, None) {
-                taken(&name, window, cx);
-                return false;
+                return Err(taken(&name));
             }
             let order = ed.arrangement.read(cx).value().to_string();
             ed.orders.push((name, order));
             let ix = ed.orders.len() - 1;
             this.select_order(ix, window, cx);
-            true
+            Ok(())
         }, window, cx);
     }
 
@@ -77,15 +75,14 @@ impl Operator {
             return;
         }
         let labels = (tk!("Rename arrangement"), tk!("e.g. Short"), tk!("Rename"));
-        self.ask_text(labels, name, move |this, name, window, cx| {
-            let Some(ed) = this.editor.as_mut().filter(|ed| ix < ed.orders.len()) else { return true };
+        self.ask_text(labels, name, move |this, name, _, cx| {
+            let Some(ed) = this.editor.as_mut().filter(|ed| ix < ed.orders.len()) else { return Ok(()) };
             if !name_free(&ed.orders, &name, Some(ix)) {
-                taken(&name, window, cx);
-                return false;
+                return Err(taken(&name));
             }
             ed.orders[ix].0 = name;
             cx.notify();
-            true
+            Ok(())
         }, window, cx);
     }
 
@@ -97,7 +94,6 @@ impl Operator {
         ed.arrangement.update(cx, |s, cx| s.set_value(order, window, cx));
         cx.notify();
     }
-
 
     pub(super) fn item_theme_chosen(&self) -> bool {
         self.song.is_some() && matches!(self.song_item, Some(Item::Song { theme_id: Some(_), .. }))
@@ -173,13 +169,13 @@ impl Operator {
             .collect();
 
         let entity = cx.entity().downgrade();
-        let select = |id: &'static str, choices: Vec<Choice>| {
+        let select = |id: &'static str, name: &'static str, choices: Vec<Choice>| {
             let label = choices.iter().find(|c| c.1).map_or_else(
                 || missing.as_ref().map_or(SharedString::default(), |name| t!("%{name} (not found)", name = name).into()),
                 |c| c.0.clone(),
             );
             let entity = entity.clone();
-            parts::picker(Button::new(id), cx).label(label).dropdown_menu(move |menu, _, _| {
+            parts::picker(id, t!(name), label, parts::LARGE, cx).w_full().dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, (name, checked, item)| {
                     let (entity, item) = (entity.clone(), item.clone());
                     menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, _, cx| {
@@ -193,9 +189,9 @@ impl Operator {
                 })
             })
         };
-        let arrangement_select = select("item-arrangement", arrangements);
-        let (theme_select, lines_select) = (select("item-theme", themes), select("item-lines", lines));
-        let translation_select = select("item-translation", translation);
+        let arrangement_select = select("item-arrangement", tk!("Arrangement"), arrangements);
+        let (theme_select, lines_select) = (select("item-theme", tk!("Theme"), themes), select("item-lines", tk!("Lines per slide"), lines));
+        let translation_select = select("item-translation", tk!("Translation"), translation);
 
         let pane = self.center_w(window, cx);
         let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
@@ -223,13 +219,13 @@ impl Operator {
                         .text_xs()
                         .text_color(theme.warning)
                         .child(Icon::new(IconName::CircleAlert).xsmall().flex_none().mt_0p5())
-                        .child(div().flex_1().min_w_0().child(missing_arrangement(&name))),
+                        .child(div().flex_1().min_w_0().child(words(missing_arrangement(&name)))),
                 )
             })
-            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(t!(
+            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(
                 "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
-            )))
-            .child(labeled(tk!("Note"), parts::field(&note, window, cx).into_any_element()));
+            ))))
+            .child(labeled(tk!("Note"), parts::field(&note, t!("Note"), parts::LARGE).w_full().into_any_element()));
         let slides = slides.into_iter().map(|s| s.label).zip(renders).collect::<Vec<_>>();
         let preview = preview_column("song-options-preview", card, slides.into_iter(), &[], cx);
         let body = editor_body("song-options-body", under, small, &view, form, preview);
@@ -335,11 +331,12 @@ fn name_free(orders: &[(String, String)], name: &str, except: Option<usize>) -> 
     !name.is_empty() && !orders.iter().enumerate().any(|(i, o)| Some(i) != except && o.0.to_lowercase() == name)
 }
 
-fn taken(name: &str, window: &mut Window, cx: &mut App) {
-    if named(name, window, cx) {
-        let text = t!("There's already an arrangement called \"%{name}\"", name = name);
-        refuse(text, window, cx);
+fn taken(name: &str) -> SharedString {
+    match name {
+        "" => t!("It needs a name."),
+        name => t!("There's already an arrangement called \"%{name}\"", name = name),
     }
+    .into()
 }
 
 #[cfg(test)]

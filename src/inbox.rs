@@ -1,13 +1,12 @@
 //! Files in the inbox folder are only read: never deleted, moved or changed.
 pub mod songs;
 
+use crate::look::notice::Notice;
 use crate::db::{Db, Song};
 use crate::library::Library;
 use crate::operator::Operator;
 use crate::{bible, songfile, songimport};
 use anyhow::{Context as _, Result};
-use gpui_kit::component::WindowExt;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use songs::Names;
@@ -431,7 +430,7 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
             if !std::mem::replace(&mut inbox.warned, true) {
                 log::error!("inbox: {e:#}");
                 let message = t!("%{error}. Check the inbox folder in Settings → Library.", error = format!("{e:#}"));
-                notify(Notification::warning(message.into_owned()), cx);
+                notify(Notice::warning(message.into_owned()), cx);
             }
             vec![]
         }
@@ -440,9 +439,9 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
     import
 }
 
-fn notify(note: Notification, cx: &mut App) {
+fn notify(note: Notice, cx: &mut App) {
     if let Some(window) = cx.global::<Inbox>().window {
-        _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+        _ = window.update(cx, |_, window, cx| note.show(window, cx));
     }
 }
 
@@ -606,7 +605,7 @@ fn tell(news: News, cx: &mut App) {
         .then(|| t!("New words from the Inbox: %{songs}", songs = songfile::some_names(&news.changed)));
     let lines: Vec<_> = added.into_iter().chain(changed).collect();
     if !lines.is_empty() {
-        notify(Notification::success(lines.join("\n")), cx);
+        notify(Notice::success(lines.join("\n")), cx);
     }
 }
 

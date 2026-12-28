@@ -1,9 +1,10 @@
+use crate::look::notice::Notice;
 use super::themes::Media;
-use super::{group, library, picker, report, scaled, setting_row, slider};
+use super::{PICKER_W, group, library, report, scaled, setting_row};
 use crate::layers::{Corner, Overlay};
-use crate::look::parts::pill;
+use crate::look::parts::{self, OpensMenu, picker, pill, slider, words};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::prelude::*;
@@ -54,8 +55,7 @@ impl OverlayGroup {
             let Some(src) = paths.into_iter().next() else { return };
             _ = this.update_in(cx, |_, window, cx| {
                 if !Media::Image.accepts(&src) {
-                    let notice = gpui_kit::component::notification::Notification::error(Media::Image.wrong_type());
-                    return gpui_kit::component::WindowExt::push_notification(window, notice, cx);
+                    return Notice::error(Media::Image.wrong_type()).show(window, cx);
                 }
                 // Copied in like a theme background, so backups and restores carry it.
                 let dir = library(cx).0.media_dir();
@@ -98,18 +98,24 @@ impl Render for OverlayGroup {
         let name = o.image.file_name().map_or(t!("None").into_owned(), |n| n.to_string_lossy().into_owned());
         let image = h_flex()
             .gap_2()
-            .child(div().max_w(scaled(180.)).truncate().text_sm().child(name))
-            .child(pill(Button::new("overlay-choose"), true).label(t!("Choose…")).on_click(
-                cx.listener(|this, _, window, cx| this.choose_image(window, cx)),
-            ))
+            .child(div().max_w(scaled(180.)).truncate().text_sm().child(words(name)))
+            .child(
+                pill(Button::new("overlay-choose"), true)
+                    .label(t!("Choose…"))
+                    .accessibility_label(t!("Choose the overlay's image…"))
+                    .on_click(cx.listener(|this, _, window, cx| this.choose_image(window, cx))),
+            )
             .when(o.has_image(), |d| {
-                d.child(pill(Button::new("overlay-remove"), true).ghost().label(t!("Remove")).on_click(|_, window, cx| {
-                    save(window, cx, |o| o.image = PathBuf::new())
-                }))
+                d.child(
+                    pill(Button::new("overlay-remove"), true)
+                        .ghost()
+                        .label(t!("Remove"))
+                        .accessibility_label(t!("Remove the overlay's image"))
+                        .on_click(|_, window, cx| save(window, cx, |o| o.image = PathBuf::new())),
+                )
             });
-        let corner = picker("overlay-corner")
-            .label(t!(o.corner.label()))
-            .accessibility_label(t!("Overlay corner"))
+        let corner = picker("overlay-corner", t!("Overlay corner"), t!(o.corner.label()), parts::NORMAL, cx)
+            .max_w(scaled(PICKER_W))
             .dropdown_menu(move |menu, _, _| {
                 Corner::ALL.iter().fold(menu, |menu, &(c, label)| {
                     menu.item(PopupMenuItem::new(t!(label)).checked(c == o.corner).on_click(move |_, window, cx| {
@@ -117,8 +123,8 @@ impl Render for OverlayGroup {
                     }))
                 })
             });
-        let size = slider(&self.size, t!("Overlay size"), format!("{:.0}%", o.size));
-        let margin = slider(&self.margin, t!("Overlay margin"), format!("{:.1}%", o.margin));
+        let size = slider(&self.size, t!("Overlay size"), format!("{:.0}%", o.size), false);
+        let margin = slider(&self.margin, t!("Overlay margin"), format!("{:.1}%", o.margin), false);
         group(
             [
                 setting_row(
@@ -138,7 +144,7 @@ impl Render for OverlayGroup {
                 setting_row(
                     t!("Opacity"),
                     t!("Lower lets the slide show through."),
-                    slider(&self.opacity, t!("Overlay opacity"), format!("{:.0}%", o.opacity * 100.)),
+                    slider(&self.opacity, t!("Overlay opacity"), format!("{:.0}%", o.opacity * 100.), false),
                     cx,
                 )
                 .into_any_element(),

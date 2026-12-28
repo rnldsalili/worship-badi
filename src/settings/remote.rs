@@ -1,14 +1,14 @@
-use super::{field, group, library, page, report, section, setting_row};
-use crate::look::parts::{heading, pill};
-use crate::operator::ask;
+use crate::look::notice::Notice;
+use super::{group, library, page, report, scaled, section, setting_row};
+use crate::look::dialog::{self, Dialog, Question, ask_final};
+use crate::look::parts::{self, field, heading, pill, switch};
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
 use crate::remote::{self, Status};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::live_region::LiveRegion;
+use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -51,7 +51,7 @@ fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     };
     if report(added(), window, cx).is_some() {
         cx.set_global(MediaAdded);
-        window.push_notification(Notification::success(t!("Added 1 file to the media bin.")), cx);
+        Notice::success(t!("Added 1 file to the media bin.")).show(window, cx);
     }
 }
 
@@ -72,7 +72,7 @@ pub fn save_port(text: &str, window: &mut Window, cx: &mut App) {
         Ok(port) => port,
         Err(()) => {
             let notice = t!("Type a number from 1 to 65535, or leave it empty to choose one by itself.");
-            return window.push_notification(Notification::warning(notice), cx);
+            return Notice::warning(notice).show(window, cx);
         }
     };
     let (db, prefs) = library(cx);
@@ -93,25 +93,21 @@ fn parse_port(text: &str) -> Result<Option<u16>, ()> {
 }
 
 pub fn new_pin(window: &mut Window, cx: &mut App) {
-    ask(window, cx, |alert, _, _| {
-        alert
-            .confirm()
-            .title(t!("Make a new PIN?"))
-            .description(t!("Phones using the remote now will have to sign in again, with the new PIN or the new code."))
-            .ok_text(t!("New PIN"))
-            .cancel_text(t!("Cancel"))
-            .on_ok(|_, window, cx| {
-                let (db, prefs) = library(cx);
-                let pin = remote::guard::new_pin();
-                if report(db.set_setting("remote_pin", &pin), window, cx).is_some() {
-                    // The operator gives the running server the new PIN, which signs every phone out.
-                    prefs.update(cx, |p, cx| {
-                        p.remote_pin = pin;
-                        cx.notify();
-                    });
-                }
-                true
-            })
+    let question = Question::new(
+        t!("Make a new PIN?"),
+        t!("Phones using the remote now will have to sign in again, with the new PIN or the new code."),
+        t!("New PIN"),
+    );
+    ask_final(question.harmless(), window, cx, |window, cx| {
+        let (db, prefs) = library(cx);
+        let pin = remote::guard::new_pin();
+        if report(db.set_setting("remote_pin", &pin), window, cx).is_some() {
+            // The operator gives the running server the new PIN, which signs every phone out.
+            prefs.update(cx, |p, cx| {
+                p.remote_pin = pin;
+                cx.notify();
+            });
+        }
     });
 }
 
@@ -162,16 +158,14 @@ fn signed_in_text(status: &Status) -> SharedString {
 pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let on = library(cx).1.read(cx).remote;
     let status = status(cx);
-    let switch = Switch::new("remote-on")
-        .checked(on)
-        .accessibility_label(t!("Let phones and screens connect"))
+    let allow = switch("remote-on", t!("Let phones and screens connect"), on)
         .on_click(|on: &bool, window, cx| set_on(*on, window, cx));
     let mut rows = vec![
         setting_row(
             t!("Let phones and screens connect"),
             t!("A phone on the same Wi-Fi as this computer runs the slides as a remote, and a TV, tablet or phone \
                 shows the stage display, in its web browser. Nothing goes to the internet."),
-            switch,
+            allow,
             cx,
         )
         .into_any_element(),
@@ -189,7 +183,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         let pin = library(cx).1.read(cx).remote_pin.clone();
         let control = h_flex()
             .gap_3()
-            .child(div().text_2xl().font_extrabold().child(remote::grouped(&pin)))
+            .child(div().text_2xl().font_extrabold().child(parts::words(remote::grouped(&pin))))
             .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN")).on_click(|_, window, cx| new_pin(window, cx)));
         let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
                        every phone out.");
@@ -205,14 +199,13 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             let other = format!("http://{}/stream", remote::typed(&ip, port));
             help = format!("{help} {}", t!("On another computer, use %{address}.", address = other));
         }
-        let copy = pill(Button::new("remote-stream-copy"), true).label(t!("Copy")).on_click(move |_, window, cx| {
+        let copy = pill(Button::new("remote-stream-copy"), true).label(t!("Copy")).accessibility_label(t!("Copy the address")).on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(here.clone()));
-            window.push_notification(Notification::success(t!("Address copied")), cx);
+            Notice::success(t!("Address copied")).show(window, cx);
         });
         words.push(setting_row(t!("Words for a video stream"), help, copy, cx).into_any_element());
-        let switch = Switch::new("remote-words")
-            .checked(library(cx).1.read(cx).remote_words)
-            .accessibility_label(t!("Show the words on people's phones"))
+        let reading = library(cx).1.read(cx).remote_words;
+        let switch = switch("remote-words", t!("Show the words on people's phones"), reading)
             .on_click(|on: &bool, window, cx| set_words(*on, window, cx));
         // Licence summaries don't mention lyrics on people's own phones, so the operator is told to ask.
         let help = t!("Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to \
@@ -223,46 +216,33 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         t!("Port"),
         t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
             need the new address."),
-        field(port, 120., cx),
+        field(port, t!("Port"), parts::NORMAL).w(scaled(120.)),
         cx,
     );
-    page("remote")
-        .child(section(t!("Phones and screens"), group(rows, cx), cx))
-        .when(!words.is_empty(), |d| d.child(section(t!("Words on other devices"), group(words, cx), cx)))
-        .child(section(t!("Advanced"), group([port_row.into_any_element()], cx), cx))
-        .into_any_element()
+    let connect = section(t!("Phones and screens"), group(rows, cx), cx);
+    let words = (!words.is_empty()).then(|| section(t!("Words on other devices"), group(words, cx), cx));
+    let port = section(t!("Advanced"), group([port_row.into_any_element()], cx), cx);
+    page("remote", [Some(connect), words, Some(port)].into_iter().flatten())
 }
 
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |dialog, window, cx| {
+    dialog::open(None, window, cx, |window, cx| {
         let (on, words) = library(cx).1.read_with(cx, |p, _| (p.remote, p.remote && p.remote_words));
+        let title = t!("Connect a phone or screen");
         // A third card, in Settings' smallest window too.
         let width = if words { px(960.).min(window.viewport_size().width - px(40.)) } else { px(760.) };
-        let dialog = dialog.title(t!("Connect a phone or screen")).w(width);
         if !on {
-            // Enter turns it on too, and the dialog stays to show how to connect.
-            let body = v_flex()
-                .gap_4()
-                .child(t!("Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web \
-                           browser, on the same Wi-Fi as this computer. Nothing goes to the internet."))
-                .child(
-                    pill(Button::new("remote-turn-on"), false)
-                        .primary()
-                        .label(t!("Turn on"))
-                        .on_click(|_, window, cx| set_on(true, window, cx)),
-                );
-            return dialog
-                .on_ok(|_, window, cx| {
-                    set_on(true, window, cx);
-                    false
-                })
-                .child(body);
+            let about = t!("Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web \
+                            browser, on the same Wi-Fi as this computer. Nothing goes to the internet.");
+            // It stays, to show how to connect.
+            let turn_on = |window: &mut Window, cx: &mut App| set_on(true, window, cx);
+            return Dialog::new(title, div().child(parts::words(about))).exact_width(width).main(t!("Turn on"), turn_on);
         }
         let status = status(cx);
         let muted = crate::look::secondary(false, cx);
         let pin = library(cx).1.read(cx).remote_pin.clone();
         let body = match (&status.error, status.port, address()) {
-            (Some(error), _, _) => div().text_color(cx.theme().danger).child(error.clone()),
+            (Some(error), _, _) => div().child(dialog::problem(error.clone().into())),
             (None, Some(port), Some(ip)) => {
                 let typed = remote::typed(&ip, port);
                 let local = crate::platform::local_host_name().map(|name| remote::typed(&format!("{name}.local"), port));
@@ -277,23 +257,23 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                         .border_color(cx.theme().border)
                         .child(heading(title))
                 };
-                let small = |text: SharedString| div().text_sm().text_color(muted).child(text);
+                let small = |text: SharedString| div().text_sm().text_color(muted).child(parts::words(text));
                 let phone = card(t!("Phone remote").into())
                     // 5 pt squares: its code has more of them than the screen's.
                     .child(qr(&remote::remote_qr(&ip, port, &pin), 185.))
-                    .child(div().text_sm().child(t!("Scan the code with the phone's camera: it signs in by itself.")))
+                    .child(div().text_sm().child(parts::words(t!("Scan the code with the phone's camera: it signs in by itself."))))
                     .child(small(t!("or open %{address} and type the PIN", address = format!("{typed}/remote")).into()))
-                    .child(div().text_3xl().font_extrabold().child(remote::grouped(&pin)));
+                    .child(div().text_3xl().font_extrabold().child(parts::words(remote::grouped(&pin))));
                 let stage = card(t!("Stage screen").into())
                     .child(qr(&remote::stage_qr(&ip, port), 168.))
-                    .child(div().text_sm().child(t!("Scan the code, or on the screen's browser, type:")))
-                    .child(div().map(|d| if words { d.text_lg() } else { d.text_2xl() }).font_bold().child(typed.clone()))
+                    .child(div().text_sm().child(parts::words(t!("Scan the code, or on the screen's browser, type:"))))
+                    .child(div().map(|d| if words { d.text_lg() } else { d.text_2xl() }).font_bold().child(parts::words(typed.clone())))
                     .when_some(local, |d, local| d.child(small(t!("or %{address}", address = local).into())));
                 let readers = words.then(|| {
                     let code = remote::words_qr(&ip, port);
                     card(t!("People's phones").into())
                         .child(qr(&code, 168.))
-                        .child(div().text_sm().child(t!("Scan the code to read the words along, without a PIN.")))
+                        .child(div().text_sm().child(parts::words(t!("Scan the code to read the words along, without a PIN."))))
                         .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
                         .child(
                             pill(Button::new("remote-words-code"), true)
@@ -312,24 +292,14 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                             .items_center()
                             .text_sm()
                             .child(div().size_2().rounded_full().bg(if connected { cx.theme().success } else { muted }))
-                            .child(devices_text(&status))
-                            .child(div().text_color(muted).child(t!("Phones and screens must be on the same Wi-Fi as this computer."))),
+                            .child(LiveRegion::new("devices", devices_text(&status)))
+                            .child(div().text_color(muted).child(parts::words(t!("Phones and screens must be on the same Wi-Fi as this computer.")))),
                     )
             }
-            (None, _, _) => div().child(t!("This computer isn't on a network. Connect it to the Wi-Fi first.")),
+            (None, _, _) => div().child(parts::words(t!("This computer isn't on a network. Connect it to the Wi-Fi first."))),
         };
-        let footer = h_flex()
-            .gap_2()
-            .justify_end()
-            .child(
-                pill(Button::new("remote-turn-off"), true)
-                    .label(t!("Turn off"))
-                    .on_click(|_, window, cx| set_on(false, window, cx)),
-            )
-            .child(
-                pill(Button::new("remote-done"), true).primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx)),
-            );
-        dialog.on_ok(|_, _, _| true).child(body).footer(footer)
+        let turn_off = Button::new("remote-turn-off").label(t!("Turn off")).on_click(|_, window, cx| set_on(false, window, cx));
+        Dialog::done(title, body).exact_width(width).extra(turn_off)
     });
 }
 

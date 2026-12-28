@@ -1067,6 +1067,21 @@ pub fn library(over: Option<f32>) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.library_over = over.map_or(0., |over| over.max(p.library_over))));
 }
 
+/// Tells the QA channel when a part of `row`, in its first children, lies over the next one or past the row's end.
+pub fn watched(row: Div) -> Div {
+    if !on() {
+        return row;
+    }
+    row.relative().child(div().absolute().inset_0()).on_children_prepainted(|parts, _, _| {
+        let [row, parts @ ..] = &parts[..] else { return };
+        let beside = |a: &Bounds<Pixels>, b: &Bounds<Pixels>| a.top() < b.bottom() && b.top() < a.bottom();
+        let next = parts.windows(2).filter(|two| beside(&two[0], &two[1])).map(|two| two[0].right() - two[1].left());
+        let out = parts.iter().map(|part| (part.right() - row.right()).max(row.left() - part.left()));
+        let over = out.chain(next).fold(px(0.), Pixels::max);
+        library(Some(f32::from(over).round()));
+    })
+}
+
 /// From an editor's text field with the focus: how many of its lines show, 0 when the caret's doesn't, and how far down
 /// the editor is scrolled.
 pub fn typing(lines: usize, scrolled: f32) {

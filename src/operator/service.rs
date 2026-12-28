@@ -1,9 +1,8 @@
 use super::songs::{LIST_PAD, PREVIEW_W, ROW_PAD, editor_body, editor_header, preview_column};
 use super::*;
 use crate::db::ServiceItem;
-use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{InputEvent, NumberInput, Position, TextareaState};
-use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
+use gpui_kit::component::input::{InputEvent, Position, TextareaState};
+use gpui_kit::component::time_field::{HourCycle, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
 use gpui_kit::component::tooltip::Tooltip;
@@ -169,18 +168,9 @@ impl ItemEditor {
     }
 }
 
-/// Says why a dialog stays open: once, however long Enter is held.
-pub(super) fn refuse(why: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-    struct Refused;
-    window.push_notification(Notification::warning(why).id::<Refused>(), cx);
-}
-
-/// Whether there is a name; says so if not.
-pub(super) fn named(name: &str, window: &mut Window, cx: &mut App) -> bool {
-    if name.is_empty() {
-        refuse(t!("It needs a name."), window, cx);
-    }
-    !name.is_empty()
+/// Whether there is a name, and what to say if not.
+pub(super) fn named(name: &str) -> Result<(), SharedString> {
+    if name.is_empty() { Err(t!("It needs a name.").into()) } else { Ok(()) }
 }
 
 impl Operator {
@@ -218,9 +208,9 @@ impl Operator {
         let upcoming = upcoming_instead(last, &services, &today_iso());
         self.reload_services(upcoming.or(last), window, cx);
         if upcoming.is_some() && self.service_id == upcoming {
-            let note = Notification::info(t!("Opened \"%{name}\", the next service coming up", name = self.service_label()));
+            let note = Notice::info(t!("Opened \"%{name}\", the next service coming up", name = self.service_label()));
             // The window's notification layer isn't up while the operator is being built.
-            cx.defer_in(window, move |_, window, cx| window.push_notification(note, cx));
+            cx.defer_in(window, move |_, window, cx| note.show(window, cx));
         }
     }
 
@@ -410,24 +400,15 @@ impl Operator {
         .detach();
         let days = calendar.read(cx).focus_handle.clone();
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        dialog::open(Some(days), window, cx, move |_, _| {
             let this = this.clone();
-            let enter = |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                press_focused(window, cx);
-                false
-            };
-            dialog.title(t!("Service date")).w(scaled_px(320., cx)).on_ok(enter).child(Calendar::new(&calendar)).footer(
-                h_flex()
-                    .gap_2()
-                    .child(Button::new("no-date").ghost().label(t!("No date")).on_click(move |_, window, cx| {
-                        _ = this.update(cx, |this, cx| this.set_date(id, None, window, cx));
-                        window.close_dialog(cx);
-                    }))
-                    .child(div().flex_1())
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx))),
-            )
+            let none = Button::new("no-date").ghost().label(t!("No date")).on_click(move |_, window, cx| {
+                _ = this.update(cx, |this, cx| this.set_date(id, None, window, cx));
+                window.close_dialog(cx);
+            });
+            // Enter picks the day the keys are on.
+            Dialog::new(t!("Service date"), Calendar::new(&calendar)).width(320.).extra(none).on_enter(dialog::press_focused)
         });
-        days.focus(window, cx);
     }
 
     fn set_date(&mut self, id: i64, date: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -441,41 +422,20 @@ impl Operator {
         let start = self.services.iter().find(|s| s.0 == id).and_then(|s| s.3).unwrap_or(10 * 60);
         let time = cx.new(|cx| time_field(start, window, cx));
         let this = cx.entity().downgrade();
-        let field = time.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let (this, clear, time) = (this.clone(), this.clone(), time.clone());
-            // Typing in it must not move slides: the slide keys are off inside an `Input` context.
-            let field = div().key_context("Input").child(TimeField::new(&time));
-            let save = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                let at = time.read(cx).time();
+        dialog::open(Some(time.focus_handle(cx)), window, cx, move |_, _| {
+            let (this, clear, at) = (this.clone(), this.clone(), time.clone());
+            let none = Button::new("no-start").ghost().label(t!("No start time")).on_click(move |_, window, cx| {
+                _ = clear.update(cx, |this, cx| this.set_start(id, None, window, cx));
+                window.close_dialog(cx);
+            });
+            let field = parts::time(&time, t!("Service start time"), parts::NORMAL).w(scaled(140.));
+            Dialog::new(t!("Service start time"), field).width(380.).extra(none).main(t!("Save"), move |window, cx| {
+                let at = at.read(cx).time();
                 let start = at.hour() as u32 * 60 + at.minute() as u32;
                 _ = this.update(cx, |this, cx| this.set_start(id, Some(start), window, cx));
                 window.close_dialog(cx);
-            };
-            let enter = save.clone();
-            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(event, window, cx);
-                false
-            };
-            dialog.title(t!("Service start time")).w(scaled_px(340., cx)).on_ok(enter).child(field).footer(
-                watched(h_flex())
-                    .w_full()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap_2()
-                    .child(Button::new("no-start").mr_auto().ghost().label(t!("No start time")).on_click(move |_, window, cx| {
-                        _ = clear.update(cx, |this, cx| this.set_start(id, None, window, cx));
-                        window.close_dialog(cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                            .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
-                    ),
-            )
+            })
         });
-        field.update(cx, |t, cx| t.focus(window, cx));
     }
 
     fn set_start(&mut self, id: i64, start: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
@@ -491,11 +451,10 @@ impl Operator {
         self.ask_text(labels, value, move |this, text, window, cx| {
             let minutes = parse_minutes(&text);
             if minutes.is_none() && !text.is_empty() {
-                refuse(t!("A length is whole minutes, 1 to 999"), window, cx);
-                return false;
+                return Err(t!("A length is whole minutes, 1 to 999").into());
             }
             this.update_item(id, |it| it.planned_minutes = minutes, window, cx);
-            true
+            Ok(())
         }, window, cx);
     }
 
@@ -529,56 +488,20 @@ impl Operator {
         Some((at, self.service.iter().find(|e| e.id == id)?.planned_minutes?))
     }
 
-    /// `done` returns whether the dialog may close.
+    /// `dialog::ask_text`, whose `done` gets the operator.
     pub(super) fn ask_text(
         &mut self,
-        (title, placeholder, ok): (&'static str, &'static str, &'static str),
+        (title, sample, main): (&'static str, &'static str, &'static str),
         value: String,
-        done: impl Fn(&mut Operator, String, &mut Window, &mut Context<Operator>) -> bool + 'static,
+        done: impl Fn(&mut Operator, String, &mut Window, &mut Context<Operator>) -> Result<(), SharedString> + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value));
-        let done = Rc::new(done);
-        // Enter alone is the dialog's own.
-        cx.subscribe_in(&input, window, {
-            let done = done.clone();
-            move |this, input, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. })
-                    && done(this, input.read(cx).value().trim().to_string(), window, cx)
-                {
-                    window.close_dialog(cx);
-                }
-            }
-        })
-        .detach();
+        let sample = if sample.is_empty() { SharedString::default() } else { t!(sample).into() };
+        let question = TextQuestion { title: t!(title).into(), sample, value, main: t!(main).into() };
         let this = cx.entity().downgrade();
-        let field = input.clone();
-        window.open_dialog(cx, move |dialog, window, cx| {
-            let (this, done, input) = (this.clone(), done.clone(), input.clone());
-            let field = parts::field(&input, window, cx);
-            let submit = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                let text = input.read(cx).value().trim().to_string();
-                if this.update(cx, |this, cx| done(this, text, window, cx)).unwrap_or(true) {
-                    window.close_dialog(cx);
-                }
-            };
-            let enter = submit.clone();
-            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(event, window, cx);
-                false
-            };
-            dialog.title(t!(title)).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(t!(ok)).on_click(submit)),
-            )
-        });
-        field.update(cx, |s, cx| {
-            s.focus(window, cx);
-            s.select_all(window, cx);
+        dialog::ask_text(question, window, cx, move |text, window, cx| {
+            this.update(cx, |this, cx| done(this, text, window, cx)).unwrap_or(Ok(()))
         });
     }
 
@@ -587,7 +510,7 @@ impl Operator {
         let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| {
             this.update_item(id, |it| it.note = note, window, cx);
-            true
+            Ok(())
         }, window, cx);
     }
 
@@ -596,18 +519,16 @@ impl Operator {
         let labels = (tk!("Note for the band, shown on the stage display"), tk!("e.g. Capo 2, bridge twice"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| {
             this.update_item(id, |it| it.band_note = note, window, cx);
-            true
+            Ok(())
         }, window, cx);
     }
 
     fn new_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New header"), tk!("e.g. Worship"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, title, window, cx| {
-            let named = named(&title, window, cx);
-            if named {
-                this.add_item(ServiceItem::new(Item::Header { title }), window, cx);
-            }
-            named
+            named(&title)?;
+            this.add_item(ServiceItem::new(Item::Header { title }), window, cx);
+            Ok(())
         }, window, cx);
     }
 
@@ -617,11 +538,9 @@ impl Operator {
         };
         let labels = (tk!("Rename header"), tk!("e.g. Worship"), tk!("Rename"));
         self.ask_text(labels, title, move |this, title, window, cx| {
-            let named = named(&title, window, cx);
-            if named {
-                this.update_item(id, |it| it.item = Item::Header { title }, window, cx);
-            }
-            named
+            named(&title)?;
+            this.update_item(id, |it| it.item = Item::Header { title }, window, cx);
+            Ok(())
         }, window, cx);
     }
 
@@ -647,25 +566,19 @@ impl Operator {
         let Some(id) = self.service_id else { return };
         let name = self.service_label();
         let this = cx.entity().downgrade();
-        ask(window, cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .confirm()
-                .title(t!("Delete \"%{name}\"?", name = name))
-                .description(t!("The service order is removed. Its songs and passages stay in the library."))
-                .ok_text(t!("Delete"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        if this.report(this.db.delete_service(id), window, cx).is_some() {
-                            this.reload_services(None, window, cx);
-                        }
-                    });
-                    true
-                })
+        let question = Question::new(
+            t!("Delete \"%{name}\"?", name = name),
+            t!("The service order is removed, and this can't be undone. Its songs and passages stay in the library."),
+            t!("Delete"),
+        );
+        ask_final(question, window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                if this.report(this.db.delete_service(id), window, cx).is_some() {
+                    this.reload_services(None, window, cx);
+                }
+            });
         });
     }
-
 
     /// Whether `id` is an item of the open service, or was until it was taken out.
     pub(super) fn of_service(&self, id: i64) -> bool {
@@ -706,7 +619,7 @@ impl Operator {
         let at = self.ix_of(Some(id))?;
         let before = at.checked_sub(1).map(|ix| self.service[ix].label.to_string());
         let added = added_message(&self.service_label(), before.as_deref(), at + 1 == self.service.len());
-        window.push_notification(Notification::success(added), cx);
+        Notice::success(added).show(window, cx);
         Some(id)
     }
 
@@ -821,15 +734,10 @@ impl Operator {
         let this = cx.entity().downgrade();
         let undo = Undo(Rc::new(Cell::new(Some(removed))));
         let pressed = undo.clone();
-        let note = Notification::info(message).action(move |_, _, cx| {
-            let (this, undo) = (this.clone(), pressed.clone());
-            Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
-                _ = this.update(cx, |this, cx| this.undo_removal(&undo, window, cx));
-                note.dismiss(window, cx);
-            }))
+        let note = Notice::undo(message, move |window, cx| {
+            _ = this.update(cx, |this, cx| this.undo_removal(&pressed, window, cx));
         });
-        // An action keeps a notification up until closed; this one goes like the others.
-        window.push_notification(note.autohide(true), cx);
+        note.show(window, cx);
         cx.notify();
         self.undos.push(undo.clone());
         undo
@@ -857,7 +765,7 @@ impl Operator {
     fn restore_item(&mut self, removed: Removed, window: &mut Window, cx: &mut Context<Self>) {
         let Removed { service, ix, item, by } = removed;
         let Some(name) = self.services.iter().find(|s| s.0 == service).map(|s| s.1.clone()) else {
-            window.push_notification(Notification::warning(t!("Can't undo: that service was deleted")), cx);
+            Notice::warning(t!("Can't undo: that service was deleted")).show(window, cx);
             return;
         };
         let Some(mut items) = self.report(self.db.service_items(service), window, cx) else { return };
@@ -874,7 +782,7 @@ impl Operator {
             return;
         }
         if self.service_id != Some(service) {
-            window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
+            Notice::success(t!("Put back in \"%{name}\"", name = name)).show(window, cx);
             return;
         }
         self.removed.remove(&id);
@@ -892,7 +800,7 @@ impl Operator {
         self.service_reveal = Some(at);
         // The row is not there to see.
         if self.tab != 2 {
-            window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
+            Notice::success(t!("Put back in \"%{name}\"", name = name)).show(window, cx);
         }
     }
 
@@ -1416,11 +1324,7 @@ impl Operator {
         let (services, current, name) = (self.services.clone(), self.service_id, self.service_label());
         let today = today_iso();
         let practising = self.practice.is_some();
-        let switch = Button::new("services")
-            .small()
-            .ghost()
-            .icon(IconName::ChevronDown)
-            .accessibility_label(t!("Services"))
+        let switch = parts::icon_button("services", IconName::ChevronDown, t!("Services"))
             .tooltip(t!("Open, add, date, check, print, rename, import, export or delete a service"))
             .dropdown_menu(move |menu, _, _| {
                 let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date, _)| {
@@ -1501,7 +1405,7 @@ impl Operator {
                     this.finish_rename(false, window, cx);
                     this.focus_list(window, cx);
                 }))
-                .child(Styled::h(parts::field(&self.service_name, window, cx), scaled(34.)))
+                .child(parts::field(&self.service_name, t!("Service name"), parts::NORMAL).w_full())
                 .into_any_element()
         } else {
             v_flex()
@@ -1816,7 +1720,7 @@ impl Operator {
             const LEAST: f32 = 44.;
             let icon = |shown: bool| if shown { 16. + gap } else { 0. };
             let (tag_word, mark) = (tag.as_ref().map_or("", |tag| &*tag.0), if small { 15. } else { 17. });
-            let tag = if tag_word.is_empty() { 0. } else { width(tag_word, 10.5, FontWeight::BOLD) + 14. };
+            let tag = if tag_word.is_empty() { 0. } else { width(tag_word, parts::TAG_TEXT, FontWeight::BOLD) + 14. };
             let fixed = mark * f32::from(scaled_px(1., cx)) + gap + icon(problem.is_some()) + tag;
             let title = text_width(&e.label, title_size / 16., title_weight, window, cx) + 1.;
             let room = self.row_room(self.has_dots(key, is_sel), cx) - fixed - title;
@@ -1830,12 +1734,10 @@ impl Operator {
             other_w = whole.min((room - beside).max(LEAST)) - gap;
         }
         let quietly = |text: SharedString| div().flex_none().text_xs().text_color(quiet).child(text);
-        let row = super::songs::list_row(watched(h_flex()).id(key), is_sel, cx)
-            .role(Role::ListItem)
+        let row = parts::list_row(watched(h_flex()).id(key), is_sel, cx)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
             .aria_label(label.join(", "))
-            .aria_selected(is_sel)
             .when(!self.row_menu_open(), |d| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
             .map(|d| match header {
                 true => d
@@ -1904,7 +1806,7 @@ impl Operator {
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
             }));
-        let row = self.with_menu(row, key, is_sel, menu, cx);
+        let row = self.with_menu(row, key, e.label.clone(), is_sel, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
         div().w_full().when(header, |d| d.pt(px(if small { 7. } else { 9. }))).child(row).into_any_element()
     }
@@ -1934,14 +1836,14 @@ impl Operator {
 
         let own = own_theme(item_theme(&item), &prefs.themes);
         let small = self.center_w(window, cx) < f32::from(scaled_px(520., cx)).into();
-        let default_label = t!("Default (%{name})", name = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
+        let default_label = t!("Song default: %{theme}", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
             .collect();
         let entity = cx.entity().downgrade();
-        let theme_select = parts::picker(Button::new("item-theme"), cx)
-            .label(theme_label)
+        let theme_select = parts::picker("item-theme", t!("Theme"), theme_label, parts::LARGE, cx)
+            .w_full()
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, (id, name)| {
                     let (entity, id) = (entity.clone(), *id);
@@ -1958,8 +1860,8 @@ impl Operator {
 
         let advance = ed.advance;
         let entity = cx.entity().downgrade();
-        let advance_select = parts::picker(Button::new("item-advance"), cx)
-            .label(media::advance_label(advance))
+        let advance_select = parts::picker("item-advance", t!("Several slides"), media::advance_label(advance), parts::LARGE, cx)
+            .w_full()
             .dropdown_menu(move |menu, _, _| {
                 std::iter::once(None).chain(media::ADVANCE.map(Some)).fold(menu, |menu, choice| {
                     let entity = entity.clone();
@@ -1977,15 +1879,17 @@ impl Operator {
         let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
             parts::labeled(t!(label), input).when(!hint.is_empty(), |d| {
-                d.child(div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(t!(hint)))
+                d.child(div().px(px(6.)).text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(hint))))
             })
         };
-        let input = |state: &Entity<InputState>| parts::field(state, window, cx).into_any_element();
+        let entry = |label: &'static str, hint: &'static str, state: &Entity<InputState>| {
+            labeled(label, hint, parts::field(state, t!(label), parts::LARGE).w_full().into_any_element())
+        };
         let large = large_text(cx);
         let hint = || {
-            div().text_xs().text_color(crate::look::secondary(false, cx)).child(t!(
+            div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(t!(
                 "Blank line starts a slide · leave empty to show just the theme's image or video"
-            ))
+            )))
         };
         let heading = match (ed.id == 0, countdown) {
             (true, false) => t!("New custom slide"),
@@ -1993,43 +1897,31 @@ impl Operator {
             (true, true) => t!("New countdown"),
             (false, true) => t!("Edit countdown"),
         };
-        let note = labeled(tk!("Note"), tk!("Only you see it, beside the item in the service list"), {
-            input(&ed.note)
-        });
+        let note = entry(tk!("Note"), tk!("Only you see it, beside the item in the service list"), &ed.note);
         let form = if countdown {
-            // Two buttons, not the kit's tabs: their arrow keys are the slides'.
-            let choice = |id: &'static str, label: SharedString, until: bool| {
-                parts::chip(Button::new(id), ed.until == until)
-                    .when(ed.until != until, |b| b.ghost())
-                    .h(scaled(34.))
-                    .text_size(scaled(13.))
-                    .label(label)
-                    .toggled(ed.until == until)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(ed) = &mut this.item_editor {
-                            ed.until = until;
-                            match until {
-                                true => ed.time.update(cx, |s, cx| s.focus(window, cx)),
-                                false => ed.minutes.update(cx, |s, cx| s.focus(window, cx)),
-                            }
+            let mode = parts::segmented(
+                "countdown-to",
+                t!("Count down"),
+                &[t!("For|countdown length"), t!("Until")],
+                usize::from(ed.until),
+                cx.listener(|this, ix: &usize, window, cx| {
+                    if let Some(ed) = &mut this.item_editor {
+                        ed.until = *ix == 1;
+                        match ed.until {
+                            true => ed.time.update(cx, |s, cx| s.focus(window, cx)),
+                            false => ed.minutes.update(cx, |s, cx| s.focus(window, cx)),
                         }
-                        cx.notify();
-                    }))
-            };
-            let mode = h_flex()
-                .h(scaled(42.))
-                .px(px(4.))
-                .gap_1()
-                .rounded(px(21.))
-                .bg(crate::look::palette(cx).raised)
-                .child(choice("for", t!("For|countdown length").into(), false))
-                .child(choice("until", t!("Until").into(), true));
+                    }
+                    cx.notify();
+                }),
+                cx,
+            );
+            let mode = h_flex().h(scaled(parts::LARGE)).child(mode);
             let length = if ed.until {
-                // Typing in it must not move slides: the slide keys are off inside an `Input` context.
-                let field = div().key_context("Input").child(TimeField::new(&ed.time).h(scaled(42.)).rounded(px(14.)));
+                let field = parts::time(&ed.time, t!("Time of day"), parts::LARGE).w_full();
                 labeled(tk!("Time of day"), "", field.into_any_element())
             } else {
-                let field = NumberInput::new(&ed.minutes).h(scaled(42.)).py(scaled(4.)).rounded(px(14.)).accessibility_label(t!("Minutes"));
+                let field = parts::number(&ed.minutes, t!("Minutes"), parts::LARGE).w_full();
                 labeled(tk!("Minutes"), "", field.into_any_element())
             };
             let hint = match ed.until {
@@ -2038,7 +1930,7 @@ impl Operator {
             };
             v_flex()
                 .gap_3()
-                .child(labeled(tk!("Caption|countdown"), "", input(&ed.title)))
+                .child(entry(tk!("Caption|countdown"), "", &ed.title))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -2046,16 +1938,16 @@ impl Operator {
                         .gap_3()
                         .child(labeled(tk!("Count down"), "", mode.into_any_element()))
                         .child(v_flex().w(scaled(140.)).gap_1().child(length).when_some(error, |d, error| {
-                            d.child(div().text_xs().text_color(theme.danger).child(t!(error)))
+                            d.child(div().text_xs().text_color(theme.danger).child(words(t!(error))))
                         }))
                         .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
-                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(hint))
+                .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(hint)))
                 .child(note)
         } else {
             v_flex()
                 .gap_3()
-                .child(labeled(tk!("Name"), tk!("Only shown in the service list"), input(&ed.title)))
+                .child(entry(tk!("Name"), tk!("Only shown in the service list"), &ed.title))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -2073,7 +1965,7 @@ impl Operator {
                             h_flex()
                                 .gap_2()
                                 .px(px(6.))
-                                .child(div().text_size(scaled(12.5)).font_bold().child(t!("Text")))
+                                .child(div().text_size(scaled(12.5)).font_bold().child(words(t!("Text"))))
                                 .child(div().flex_1().min_w_0().when(!large, |d| d.child(hint())))
                                 .child(
                                     parts::chip(Button::new("split"), false)
@@ -2083,7 +1975,7 @@ impl Operator {
                                 ),
                         )
                         .when(large, |d| d.child(hint()))
-                        .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, window, cx).h_full(), songs::TYPING_H).flex_1()),
+                        .child(ed.view.follow(&ed.text, parts::text_area(&ed.text, t!("Text"), window, cx).h_full(), songs::TYPING_H).flex_1()),
                 )
         };
 

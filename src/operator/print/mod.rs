@@ -49,20 +49,15 @@ impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = crate::look::secondary(false, cx);
         let row = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(scaled(120.)).text_sm().text_color(muted).child(t!(label))).child(control)
+            h_flex().gap_3().child(div().w(scaled(120.)).text_sm().text_color(muted).child(words(t!(label)))).child(control)
         };
-        let choice = |id: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
-            ButtonGroup::new(id)
-                .small()
-                .outline()
-                .children(labels.iter().enumerate().map(|(ix, &l)| Button::new((id, ix)).label(t!(l)).selected(ix == selected)))
-                .on_click(cx.listener(move |this, clicked: &Vec<usize>, _, cx| {
-                    if let Some(&ix) = clicked.first() {
-                        set(&mut this.setup, ix);
-                        cx.notify();
-                    }
-                }))
-                .into_any_element()
+        let choice = |id: &'static str, name: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
+            let labels: Vec<_> = labels.iter().map(|&label| t!(label)).collect();
+            let choose = cx.listener(move |this, ix: &usize, _, cx| {
+                set(&mut this.setup, *ix);
+                cx.notify();
+            });
+            row(name, parts::segmented(id, t!(name), &labels, selected, choose, cx).into_any_element())
         };
         let s = self.setup;
         let why = match self.enabled {
@@ -86,18 +81,17 @@ impl Render for PrintDialog {
                         cx.notify();
                     })),
             )
-            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(why)));
+            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(words(why))));
         let setup = v_flex()
             .gap_2()
-            .child(row(tk!("Paper"), choice("paper", &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix)))
-            .child(row(tk!("Margins"), choice("margins", &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix)))
+            .child(choice("paper", tk!("Paper"), &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix))
+            .child(choice("margins", tk!("Margins"), &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix))
             // The guide takes the largest that keeps it on one page.
             .when(self.what != GUIDE, |d| {
-                d.child(row(tk!("Text size"), choice("text-size", &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix)))
+                d.child(choice("text-size", tk!("Text size"), &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix))
             })
             .when(!matches!(self.what, RUN_SHEET | GUIDE), |d| {
-                let columns = choice("columns", &[tk!("One"), tk!("Two")], s.columns - 1, |s, ix| s.columns = ix + 1);
-                d.child(row(tk!("Columns"), columns))
+                d.child(choice("columns", tk!("Columns"), &[tk!("One"), tk!("Two")], s.columns - 1, |s, ix| s.columns = ix + 1))
             })
             .when(matches!(self.what, SERVICE_LYRICS | THIS_SONG), |d| {
                 let label = SharedString::from(t!("Chords above the words"));
@@ -124,7 +118,7 @@ impl Render for PrintDialog {
 impl Operator {
     pub(super) fn open_print(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !platform::PRINT {
-            return window.push_notification(Notification::warning(t!("Printing isn't available on this system yet.")), cx);
+            return Notice::warning(t!("Printing isn't available on this system yet.")).show(window, cx);
         }
         let enabled = [
             self.service_id.is_some(),
@@ -136,31 +130,20 @@ impl Operator {
         let first = if self.editor.is_some() { THIS_SONG } else { RUN_SHEET };
         let what = [first, RUN_SHEET, THIS_SONG, SONG_INDEX].into_iter().find(|&w| enabled[w]).unwrap_or(GUIDE);
         let setup = self.print_setup();
-        let dialog = cx.new(|_| PrintDialog { what, setup, enabled });
+        let options = cx.new(|_| PrintDialog { what, setup, enabled });
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |d, _, cx| {
-            let go = |preview: bool| {
-                let (this, dialog) = (this.clone(), dialog.clone());
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    let (what, setup) = (dialog.read(cx).what, dialog.read(cx).setup);
-                    let to = if preview { To::Preview } else { To::Ask };
-                    _ = this.update(cx, |this, cx| this.print(what, setup, to, window, cx));
+        dialog::open(None, window, cx, move |_, _| {
+            let go = |to: fn() -> To| {
+                let (this, options) = (this.clone(), options.clone());
+                move |window: &mut Window, cx: &mut App| {
+                    let (what, setup) = (options.read(cx).what, options.read(cx).setup);
+                    _ = this.update(cx, |this, cx| this.print(what, setup, to(), window, cx));
                 }
             };
             let open_label = if platform::MAC_CONVENTIONS { t!("Open in Preview") } else { t!("Open in PDF viewer") };
-            let enter = go(true);
-            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(event, window, cx);
-                false
-            };
-            d.title(t!("Print")).w(scaled_px(480., cx)).on_ok(enter).child(dialog.clone()).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("save-pdf").label(t!("Save PDF…")).on_click(go(false)))
-                    .child(Button::new("preview").primary().label(open_label).on_click(go(true))),
-            )
+            let save = go(|| To::Ask);
+            let save = Button::new("save-pdf").label(t!("Save PDF…")).on_click(move |_, window, cx| save(window, cx));
+            Dialog::new(t!("Print"), options.clone()).width(500.).extra(save).main(open_label, go(|| To::Preview))
         });
     }
 
@@ -192,8 +175,8 @@ impl Operator {
             return;
         }
         let Some((title, paras, columns)) = self.print_document(what, &setup, cx) else {
-            let note = Notification::warning(t!("There's nothing to print for that."));
-            return window.push_notification(note, cx);
+            let note = Notice::warning(t!("There's nothing to print for that."));
+            return note.show(window, cx);
         };
         window.close_dialog(cx);
         let name = crate::songfile::for_file_name(&title);
@@ -239,7 +222,7 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| match this.report(written, window, cx) {
                 Some((path, false)) if preview => cx.open_with_system(&path),
                 Some((path, _)) if !preview => {
-                    window.push_notification(Notification::success(t!("Saved %{path}", path = path.display())), cx)
+                    Notice::success(t!("Saved %{path}", path = path.display())).show(window, cx)
                 }
                 _ => {}
             });

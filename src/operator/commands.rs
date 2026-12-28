@@ -145,7 +145,7 @@ impl Operator {
 
     fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
         log::error!("command URL: {message}");
-        window.push_notification(Notification::warning(message), cx);
+        Notice::warning(message).show(window, cx);
     }
 
     fn find_song(&self, title: &str) -> Option<Song> {
@@ -224,12 +224,12 @@ impl Operator {
             let files = ignored.join(", ");
             let message =
                 t!("Not imported: %{files}. Drop song files, Bibles, service packages or media here.", files = files);
-            window.push_notification(Notification::warning(message), cx);
+            Notice::warning(message).show(window, cx);
         }
         if !slides.is_empty() {
             let files = slides.join(", ");
             let message = t!("Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.", files = files);
-            window.push_notification(Notification::warning(message), cx);
+            Notice::warning(message).show(window, cx);
         }
         if !songs.is_empty() {
             settings::import_song_files(songs, None, window, cx);

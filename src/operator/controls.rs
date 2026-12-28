@@ -1,7 +1,6 @@
 use super::output_window::{badge_size, badge_window};
 use super::*;
 use gpui_kit::component::button::ButtonCustomVariant;
-use gpui_kit::component::input::InputEvent;
 use std::time::Duration;
 
 actions!(operator, [QuickText, ToggleLock, ToggleLogo, IdentifyDisplays, ShowTestPattern]);
@@ -56,8 +55,8 @@ impl Operator {
     pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
         if self.output_locked {
             let keys = key_label("secondary-l");
-            let notice = Notification::warning(t!("Output locked. Only Black (.) works until you unlock it (%{keys}).", keys = keys));
-            window.push_notification(notice.id::<LockNotice>(), cx);
+            let notice = Notice::warning(t!("Output locked. Only Black (.) works until you unlock it (%{keys}).", keys = keys));
+            notice.id::<LockNotice>().show(window, cx);
         }
         self.output_locked
     }
@@ -84,15 +83,7 @@ impl Operator {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
                     let notice = t!("No logo theme yet. Pick one in Settings → Outputs → Logo theme.");
-                    let open = |_: &mut Notification, _: &mut Window, cx: &mut Context<Notification>| {
-                        Button::new("open-settings").small().label(t!("Open Settings")).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                this.dismiss(window, cx);
-                                settings::open(Section::Outputs, cx);
-                            },
-                        ))
-                    };
-                    window.push_notification(Notification::warning(notice).action(open), cx);
+                    Notice::warning(notice).action(t!("Open Settings"), |_, cx| settings::open(Section::Outputs, cx)).show(window, cx);
                     return;
                 }
                 let under = self.live.read(cx).clone();
@@ -148,35 +139,17 @@ impl Operator {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Words to show now")));
-        // Enter alone is the dialog's own.
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. }) {
-                this.submit_quick_text(&input.read(cx).value(), window, cx);
-            }
-        })
-        .detach();
         let this = cx.entity().downgrade();
-        let field = input.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        dialog::open(Some(input.focus_handle(cx)), window, cx, move |_, cx| {
             let (this, field) = (this.clone(), input.clone());
-            let show = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            let empty = input.read(cx).value().trim().is_empty();
+            let show = move |window: &mut Window, cx: &mut App| {
                 let text = field.read(cx).value();
                 _ = this.update(cx, |this, cx| this.submit_quick_text(&text, window, cx));
             };
-            let enter = show.clone();
-            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(event, window, cx);
-                false
-            };
-            dialog.title(t!("Quick text")).w(scaled_px(460., cx)).on_ok(enter).child(Input::new(&input)).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("show").primary().label(t!("Show")).on_click(show)),
-            )
+            let body = parts::field(&input, t!("Quick text"), parts::NORMAL).w_full();
+            Dialog::new(t!("Quick text"), body).width(460.).main(t!("Show"), show).main_off(empty)
         });
-        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn submit_quick_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -214,7 +187,7 @@ impl Operator {
         }
         if self.practice.is_some() {
             let notice = t!("The audience would see the numbers. End practice first.");
-            return window.push_notification(Notification::warning(notice), cx);
+            return Notice::warning(notice).show(window, cx);
         }
         // A badge would open wherever the desktop puts it, not on its display.
         if !crate::platform::places_windows(cx) {
@@ -222,7 +195,7 @@ impl Operator {
                 "On this desktop the app can't show a number on each display. The display menus name each display \
                  by its size, and an output window's bar names the display it is for."
             );
-            window.push_notification(Notification::info(notice), cx);
+            Notice::info(notice).show(window, cx);
             return;
         }
         let primary = crate::platform::primary_display(cx).map(|d| d.id());

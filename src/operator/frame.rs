@@ -87,7 +87,7 @@ pub const WINDOW_BUTTONS: Point<Pixels> = point(px(22.), px(30.));
 
 const PILL_GAP: f32 = 8.;
 const CONTROL_GAP: f32 = 2.;
-const CARET_W: f32 = 24.;
+const CARET_W: f32 = 27.;
 
 /// Which words the title bar has room for, from all of them to none. They go in this order: the names of the tabs not
 /// open, most of an audience message, the output button's word, the rest of the message, the open tab's name, and last

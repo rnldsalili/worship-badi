@@ -406,3 +406,11 @@ _version: 2
   pt-BR: "Capo %{fret}"
   ko: "카포 %{fret}"
   id: "Capo %{fret}"
+
+"Copy the address":
+  en: "Copy the address"
+  fil: "Kopyahin ang address"
+  es: "Copiar la dirección"
+  pt-BR: "Copiar o endereço"
+  ko: "주소 복사"
+  id: "Salin alamat"

@@ -5,7 +5,7 @@ use crate::db::ServiceItem;
 use crate::duplicates::{fold_words, normalize_title};
 use crate::find::Typed;
 use crate::listener::{self, BookNames, Hit};
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::component::input::TextareaState;
 
 actions!(operator, [NewServiceFromList]);
 
@@ -203,35 +203,22 @@ pub(super) fn passages(db: &Db, text: &str, bible: Option<i64>, books: &[Book]) 
 impl Operator {
     pub(super) fn new_from_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let list = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon")));
-        cx.subscribe_in(&list, window, |this, list, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
-                this.read_order(list.read(cx).value().to_string(), window, cx);
-            }
-        })
-        .detach();
         let this = cx.entity().downgrade();
-        let field = list.clone();
-        window.open_dialog(cx, move |dialog, window, cx| {
+        dialog::open(Some(list.focus_handle(cx)), window, cx, move |window, cx| {
             let (this, text) = (this.clone(), list.clone());
             let hint = t!("Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.");
             let body = v_flex()
                 .gap_2()
-                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(hint))
-                .child(parts::text_area(&list, window, cx).h(px(280.)).aria_label(t!("Order of service")));
-            dialog.title(t!("New service from a list")).w(scaled_px(520., cx)).child(body).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("create").primary().label(t!("Create")).tooltip(key_label("secondary-enter")).on_click(
-                        move |_, window, cx| {
-                            let text = text.read(cx).value().to_string();
-                            _ = this.update(cx, |this, cx| this.read_order(text, window, cx));
-                        },
-                    )),
-            )
+                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(words(hint)))
+                .child(parts::text_area(&list, t!("Order of service"), window, cx).h(px(280.)));
+            Dialog::new(t!("New service from a list"), body)
+                .width(520.)
+                .main(t!("Create"), move |window, cx| {
+                    let text = text.read(cx).value().to_string();
+                    _ = this.update(cx, |this, cx| this.read_order(text, window, cx));
+                })
+                .main_tooltip(key_label("secondary-enter"))
         });
-        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn read_order(&mut self, list: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -285,7 +272,7 @@ impl Operator {
             0 => t!("Items added: %{added}", added = added),
             n => t!("Items added: %{added}. Not found: %{count} (%{lines})", added = added, count = n, lines = named.join(", ")),
         };
-        window.push_notification(Notification::success(done), cx);
+        Notice::success(done).show(window, cx);
     }
 }
 

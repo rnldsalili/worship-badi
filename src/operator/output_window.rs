@@ -1,9 +1,8 @@
+use crate::look::notice::Notice;
 use super::{Operator, ToggleOutput};
 use crate::library::Prefs;
 use crate::output::{self, ByHand, Cue, Live, OutputView, transition};
 use crate::outputs::{self, Backdrop, Target};
-use gpui_kit::component::WindowExt;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -286,31 +285,31 @@ impl Operator {
                         self.go_black(cx);
                         t!("Projector disconnected. Output will come back black when it reconnects.")
                     } else {
-                        t!("Display of “%{name}” disconnected. It comes back when the display reconnects.", name = output.name)
+                        t!("Display of \"%{name}\" disconnected. It comes back when the display reconnects.", name = output.name)
                     };
-                    window.push_notification(Notification::warning(notice).id::<ProjectorNotice>().autohide(false), cx);
+                    Notice::warning(notice).id::<ProjectorNotice>().stays().show(window, cx);
                 }
                 Some(Fix::Back) => {
                     let by_hand_here = !crate::platform::places_windows(cx);
                     let notice = match (audience, by_hand_here) {
                         (true, _) => {
-                            // Black even if Restore was pressed meanwhile: the operator decides when it shows.
+                            // Black even if *Black* was pressed meanwhile: the operator decides when it shows.
                             self.go_black(cx);
                             if by_hand_here {
-                                t!("Projector reconnected. Drag the output window onto it and click Fill screen, \
-                                    then press . (or Restore) to show the slide.")
+                                t!("Projector reconnected. The output is black. Drag its window onto the projector, click \
+                                    Fill screen, then press . or Black to show the slide.")
                             } else {
-                                t!("Projector reconnected. Press . (or Restore) to show the slide.")
+                                t!("Projector reconnected. The output is black. Press . or Black to show the slide.")
                             }
                         }
                         (false, true) => t!(
-                            "Display of “%{name}” reconnected. Drag its window onto it and click Fill screen.",
+                            "Display of \"%{name}\" reconnected. Drag its window onto it and click Fill screen.",
                             name = output.name
                         ),
-                        (false, false) => t!("Display of “%{name}” reconnected.", name = output.name),
+                        (false, false) => t!("Display of \"%{name}\" reconnected.", name = output.name),
                     };
                     self.open_output(i, window, cx);
-                    window.push_notification(Notification::info(notice).id::<ProjectorNotice>(), cx);
+                    Notice::info(notice).id::<ProjectorNotice>().show(window, cx);
                 }
                 Some(Fix::Moved) => {
                     self.close_output(i, cx);
@@ -432,8 +431,8 @@ impl Operator {
         } else {
             let enabled: Vec<bool> = self.prefs.read(cx).outputs.iter().map(|o| o.enabled).collect();
             if !enabled.contains(&true) {
-                let notice = Notification::warning(t!("Every output is off. Turn one on in Settings → Outputs."));
-                window.push_notification(notice, cx);
+                let notice = Notice::warning(t!("Every output is off. Turn one on in Settings → Outputs."));
+                notice.show(window, cx);
             }
             for (i, _) in enabled.iter().enumerate().filter(|(_, on)| **on) {
                 self.open_output(i, window, cx);
@@ -446,7 +445,7 @@ impl Operator {
                     "On this desktop the app can't put the output on the projector itself. Drag the output window \
                      onto the projector by the bar at its top, then click Fill screen."
                 );
-                window.push_notification(Notification::info(notice).id::<ProjectorNotice>().autohide(false), cx);
+                Notice::info(notice).id::<ProjectorNotice>().stays().show(window, cx);
             }
         }
         cx.notify();

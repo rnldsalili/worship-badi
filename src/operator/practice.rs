@@ -27,22 +27,10 @@ impl Operator {
             return self.start_practice(window, cx);
         }
         let this = cx.entity().downgrade();
-        ask(window, cx, move |alert, _, _| {
-            let this = this.clone();
-            let closes = t!("The output closes and its screen shows what is behind it.");
-            let empty = t!("When practice ends, the screen starts empty.");
-            alert
-                .confirm()
-                .title(t!("Practice while the output is on?"))
-                .description(format!("{closes} {empty}"))
-                .ok_text(t!("Practice"))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(t!("Cancel"))
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| this.start_practice(window, cx));
-                    true
-                })
-        });
+        let closes = t!("The output closes and its screen shows what is behind it.");
+        let empty = t!("When practice ends, the screen starts empty.");
+        let question = Question::new(t!("Practice while the output is on?"), format!("{closes} {empty}"), t!("Practice"));
+        ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.start_practice(window, cx)));
     }
 
     /// Hides every output, and from here on none can open (`open_output`). What is on screen stays in the previews.

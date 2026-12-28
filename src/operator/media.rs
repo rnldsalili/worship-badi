@@ -5,7 +5,6 @@ use crate::db::{Clip, Media};
 use crate::look::double_click::repeated;
 use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
 use crate::video::Player;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -541,7 +540,7 @@ impl Operator {
             log::error!("can't play {}: {e:#}", audio.path.display());
             // The reason is the system's: on Windows it says what to do (convert the file, install codecs).
             let message = t!("Can't play “%{name}”: %{error}", name = audio.name, error = format!("{e:#}"));
-            window.push_notification(Notification::error(message), cx);
+            Notice::error(message).show(window, cx);
             self.bin.audio = None;
             cx.notify();
             return false;
@@ -599,7 +598,7 @@ impl Operator {
         let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| MediaKind::of(p).is_some());
         if !other.is_empty() {
             let message = t!("Not added: %{names}. The media bin takes images, videos, audio and PDFs.", names = names(&other));
-            window.push_notification(Notification::warning(message), cx);
+            Notice::warning(message).show(window, cx);
         }
         // Refused now rather than added and never shown.
         let (files, unavailable): (Vec<_>, Vec<_>) =
@@ -617,7 +616,7 @@ impl Operator {
                 Some(reason) => t!("Not added: %{names}. %{reason}", names = names(&paths), reason = reason),
                 None => t!("Not added: %{names}. They can't be shown or played on this system yet.", names = names(&paths)),
             };
-            window.push_notification(Notification::warning(message), cx);
+            Notice::warning(message).show(window, cx);
         }
         if files.is_empty() {
             return;
@@ -651,7 +650,7 @@ impl Operator {
                         1 => t!("Added 1 file to the media bin."),
                         _ => t!("Added %{count} files to the media bin.", count = added),
                     };
-                    window.push_notification(Notification::success(message), cx);
+                    Notice::success(message).show(window, cx);
                 }
             });
         })
@@ -660,11 +659,9 @@ impl Operator {
 
     fn rename_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.media_file(id).map(|m| m.name.clone()) else { return };
-        let labels = (tk!("Rename media"), tk!("Name"), tk!("Rename"));
+        let labels = (tk!("Rename media"), "", tk!("Rename"));
         self.ask_text(labels, name, move |this, name, window, cx| {
-            if !named(&name, window, cx) {
-                return false;
-            }
+            named(&name)?;
             let renamed = this.db.rename_media(id, &name);
             this.report(renamed, window, cx);
             this.reload_media(window, cx);
@@ -676,7 +673,7 @@ impl Operator {
                 *title = name;
                 this.rebuild_media(cx);
             }
-            true
+            Ok(())
         }, window, cx);
     }
 
@@ -699,51 +696,35 @@ impl Operator {
         let refused = cx.new(|_| None::<SharedString>);
         let this = cx.entity().downgrade();
         let field = start.clone();
-        window.open_dialog(cx, move |dialog, window, cx| {
-            let save = {
-                let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    match typed_times(&start.read(cx).value(), &end.read(cx).value(), length) {
-                        Ok(times) => {
-                            _ = this.update(cx, |this, cx| this.set_times(id, times, window, cx));
-                            window.close_dialog(cx);
-                        }
-                        Err(why) => {
-                            let why = t!(why, length = clock(length as f64 / 1000.));
-                            refused.update(cx, |r, _| *r = Some(why.into()));
-                            window.refresh();
-                        }
-                    }
-                }
-            };
-            let enter = save.clone();
-            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(event, window, cx);
-                false
-            };
-            let (muted, danger) = (crate::look::secondary(false, cx), cx.theme().danger);
+        dialog::open(Some(start.focus_handle(cx)), window, cx, move |_, cx| {
             let time = |label: &'static str, input: &Entity<InputState>| {
-                parts::labeled(t!(label), parts::field(input, window, cx)).flex_1()
+                parts::labeled(t!(label), parts::field(input, t!(label), parts::NORMAL)).flex_1()
             };
             let times = h_flex().gap_3().child(time(tk!("Starts at"), &start)).child(time(tk!("Ends at"), &end));
-            let why = refused.read(cx).clone().map(|why| div().text_sm().text_color(danger).child(why));
             let note = t!(
                 "Only this part of the video plays. Type times like 0:12 or 1:05. If the video is on the screen now, the change counts from the next time you show it."
             );
-            let note = div().text_sm().text_color(muted).child(note);
-            let body = v_flex().gap_3().child(times).children(why).child(note);
-            dialog.title(t!("Start and end")).w(scaled_px(380., cx)).on_ok(enter).child(body).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
-            )
+            let body = v_flex()
+                .gap_3()
+                .child(times)
+                .children(refused.read(cx).clone().map(dialog::problem))
+                .child(div().text_sm().text_color(crate::look::secondary(false, cx)).child(words(note)));
+            let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
+            Dialog::new(t!("Start and end"), body).width(380.).main(t!("Save"), move |window, cx| {
+                match typed_times(&start.read(cx).value(), &end.read(cx).value(), length) {
+                    Ok(times) => {
+                        _ = this.update(cx, |this, cx| this.set_times(id, times, window, cx));
+                        window.close_dialog(cx);
+                    }
+                    Err(why) => {
+                        let why = t!(why, length = clock(length as f64 / 1000.));
+                        refused.update(cx, |r, _| *r = Some(why.into()));
+                        window.refresh();
+                    }
+                }
+            })
         });
-        field.update(cx, |s, cx| {
-            s.focus(window, cx);
-            s.select_all(window, cx);
-        });
+        field.update(cx, |s, cx| s.select_all(window, cx));
     }
 
     /// From its next showing on: the one on screen plays on.
@@ -765,30 +746,24 @@ impl Operator {
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some((name, path)) = self.media_file(id).map(|m| (m.name.clone(), m.path.clone())) else { return };
         let this = cx.entity().downgrade();
-        ask(window, cx, move |alert, _, _| {
-            let (this, name, path) = (this.clone(), name.clone(), path.clone());
-            alert
-                .confirm()
-                .title(t!("Delete “%{name}”?", name = name))
-                .description(t!("It is removed from the media bin, and its copy from the library folder."))
-                .ok_text(t!("Delete"))
-                .cancel_text(t!("Cancel"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        let Some(users) = this.report(this.db.delete_media(id), window, cx) else { return };
-                        if !users.is_empty() {
-                            let users = users.join(", ");
-                            let message = t!("“%{name}” is still used by %{users}. Remove it there first.", name = name, users = users);
-                            window.push_notification(Notification::warning(message), cx);
-                        } else {
-                            crate::media::forget(&path, cx);
-                            this.places.media_deleted(id);
-                        }
-                        this.reload_media(window, cx);
-                    });
-                    true
-                })
+        let question = Question::new(
+            t!("Delete \"%{name}\"?", name = name),
+            t!("It is removed from the media bin, and its copy from the library folder. This can't be undone."),
+            t!("Delete"),
+        );
+        ask_final(question, window, cx, move |window, cx| {
+            _ = this.update(cx, |this, cx| {
+                let Some(users) = this.report(this.db.delete_media(id), window, cx) else { return };
+                if !users.is_empty() {
+                    let users = users.join(", ");
+                    let message = t!("\"%{name}\" is still used by %{users}. Remove it there first.", name = name, users = users);
+                    Notice::warning(message).show(window, cx);
+                } else {
+                    crate::media::forget(&path, cx);
+                    this.places.media_deleted(id);
+                }
+                this.reload_media(window, cx);
+            });
         });
     }
 
@@ -1032,11 +1007,7 @@ impl Operator {
                         )
                         .when(above, |d| d.child(volume(room.min(78.))))
                         .child(
-                            Button::new("audio-stop")
-                                .small()
-                                .ghost()
-                                .icon(IconName::X)
-                                .accessibility_label(t!("Stop"))
+                            parts::icon_button("audio-stop", IconName::X, t!("Stop"))
                                 .tooltip(t!("Stop and close the audio"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.audio = None;
@@ -1053,7 +1024,7 @@ impl Operator {
         )
     }
 
-    pub(super) fn render_media(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_media(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.bin.search.read(cx).value().trim().to_lowercase();
         // Rows by index into `files`: only the ones in view are built (`render_media_row`).
         let shown: Vec<usize> = self.bin.lower.iter().enumerate().filter(|(_, name)| name.contains(&query)).map(|(ix, _)| ix).collect();
@@ -1070,7 +1041,7 @@ impl Operator {
                     .px(px(LIST_PAD))
                     .pb(px(8.))
                     .gap_2()
-                    .child(div().flex_1().child(parts::search_field(&self.bin.search, window, cx)))
+                    .child(div().flex_1().child(parts::search_field(&self.bin.search, t!("Search media"), parts::LARGE).w_full()))
                     .child(
                         parts::round(Button::new("add-media"), false)
                             .icon(IconName::Plus)
@@ -1149,12 +1120,7 @@ impl Operator {
                                 })),
                         )
                         .child(
-                            Button::new("clear-picked")
-                                .small()
-                                .ghost()
-                                .icon(IconName::X)
-                                .accessibility_label(t!("Clear the picked files"))
-                                .tooltip(t!("Clear the picked files"))
+                            parts::icon_button("clear-picked", IconName::X, t!("Clear the picked files"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.picked.clear();
                                     cx.notify();
@@ -1230,13 +1196,11 @@ impl Operator {
             _ => None,
         };
         let (key, is_sel) = (("media", id as u64), first == Some(id));
-        let row = super::songs::list_row(h_flex().id(key), is_loaded || is_picked, cx)
+        let row = parts::list_row(h_flex().id(key), is_loaded || is_picked, cx)
             .h_full()
             .pl(px(7.))
             .gap_3()
-            .role(Role::Button)
             .aria_label(spoken)
-            .aria_selected(is_loaded)
             .child(
                 div()
                     .relative()
@@ -1300,7 +1264,7 @@ impl Operator {
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
             }));
-        let row = self.with_menu(row, key, is_sel, menu, cx);
+        let row = self.with_menu(row, key, m.name.clone().into(), is_sel, menu, cx);
         div().w_full().h(scaled(62.)).py(px(ROW_GAP / 2.)).child(row).into_any_element()
     }
 }

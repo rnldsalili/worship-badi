@@ -136,8 +136,6 @@ fn main() -> anyhow::Result<()> {
         cx.set_global(library::Library { db: db.clone(), prefs });
         settings::init_look(cx);
         settings::apply_text_size(cx);
-        // Not at the top right, the kit's place for them: the LIVE preview is there.
-        gpui_kit::component::Theme::global_mut(cx).notification.placement = gpui_kit::Anchor::BottomCenter;
         look::double_click::init(cx);
         operator::bind_keys(cx);
         settings::init(cx);
@@ -286,7 +284,7 @@ impl Render for StartupError {
             .child(
                 h_flex()
                     .justify_end()
-                    .child(Button::new("quit").primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
+                    .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
             )
     }
 }

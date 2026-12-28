@@ -1,9 +1,19 @@
 use super::palette;
 use crate::settings::scaled;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::base::actions::Confirm;
+use gpui_kit::base::input::InputContextMenuCapabilities;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::date_picker::{DatePicker, DatePickerState};
+use gpui_kit::component::input::{
+    Input, InputState, NumberInput, Textarea, TextareaState, spelling_context_menu,
+};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Icon, IconName, Sizable, StyledExt, TitleBar, h_flex, v_flex};
+use gpui_kit::component::time_field::{TimeField, TimeFieldState};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -86,8 +96,25 @@ pub fn window_buttons(window: &Window, cx: &App) -> Option<impl IntoElement + us
 /// From a `pill_group`'s edge to its first control, its border included.
 pub const PILL_PAD: f32 = 4.;
 
+/// Text a screen reader finds as well: a plain string stays out of its tree. Two that say the same need an element with
+/// an id of its own round each, or to be written in two places.
+#[track_caller]
+pub fn words(text: impl Into<SharedString>) -> Text {
+    let (text, at) = (text.into(), std::panic::Location::caller());
+    Text::new(ElementId::NamedInteger(text.clone(), u64::from(at.line()) << 32 | u64::from(at.column())), text)
+}
+
+#[track_caller]
 pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(scaled(15.)).font_semibold().child(text.into())
+    div().text_size(scaled(15.)).font_semibold().child(as_heading(text.into(), 2))
+}
+
+/// `level` 1 names a page, 2 a part of it.
+#[track_caller]
+pub fn as_heading(text: SharedString, level: usize) -> Stateful<Div> {
+    let at = std::panic::Location::caller();
+    let id = ElementId::NamedInteger(text.clone(), u64::from(at.line()) << 32 | u64::from(at.column()));
+    div().id(id).min_w_0().truncate().role(Role::Heading).aria_level(level).aria_label(text.clone()).child(text)
 }
 
 /// Over the middle part and its editors: the name of what is open, large, with `under` below it.
@@ -97,27 +124,50 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
         .flex_1()
         .min_w(px(60.))
         .child(div().text_size(scaled(size)).line_height(relative(1.25)).font_extrabold().truncate().child(name))
-        .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(under)))
+        .children(under.map(|under| div().text_sm().text_color(super::secondary(false, cx)).truncate().child(words(under))))
 }
 
 /// Of everything typed or picked in, a list's rows, menus and tooltips.
 pub const RADIUS: f32 = 14.;
-const PILL: f32 = 40.;
-/// How wide `round` is.
-pub const ROUND: f32 = PILL;
-const FIELD: f32 = 42.;
-const SMALL_PILL: f32 = 34.;
+/// How high a button, a field or a picker is: in an editor, and everywhere else.
+pub const LARGE: f32 = 42.;
+pub const NORMAL: f32 = 34.;
+/// The side of an `icon_button`.
+pub const SMALL: f32 = 28.;
 
-/// A button that stands on its own on the backdrop.
+/// A button with words.
 pub fn pill(button: Button, small: bool) -> Button {
-    let height = scaled(if small { SMALL_PILL } else { PILL });
-    button.h(height).px(scaled(if small { 11. } else { 15. })).rounded(px(30.)).font_semibold()
+    let height = scaled(if small { NORMAL } else { LARGE });
+    button.h(height).px(scaled(if small { 13. } else { 15. })).rounded(px(30.)).font_semibold()
 }
 
 /// `pill` with only an icon.
 pub fn round(button: Button, small: bool) -> Button {
-    let side = scaled(if small { SMALL_PILL } else { PILL });
+    let side = scaled(if small { NORMAL } else { LARGE });
     button.w(side).h(side).p_0().rounded(px(30.))
+}
+
+/// An icon in a row, `name` being its tooltip and what a screen reader says.
+pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<Icon>, name: impl Into<SharedString>) -> Button {
+    let name = name.into();
+    quiet_icon(id, icon, name.clone()).tooltip(name)
+}
+
+/// `icon_button` without the tooltip.
+pub fn quiet_icon(id: impl Into<ElementId>, icon: impl Into<Icon>, name: impl Into<SharedString>) -> Button {
+    let side = scaled(SMALL);
+    Button::new(id).small().ghost().w(side).h(side).p_0().rounded(px(20.)).icon(icon.into()).accessibility_label(name)
+}
+
+/// Round what has the keys.
+pub fn focus_ring(width: Pixels, cx: &App) -> BoxShadow {
+    BoxShadow { color: cx.theme().ring, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: width, inset: false }
+}
+
+/// Of a button that deletes, where a fill would be too loud.
+pub fn quiet_danger(cx: &App) -> ButtonCustomVariant {
+    let danger = cx.theme().danger;
+    ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
 }
 
 /// One of the choices that narrow a list. The kit's `selected` would dim the one that is on.
@@ -125,58 +175,279 @@ pub fn chip(button: Button, on: bool) -> Button {
     button.map(|b| if on { b.primary() } else { b }).h(scaled(28.)).px_3().rounded(px(20.)).border_0().text_xs().font_semibold()
 }
 
-/// The edge of a text field made with `bordered(false)`: a line, and one outline of 2 pt while the field has the keys.
-/// The kit's own focus is a line and a band around it, which a panel cuts off.
-pub fn field_edge<T: Styled>(field: T, focused: bool, cx: &App) -> T {
+/// The fill and edge of what is typed or picked in: a line, and one outline of 2 pt while it has the keys. The kit's own
+/// focus is a line and a band around it, which a panel cuts off.
+fn edge<T: Styled>(field: T, focused: bool, cx: &App) -> T {
     let p = palette(cx);
-    if focused { field.border_2().border_color(p.ring) } else { field.border_1().border_color(p.line) }
+    let field = field.bg(p.field).rounded(px(RADIUS));
+    if focused { field.border_2().border_color(p.ring) } else { field.border_1().border_color(p.field_line) }
 }
 
-pub fn field(state: &Entity<InputState>, window: &Window, cx: &App) -> Input {
-    let focused = state.focus_handle(cx).is_focused(window);
-    // The words stay where they are as the edge gets thicker.
-    let input = Input::new(state).bordered(false).rounded(px(14.)).px(px(if focused { 13. } else { 14. }));
-    field_edge(tall(input, FIELD), focused, cx)
+/// Room for its words, which stay where they are as the edge gets thicker.
+fn inset(room: f32, focused: bool) -> Pixels {
+    px(if focused { room - 1. } else { room })
 }
 
-pub fn text_area(state: &Entity<TextareaState>, window: &Window, cx: &App) -> Textarea {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let inset = px(if focused { 5. } else { 6. });
-    field_edge(Textarea::new(state).bordered(false).rounded(px(18.)).px(inset).py(inset), focused, cx)
+/// One line to type in. `name` is what a screen reader says, `height` `LARGE` or `NORMAL`.
+#[derive(IntoElement)]
+pub struct Field {
+    state: Entity<InputState>,
+    input: Input,
+    height: f32,
+    search: bool,
 }
 
-/// A button that shows what is chosen and opens the choices, as one of a form's fields.
-pub fn picker(button: Button, cx: &App) -> Button {
-    let line = palette(cx).line;
-    button.w_full().h(scaled(FIELD)).rounded(px(14.)).border_1().border_color(line).dropdown_caret(true)
-}
-
-/// `input` under its name.
-pub fn labeled(label: impl Into<SharedString>, input: impl IntoElement) -> Div {
-    let label = div().px(px(6.)).text_size(scaled(12.5)).font_bold().child(label.into());
-    v_flex().gap(px(7.)).min_w_0().child(label).child(input)
-}
-
-/// `search` with the edge of `field`.
-pub fn search_field(state: &Entity<InputState>, window: &Window, cx: &App) -> Input {
-    let focused = state.focus_handle(cx).is_focused(window);
-    let input = search(Input::new(state).bordered(false), cx).when(focused, |input| input.pl(px(13.)));
-    field_edge(input, focused, cx)
-}
-
-/// `Input::h` is for fields of several lines only.
-fn tall(input: Input, height: f32) -> Input {
-    Styled::h(input, scaled(height))
+pub fn field(state: &Entity<InputState>, name: impl Into<SharedString>, height: f32) -> Field {
+    Field { state: state.clone(), input: Input::new(state).bordered(false).aria_label(name), height, search: false }
 }
 
 /// A list's search field, as high as the `round` button beside it.
-pub fn search(input: Input, cx: &App) -> Input {
-    tall(input, PILL)
-        .pl(px(14.))
-        .rounded(px(30.))
-        .prefix(Icon::new(IconName::Search).small().text_color(super::secondary(false, cx)))
-        .cleanable(true)
+pub fn search_field(state: &Entity<InputState>, name: impl Into<SharedString>, height: f32) -> Field {
+    Field { search: true, ..field(state, name, height) }
 }
+
+impl Styled for Field {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.input.style()
+    }
+}
+
+impl RenderOnce for Field {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focused = self.state.focus_handle(cx).is_focused(window);
+        let state = self.state.clone();
+        // `Input::h` is for fields of several lines only.
+        let input = edge(Styled::h(self.input, scaled(self.height)), focused, cx).px(inset(13., focused));
+        let input = match crate::i18n::kit_speaks() {
+            true => input,
+            false => input.context_menu(move |menu, _, cx| {
+                let state = state.read(cx);
+                edit_menu(spelling_context_menu(menu, state.context_menu_misspelling(cx).as_ref()), state.context_menu_capabilities())
+            }),
+        };
+        match self.search {
+            true => {
+                let glass = Icon::new(IconName::Search).small().text_color(super::secondary(false, cx));
+                input.rounded(px(30.)).prefix(glass).cleanable(true)
+            }
+            false => input,
+        }
+    }
+}
+
+/// The kit's `default_context_menu` for a field, in the languages the kit doesn't have.
+fn edit_menu(menu: NativeMenu, can: InputContextMenuCapabilities) -> NativeMenu {
+    use gpui_kit::base::input::{Copy, Cut, Paste, SelectAll};
+    let editable = !can.is_disabled() && !can.is_readonly();
+    menu.menu_with_disabled(t!("Cut|clipboard"), !(editable && can.is_copyable()), Box::new(Cut))
+        .menu_with_disabled(t!("Copy"), !can.is_copyable(), Box::new(Copy))
+        .menu_with_disabled(t!("Paste"), !editable, Box::new(Paste))
+        .separator()
+        .menu(t!("Select All"), Box::new(SelectAll))
+}
+
+pub fn text_area(state: &Entity<TextareaState>, name: impl Into<SharedString>, window: &Window, cx: &App) -> Textarea {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let room = inset(6., focused);
+    let area = edge(Textarea::new(state).bordered(false).aria_label(name), focused, cx).px(room).py(room);
+    let state = state.clone();
+    match crate::i18n::kit_speaks() {
+        true => area,
+        false => area.context_menu(move |menu, _, cx| {
+            let state = state.read(cx);
+            edit_menu(spelling_context_menu(menu, state.context_menu_misspelling(cx).as_ref()), state.context_menu_capabilities())
+        }),
+    }
+}
+
+/// A number with its − and +.
+pub fn number(state: &Entity<InputState>, name: impl Into<SharedString>, height: f32) -> Framed {
+    let input = NumberInput::new(state).appearance(false).accessibility_label(name).h_full();
+    Framed::new(state.clone(), height, input).w(scaled(120.))
+}
+
+pub fn time(state: &Entity<TimeFieldState>, name: impl Into<SharedString>, height: f32) -> Framed {
+    // In `Input`, so the operator's keys leave its digits alone.
+    let time = div().id("time").role(Role::Group).aria_label(name).key_context("Input").size_full();
+    let time = time.child(TimeField::new(state).size_full().border_0().bg(transparent_black()));
+    Framed::new(state.clone(), height, time)
+}
+
+pub fn date(state: &Entity<DatePickerState>, name: impl Into<SharedString>, change: impl FnOnce(DatePicker) -> DatePicker) -> Framed {
+    let picker = DatePicker::new(state).appearance(false).accessibility_label(name).placeholder(t!("Select a date"));
+    let picker = div().size_full().flex().items_center().child(change(picker));
+    Framed::new(state.clone(), NORMAL, picker)
+}
+
+/// A control of the kit's that draws no edge, in a field's.
+#[derive(IntoElement)]
+pub struct Framed {
+    focused: Box<dyn Fn(&Window, &App) -> bool>,
+    base: Div,
+    height: f32,
+    control: AnyElement,
+}
+
+impl Framed {
+    fn new<V: Focusable>(state: Entity<V>, height: f32, control: impl IntoElement) -> Self {
+        let focused = move |window: &Window, cx: &App| state.focus_handle(cx).contains_focused(window, cx);
+        Framed { focused: Box::new(focused), base: div(), height, control: control.into_any_element() }
+    }
+}
+
+impl Styled for Framed {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.base.style()
+    }
+}
+
+impl RenderOnce for Framed {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focused = (self.focused)(window, cx);
+        edge(self.base.flex_none().h(scaled(self.height)), focused, cx).overflow_hidden().child(self.control)
+    }
+}
+
+/// A button that shows what is chosen and opens the choices. A screen reader says `name` and `value`.
+pub fn picker(id: impl Into<ElementId>, name: impl Into<SharedString>, value: impl Into<SharedString>, height: f32, cx: &App) -> Button {
+    let (p, name, value) = (palette(cx), name.into(), value.into());
+    Button::new(id)
+        .h(scaled(height))
+        .px(scaled(13.))
+        .rounded(px(RADIUS))
+        .border_1()
+        .border_color(p.field_line)
+        .bg(p.field)
+        .font_semibold()
+        .accessibility_label(format!("{name}, {value}"))
+        .label(value)
+        .dropdown_caret(true)
+}
+
+/// The kit's `dropdown_menu`, for a button a screen reader can open too: the kit's opens on a press of the mouse or on
+/// Enter, and says nothing of either.
+pub trait OpensMenu {
+    fn dropdown_menu(
+        self,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> impl IntoElement;
+}
+
+impl OpensMenu for Button {
+    fn dropdown_menu(
+        self,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> impl IntoElement {
+        menu_from(self, Anchor::TopLeft, |_, _, _| {}, menu)
+    }
+}
+
+/// `OpensMenu::dropdown_menu` from another corner; `on_open` hears it open and close.
+pub fn menu_from(
+    button: Button,
+    corner: Anchor,
+    on_open: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> impl IntoElement {
+    // With a click of its own, a screen reader is offered one and GPUI presses the mouse for it, which opens the menu.
+    // Space is a click as well, but no press.
+    let button = button.on_click(|click, window, cx| {
+        if click.is_keyboard() {
+            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+        }
+    });
+    MenuButton(button).dropdown_menu_with_anchor(corner, menu).on_open_change(on_open)
+}
+
+/// A button whose menu a screen reader hears is open or closed.
+#[derive(IntoElement)]
+struct MenuButton(Button);
+
+impl Selectable for MenuButton {
+    fn selected(self, selected: bool) -> Self {
+        MenuButton(self.0.selected(selected))
+    }
+
+    fn is_selected(&self) -> bool {
+        self.0.is_selected()
+    }
+
+    fn open(self, open: bool) -> Self {
+        MenuButton(self.0.open(open).aria_expanded(open))
+    }
+
+    fn is_open(&self) -> bool {
+        self.0.is_open()
+    }
+}
+
+impl Styled for MenuButton {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.0.style()
+    }
+}
+
+impl InteractiveElement for MenuButton {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.0.interactivity()
+    }
+}
+
+impl DropdownMenu for MenuButton {}
+
+impl RenderOnce for MenuButton {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.0
+    }
+}
+
+pub fn switch(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool) -> Switch {
+    Switch::new(id).large().checked(on).accessibility_label(name)
+}
+
+/// A track long enough to aim at, and the value beside it, which a screen reader says too: the number of its own is `0.800000011920929`.
+pub fn slider(state: &Entity<SliderState>, name: impl Into<SharedString>, value: String, off: bool) -> Div {
+    let track = Slider::new(state).disabled(off).accessibility_label(format!("{}, {value}", name.into()));
+    h_flex()
+        .w(scaled(260.))
+        .gap_3()
+        .child(div().flex_1().on_children_prepainted(|track, _, _| note_track(&track)).child(track))
+        .child(div().w(scaled(54.)).whitespace_nowrap().text_sm().font_semibold().text_right().font_features(tabular_digits()).child(value))
+}
+
+/// Digits of one width, so a value doesn't jiggle as its slider moves.
+pub fn tabular_digits() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
+
+fn note_track(track: &[Bounds<Pixels>]) {
+    let width = track.iter().map(|b| f32::from(b.size.width)).fold(f32::MAX, f32::min);
+    crate::qa::settings_fit(|fit| fit.track = Some(fit.track.map_or(width, |least| least.min(width))));
+}
+
+/// `input` under its name.
+#[track_caller]
+pub fn labeled(label: impl Into<SharedString>, input: impl IntoElement) -> Div {
+    let label = div().px(px(6.)).text_size(scaled(12.5)).font_bold().child(words(label));
+    v_flex().gap(px(7.)).min_w_0().child(label).child(input)
+}
+
+/// A row of a library list (Songs, Bible results, Service, Listen, Media) or of a dialog's. Not a button to a screen
+/// reader: one that is `selected` can't be pressed on Windows, and doesn't say so on a Mac.
+pub fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful<Div> {
+    let p = palette(cx);
+    let row = row.role(Role::ListItem).aria_selected(selected);
+    row.w_full().px(px(ROW_PAD - 1.)).rounded(px(RADIUS)).border_1().cursor_pointer().map(|d| match selected {
+        true => d.bg(p.selection).border_color(p.ring),
+        false => d.border_color(transparent_black()).hover(|d| d.bg(p.hover)),
+    })
+}
+
+/// Beside what a list's row says.
+pub const ROW_PAD: f32 = 13.;
+
+/// Of a tag's words, in points at the Normal text size.
+pub const TAG_TEXT: f32 = 11.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tag {
@@ -201,8 +472,8 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
         .rounded(px(7.))
         .border_1()
         .border_color(line)
-        .text_size(scaled(10.5))
-        .line_height(relative(1.3))
+        .text_size(scaled(TAG_TEXT))
+        .line_height(relative(1.2))
         .font_bold()
         .bg(bg)
         .text_color(fg)
@@ -210,24 +481,29 @@ pub fn tag(text: impl Into<SharedString>, kind: Tag, cx: &App) -> Div {
 }
 
 /// The name of a part of a list or a form.
+#[track_caller]
 pub fn section(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_xs().font_bold().text_color(super::secondary(false, cx)).child(text.into())
+    div().text_xs().font_bold().text_color(super::secondary(false, cx)).child(words(text))
 }
 
+/// A few choices side by side, one of them on. `name` is what they choose.
 pub fn segmented<L: Into<SharedString> + Clone>(
     id: &'static str,
+    name: impl Into<SharedString>,
     labels: &[L],
     chosen: usize,
     on_click: impl Fn(&usize, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> TabBar {
-    TabBar::new(id)
+) -> Stateful<Div> {
+    let tabs = labels.iter().map(|label| Tab::new().h(scaled(SMALL)).rounded(px(10.)).font_semibold().label(label.clone()));
+    let bar = TabBar::new(id)
         .pill()
         .flex_none()
         .p(px(3.))
         .rounded(px(13.))
         .bg(palette(cx).raised)
         .selected_index(chosen)
-        .children(labels.iter().map(|label| Tab::new().h(px(28.)).rounded(px(10.)).font_semibold().label(label.clone())))
-        .on_click(on_click)
+        .children(tabs)
+        .on_click(on_click);
+    div().id((id, 0usize)).role(Role::Group).aria_label(name).flex().flex_none().child(bar)
 }

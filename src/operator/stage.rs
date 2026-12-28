@@ -3,7 +3,6 @@ use super::output_window::{Placement, display_uuid, projection_window, screen_li
 use super::*;
 use crate::output::{ByHand, SECONDARY, plain_text, render_text};
 use gpui_kit::component::Disableable;
-use gpui_kit::component::input::InputEvent;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Labels and the next slide: light grey, 8:1 on black.
@@ -383,19 +382,12 @@ impl Operator {
     }
 
     fn open_stage_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Message for the stage")));
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.send_stage_message(&input.read(cx).value(), cx);
-                window.close_dialog(cx);
-            }
-        })
-        .detach();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. Two minutes left")));
         let this = cx.entity().downgrade();
         let showing = self.stage_controls.message.is_some();
-        let field = input.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let send = |text: SharedString, this: WeakEntity<Operator>| {
+        dialog::open(Some(input.focus_handle(cx)), window, cx, move |_, _| {
+            let send = |text: SharedString| {
+                let this = this.clone();
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                     _ = this.update(cx, |this, cx| this.send_stage_message(&text, cx));
                     window.close_dialog(cx);
@@ -403,41 +395,22 @@ impl Operator {
             };
             let presets = MESSAGE_PRESETS.iter().enumerate().map(|(ix, &text)| {
                 let text: SharedString = t!(text).into();
-                let button = Button::new(("stage-preset", ix)).small().outline().label(text.clone());
-                button.on_click(send(text, this.clone()))
+                parts::pill(Button::new(("stage-preset", ix)), true).label(text.clone()).on_click(send(text))
             });
-            let typed = {
-                let (input, this) = (input.clone(), this.clone());
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    let text = input.read(cx).value();
+            let body = v_flex()
+                .gap_3()
+                .child(div().text_sm().child(words(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))))
+                .child(parts::field(&input, t!("Message for the stage"), parts::NORMAL).w_full())
+                .child(h_flex().flex_wrap().gap_2().children(presets));
+            let (typed, this) = (input.clone(), this.clone());
+            Dialog::new(t!("Stage message"), body)
+                .extra(Button::new("stage-message-clear").label(t!("Clear")).disabled(!showing).on_click(send(SharedString::default())))
+                .main(t!("Send"), move |window, cx| {
+                    let text = typed.read(cx).value();
                     _ = this.update(cx, |this, cx| this.send_stage_message(&text, cx));
                     window.close_dialog(cx);
-                }
-            };
-            dialog
-                .title(t!("Stage message"))
-                .w(scaled_px(440., cx))
-                .child(
-                    v_flex()
-                        .gap_3()
-                        .child(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))
-                        .child(Input::new(&input))
-                        .child(h_flex().flex_wrap().gap_2().children(presets)),
-                )
-                .footer(
-                    h_flex()
-                        .gap_2()
-                        .justify_end()
-                        .child(
-                            Button::new("stage-message-clear")
-                                .label(t!("Clear"))
-                                .disabled(!showing)
-                                .on_click(send(SharedString::default(), this.clone())),
-                        )
-                        .child(Button::new("stage-message-send").primary().label(t!("Send")).on_click(typed)),
-                )
+                })
         });
-        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn stage_controls_menu(
@@ -577,7 +550,7 @@ impl Operator {
             && stage_screen(Some(uuid), output_on.as_deref(), &screens).is_none()
         {
             let notice = t!("That display shows the audience output. Pick another one for the stage display.");
-            window.push_notification(Notification::warning(notice).id::<StageNotice>(), cx);
+            Notice::warning(notice).id::<StageNotice>().show(window, cx);
             return;
         }
         let saved = self.db.set_setting("stage_display", uuid.as_deref().unwrap_or(""));
@@ -624,7 +597,7 @@ impl Operator {
                 }
                 if let (Some(Ok(_)), None, Some(chosen)) = (&now_on, want, &self.stage_display) {
                     let notice = stage_notice(chosen, &screens);
-                    window.push_notification(Notification::warning(notice).id::<StageNotice>(), cx);
+                    Notice::warning(notice).id::<StageNotice>().show(window, cx);
                 }
             }
         }

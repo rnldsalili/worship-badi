@@ -243,9 +243,9 @@ impl Operator {
     fn show_check(&mut self, name: &str, room: Vec<Row>, rows: Vec<Row>, items: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (name, room, rows) = (SharedString::from(name.to_string()), Rc::new(room), Rc::new(rows));
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        dialog::open(None, window, cx, move |_, cx| {
             let theme = cx.theme();
-            let heading = |text: SharedString| div().pt_1().text_xs().font_semibold().text_color(crate::look::secondary(false, cx)).child(text);
+            let heading = |text: SharedString| parts::section(text, cx).pt_1();
             let lines = |id: &'static str, rows: &[Row]| {
                 let rows = rows.iter().enumerate().map(|(ix, row)| render_row((id, ix), row, &this, cx));
                 v_flex().gap_2().children(rows.collect::<Vec<_>>())
@@ -260,14 +260,11 @@ impl Operator {
                     .gap_2()
                     .py_2()
                     .child(Icon::new(IconName::CircleCheck).text_color(theme.success))
-                    .child(div().text_sm().child(text))
+                    .child(div().text_sm().child(words(text)))
             } else {
                 lines("item-problem", &rows)
             };
             let body = v_flex()
-                .id("service-problems")
-                .max_h(px(360.))
-                .overflow_y_scroll()
                 .gap_2()
                 .when(!room.is_empty(), |d| {
                     d.child(heading(t!("This room").into()))
@@ -275,11 +272,7 @@ impl Operator {
                         .child(heading(t!("Service").into()))
                 })
                 .child(service);
-            dialog.title(t!("Check \"%{name}\"", name = name)).w(scaled_px(480., cx)).child(body).footer(
-                h_flex()
-                    .justify_end()
-                    .child(Button::new("done").primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx))),
-            )
+            Dialog::done(t!("Check \"%{name}\"", name = name), body).width(480.)
         });
     }
 
@@ -331,18 +324,20 @@ fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>,
     };
     let text = v_flex().flex_1().min_w_0().map(|d| match &row.item {
         Some(item) => d
-            .child(div().text_sm().font_medium().truncate().child(item.clone()))
-            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(row.text.clone())),
-        None => d.child(div().text_sm().child(row.text.clone())),
+            .child(div().text_sm().font_medium().truncate().child(words(item.clone())))
+            .child(div().text_xs().text_color(crate::look::secondary(false, cx)).child(words(row.text.clone()))),
+        None => d.child(div().text_sm().child(words(row.text.clone()))),
     });
     let button = row.button.map(|(label, act)| {
         let this = this.clone();
-        Button::new(id).xsmall().outline().label(t!(label)).on_click(move |_, window, cx| {
+        let what = row.item.as_ref().unwrap_or(&row.text);
+        let button = parts::chip(Button::new(id), false).label(t!(label)).accessibility_label(format!("{}, {what}", t!(label)));
+        button.on_click(move |_, window, cx| {
             window.close_dialog(cx);
             _ = this.update(cx, |this, cx| this.act_on_problem(act, window, cx));
         })
     });
-    h_flex().items_start().gap_2().child(Icon::new(icon).small().mt_0p5().text_color(color)).child(text).children(button)
+    h_flex().id((id.0, id.1 + 1000)).items_start().gap_2().child(Icon::new(icon).small().mt_0p5().text_color(color)).child(text).children(button)
 }
 
 #[cfg(test)]

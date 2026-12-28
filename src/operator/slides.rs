@@ -3,7 +3,6 @@
 use super::glide::{Glide, Pose, Rows, framed, in_view, mix, reveal_ahead, word_scale};
 use super::*;
 use crate::look::palette::Palette;
-use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 
 /// In points at the Normal text size, but the radius and the outline.
 struct Sizes {

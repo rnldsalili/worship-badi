@@ -1,6 +1,8 @@
 //! How the app's own windows look: a softened picture under a wash of one colour, with see-through panels on it.
 //! Nothing here reaches an output, the stage display, a phone, print or a slide's preview.
+pub mod dialog;
 pub mod double_click;
+pub mod notice;
 pub mod palette;
 pub mod parts;
 pub mod picture;

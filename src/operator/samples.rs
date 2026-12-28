@@ -104,19 +104,19 @@ impl Operator {
 
 fn tell_samples(done: anyhow::Result<SharedString>, window: &mut Window, cx: &mut App) {
     let note = match done {
-        Ok(done) => Notification::success(done),
+        Ok(done) => Notice::success(done),
         Err(e) => {
             log::error!("samples: {e:#}");
-            Notification::error(format!("{e:#}"))
+            Notice::error(format!("{e:#}"))
         }
     };
     tell(note, window, cx);
 }
 
 /// In Settings when its button was pressed there, else in the operator's `window`.
-pub(super) fn tell(note: Notification, window: &mut Window, cx: &mut App) {
+pub(super) fn tell(note: Notice, window: &mut Window, cx: &mut App) {
     match settings::window(cx).filter(|settings| cx.active_window() == Some(*settings)) {
-        Some(settings) => _ = settings.update(cx, |_, window, cx| window.push_notification(note, cx)),
-        None => window.push_notification(note, cx),
+        Some(settings) => _ = settings.update(cx, |_, window, cx| note.show(window, cx)),
+        None => note.show(window, cx),
     }
 }

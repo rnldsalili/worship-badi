@@ -1,8 +1,7 @@
-use super::{group, library, report, setting_row, slider};
+use super::{group, library, report, setting_row};
 use crate::layers::CaptionStyle;
-use crate::look::parts::segmented;
+use crate::look::parts::{segmented, slider, switch};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -66,6 +65,7 @@ impl Render for CaptionsGroup {
         let s = library(cx).1.read(cx).captions;
         let lines = segmented(
             "captions-lines",
+            t!("Lines"),
             &(CaptionStyle::LINES.0..=CaptionStyle::LINES.1).map(|n| n.to_string()).collect::<Vec<_>>(),
             usize::from(s.lines - CaptionStyle::LINES.0),
             |ix, window, cx| save(window, cx, |s| s.lines = CaptionStyle::LINES.0 + *ix as u8),
@@ -73,14 +73,13 @@ impl Render for CaptionsGroup {
         );
         let position = segmented(
             "captions-position",
+            t!("Position"),
             &[t!("Top"), t!("Bottom")],
             usize::from(!s.top),
             |ix, window, cx| save(window, cx, |s| s.top = *ix == 0),
             cx,
         );
-        let stage = Switch::new("captions-stage")
-            .checked(s.stage)
-            .accessibility_label(t!("Captions on the stage display"))
+        let stage = switch("captions-stage", t!("Captions on the stage display"), s.stage)
             .on_click(|on: &bool, window, cx| save(window, cx, |s| s.stage = *on));
         group(
             [
@@ -102,14 +101,14 @@ impl Render for CaptionsGroup {
                 setting_row(
                     t!("Text size"),
                     t!("As a share of the screen height."),
-                    slider(&self.size, t!("Captions text size"), format!("{:.1}%", s.size)),
+                    slider(&self.size, t!("Captions text size"), format!("{:.1}%", s.size), false),
                     cx,
                 )
                 .into_any_element(),
                 setting_row(
                     t!("Background"),
                     t!("The dark strip behind each line. 0% shows the slide through."),
-                    slider(&self.opacity, t!("Captions background opacity"), format!("{:.0}%", s.opacity * 100.)),
+                    slider(&self.opacity, t!("Captions background opacity"), format!("{:.0}%", s.opacity * 100.), false),
                     cx,
                 )
                 .into_any_element(),

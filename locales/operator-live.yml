@@ -322,13 +322,13 @@ _version: 2
   pt-BR: "Tema das passagens da Bíblia"
   ko: "성경 본문 테마"
   id: "Tema bacaan Alkitab"
-"Default (%{theme})":
-  en: "Default (%{theme})"
-  fil: "Default (%{theme})"
-  es: "%{theme} (predeterminado)"
-  pt-BR: "Padrão (%{theme})"
-  ko: "기본값 (%{theme})"
-  id: "Bawaan (%{theme})"
+"Song default: %{theme}":
+  en: "Song default: %{theme}"
+  fil: "Default ng kanta: %{theme}"
+  es: "Predeterminado de canciones: %{theme}"
+  pt-BR: "Padrão de músicas: %{theme}"
+  ko: "곡 기본값: %{theme}"
+  id: "Bawaan lagu: %{theme}"
 "Edit themes…":
   en: "Edit themes…"
   fil: "I-edit ang mga tema…"
@@ -638,13 +638,13 @@ _version: 2
   pt-BR: "Ocultar a mensagem para o público"
   ko: "회중 메시지 숨기기"
   id: "Sembunyikan pesan untuk jemaat"
-"Message, e.g. Parent of child {} please come to the nursery":
-  en: "Message, e.g. Parent of child {} please come to the nursery"
-  fil: "Mensahe, hal. Magulang ng batang {} pakipunta sa nursery"
-  es: "Mensaje, p. ej. Padres del niño {} por favor vengan a la guardería"
-  pt-BR: "Mensagem, ex.: Pais da criança {} por favor venham ao berçário"
-  ko: "메시지, 예: {} 어린이 부모님은 유아실로 와 주세요"
-  id: "Pesan, mis. Orang tua anak {} harap datang ke ruang anak"
+"e.g. Parent of child {}, please come to the nursery":
+  en: "e.g. Parent of child {}, please come to the nursery"
+  fil: "hal. Magulang ng batang {}, pakipunta sa nursery"
+  es: "p. ej., Padres del niño {}, por favor vengan a la guardería"
+  pt-BR: "ex.: Pais da criança {}, por favor venham ao berçário"
+  ko: "예: {} 어린이 부모님은 유아실로 와 주세요"
+  id: "mis. Orang tua anak {}, harap datang ke ruang anak"
 "Fills the {} in the message":
   en: "Fills the {} in the message"
   fil: "Pupunan ang {} sa mensahe"
@@ -694,13 +694,13 @@ _version: 2
   pt-BR: "Atualizar mensagem salva"
   ko: "저장된 메시지 업데이트"
   id: "Perbarui pesan tersimpan"
-"Delete this saved message":
-  en: "Delete this saved message"
-  fil: "I-delete ang naka-save na mensaheng ito"
-  es: "Eliminar este mensaje guardado"
-  pt-BR: "Excluir esta mensagem salva"
-  ko: "이 저장된 메시지 삭제"
-  id: "Hapus pesan tersimpan ini"
+"Delete the saved message %{name}":
+  en: "Delete the saved message %{name}"
+  fil: "I-delete ang naka-save na mensaheng %{name}"
+  es: "Eliminar el mensaje guardado %{name}"
+  pt-BR: "Excluir a mensagem salva %{name}"
+  ko: "저장된 메시지 %{name} 삭제"
+  id: "Hapus pesan tersimpan %{name}"
 "How messages look":
   en: "How messages look"
   fil: "Itsura ng mga mensahe"
@@ -1106,27 +1106,20 @@ _version: 2
   pt-BR: "%{count} arquivos adicionados à galeria de mídia."
   ko: "미디어 보관함에 파일 %{count}개를 추가했습니다."
   id: "%{count} file ditambahkan ke koleksi media."
-"Delete “%{name}”?":
-  en: "Delete “%{name}”?"
-  fil: "I-delete ang “%{name}”?"
-  es: "¿Eliminar «%{name}»?"
-  pt-BR: "Apagar “%{name}”?"
-  ko: "“%{name}”을(를) 삭제할까요?"
-  id: "Hapus “%{name}”?"
-"It is removed from the media bin, and its copy from the library folder.":
-  en: "It is removed from the media bin, and its copy from the library folder."
-  fil: "Aalisin ito sa media bin, at ang kopya nito sa folder ng library."
-  es: "Se quita de la galería multimedia, y su copia de la carpeta de la biblioteca."
-  pt-BR: "Ela é removida da galeria de mídia, e sua cópia da pasta da biblioteca."
-  ko: "미디어 보관함에서 제거되고, 라이브러리 폴더의 사본도 삭제됩니다."
-  id: "File dihapus dari koleksi media, dan salinannya dari folder pustaka."
-"“%{name}” is still used by %{users}. Remove it there first.":
-  en: "“%{name}” is still used by %{users}. Remove it there first."
-  fil: "Ginagamit pa ang “%{name}” ng %{users}. Alisin muna ito roon."
-  es: "«%{name}» todavía se usa en %{users}. Quítalo de allí primero."
-  pt-BR: "“%{name}” ainda é usado em %{users}. Remova de lá primeiro."
-  ko: "“%{name}”은(는) 아직 %{users}에서 사용 중입니다. 먼저 거기에서 제거하세요."
-  id: "“%{name}” masih dipakai oleh %{users}. Hapus dari sana dulu."
+"It is removed from the media bin, and its copy from the library folder. This can't be undone.":
+  en: "It is removed from the media bin, and its copy from the library folder. This can't be undone."
+  fil: "Aalisin ito sa media bin, at ang kopya nito sa folder ng library. Hindi na ito maibabalik."
+  es: "Se quita de la galería multimedia, y su copia de la carpeta de la biblioteca. No se puede deshacer."
+  pt-BR: "Ela é removida da galeria de mídia, e sua cópia da pasta da biblioteca. Não é possível desfazer."
+  ko: "미디어 보관함에서 제거되고, 라이브러리 폴더의 사본도 삭제됩니다. 되돌릴 수 없습니다."
+  id: "File dihapus dari koleksi media, dan salinannya dari folder pustaka. Tindakan ini tidak bisa dibatalkan."
+"\"%{name}\" is still used by %{users}. Remove it there first.":
+  en: "\"%{name}\" is still used by %{users}. Remove it there first."
+  fil: "Ginagamit pa ang \"%{name}\" ng %{users}. Alisin muna ito roon."
+  es: "\"%{name}\" todavía se usa en %{users}. Quítalo de allí primero."
+  pt-BR: "\"%{name}\" ainda é usado em %{users}. Remova de lá primeiro."
+  ko: "\"%{name}\"은(는) 아직 %{users}에서 사용 중입니다. 먼저 거기에서 제거하세요."
+  id: "\"%{name}\" masih dipakai oleh %{users}. Hapus dari sana dulu."
 "Every %{seconds} s":
   en: "Every %{seconds} s"
   fil: "Bawat %{seconds} s"
@@ -1412,27 +1405,27 @@ _version: 2
   pt-BR: "Projetor desconectado. A saída voltará em preto quando ele reconectar."
   ko: "프로젝터 연결이 끊겼습니다. 다시 연결되면 출력은 검은 화면으로 돌아옵니다."
   id: "Proyektor terputus. Output akan kembali hitam saat tersambung lagi."
-"Display of “%{name}” disconnected. It comes back when the display reconnects.":
-  en: "Display of “%{name}” disconnected. It comes back when the display reconnects."
-  fil: "Naputol ang display ng “%{name}”. Babalik ito kapag nakakonekta na ulit ang display."
-  es: "Se desconectó la pantalla de «%{name}». Vuelve cuando la pantalla se reconecte."
-  pt-BR: "A tela de “%{name}” foi desconectada. Ela volta quando a tela reconectar."
-  ko: "“%{name}”의 디스플레이 연결이 끊겼습니다. 디스플레이가 다시 연결되면 돌아옵니다."
-  id: "Layar “%{name}” terputus. Akan kembali saat layar tersambung lagi."
-"Projector reconnected. Press . (or Restore) to show the slide.":
-  en: "Projector reconnected. Press . (or Restore) to show the slide."
-  fil: "Nakakonekta na ulit ang projector. Pindutin ang . (o I-restore) para ipakita ang slide."
-  es: "Proyector reconectado. Pulsa . (o Restaurar) para mostrar la diapositiva."
-  pt-BR: "Projetor reconectado. Pressione . (ou Restaurar) para mostrar o slide."
-  ko: "프로젝터가 다시 연결되었습니다. 슬라이드를 표시하려면 .(또는 복원)을 누르세요."
-  id: "Proyektor tersambung lagi. Tekan . (atau Pulihkan) untuk menampilkan slide."
-"Display of “%{name}” reconnected.":
-  en: "Display of “%{name}” reconnected."
-  fil: "Nakakonekta na ulit ang display ng “%{name}”."
-  es: "Se reconectó la pantalla de «%{name}»."
-  pt-BR: "A tela de “%{name}” foi reconectada."
-  ko: "“%{name}”의 디스플레이가 다시 연결되었습니다."
-  id: "Layar “%{name}” tersambung lagi."
+"Display of \"%{name}\" disconnected. It comes back when the display reconnects.":
+  en: "Display of \"%{name}\" disconnected. It comes back when the display reconnects."
+  fil: "Naputol ang display ng \"%{name}\". Babalik ito kapag nakakonekta na ulit ang display."
+  es: "Se desconectó la pantalla de \"%{name}\". Vuelve cuando la pantalla se reconecte."
+  pt-BR: "A tela de \"%{name}\" foi desconectada. Ela volta quando a tela reconectar."
+  ko: "\"%{name}\"의 디스플레이 연결이 끊겼습니다. 디스플레이가 다시 연결되면 돌아옵니다."
+  id: "Layar \"%{name}\" terputus. Akan kembali saat layar tersambung lagi."
+"Projector reconnected. The output is black. Press . or Black to show the slide.":
+  en: "Projector reconnected. The output is black. Press . or Black to show the slide."
+  fil: "Nakakonekta na ulit ang projector. Itim ang output. Pindutin ang . o ang Itim para ipakita ang slide."
+  es: "Proyector reconectado. La salida está en negro. Pulsa . o Negro para mostrar la diapositiva."
+  pt-BR: "Projetor reconectado. A saída está preta. Pressione . ou Preto para mostrar o slide."
+  ko: "프로젝터가 다시 연결되었습니다. 출력은 검은 화면입니다. 슬라이드를 표시하려면 . 또는 검정을 누르세요."
+  id: "Proyektor tersambung lagi. Output sedang hitam. Tekan . atau Hitam untuk menampilkan slide."
+"Display of \"%{name}\" reconnected.":
+  en: "Display of \"%{name}\" reconnected."
+  fil: "Nakakonekta na ulit ang display ng \"%{name}\"."
+  es: "Se reconectó la pantalla de \"%{name}\"."
+  pt-BR: "A tela de \"%{name}\" foi reconectada."
+  ko: "\"%{name}\"의 디스플레이가 다시 연결되었습니다."
+  id: "Layar \"%{name}\" tersambung lagi."
 "Every output is off. Turn one on in Settings → Outputs.":
   en: "Every output is off. Turn one on in Settings → Outputs."
   fil: "Naka-off ang lahat ng output. Mag-on ng isa sa Mga Setting → Mga output."
@@ -2639,20 +2632,20 @@ _version: 2
   pt-BR: "Nesta área de trabalho a saída abre como janela: arraste-a até esta tela e clique em Preencher a tela."
   ko: "이 데스크톱에서는 출력이 창으로 열립니다. 이 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
   id: "Di desktop ini output terbuka sebagai jendela: seret ke layar ini lalu klik Penuhi layar."
-"Projector reconnected. Drag the output window onto it and click Fill screen, then press . (or Restore) to show the slide.":
-  en: "Projector reconnected. Drag the output window onto it and click Fill screen, then press . (or Restore) to show the slide."
-  fil: "Nakakonekta na ulit ang projector. I-drag ang output window papunta rito at i-click ang Punuin ang screen, saka pindutin ang . (o I-restore) para ipakita ang slide."
-  es: "Proyector reconectado. Arrastra la ventana de salida hasta él y haz clic en Llenar la pantalla; luego pulsa . (o Restaurar) para mostrar la diapositiva."
-  pt-BR: "Projetor reconectado. Arraste a janela de saída até ele e clique em Preencher a tela; depois pressione . (ou Restaurar) para mostrar o slide."
-  ko: "프로젝터가 다시 연결되었습니다. 출력 창을 프로젝터로 끌어 놓고 화면 채우기를 클릭한 다음, 슬라이드를 표시하려면 .(또는 복원)을 누르세요."
-  id: "Proyektor tersambung lagi. Seret jendela output ke proyektor dan klik Penuhi layar, lalu tekan . (atau Pulihkan) untuk menampilkan slide."
-"Display of “%{name}” reconnected. Drag its window onto it and click Fill screen.":
-  en: "Display of “%{name}” reconnected. Drag its window onto it and click Fill screen."
-  fil: "Nakakonekta na ulit ang display ng “%{name}”. I-drag ang window nito papunta rito at i-click ang Punuin ang screen."
-  es: "Se reconectó la pantalla de «%{name}». Arrastra su ventana hasta ella y haz clic en Llenar la pantalla."
-  pt-BR: "A tela de “%{name}” foi reconectada. Arraste a janela dela até a tela e clique em Preencher a tela."
-  ko: "“%{name}”의 디스플레이가 다시 연결되었습니다. 해당 창을 그 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
-  id: "Layar “%{name}” tersambung lagi. Seret jendelanya ke layar itu dan klik Penuhi layar."
+"Projector reconnected. The output is black. Drag its window onto the projector, click Fill screen, then press . or Black to show the slide.":
+  en: "Projector reconnected. The output is black. Drag its window onto the projector, click Fill screen, then press . or Black to show the slide."
+  fil: "Nakakonekta na ulit ang projector. Itim ang output. I-drag ang window nito papunta sa projector, i-click ang Punuin ang screen, saka pindutin ang . o ang Itim para ipakita ang slide."
+  es: "Proyector reconectado. La salida está en negro. Arrastra su ventana hasta el proyector, haz clic en Llenar la pantalla y luego pulsa . o Negro para mostrar la diapositiva."
+  pt-BR: "Projetor reconectado. A saída está preta. Arraste a janela dela até o projetor, clique em Preencher a tela e depois pressione . ou Preto para mostrar o slide."
+  ko: "프로젝터가 다시 연결되었습니다. 출력은 검은 화면입니다. 출력 창을 프로젝터로 끌어 놓고 화면 채우기를 클릭한 다음, 슬라이드를 표시하려면 . 또는 검정을 누르세요."
+  id: "Proyektor tersambung lagi. Output sedang hitam. Seret jendelanya ke proyektor, klik Penuhi layar, lalu tekan . atau Hitam untuk menampilkan slide."
+"Display of \"%{name}\" reconnected. Drag its window onto it and click Fill screen.":
+  en: "Display of \"%{name}\" reconnected. Drag its window onto it and click Fill screen."
+  fil: "Nakakonekta na ulit ang display ng \"%{name}\". I-drag ang window nito papunta rito at i-click ang Punuin ang screen."
+  es: "Se reconectó la pantalla de \"%{name}\". Arrastra su ventana hasta ella y haz clic en Llenar la pantalla."
+  pt-BR: "A tela de \"%{name}\" foi reconectada. Arraste a janela dela até a tela e clique em Preencher a tela."
+  ko: "\"%{name}\"의 디스플레이가 다시 연결되었습니다. 해당 창을 그 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
+  id: "Layar \"%{name}\" tersambung lagi. Seret jendelanya ke layar itu dan klik Penuhi layar."
 "In an output or stage window you place yourself: fill its screen, or back to a window":
   en: "In an output or stage window you place yourself: fill its screen, or back to a window"
   fil: "Sa output o stage display window na ikaw ang naglagay: punuin ang screen nito, o bumalik sa window"
@@ -2795,13 +2788,13 @@ _version: 2
   ko: "곡 전체, 코드"
   id: "Seluruh lagu, akor"
 
-"More actions":
-  en: "More actions"
-  fil: "Iba pang magagawa"
-  es: "Más acciones"
-  pt-BR: "Mais ações"
-  ko: "추가 작업"
-  id: "Tindakan lainnya"
+"More actions for %{name}":
+  en: "More actions for %{name}"
+  fil: "Iba pang magagawa sa %{name}"
+  es: "Más acciones para %{name}"
+  pt-BR: "Mais ações para %{name}"
+  ko: "%{name} 추가 작업"
+  id: "Tindakan lainnya untuk %{name}"
 
 "The menu of the selected row or the live slide, as a right click opens it":
   en: "The menu of the selected row or the live slide, as a right click opens it"
@@ -2876,3 +2869,51 @@ _version: 2
   pt-BR: "fechar"
   ko: "닫기"
   id: "tutup"
+
+"Where the output shows":
+  en: "Where the output shows"
+  fil: "Kung saan ipinapakita ang output"
+  es: "Dónde se muestra la salida"
+  pt-BR: "Onde a saída aparece"
+  ko: "출력 표시 위치"
+  id: "Tempat output tampil"
+
+"What {} in the message says":
+  en: "What {} in the message says"
+  fil: "Ang sinasabi ng {} sa mensahe"
+  es: "Lo que dice {} en el mensaje"
+  pt-BR: "O que {} diz na mensagem"
+  ko: "메시지의 {}에 들어갈 말"
+  id: "Isi {} dalam pesan"
+
+"Bible reference or words":
+  en: "Bible reference or words"
+  fil: "Sanggunian sa Bibliya o mga salita"
+  es: "Referencia bíblica o palabras"
+  pt-BR: "Referência bíblica ou palavras"
+  ko: "성경 장절 또는 단어"
+  id: "Referensi Alkitab atau kata"
+
+"Search the shortcuts":
+  en: "Search the shortcuts"
+  fil: "Maghanap sa mga shortcut"
+  es: "Buscar en los atajos"
+  pt-BR: "Buscar nos atalhos"
+  ko: "단축키 검색"
+  id: "Cari pintasan"
+
+"Parts of the song":
+  en: "Parts of the song"
+  fil: "Mga bahagi ng kanta"
+  es: "Partes de la canción"
+  pt-BR: "Partes da música"
+  ko: "곡의 부분"
+  id: "Bagian lagu"
+
+"e.g. Two minutes left":
+  en: "e.g. Two minutes left"
+  fil: "hal. Dalawang minuto na lang"
+  es: "p. ej., Quedan dos minutos"
+  pt-BR: "ex.: Faltam dois minutos"
+  ko: "예: 2분 남았습니다"
+  id: "mis. Dua menit lagi"

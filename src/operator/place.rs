@@ -368,15 +368,11 @@ impl Operator {
         self.places.offer = Some(stopped);
         let this = cx.entity().downgrade();
         let note = t!("You were at item %{item}, slide %{slide}.", item = ix + 1, slide = stopped.slide + 1);
-        let note = Notification::info(note).id::<ResumeOffer>().autohide(false).action(move |_, _, _| {
-            let this = this.clone();
-            let resume = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                _ = this.update(cx, |this, cx| this.resume(&Resume, window, cx));
-            };
-            Button::new("resume").small().primary().label(t!("Resume")).on_click(resume)
+        let note = Notice::info(note).id::<ResumeOffer>().action(t!("Resume"), move |window, cx| {
+            _ = this.update(cx, |this, cx| this.resume(&Resume, window, cx));
         });
         // The window's notification layer isn't up while the operator is being built.
-        cx.defer_in(window, move |_, window, cx| window.push_notification(note, cx));
+        cx.defer_in(window, move |_, window, cx| note.show(window, cx));
     }
 
     /// *Resume*: opens the service and the item offered, its slide cued. Shows nothing and opens no output.
@@ -390,7 +386,7 @@ impl Operator {
             // Taken out, or its service deleted, since it was offered.
             let items = this.report(this.db.service_items(service), window, cx).unwrap_or_default();
             if !items.iter().any(|it| it.id == item) {
-                return window.push_notification(Notification::warning(t!("That's no longer there.")), cx);
+                return Notice::warning(t!("That's no longer there.")).show(window, cx);
             }
             if this.service_id != Some(service) {
                 this.reload_services(Some(service), window, cx);

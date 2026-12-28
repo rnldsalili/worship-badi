@@ -1,23 +1,24 @@
-use super::{CONTROL, MARGIN, TITLE_H, about, icon_button, library, picker, quiet_danger, report, scaled, scaled_px, sidebar_w, slider_least};
+use crate::look::notice::Notice;
+use super::{MARGIN, PICKER_W, TITLE_H, about, library, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
 use crate::look::double_click::repeated;
-use crate::look::parts::{Tag, bar_group, chip, panel, pill, tag};
-use crate::operator::ask;
+use crate::look::dialog::{self, Question, TextQuestion, ask_final};
+use crate::look::parts::{
+    self, OpensMenu, Tag, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
+};
 use crate::output::{Live, Motion, plays_video, progress, render_rounded, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
-use gpui_kit::base::{Tab, Tabs};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::base::{Radio, RadioGroup, Tab, Tabs};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -428,6 +429,8 @@ pub struct ThemesPage {
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
     copying: Option<String>,
+    /// The places text can have, row by row.
+    position: [FocusHandle; 9],
     _subscriptions: Vec<Subscription>,
 }
 
@@ -488,6 +491,7 @@ impl ThemesPage {
             sliders,
             colors,
             copying: None,
+            position: std::array::from_fn(|_| cx.focus_handle()),
             _subscriptions: subscriptions,
         };
         this.prefs_changed(window, cx);
@@ -613,75 +617,26 @@ impl ThemesPage {
 
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(theme.name.clone()));
-        // Enter alone is the dialog's own.
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. })
-                && this.rename_to(&input.read(cx).value(), window, cx)
-            {
-                window.close_dialog(cx);
-            }
-        })
-        .detach();
-        let this = cx.entity().downgrade();
-        let commit = {
-            let input = input.clone();
-            move |window: &mut Window, cx: &mut App| {
-                let name = input.read(cx).value();
-                if this.update(cx, |this, cx| this.rename_to(&name, window, cx)).unwrap_or(false) {
-                    window.close_dialog(cx);
-                }
-            }
-        };
-        let field = input.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let commit = commit.clone();
-            let enter = commit.clone();
-            let enter = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                enter(window, cx);
-                false
-            };
-            let field = super::field(&input, 330., cx).w_full();
-            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(
-                        pill(Button::new("rename"), true).primary().label(t!("Rename")).on_click(move |_, window, cx| commit(window, cx)),
-                    ),
-            )
+        let (value, this) = (theme.name.clone(), cx.entity().downgrade());
+        let question =
+            TextQuestion { title: t!("Rename theme").into(), sample: SharedString::default(), value, main: t!("Rename").into() };
+        dialog::ask_text(question, window, cx, move |name, window, cx| {
+            let Some(name) = clean_name(&name) else { return Err(t!("A theme needs a name.").into()) };
+            _ = this.update(cx, |this, cx| this.edit(window, cx, |t| t.name = name));
+            Ok(())
         });
-        field.update(cx, |s, cx| s.focus(window, cx));
-    }
-
-    fn rename_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(name) = clean_name(name) else {
-            window.push_notification(Notification::error(t!("A theme needs a name.")), cx);
-            return false;
-        };
-        self.edit(window, cx, |t| t.name = name);
-        true
     }
 
     fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
         let (id, name) = (theme.id, theme.name.clone());
         let this = cx.entity().downgrade();
-        ask(window, cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .confirm()
-                .title(t!("Delete \"%{name}\"?", name = name))
-                .description(t!("Songs that use it go back to the default song theme. This can't be undone."))
-                .ok_text(t!("Delete"))
-                .cancel_text(t!("Cancel"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| this.delete(id, window, cx));
-                    true
-                })
-        });
+        let question = Question::new(
+            t!("Delete \"%{name}\"?", name = name),
+            t!("Songs that use it go back to the default song theme. This can't be undone."),
+            t!("Delete"),
+        );
+        ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.delete(id, window, cx)));
     }
 
     fn delete(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -738,7 +693,7 @@ impl ThemesPage {
 
     fn use_media(&mut self, kind: Media, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if !kind.accepts(path) {
-            window.push_notification(Notification::error(kind.wrong_type()), cx);
+            Notice::error(kind.wrong_type()).show(window, cx);
             return;
         }
         let Some(id) = self.selected else { return };
@@ -767,7 +722,7 @@ impl ThemesPage {
 
     fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme, least: Pixels) -> AnyElement {
         let label = label.into();
-        let slider = super::slider(self.slider(knob), label.clone(), knob.format(knob.get(t)));
+        let slider = parts::slider(self.slider(knob), label.clone(), knob.format(knob.get(t)), false);
         filled_row(label, least, slider.w_full()).into_any_element()
     }
 
@@ -816,7 +771,7 @@ impl ThemesPage {
                         h_flex()
                             .gap_1()
                             .px_0p5()
-                            .child(div().flex_1().min_w_0().text_sm().font_semibold().truncate().child(t.name.clone()))
+                            .child(div().flex_1().min_w_0().text_sm().font_semibold().truncate().child(words(t.name.clone())))
                             .when(prefs.song_theme == Some(id), |d| d.child(tag(t!("Songs"), Tag::Quiet, cx)))
                             .when(prefs.bible_theme == Some(id), |d| d.child(tag(t!("Bible"), Tag::Quiet, cx))),
                     ),
@@ -826,9 +781,9 @@ impl ThemesPage {
         div()
             .id("theme-cards")
             .size_full()
-            .overflow_y_scroll()
             .pr(px(MARGIN + 2.))
             .child(div().grid().grid_cols(columns).gap_x(px(CARD_GAP)).gap_y(px(10.)).children(cards))
+            .overflow_y_scrollbar()
             .into_any_element()
     }
 
@@ -952,7 +907,7 @@ impl ThemesPage {
         v_flex()
             .items_center()
             .gap(px(12.))
-            .child(div().id("samples").aria_label(t!("What the preview shows")).max_w_full().child(samples))
+            .child(div().id("samples").role(Role::Group).aria_label(t!("What the preview shows")).max_w_full().child(samples))
             .child(h_flex().flex_wrap().justify_center().gap_x_4().gap_y_1().child(songs).child(bible))
             .into_any_element()
     }
@@ -968,7 +923,7 @@ impl ThemesPage {
         let least = slider_least(cx);
         let slider = |knob: Knob, label: Cow<'static, str>| self.slider_row(knob, label, t, least);
         let color = |paint: Paint, label: Cow<'static, str>| {
-            let picker = ColorPicker::new(self.picker(paint)).with_size(px(26.)).accessibility_label(label.clone());
+            let picker = ColorPicker::new(self.picker(paint)).with_size(px(28.)).accessibility_label(label.clone());
             row(label, picker).into_any_element()
         };
         match self.tab {
@@ -978,10 +933,10 @@ impl ThemesPage {
                     scaled_px(FONT_W, cx),
                     Select::new(&self.font)
                         .menu_width(scaled(FONT_LIST_W))
-                        .h(scaled(CONTROL))
-                        .rounded(px(13.))
-                        .border_0()
-                        .bg(crate::look::palette(cx).raised)
+                        .h(scaled(parts::NORMAL))
+                        .border_1()
+                        .border_color(crate::look::palette(cx).field_line)
+                        .bg(crate::look::palette(cx).field)
                         .accessibility_label(t!("Font"))
                         .search_placeholder(t!("Search fonts"))
                         .placeholder(t.font_family.clone()),
@@ -1014,7 +969,8 @@ impl ThemesPage {
                 slider(Knob::SecondarySize, t!("Translation size")),
                 row(
                     t!("Translation style"),
-                    style_toggle("secondary-italic", t!("Italic"), t.secondary_italic, |t, on| t.secondary_italic = on, cx),
+                    style_toggle("secondary-italic", t!("Italic"), t.secondary_italic, |t, on| t.secondary_italic = on, cx)
+                        .accessibility_label(t!("Translation in italic")),
                 )
                 .into_any_element(),
             ],
@@ -1161,37 +1117,59 @@ impl ThemesPage {
 
     fn render_position_picker(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let current = position_cell(t.align, t.position);
-        let theme = cx.theme().clone();
+        let (p, theme) = (crate::look::palette(cx), cx.theme().clone());
         let cells = (0..9).map(|cell| {
-            let on = cell == current;
-            div()
-                .id(("position", cell))
-                .role(Role::RadioButton)
-                .aria_label(t!(POSITION_NAMES[cell]))
-                .aria_selected(on)
-                .w(px(26.))
-                .h(px(16.))
-                .rounded_sm()
+            let (on, focus) = (cell == current, &self.position[cell]);
+            let edge = if on { theme.primary } else { p.field_line.into() };
+            Radio::new(("position", cell))
+                .track_focus(focus)
+                .checked(on)
+                .accessibility_label(t!(POSITION_NAMES[cell]))
+                .set_position(cell + 1, 9)
+                .w(px(28.))
+                .h(px(24.))
+                .rounded(px(7.))
                 .border_1()
-                .border_color(if on { theme.primary } else { theme.border })
-                .bg(if on { theme.primary } else { theme.secondary })
+                .border_color(edge)
+                .bg(if on { theme.primary } else { p.field.into() })
                 .cursor_pointer()
-                .when(!on, |d| d.hover(|d| d.bg(theme.secondary_hover)))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let (align, position) = cell_position(cell);
-                    this.edit(window, cx, |t| (t.align, t.position) = (align, position));
-                }))
+                .when(!on, |d| d.hover(|d| d.bg(p.hover)))
+                .focus_visible(|d| d.shadow(vec![focus_ring(px(3.), cx)]))
+                .on_change({
+                    let place = cx.listener(move |this, _: &ClickEvent, window, cx| this.place_text(cell, window, cx));
+                    move |_, click, window, cx| place(click, window, cx)
+                })
         });
-        div()
+        // The group itself takes Up and Down for the cell before and the one after.
+        RadioGroup::new("positions")
+            .aria_label(t!("Position"))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let Some(cell) = this.position.iter().position(|cell| cell.is_focused(window)) else { return };
+                let to = match event.keystroke.key.as_str() {
+                    "up" => cell.checked_sub(3),
+                    "down" => Some(cell + 3).filter(|cell| *cell < 9),
+                    _ => return,
+                };
+                cx.stop_propagation();
+                if let Some(to) = to {
+                    window.focus(&this.position[to].clone(), cx);
+                    this.place_text(to, window, cx);
+                }
+            }))
             .p(px(6.))
             .rounded(px(13.))
-            .bg(theme.secondary)
-            .w(px(26. * 3. + 4. * 2. + 12.))
+            .bg(p.raised)
+            .w(px(28. * 3. + 4. * 2. + 12.))
             .flex()
             .flex_wrap()
             .gap(px(4.))
             .children(cells)
             .into_any_element()
+    }
+
+    fn place_text(&mut self, cell: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (align, position) = cell_position(cell);
+        self.edit(window, cx, |t| (t.align, t.position) = (align, position));
     }
 }
 
@@ -1228,18 +1206,23 @@ impl ThemesPage {
         let rows = self.render_controls(t, cx).into_iter().map(|row| div().border_t_1().border_color(line).child(row));
         let rows = rows.collect::<Vec<_>>();
         let options = panel(cx).flex().flex_col().flex_none().w(options_w(cx)).h_full().child(tabs).child(
-            v_flex().id(("theme-controls", self.tab)).flex_1().min_h_0().overflow_y_scroll().pb(px(10.)).children(rows),
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .pb(px(10.))
+                .children(rows)
+                .overflow_y_scrollbar()
+                .id(("theme-controls", self.tab)),
         );
         let left = v_flex()
-            .id("theme-preview")
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll()
             .items_center()
             .gap(px(MARGIN))
             .child(shown)
-            .child(self.render_under(t, cx).into_any_element());
+            .child(self.render_under(t, cx).into_any_element())
+            .overflow_y_scrollbar();
         h_flex().size_full().pl(px(MARGIN + 6.)).pr(px(MARGIN)).gap(px(MARGIN)).child(left).child(options).into_any_element()
     }
 }
@@ -1259,7 +1242,6 @@ fn wrapping_tab(
     cx: &App,
 ) -> Tab {
     let (theme, hover) = (cx.theme(), crate::look::palette(cx).hover);
-    let ring = BoxShadow { color: theme.ring, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.), inset: true };
     Tab::new(id)
         .selected(open)
         .set_position(ix + 1, of)
@@ -1270,7 +1252,7 @@ fn wrapping_tab(
         .text_sm()
         .font_semibold()
         .map(|tab| if open { tab.bg(theme.primary).text_color(theme.primary_foreground) } else { tab.hover(|tab| tab.bg(hover)) })
-        .focus_visible(|tab| tab.shadow(vec![ring]))
+        .focus_visible(|tab| tab.shadow(vec![BoxShadow { inset: true, ..focus_ring(px(2.), cx) }]))
         .child(label)
 }
 
@@ -1303,13 +1285,13 @@ fn filled_row(label: impl Into<SharedString>, least: Pixels, control: impl IntoE
 }
 
 fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, control: impl IntoElement) -> Div {
-    let words = Rc::new(Cell::new(Bounds::default()));
-    let drawn = words.clone();
+    let written = Rc::new(Cell::new(Bounds::default()));
+    let drawn = written.clone();
     let name = name(div().flex_none().max_w_full().text_sm().font_semibold())
         .on_children_prepainted(move |words, _, _| drawn.set(words[0]))
-        .child(label.into());
+        .child(words(label));
     let place = place.on_children_prepainted(move |control, _, _| {
-        let over = words.get().intersect(&control[0]);
+        let over = written.get().intersect(&control[0]);
         if over.size.height > px(0.) {
             crate::qa::settings_fit(|fit| fit.label_over = fit.label_over.max(f32::from(over.size.width)));
         }
@@ -1319,13 +1301,8 @@ fn named(label: impl Into<SharedString>, name: fn(Div) -> Div, place: Div, contr
 }
 
 fn noted(row: AnyElement, note: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let note = div().px_5().pb_3().text_xs().text_color(crate::look::secondary(false, cx)).child(note.into());
+    let note = div().px_5().pb_3().text_xs().text_color(crate::look::secondary(false, cx)).child(words(note));
     v_flex().child(row).child(note).into_any_element()
-}
-
-/// Digits of one width, so a value doesn't jiggle as its slider moves.
-pub(super) fn tabular_digits() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
 /// Narrower than a segmented control, so it fits the editor at the window's smallest in every language.
@@ -1338,9 +1315,8 @@ fn choice(
     cx: &mut Context<ThemesPage>,
 ) -> impl IntoElement + use<> {
     let this = cx.entity().downgrade();
-    picker(id)
-        .label(t!(options[selected]))
-        .accessibility_label(label)
+    picker(id, label, t!(options[selected]), parts::NORMAL, cx)
+        .max_w(scaled(PICKER_W))
         .dropdown_menu(move |menu, _, _| {
             options.iter().enumerate().fold(menu, |menu, (ix, &name)| {
                 let this = this.clone();
@@ -1372,9 +1348,7 @@ fn switch_row(
     cx: &mut Context<ThemesPage>,
 ) -> AnyElement {
     let label = label.into();
-    let switch = Switch::new(id)
-        .checked(on)
-        .accessibility_label(label.clone())
+    let switch = switch(id, label.clone(), on)
         .on_click(cx.listener(move |this, on: &bool, window, cx| this.toggle(window, cx, |t| set(t, *on))));
     row(label, switch).into_any_element()
 }

@@ -17,6 +17,7 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 }
 
 pub const MAC_CONVENTIONS: bool = false;
+pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 
 pub const BY_HAND: bool = false;

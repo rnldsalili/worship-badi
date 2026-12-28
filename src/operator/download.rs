@@ -4,7 +4,6 @@ use super::*;
 use crate::download::{self, BIBLES, Bible, Download, Problem};
 use crate::settings::group;
 use gpui_kit::component::progress::Progress;
-use std::cell::Cell;
 
 // Actions, so Settings' buttons reach the operator from their window.
 actions!(operator, [CancelDownload, ShowBibleList]);
@@ -29,7 +28,7 @@ impl Operator {
         if let Some(&(id, _)) = self.bibles.iter().find(|b| b.1 == bible.name) {
             cx.default_global::<Download>().cancel();
             self.reload_bibles(Some(id), window, cx);
-            return tell(Notification::success(t!("%{name} is already in your library.", name = bible.name)), window, cx);
+            return tell(Notice::success(t!("%{name} is already in your library.", name = bible.name)), window, cx);
         }
         let Some(stop) = cx.default_global::<Download>().start(place) else { return };
         let (sender, mut news) = futures::channel::mpsc::unbounded();
@@ -90,7 +89,7 @@ impl Operator {
             Err(problem) => {
                 // The Bible tab shows it itself.
                 if self.tab != 1 {
-                    tell(Notification::error(problem.text()), window, cx);
+                    tell(Notice::error(problem.text()), window, cx);
                 }
                 cx.set_global(Download::Failed { bible: place, problem });
             }
@@ -101,14 +100,7 @@ impl Operator {
     pub(super) fn show_bible_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity();
         let list = cx.new(|cx| BibleList::new(operator, window, cx));
-        let focus = list.read(cx).focus.clone();
-        let first = Cell::new(true);
-        window.open_dialog(cx, move |dialog, window, cx| {
-            if first.replace(false) {
-                window.focus(&focus, cx);
-            }
-            dialog.title(t!("Download a Bible")).w(scaled_px(520., cx)).child(list.clone())
-        });
+        dialog::open(None, window, cx, move |_, _| Dialog::done(t!("Download a Bible"), list.clone()).width(520.));
     }
 }
 
@@ -148,24 +140,13 @@ impl Render for BibleList {
 pub fn press_download(place: usize, window: &mut Window, cx: &mut App) {
     let bible = &BIBLES[place];
     let Some(terms) = bible.terms() else { return window.dispatch_action(Box::new(DownloadBible(place)), cx) };
-    ask(window, cx, move |alert, _, cx| {
-        let muted = crate::look::secondary(false, cx);
-        alert
-            .confirm()
-            .width(scaled_px(480., cx))
-            .title(t!("Download %{name}?", name = bible.name))
-            .description(
-                v_flex()
-                    .gap_2()
-                    .child(t!("You may use and share this Bible under these terms:"))
-                    .child(div().text_xs().text_color(muted).child(terms)),
-            )
-            .ok_text(t!("Download"))
-            .cancel_text(t!("Cancel"))
-            .on_ok(move |_, window, cx| {
-                window.dispatch_action(Box::new(DownloadBible(place)), cx);
-                true
-            })
+    let question = Question::new(
+        t!("Download %{name}?", name = bible.name),
+        t!("You may use and share this Bible under these terms:"),
+        t!("Download"),
+    );
+    ask(question.small_print(terms).harmless(), window, cx, move |window, cx| {
+        window.dispatch_action(Box::new(DownloadBible(place)), cx);
     });
 }
 
@@ -255,9 +236,7 @@ pub fn download_status(alone: bool, cx: &App) -> Option<Div> {
             let page = parts::pill(Button::new("download-page"), true)
                 .label(t!("Open the download page"))
                 .on_click(|_, _, cx| cx.open_url(download::PAGE));
-            let close = cancel(Button::new("close-download").ghost().icon(IconName::X))
-                .accessibility_label(t!("Dismiss"))
-                .tooltip(t!("Dismiss"));
+            let close = cancel(parts::icon_button("close-download", IconName::X, t!("Dismiss")));
             let failed = v_flex()
                 .flex_1()
                 .min_w_0()

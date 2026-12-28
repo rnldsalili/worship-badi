@@ -33,6 +33,8 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 
 /// Mac key labels (⌘⇧O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
+/// The system's order in a dialog: Windows has *Cancel* after the main button, macOS and GNOME before it.
+pub const MAIN_BUTTON_FIRST: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 
 /// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.

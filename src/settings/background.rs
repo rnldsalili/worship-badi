@@ -1,15 +1,15 @@
+use crate::look::notice::Notice;
 use super::themes::Media;
 use super::{SettingsView, library, report, setting_row};
 use crate::library::OperatorWindow;
 use crate::look::double_click::repeated;
-use crate::look::parts::segmented;
+use crate::look::parts::{segmented, slider};
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{Icon, Sizable, StyledExt, WindowExt, v_flex};
+use gpui_kit::component::{Icon, Sizable, StyledExt, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -122,6 +122,7 @@ impl Background {
             );
         let tone = segmented(
             "window-tone",
+            t!("Tone"),
             &Tone::ALL.map(Tone::label),
             Tone::ALL.iter().position(|t| *t == look.tone).unwrap_or(0),
             cx.listener(|_, ix: &usize, window, cx| {
@@ -130,7 +131,7 @@ impl Background {
             }),
             cx,
         );
-        let blur = super::slider(&self.blur, t!("Blur"), format!("{}%", look.blur));
+        let blur = slider(&self.blur, t!("Blur"), format!("{}%", look.blur), false);
         [
             pictures.into_any_element(),
             setting_row(t!("Tone"), t!("How strong the colours and the contrast are."), tone, cx).into_any_element(),
@@ -186,11 +187,11 @@ impl Background {
         let remove = match of {
             Backdrop::Preset(_) => None,
             Backdrop::Own(id) => Some(
-                div().absolute().right(px(7.)).top(px(7.)).child(
+                div().absolute().right(px(4.)).top(px(4.)).child(
                     Button::new(("remove-window-picture", id as u64))
                         .ghost()
-                        .with_size(px(22.))
-                        .rounded(px(11.))
+                        .with_size(px(28.))
+                        .rounded(px(14.))
                         .bg(rgba(0x000000a0))
                         .text_color(white())
                         .icon(IconName::X)
@@ -262,7 +263,7 @@ impl SettingsView {
 
     fn keep_window_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if !Media::Image.accepts(&path) {
-            return window.push_notification(Notification::error(Media::Image.wrong_type()), cx);
+            return Notice::error(Media::Image.wrong_type()).show(window, cx);
         }
         let Some(background) = &mut self.background else { return };
         background.adding = true;

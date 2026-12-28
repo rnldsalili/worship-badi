@@ -10,7 +10,6 @@ use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use cpal::{FromSample, Sample as _, SampleFormat, SizedSample, StreamConfig};
 use gpui_kit::component::speech::{AudioFormat, AudioInput, AudioSink, SpeechError, SpeechEvent, SpeechState};
 use gpui_kit::component::speech::{SpeechStatus, SystemRecognizer};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
 use std::time::Duration;
 
@@ -137,7 +136,7 @@ impl Operator {
     fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::platform::SPEECH {
             let message = t!("Speech can't be recognized on this system, so the Sermon Listener and captions can't start.");
-            return window.push_notification(Notification::warning(message), cx);
+            return Notice::warning(message).show(window, cx);
         }
         let saved = self.db.setting(listener::LOCALE_SETTING).ok().flatten();
         // Asks the system about every language: only here, never per render.
@@ -153,7 +152,7 @@ impl Operator {
                      Settings → Sermon Listener.",
                     name = name
                 );
-                return window.push_notification(Notification::warning(message), cx);
+                return Notice::warning(message).show(window, cx);
             }
         };
         if !crate::platform::speech_permitted() {
@@ -161,13 +160,13 @@ impl Operator {
                 "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition \
                  permission for an app bundle, not for a binary started with cargo run."
             );
-            return window.push_notification(Notification::warning(message), cx);
+            return Notice::warning(message).show(window, cx);
         }
         let saved = self.db.setting(listener::INPUT_SETTING).ok().flatten();
         let connected: Vec<String> = devices().filter_map(|d| d.name().ok()).collect();
         let microphone = listener::pick_input(saved, &connected).unwrap_or_else(|name| {
             let message = t!("%{name} isn't connected: listening with the system's default microphone instead.", name = name);
-            window.push_notification(Notification::warning(message), cx);
+            Notice::warning(message).show(window, cx);
             None
         });
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
@@ -268,7 +267,7 @@ impl Operator {
                     ),
                     error => t!("The Sermon Listener stopped: %{error}", error = error.to_string()),
                 };
-                window.push_notification(Notification::warning(message), cx);
+                Notice::warning(message).show(window, cx);
             }
         }
         // Shown captions redraw through `set_layers`.
@@ -302,7 +301,7 @@ impl Operator {
             let why = failed.unwrap_or_else(|| "speech recognition keeps ending".into());
             log::error!("Sermon Listener stopped: {why}");
             self.stop_listening(cx);
-            return window.push_notification(Notification::error(message), cx);
+            return Notice::error(message).show(window, cx);
         }
         if !fast {
             return speech.update(cx, |speech, cx| speech.start(cx));
@@ -524,9 +523,7 @@ impl Operator {
                     .h(scaled(45.))
                     .child(div().flex_1().min_w_0().text_size(scaled(13.)).font_semibold().child(t!("Captions")))
                     .child(
-                        Switch::new("captions")
-                            .checked(captions)
-                            .accessibility_label(t!("Captions on the output"))
+                        parts::switch("captions", t!("Captions on the output"), captions)
                             .tooltip(t!(CAPTIONS_TIP))
                             .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
                     ),
@@ -559,13 +556,11 @@ impl Operator {
                     .children(rows.into_iter().map(|(id, label, quoted, text, snippet, clock)| {
                         let is_sel = selected == Some(id);
                         let quiet = crate::look::secondary(is_sel, cx);
-                        super::songs::list_row(v_flex().id(("heard", id)), is_sel, cx)
-                            .role(Role::ListItem)
+                        parts::list_row(v_flex().id(("heard", id)), is_sel, cx)
                             .aria_label(match quoted {
                                 true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
                                 false => label.clone().into(),
                             })
-                            .aria_selected(is_sel)
                             .rounded(px(16.))
                             .py_3()
                             .gap_1()

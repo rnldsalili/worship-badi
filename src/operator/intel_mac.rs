@@ -27,13 +27,11 @@ impl Operator {
             file = APPLE_SILICON_FILE
         );
         let this = cx.entity().downgrade();
-        let note = Notification::info(message)
+        let note = Notice::info(message)
             .id::<IntelNotice>()
-            .action(|_, _, cx| {
-                Button::new("intel-notice-ok").small().label(t!("OK")).on_click(cx.listener(|note, _, window, cx| note.dismiss(window, cx)))
-            })
+            .action(t!("OK"), |_, _| {})
             .on_close(move |window, cx| _ = this.update(cx, |this, cx| this.intel_notice_closed(window, cx)));
-        window.push_notification(note, cx);
+        note.show(window, cx);
         let live = self.live.clone();
         self.intel_notice = Some([
             cx.observe_in(&live, window, |this, _, window, cx| this.clear_intel_notice(window, cx)),

@@ -1,21 +1,19 @@
-use super::{group, in_card, icon_button, library, over_group, picker, quiet_danger, report, row_title, scaled, scaled_px};
+use super::{PICKER_W, group, in_card, library, over_group, report, row_title, scaled, scaled_px};
 use crate::look::double_click::repeated;
-use crate::look::parts::{Tag, pill, tag};
-use crate::operator::{ask, lines_label};
+use crate::look::dialog::{self, Question, TextQuestion, ask_final};
+use crate::look::parts::{self, OpensMenu, Tag, icon_button, picker, pill, quiet_danger, switch, tag, words};
+use crate::operator::lines_label;
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::{StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
 
-const SWITCH_W: f32 = 36.;
+const SWITCH_W: f32 = 44.;
 const TARGET_W: f32 = 130.;
 /// The display menu's width when the row has room: a display's full name fits.
 const TARGET_WIDE: f32 = 260.;
@@ -37,8 +35,9 @@ fn in_columns(window: &Window, cx: &App) -> bool {
 }
 
 fn column_name(text: Cow<'static, str>, cx: &App) -> Div {
-    div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(text)
+    div().text_xs().text_color(crate::look::secondary(false, cx)).truncate().child(words(text))
 }
+
 const LOOK_LABEL_W: f32 = 112.;
 
 fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Output>)) {
@@ -76,54 +75,19 @@ fn edit_look(name: &str, window: &mut Window, cx: &mut App, f: impl FnOnce(&mut 
     });
 }
 
-/// `done` gets the name trimmed and returns whether the dialog may close.
 fn ask_name(
-    title: SharedString,
+    title: Cow<'static, str>,
     current: &str,
     window: &mut Window,
     cx: &mut App,
-    done: impl Fn(String, &mut Window, &mut App) -> bool + 'static,
+    done: impl Fn(String, &mut Window, &mut App) -> Result<(), SharedString> + 'static,
 ) {
-    let input = cx.new(|cx| InputState::new(window, cx).default_value(current.to_string()));
-    let done = std::rc::Rc::new(done);
-    let commit = {
-        let input = input.clone();
-        move |window: &mut Window, cx: &mut App| {
-            let name = input.read(cx).value().trim().chars().take(60).collect::<String>();
-            if name.is_empty() {
-                window.push_notification(Notification::error(t!("It needs a name.")), cx);
-            } else if done(name, window, cx) {
-                window.close_dialog(cx);
-            }
-        }
-    };
-    let submit = commit.clone();
-    // Enter alone is the dialog's own.
-    window
-        .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: true, .. } | InputEvent::PressEnter { shift: true, .. }) {
-                submit(window, cx);
-            }
-        })
-        .detach();
-    let field = input.clone();
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let commit = commit.clone();
-        let enter = commit.clone();
-        let enter = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            enter(window, cx);
-            false
-        };
-        let field = super::field(&input, 330., cx).w_full();
-        dialog.title(title.clone()).w(scaled_px(380., cx)).on_ok(enter).child(field).footer(
-            h_flex()
-                .gap_2()
-                .justify_end()
-                .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                .child(pill(Button::new("ok"), true).primary().label(t!("OK")).on_click(move |_, window, cx| commit(window, cx))),
-        )
+    let value = current.to_string();
+    let question = TextQuestion { title: title.into(), sample: SharedString::default(), value, main: t!("Rename").into() };
+    dialog::ask_text(question, window, cx, move |name, window, cx| {
+        let name = name.chars().take(60).collect::<String>();
+        if name.is_empty() { Err(t!("It needs a name.").into()) } else { done(name, window, cx) }
     });
-    field.update(cx, |s, cx| s.focus(window, cx));
 }
 
 fn free_name(wanted: &str, looks: &[Look]) -> String {
@@ -159,7 +123,8 @@ fn key_name(chroma: u32) -> String {
     KEY_COLOURS.iter().find(|(c, _)| *c == chroma).map_or(format!("#{chroma:06X}"), |&(_, name)| t!(name).into_owned())
 }
 
-pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
+/// The page's parts on outputs and their looks.
+pub fn render(window: &Window, cx: &mut App) -> [AnyElement; 2] {
     let columns = in_columns(window, cx);
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
@@ -171,7 +136,7 @@ pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
         .map(|(ix, d)| (d.uuid().ok().map(|u| u.to_string()), crate::operator::display_name(ix, d, primary)))
         .collect();
     let section = |title: Option<Cow<'static, str>>, help: Cow<'static, str>, add: AnyElement, body: Div| {
-        v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body)
+        v_flex().gap(px(10.)).child(over_group(title.map(Into::into), Some(help.into()), Some(add), cx)).child(body).into_any_element()
     };
     let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, columns, cx));
     let add_output = pill(Button::new("add-output"), true).icon(IconName::Plus).label(t!("Add output")).on_click(|click, window, cx| {
@@ -184,9 +149,9 @@ pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
         })
     });
     let builtin_rows = looks.iter().filter(|l| outputs::built_in(&l.name)).map(|l| {
-        let words = row_title(outputs::look_label(&l.name).into_owned(), describe(l, &prefs.themes), cx).flex_1();
+        let texts = row_title(outputs::look_label(&l.name).into_owned(), describe(l, &prefs.themes), cx).flex_1();
         let built_in = tag(t!("Built in"), Tag::Quiet, cx);
-        h_flex().px_5().py(px(14.)).gap_5().child(words).child(built_in).into_any_element()
+        h_flex().px_5().py(px(14.)).gap_5().child(texts).child(built_in).into_any_element()
     });
     let own_rows: Vec<AnyElement> = prefs.looks.iter().enumerate().map(|(ix, l)| look_row(ix, l, &prefs.themes, cx)).collect();
     let copy_from: Vec<String> = looks.iter().map(|l| l.name.clone()).collect();
@@ -206,8 +171,8 @@ pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
             })
         },
     );
-    super::page("outputs")
-        .child(section(
+    [
+        section(
             None,
             t!(
                 "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: \
@@ -224,14 +189,15 @@ pub fn render(window: &Window, cx: &mut App) -> Stateful<Div> {
             },
             add_output.into_any_element(),
             group(columns.then(|| output_header(cx)).into_iter().chain(output_rows), cx),
-        ))
-        .child(section(
+        ),
+        section(
             Some(t!("Looks")),
             t!("How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and \
                 layers. Built-in looks are read-only; copy one to edit it."),
             new_look.into_any_element(),
             v_flex().gap(px(10.)).child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
-        ))
+        ),
+    ]
 }
 
 fn output_row(
@@ -256,11 +222,10 @@ fn output_row(
         .chain(displays.iter().map(|(uuid, name)| (name.clone(), Target::Display(uuid.clone()))))
         .chain(std::iter::once((window_label, Target::Window)))
         .collect();
-    let target = picker(("output-target", i))
-        .label(target_label)
+    let what = t!("Where it shows, for %{output}", output = o.name);
+    let target = picker(("output-target", i), what, target_label, parts::NORMAL, cx)
         .w_full()
         .tooltip(t!("Where it shows"))
-        .accessibility_label(t!("Where it shows"))
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (label, t)| {
                 let t = t.clone();
@@ -272,11 +237,10 @@ fn output_row(
         });
     let look_names: Vec<String> = looks.iter().map(|l| l.name.clone()).collect();
     let chosen = outputs::find(looks, &o.look).name.clone();
-    let look = picker(("output-look", i))
-        .label(outputs::look_label(&chosen).into_owned())
+    let what = t!("Look for %{output}", output = o.name);
+    let look = picker(("output-look", i), what, outputs::look_label(&chosen).into_owned(), parts::NORMAL, cx)
         .w_full()
         .tooltip(t!("Look"))
-        .accessibility_label(t!("Look"))
         .dropdown_menu(move |menu: PopupMenu, _, _| {
             look_names.iter().fold(menu, |menu, name| {
                 let name = name.clone();
@@ -289,28 +253,29 @@ fn output_row(
         });
     let name = o.name.clone();
     let on = div().flex_none().w(px(SWITCH_W)).child(
-        Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
+        switch(("output-on", i), t!("%{name} on", name = o.name), o.enabled).on_click(
             move |on: &bool, window, cx| {
                 let on = *on;
                 edit_outputs(window, cx, move |list| list[i].enabled = on);
             },
         ),
     );
-    let title = div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(o.name.clone());
+    let title = div().flex_1().min_w(px(NAME_MIN_W)).text_sm().font_bold().truncate().child(words(o.name.clone()));
     let actions = h_flex()
         .flex_none()
         .w(scaled(ACTIONS_W))
         .gap_1()
-        .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
+        .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename %{name}…", name = o.name)).on_click(move |_, window, cx| {
             // The dialog is modal: the list can't change under it.
-            ask_name(t!("Rename output").into(), &name, window, cx, move |name, window, cx| {
+            ask_name(t!("Rename output"), &name, window, cx, move |name, window, cx| {
                 edit_outputs(window, cx, move |list| list[i].name = name);
-                true
+                Ok(())
             })
         }))
         // The first output is the audience's; it can be turned off but not removed.
         .when(i > 0, |d| {
-            d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |click, window, cx| {
+            let remove = icon_button(("output-remove", i), IconName::Trash, t!("Remove %{name}", name = o.name));
+            d.child(remove.custom(quiet_danger(cx)).on_click(move |click, window, cx| {
                 // The next output has moved up under it.
                 if repeated(click) {
                     return;
@@ -358,12 +323,12 @@ fn choice<T: Copy + PartialEq + 'static>(
     current: T,
     choices: Vec<(T, String)>,
     set: fn(&mut Look, T),
+    cx: &App,
 ) -> AnyElement {
     let shown = choices.iter().find(|c| c.0 == current).unwrap_or(&choices[0]).1.clone();
     let look = look.to_string();
-    picker(id)
-        .label(shown)
-        .accessibility_label(label)
+    picker(id, label, shown, parts::NORMAL, cx)
+        .max_w(scaled(PICKER_W))
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (value, label)| {
                 let (value, look) = (*value, look.clone());
@@ -381,16 +346,15 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     let theme_choices = |none: Cow<'static, str>| -> Vec<(Option<i64>, String)> {
         std::iter::once((None, none.into())).chain(themes.iter().map(|t| (Some(t.id), t.name.clone()))).collect()
     };
-    let theme = choice(id("look-theme"), t!("Theme"), &name, l.theme, theme_choices(t!("Slide's own")), |l, id| l.theme = id);
+    let theme = choice(id("look-theme"), t!("Theme"), &name, l.theme, theme_choices(t!("Slide's own")), |l, id| l.theme = id, cx);
     let bible_choices = theme_choices(t!("Same as Theme"));
     let bible_theme =
-        choice(id("look-bible-theme"), t!("Bible passages"), &name, l.bible_theme, bible_choices, |l, id| l.bible_theme = id);
+        choice(id("look-bible-theme"), t!("Bible passages"), &name, l.bible_theme, bible_choices, |l, id| l.bible_theme = id, cx);
     let lines = (0..=3).map(|n: u8| (n, if n == 0 { t!("As the slide").into() } else { lines_label(n.into()) })).collect();
-    let lines = choice(id("look-lines"), t!("Lines"), &name, l.max_lines, lines, |l, n| l.max_lines = n);
+    let lines = choice(id("look-lines"), t!("Lines"), &name, l.max_lines, lines, |l, n| l.max_lines = n, cx);
     let (current_bg, look_name) = (l.background, name.clone());
-    let background = picker(id("look-background"))
-        .label(t!(l.background.label()))
-        .accessibility_label(t!("Background"))
+    let background = picker(id("look-background"), t!("Background"), t!(l.background.label()), parts::NORMAL, cx)
+        .max_w(scaled(PICKER_W))
         .dropdown_menu(move |menu, _, _| {
             Backdrop::ALL.iter().fold(menu, |menu, &(b, label)| {
                 let look_name = look_name.clone();
@@ -400,9 +364,8 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
             })
         });
     let (current_key, look_name) = (l.chroma, name.clone());
-    let key = picker(id("look-key"))
-        .label(key_name(l.chroma))
-        .accessibility_label(t!("Key colour"))
+    let key = picker(id("look-key"), t!("Key colour"), key_name(l.chroma), parts::NORMAL, cx)
+        .max_w(scaled(PICKER_W))
         .dropdown_menu(move |menu, _, _| {
             KEY_COLOURS.iter().fold(menu, |menu, &(c, label)| {
                 let look_name = look_name.clone();
@@ -422,55 +385,48 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     let field = |label: Cow<'static, str>, control: AnyElement| {
         h_flex()
             .gap_3()
-            .child(div().w(px(LOOK_LABEL_W)).flex_shrink_0().text_xs().text_color(muted).child(label))
+            .child(div().w(px(LOOK_LABEL_W)).flex_shrink_0().text_xs().text_color(muted).child(words(label)))
             .child(control)
     };
     let (rename_from, delete_name) = (name.clone(), name.clone());
     v_flex()
+        .id(("look", ix))
         .px_5()
         .py(px(14.))
         .gap(px(10.))
         .child(
             h_flex()
                 .gap_1()
-                .child(div().flex_1().min_w_0().text_sm().font_bold().truncate().child(name.clone()))
-                .child(icon_button(id("look-rename"), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
+                .child(div().flex_1().min_w_0().text_sm().font_bold().truncate().child(words(name.clone())))
+                .child(icon_button(id("look-rename"), IconName::Pencil, t!("Rename %{name}…", name = l.name)).on_click(move |_, window, cx| {
                     let old = rename_from.clone();
-                    ask_name(t!("Rename look").into(), &rename_from, window, cx, move |new, window, cx| {
+                    ask_name(t!("Rename look"), &rename_from, window, cx, move |new, window, cx| {
                         let taken = new != old && library(cx).1.read(cx).all_looks().iter().any(|l| l.name == new);
                         if taken {
-                            window.push_notification(Notification::error(t!("A look with that name already exists.")), cx);
-                            return false;
+                            return Err(t!("A look with that name already exists.").into());
                         }
                         let old = old.clone();
                         edit_looks(window, cx, move |looks, list| {
                             looks.iter_mut().filter(|l| l.name == old).for_each(|l| l.name = new.clone());
                             list.iter_mut().filter(|o| o.look == old).for_each(|o| o.look = new.clone());
                         });
-                        true
+                        Ok(())
                     })
                 }))
-                .child(icon_button(id("look-delete"), IconName::Trash, t!("Delete")).custom(quiet_danger(cx)).on_click(
+                .child(icon_button(id("look-delete"), IconName::Trash, t!("Delete %{name}", name = l.name)).custom(quiet_danger(cx)).on_click(
                     move |_, window, cx| {
                         let name = delete_name.clone();
-                        ask(window, cx, move |alert, _, _| {
+                        let question = Question::new(
+                            t!("Delete the look \"%{name}\"?", name = name),
+                            t!("Outputs that use it go back to %{look}. This can't be undone.", look = outputs::look_label(outputs::FULL)),
+                            t!("Delete"),
+                        );
+                        ask_final(question, window, cx, move |window, cx| {
                             let name = name.clone();
-                            alert
-                                .confirm()
-                                .title(t!("Delete the look \"%{name}\"?", name = name))
-                                .description(t!("Outputs that use it go back to %{look}.", look = outputs::look_label(outputs::FULL)))
-                                .ok_text(t!("Delete"))
-                                // The kit has no Filipino, Spanish, Korean or Indonesian of its own.
-                                .cancel_text(t!("Cancel"))
-                                .ok_variant(ButtonVariant::Danger)
-                                .on_ok(move |_, window, cx| {
-                                    let name = name.clone();
-                                    edit_looks(window, cx, move |looks, list| {
-                                        looks.retain(|l| l.name != name);
-                                        list.iter_mut().filter(|o| o.look == name).for_each(|o| o.look = outputs::FULL.into());
-                                    });
-                                    true
-                                })
+                            edit_looks(window, cx, move |looks, list| {
+                                looks.retain(|l| l.name != name);
+                                list.iter_mut().filter(|o| o.look == name).for_each(|o| o.look = outputs::FULL.into());
+                            });
                         });
                     },
                 )),
@@ -485,7 +441,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 .gap_3()
                 .child(background)
                 .when(l.background == Backdrop::Chroma, |d| {
-                    d.child(div().text_xs().text_color(muted).child(t!("Key colour"))).child(key)
+                    d.child(div().text_xs().text_color(muted).child(words(t!("Key colour")))).child(key)
                 })
                 .into_any_element(),
         ))

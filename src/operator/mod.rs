@@ -36,25 +36,24 @@ pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
+use crate::look::notice::Notice;
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::look::parts::{self, panel};
+use crate::look::dialog::{self, Dialog, Question, TextQuestion, ask, ask_final};
+use crate::look::parts::{self, OpensMenu, panel, words};
+use crate::qa::watched;
 use crate::output::{self, Live, Motion, plain_text, render_rounded, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
-use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::input::Escape;
-use gpui_kit::base::{Root, RootPlugin};
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariant, ButtonVariants};
-use gpui_kit::component::dialog::AlertDialog;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem, ShowContextMenu};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, h_resizable,
@@ -145,141 +144,15 @@ pub fn bind_keys(cx: &mut App) {
         // In `Operator`, so it opens while a field has focus.
         binding("secondary-k", palette::TogglePalette, Some("Operator"), cx),
         binding("secondary-/", shortcuts::ShowShortcuts, Some("Operator"), cx),
+        // The key beside Ctrl on a keyboard for Windows. The kit binds only Shift+F10.
+        KeyBinding::new("menu", ShowContextMenu, None),
     ]);
     controls::bind_keys(cx);
     frame::bind_keys(cx);
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
     listener::bind_keys(cx);
-    enter_presses_button(cx);
-}
-
-/// In a dialog, Enter presses the button reached with Tab, as Space does. Until Tab is pressed Enter confirms: the kit
-/// focuses the first button as a dialog opens, and would press that. The Enter that opened a question is no answer to
-/// it, however long it is held down, and Space, the next slide's key elsewhere, answers none before Tab.
-fn enter_presses_button(cx: &mut App) {
-    cx.set_global(EnterDown(false));
-    Root::register_plugin(cx, |window, cx| {
-        // Pressed or let go in another app or in a file dialog, it isn't heard here.
-        cx.observe_window_activation(window, |_, _, cx| cx.set_global(EnterDown(crate::platform::enter_down()))).detach();
-        EnterLetGo
-    });
-    cx.set_global(QuestionButtons(vec![]));
-    let reached: Rc<RefCell<Vec<WeakFocusHandle>>> = Rc::default();
-    cx.intercept_keystrokes(move |event, window, cx| {
-        let stroke = &event.keystroke;
-        if stroke.key == "tab" {
-            let (reached, before) = (reached.clone(), window.focused(cx));
-            // Once this key has moved the focus. Ctrl+Tab, say, doesn't.
-            return window.defer(cx, move |window, cx| {
-                let button = window.focused(cx).filter(|button| before.as_ref() != Some(button));
-                remember(&mut reached.borrow_mut(), button);
-            });
-        }
-        let focus = window.focused(cx).map(|focus| focus.downgrade());
-        let among = |buttons: &[WeakFocusHandle]| focus.as_ref().is_some_and(|focus| buttons.contains(focus));
-        let tabbed = among(&reached.borrow());
-        if stroke.key == "space" && !tabbed && among(&cx.global::<QuestionButtons>().0) {
-            return cx.stop_propagation();
-        }
-        if stroke.key != "enter" {
-            return;
-        }
-        let held = std::mem::replace(&mut cx.global_mut::<EnterDown>().0, true);
-        // A field's own context is deeper than the dialog's content.
-        let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("DialogContent"));
-        if stroke.modifiers.modified() || !in_dialog {
-            return;
-        }
-        cx.stop_propagation();
-        if held {
-            return;
-        }
-        if tabbed {
-            press_focused(window, cx);
-        } else {
-            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
-        }
-    })
-    .detach();
-}
-
-/// The button each question opened on: one can open over another, or in another window.
-struct QuestionButtons(Vec<WeakFocusHandle>);
-
-impl Global for QuestionButtons {}
-
-fn remember(buttons: &mut Vec<WeakFocusHandle>, button: Option<FocusHandle>) {
-    buttons.retain(|button| button.upgrade().is_some());
-    let button = button.map(|button| button.downgrade()).filter(|button| !buttons.contains(button));
-    buttons.extend(button);
-}
-
-/// Opens a question on its last button, the one Enter presses: the kit would show the focus on *Cancel*.
-pub(crate) fn ask(window: &mut Window, cx: &mut App, build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static) {
-    let question = crate::look::double_click::Question::opens();
-    let opened = Cell::new(false);
-    window.open_alert_dialog(cx, move |alert, window, cx| {
-        _ = &question;
-        if !opened.replace(true) {
-            // Before the kit's own, which leaves a focus set by then.
-            window.defer(cx, focus_last_button);
-        }
-        build(alert, window, cx)
-    });
-}
-
-fn focus_last_button(window: &mut Window, cx: &mut App) {
-    let Some(dialog) = window.focused(cx) else { return };
-    let mut stops: Vec<FocusHandle> = vec![];
-    loop {
-        window.focus_next(cx);
-        match window.focused(cx) {
-            Some(stop) if stop != dialog && dialog.contains(&stop, window) && !stops.contains(&stop) => stops.push(stop),
-            _ => break,
-        }
-    }
-    let last = stops.pop();
-    remember(&mut cx.global_mut::<QuestionButtons>().0, last.clone());
-    window.focus(&last.unwrap_or(dialog), cx);
-}
-
-/// Whether Enter is down in the app. X11 marks no press as a held key's repeat, and GPUI's interceptors see no mark.
-struct EnterDown(bool);
-
-impl Global for EnterDown {}
-
-/// Hears Enter let go anywhere in a window: a dialog is no child of the window's own view.
-struct EnterLetGo;
-
-impl RootPlugin for EnterLetGo {
-    fn style(&self, root: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
-        root.interactivity().capture_key_up(|event, _, cx| {
-            if event.keystroke.key == "enter" {
-                cx.set_global(EnterDown(false));
-            }
-        });
-    }
-
-    fn has_open_layers(&self, _: &App) -> bool {
-        false
-    }
-}
-
-impl Render for EnterLetGo {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        Empty
-    }
-}
-
-fn press_focused(window: &mut Window, cx: &mut App) {
-    window.defer(cx, |window, cx| {
-        // Without its character the calendar takes it for a key of an input method.
-        let keystroke = Keystroke { key: "space".into(), key_char: Some(" ".into()), ..Default::default() };
-        let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
-        window.dispatch_event(PlatformInput::KeyDown(down), cx);
-        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-    });
+    crate::look::dialog::bind_keys(cx);
 }
 
 /// Tabular digits: a readout doesn't jitter as its numbers change.
@@ -720,7 +593,7 @@ impl Operator {
         result
             .map_err(|e| {
                 log::error!("{e:#}");
-                window.push_notification(Notification::error(format!("{e:#}")), cx)
+                Notice::error(format!("{e:#}")).show(window, cx)
             })
             .ok()
     }
@@ -747,21 +620,8 @@ impl Operator {
         });
         let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
         let asked = self.quit_asked.clone();
-        ask(window, cx, move |alert, _, _| {
-            let asked = asked.clone();
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(t!("Quit"))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(t!("Cancel"))
-                .on_ok(|_, _, cx| {
-                    cx.quit();
-                    true
-                })
-                .on_close(move |_, _, _| asked.set(false))
-        });
+        let question = Question::new(title, description, t!("Quit")).on_leave(move |_, _| asked.set(false));
+        ask_final(question, window, cx, |_, cx| cx.quit());
     }
 
     fn reset_position(&mut self) {
@@ -1113,7 +973,7 @@ impl Operator {
         };
         let entity = cx.entity().downgrade();
         button
-            .accessibility_label(target_label)
+            .accessibility_label(format!("{}, {target_label}", t!("Where the output shows")))
             .tooltip(format!(
                 "{target_full}\n{}{}",
                 t!("Where the first output shows. More outputs and looks: Settings → Outputs"),
@@ -1155,9 +1015,9 @@ impl Operator {
         }
         let body = match self.tab {
             0 => self.render_songs(window, cx).into_any_element(),
-            1 => self.render_bible(window, cx).into_any_element(),
+            1 => self.render_bible(cx).into_any_element(),
             listener::TAB => self.render_listener(window, cx).into_any_element(),
-            media::TAB => self.render_media(window, cx).into_any_element(),
+            media::TAB => self.render_media(cx).into_any_element(),
             _ => self.render_service(small, window, cx).into_any_element(),
         };
         let width = self.library_drawn.clone();
@@ -1297,7 +1157,7 @@ impl Operator {
         let pane = f32::from(self.center_w(window, cx));
         let button = |text: &str| 56. * k + text_width(text, 0.875, FontWeight::SEMIBOLD, window, cx);
         let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
-        let round = parts::ROUND * k;
+        let round = parts::LARGE * k;
         let edits = self.song.is_some() || edit_item.is_some();
         let icons = [
             (self.chapter.is_some(), 2. * round + HEADER_GAP),
@@ -1337,7 +1197,7 @@ impl Operator {
         }).collect::<Vec<_>>();
         let view_toggle = h_flex().flex_none().map(|d| match small {
             true => d.children(views),
-            false => d.child(parts::pill_group("slide-view", scaled(parts::ROUND).to_pixels(window.rem_size()), cx).gap(px(2.)).children(views)),
+            false => d.child(parts::pill_group("slide-view", scaled(parts::LARGE).to_pixels(window.rem_size()), cx).gap(px(2.)).children(views)),
         });
         let position =
             self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
@@ -1455,8 +1315,7 @@ impl Operator {
                         .gap_2()
                         .pt_2()
                         .child(
-                            Button::new("welcome-samples")
-                                .small()
+                            parts::pill(Button::new("welcome-samples"), true)
                                 .primary()
                                 .icon(IconName::Presentation)
                                 .label(t!("Try a sample service"))
@@ -1466,25 +1325,19 @@ impl Operator {
                                 .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
                         )
                         .child(
-                            Button::new("welcome-import-songs")
-                                .small()
-                                .outline()
+                            parts::pill(Button::new("welcome-import-songs"), true)
                                 .icon(IconName::FileUp)
                                 .label(t!("Import songs…"))
                                 .on_click(|_, window, cx| settings::import_songs(window, cx)),
                         )
                         .child(
-                            Button::new("welcome-import-bible")
-                                .small()
-                                .outline()
+                            parts::pill(Button::new("welcome-import-bible"), true)
                                 .icon(IconName::BookOpen)
                                 .label(t!("Import Bible…"))
                                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
                         )
                         .child(
-                            Button::new("welcome-new-song")
-                                .small()
-                                .outline()
+                            parts::pill(Button::new("welcome-new-song"), true)
                                 .icon(IconName::Plus)
                                 .label(t!("New song"))
                                 .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
@@ -1584,7 +1437,7 @@ impl Operator {
         let edit_id = self.theme.id;
         let entity = cx.entity().downgrade();
         button
-            .accessibility_label(self.theme.name.clone())
+            .accessibility_label(format!("{}, {}", t!("Theme"), self.theme.name))
             .tooltip(if word { tooltip.into_owned() } else { format!("{}\n{tooltip}", self.theme.name) })
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
@@ -1594,7 +1447,7 @@ impl Operator {
                     }))
                 };
                 let menu = match song_choice {
-                    Some(_) => item(menu, t!("Default (%{theme})", theme = default_name).into(), None),
+                    Some(_) => item(menu, t!("Song default: %{theme}", theme = default_name).into(), None),
                     None => menu,
                 };
                 themes
@@ -2364,21 +2217,6 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
 /// build panics.
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
     line_width(text, size, Font { weight, ..font(cx.theme().font_family.clone()) }, window)
-}
-
-/// Tells the QA channel when a part of `row`, in its first children, lies over the next one or past the row's end.
-fn watched(row: Div) -> Div {
-    if !crate::qa::on() {
-        return row;
-    }
-    row.relative().child(div().absolute().inset_0()).on_children_prepainted(|parts, _, _| {
-        let [row, parts @ ..] = &parts[..] else { return };
-        let beside = |a: &Bounds<Pixels>, b: &Bounds<Pixels>| a.top() < b.bottom() && b.top() < a.bottom();
-        let next = parts.windows(2).filter(|two| beside(&two[0], &two[1])).map(|two| two[0].right() - two[1].left());
-        let out = parts.iter().map(|part| (part.right() - row.right()).max(row.left() - part.left()));
-        let over = out.chain(next).fold(px(0.), Pixels::max);
-        crate::qa::library(Some(f32::from(over).round()));
-    })
 }
 
 fn line_width(text: &str, size: f32, font: Font, window: &Window) -> f32 {

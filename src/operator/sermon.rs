@@ -27,55 +27,27 @@ impl Operator {
         let name = commands::file_name(&path);
         let slides = crate::songimport::is_presentation(&path);
         let this = cx.entity().downgrade();
-        let focus = cx.focus_handle();
-        let sermon = focus.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let notes = {
-                let (this, path) = (this.clone(), path.clone());
-                move |window: &mut Window, cx: &mut App| {
-                    _ = this.update(cx, |this, cx| this.open_notes(path.clone(), window, cx));
-                }
-            };
-            let song = {
-                let path = path.clone();
-                move |window: &mut Window, cx: &mut App| {
-                    window.close_dialog(cx);
-                    settings::import_song_files(vec![path.clone()], None, window, cx);
-                }
-            };
-            let confirm = notes.clone();
+        dialog::open(None, window, cx, move |_, cx| {
+            let song = path.clone();
+            let song = Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                settings::import_song_files(vec![song.clone()], None, window, cx);
+            });
             let body = v_flex()
                 .gap_2()
                 .text_sm()
-                .child(t!("A sermon opens as slides that you can change before you save them. A song goes into your library."))
+                .child(words(t!("A sermon opens as slides that you can change before you save them. A song goes into your library.")))
                 .when(slides, |d| {
-                    d.child(div().text_color(crate::look::secondary(false, cx)).child(t!(
+                    d.child(div().text_color(crate::look::secondary(false, cx)).child(words(t!(
                         "Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here."
-                    )))
+                    ))))
                 });
-            dialog
-                .title(t!("What is \"%{name}\"?", name = name))
-                .w(scaled_px(440., cx))
-                .child(body)
-                .on_ok(move |_, window, cx| {
-                    confirm(window, cx);
-                    true
-                })
-                .footer(
-                    h_flex()
-                        .gap_2()
-                        .justify_end()
-                        .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                        .child(Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| song(window, cx)))
-                        .child(Button::new("sermon").primary().track_focus(&sermon).label(t!("Sermon|dropped file")).on_click(
-                            move |_, window, cx| {
-                                window.close_dialog(cx);
-                                notes(window, cx);
-                            },
-                        )),
-                )
+            let (this, path) = (this.clone(), path.clone());
+            Dialog::new(t!("What is \"%{name}\"?", name = name), body).extra(song).main(t!("Sermon|dropped file"), move |window, cx| {
+                window.close_dialog(cx);
+                _ = this.update(cx, |this, cx| this.open_notes(path.clone(), window, cx));
+            })
         });
-        focus.focus(window, cx);
     }
 
     fn open_notes(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,7 +70,7 @@ impl Operator {
                     log::error!("can't read {}: {e:#}", path.display());
                     let reason = e.downcast_ref::<Refused>().map_or(tk!("damaged, or not a Word or PowerPoint file"), |refused| refused.0);
                     let message = t!("%{file} couldn't be read: %{reason}", file = commands::file_name(&path), reason = t!(reason));
-                    window.push_notification(Notification::warning(message), cx);
+                    Notice::warning(message).show(window, cx);
                 }
             });
         })
@@ -140,14 +112,10 @@ impl Operator {
         let message = t!("Bible passages in the notes: %{count} (%{passages})", count = items.len(), passages = named.join("; "));
         self.passages = Some((id, items));
         let this = cx.entity().downgrade();
-        let note = Notification::info(message).id::<PassagesNotice>().action(move |_, _, cx| {
-            let this = this.clone();
-            Button::new("add-passages").small().label(t!("Add to service")).on_click(cx.listener(move |note, _, window, cx| {
-                _ = this.update(cx, |this, cx| this.add_passages(window, cx));
-                note.dismiss(window, cx);
-            }))
+        let note = Notice::info(message).id::<PassagesNotice>().action(t!("Add to service"), move |window, cx| {
+            _ = this.update(cx, |this, cx| this.add_passages(window, cx));
         });
-        window.push_notification(note, cx);
+        note.show(window, cx);
     }
 
     pub fn add_passages(&mut self, window: &mut Window, cx: &mut Context<Self>) {

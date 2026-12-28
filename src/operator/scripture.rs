@@ -1,11 +1,10 @@
-use super::service::{named, refuse};
+use super::service::named;
 use super::songs::{LIST_PAD, ROW_PAD};
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
 use super::download::{bible_rows, download_status};
 use crate::download;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::menu::ContextMenuExt;
@@ -247,7 +246,7 @@ impl Operator {
                 1 => t!("Imported %{name} (1 verse)", name = name),
                 n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
             };
-            let done = Notification::success(if licence.is_empty() { imported.clone() } else { super::palette::excerpt(&licence, 200).into() });
+            let done = Notice::success(if licence.is_empty() { imported.clone() } else { super::palette::excerpt(&licence, 200).into() });
             super::samples::tell(if licence.is_empty() { done } else { done.title(imported) }, window, cx);
         }
         self.reload_bibles(stay.or(Some(id)), window, cx);
@@ -262,20 +261,17 @@ impl Operator {
 
     fn rename_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
-        let labels = (tk!("Rename Bible"), tk!("Name"), tk!("Rename"));
+        let labels = (tk!("Rename Bible"), "", tk!("Rename"));
         self.ask_text(labels, name.clone(), move |this, new, window, cx| {
-            if !named(&new, window, cx) {
-                return false;
-            }
+            named(&new)?;
             if new == name {
-                return true;
+                return Ok(());
             }
             if this.bibles.iter().any(|b| b.0 != id && b.1 == new) {
-                refuse(t!("There is already a Bible named \"%{name}\".", name = new), window, cx);
-                return false;
+                return Err(t!("There is already a Bible named \"%{name}\".", name = new).into());
             }
             if this.report(this.db.rename_bible(id, &new), window, cx).is_none() {
-                return false;
+                return Err(SharedString::default());
             }
             // A heard verse it doesn't have says so by its name.
             this.forget_heard_texts();
@@ -284,26 +280,16 @@ impl Operator {
             this.reload_bibles(selected, window, cx);
             // The loaded passage's captions, also on screen.
             this.restyle(cx);
-            true
+            Ok(())
         }, window, cx);
     }
 
     fn confirm_remove_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
         let this = cx.entity().downgrade();
-        ask(window, cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .confirm()
-                .title(t!("Remove \"%{name}\"?", name = name))
-                .description(t!("You can import its file again later."))
-                .ok_text(t!("Remove"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| this.remove_bible(id, window, cx));
-                    true
-                })
-        });
+        let question =
+            Question::new(t!("Remove \"%{name}\"?", name = name), t!("You can import its file again later."), t!("Remove"));
+        ask_final(question, window, cx, move |window, cx| _ = this.update(cx, |this, cx| this.remove_bible(id, window, cx)));
     }
 
     /// Off this thread, through a connection of its own, as `write_bible`: its words leave the search index one
@@ -394,7 +380,7 @@ impl Operator {
                 Some((meant, hits)) => this.show_hits(hits, Some(meant.into()), cx),
                 None => cx.defer(move |cx| {
                     let none = t!("No reference or verse matches \"%{input}\"", input = input);
-                    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(none), cx));
+                    _ = window.update(cx, |_, window, cx| Notice::warning(none).show(window, cx));
                 }),
             }
         }, cx);
@@ -443,7 +429,7 @@ impl Operator {
             Ok(chapter) => chapter,
             // Nothing loads, rather than verse 1 standing in for a verse that isn't there.
             Err(message) => {
-                window.push_notification(Notification::warning(message), cx);
+                Notice::warning(message).show(window, cx);
                 return false;
             }
         };
@@ -636,7 +622,7 @@ impl Operator {
         }
     }
 
-    pub(super) fn render_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_bible(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
@@ -677,10 +663,11 @@ impl Operator {
         let caret = || Icon::new(IconName::ChevronDown).xsmall().flex_none();
         let second_name = second.map_or(t!("Second translation").into_owned(), |id| self.bible_name(id).to_string());
         let second_translation = Button::new("second-translation")
-            .xsmall()
             .ghost()
+            .h(scaled(parts::SMALL))
+            .px(px(6.))
             .w_full()
-            .accessibility_label(second_name.clone())
+            .accessibility_label(format!("{}, {second_name}", t!("Second translation")))
             .child(
                 h_flex()
                     .w_full()
@@ -704,7 +691,7 @@ impl Operator {
         let translation = Button::new("translation")
             .ghost()
             .w_full()
-            .accessibility_label(current_name.clone())
+            .accessibility_label(format!("{}, {current_name}", t!("Bible")))
             .child(
                 h_flex()
                     .w_full()
@@ -753,6 +740,7 @@ impl Operator {
         let back = cx.entity();
         let recent = parts::round(Button::new("recent-passages"), false)
             .icon(IconName::Clock)
+            .accessibility_label(t!("Recent passages"))
             .tooltip(t!("Recent passages"))
             .dropdown_menu(move |menu, _, cx| {
                 // Read as it opens: the tab isn't drawn again when a slide goes up.
@@ -794,7 +782,7 @@ impl Operator {
                         h_flex()
                             .pt_2()
                             .gap_2()
-                            .child(div().flex_1().child(parts::search_field(&self.reference, window, cx)))
+                            .child(div().flex_1().child(parts::search_field(&self.reference, t!("Bible reference or words"), parts::LARGE).w_full()))
                             .child(recent),
                     )
                     .child(
@@ -854,8 +842,7 @@ impl Operator {
                 h_flex()
                     .gap_1()
                     .child(
-                        Button::new("books")
-                            .small()
+                        parts::chip(Button::new("books"), false)
                             .ghost()
                             .icon(IconName::ChevronLeft)
                             .label(t!("Books"))
@@ -869,7 +856,7 @@ impl Operator {
             .child(div().grid().grid_cols(5).gap(px(7.)).children((1..=count).map(|c| {
                 grid_cell(("chapter", c), c.to_string(), current == Some(c), cx)
                     .aria_label(t!("Chapter %{n}", n = c))
-                    .aria_selected(current == Some(c))
+                    .aria_toggled(if current == Some(c) { Toggled::True } else { Toggled::False })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let r = Reference { book, chapter: c, ..Reference::default() };
                         this.cue_passage(r, true, window, cx);
@@ -885,12 +872,7 @@ impl Operator {
             .pl(px(ROW_PAD))
             .child(parts::section(title, cx).flex_1().min_w_0())
             .child(
-                Button::new("clear-hits")
-                    .xsmall()
-                    .ghost()
-                    .icon(IconName::X)
-                    .accessibility_label(t!("Clear results"))
-                    .tooltip(t!("Clear results"))
+                parts::icon_button("clear-hits", IconName::X, t!("Clear results"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.verse_hits.clear();
                         this.suggestion = None;
@@ -902,9 +884,8 @@ impl Operator {
 
     fn render_suggestion(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let row = self.suggestion.as_ref().map(|s| {
-            super::songs::list_row(v_flex().id("suggestion"), false, cx)
+            parts::list_row(v_flex().id("suggestion"), false, cx)
                 .py(px(9.))
-                .role(Role::Button)
                 .aria_label(s.label.clone())
                 .child(div().text_sm().font_semibold().child(s.label.clone()))
                 .child(div().text_xs().text_color(crate::look::secondary(false, cx)).line_clamp(2).text_ellipsis().child(s.words.clone()))
@@ -939,18 +920,17 @@ impl Operator {
         let is_open = self.chapter.as_ref().is_some_and(|c| {
             (c.reference.book, c.reference.chapter, c.reference.verse_start) == (v.book, v.chapter, Some(v.verse))
         });
+        let name = SharedString::from(reference.clone());
         let (key, menu) = (("hit", ix as u64), add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)));
-        let row = super::songs::list_row(v_flex().id(key), is_open, cx)
+        let row = parts::list_row(v_flex().id(key), is_open, cx)
             .py(px(9.))
-            .role(Role::Button)
             .aria_label(reference.clone())
-            .aria_selected(is_open)
             .child(
                 div().text_size(scaled(13.)).font_bold().truncate().child(reference),
             )
             .child(div().text_xs().text_color(crate::look::secondary(is_open, cx)).line_clamp(2).text_ellipsis().child(v.text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
-        let row = self.with_menu(row, key, is_open, menu, cx);
+        let row = self.with_menu(row, key, name, is_open, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
         div().w_full().pt_0p5().child(row).into_any_element()
     }

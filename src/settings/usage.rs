@@ -1,11 +1,13 @@
-use super::{CONTROL, library, report, scaled, scaled_px};
+use crate::look::notice::Notice;
+use super::{library, report};
+use crate::look::dialog::{self, Dialog};
 use crate::db::{Db, UsageSpan};
-use crate::look::parts::pill;
+use crate::look::parts::{self, words};
 use anyhow::Context as _;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::date_picker::{DatePicker, DatePickerEvent, DatePickerState, DateRangePreset};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::date_picker::{DatePickerEvent, DatePickerState, DateRangePreset};
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -33,7 +35,7 @@ fn whole_year(year: i32) -> (String, String) {
 
 pub(super) fn open(window: &mut Window, cx: &mut App) {
     let this_year: i32 = crate::backup::local_time("%Y").parse().unwrap_or(2000);
-    let dialog = cx.new(|cx| {
+    let report = cx.new(|cx| {
         let (from, to) = whole_year(this_year);
         let days = cx.new(|cx| {
             let mut days = DatePickerState::range(window, cx).date_format("%Y-%m-%d");
@@ -55,24 +57,12 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
         this.count(window, cx);
         this
     });
-    window.open_dialog(cx, move |d, _, cx| {
-        let export = || {
-            let dialog = dialog.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| ask_where(Some(dialog.read(cx).span.clone()), window, cx)
-        };
-        let enter = export();
-        let on_enter = move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
-            enter(e, window, cx);
-            false
-        };
-        d.title(t!("Song usage report")).w(scaled_px(480., cx)).on_ok(on_enter).child(dialog.clone()).footer(
-            h_flex()
-                .gap_2()
-                .child(pill(Button::new("every-use"), true).label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx)))
-                .child(div().flex_1())
-                .child(pill(Button::new("cancel"), true).label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                .child(pill(Button::new("export-report"), true).primary().label(t!("Export…")).on_click(export())),
-        )
+    dialog::open(None, window, cx, move |_, _| {
+        let every = Button::new("every-use").label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx));
+        let shown = report.clone();
+        Dialog::new(t!("Song usage report"), report.clone()).width(480.).extra(every).main(t!("Export…"), move |window, cx| {
+            ask_where(Some(shown.read(cx).span.clone()), window, cx)
+        })
     });
 }
 
@@ -95,14 +85,14 @@ impl Render for UsageDialog {
             .pt_2()
             .pb_2()
             .gap_4()
-            .child(div().text_sm().text_color(muted).child(t!(
+            .child(div().text_sm().text_color(muted).child(words(t!(
                 "One row per song, with the number of days it was shown. \"Every use…\" saves one row per song and day instead."
-            )))
+            ))))
             .child(
                 h_flex()
                     .gap_3()
                     .child(div().text_sm().text_color(muted).child(t!("From and to")))
-                    .child(DatePicker::new(&self.days).presets(presets.into_iter().flatten().collect()).flex_1().h(scaled(CONTROL)).rounded(px(13.))),
+                    .child(parts::date(&self.days, t!("From and to"), |days| days.presets(presets.into_iter().flatten().collect())).flex_1()),
             )
             .child(
                 v_flex()
@@ -113,7 +103,7 @@ impl Render for UsageDialog {
                             this.count(window, cx);
                         }),
                     ))
-                    .child(div().text_xs().text_color(muted).child(found)),
+                    .child(div().text_xs().text_color(muted).child(LiveRegion::new("found", found))),
             )
     }
 }
@@ -144,7 +134,7 @@ pub fn export(span: Option<UsageSpan>, path: PathBuf, window: &mut Window, cx: &
             let written = cx.background_spawn(async move { write(file, span, &path) }).await;
             _ = cx.update(|window, cx| {
                 if report(written, window, cx).is_some() {
-                    window.push_notification(Notification::success(t!("Song usage exported")), cx);
+                    Notice::success(t!("Song usage exported")).show(window, cx);
                 }
             });
         })

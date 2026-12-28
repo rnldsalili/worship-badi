@@ -2,9 +2,8 @@ use super::*;
 use crate::layers::{self, Message, MessageStyle, Saved, fill};
 use crate::look::double_click::repeated;
 use gpui_kit::component::Disableable;
-use gpui_kit::component::input::{InputEvent, NumberInput};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::input::{Enter, InputEvent};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use std::time::Duration;
 
 actions!(operator, [OpenMessages, HideMessage, ToggleOverlay, ToggleClearBackground, ClearAll]);
@@ -89,7 +88,7 @@ impl Operator {
             self.set_layers(cx, |l| l.overlay = Some(Arc::new(overlay)));
         } else {
             let notice = t!("No overlay image yet. Choose one in Settings → Outputs → Overlay.");
-            window.push_notification(Notification::warning(notice), cx);
+            Notice::warning(notice).show(window, cx);
         }
     }
 
@@ -126,9 +125,18 @@ impl Operator {
     pub(super) fn open_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity().downgrade();
         let panel = cx.new(|cx| MessagesPanel::new(operator, &self.db, window, cx));
-        let field = panel.read(cx).text.clone();
-        window.open_dialog(cx, move |dialog, _, cx| dialog.title(t!("Messages")).w(scaled_px(560., cx)).child(panel.clone()));
-        field.update(cx, |s, cx| s.focus(window, cx));
+        let field = panel.read(cx).text.focus_handle(cx);
+        dialog::open(Some(field), window, cx, move |_, cx| {
+            let open = panel.read(cx);
+            let showing = open.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
+            let (ready, operator, shows) = (open.ready(cx).is_some(), open.operator.clone(), panel.clone());
+            let hide = Button::new("message-hide").label(t!("Hide message")).disabled(!showing).on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                _ = operator.update(cx, |op, cx| op.hide_message(window, cx));
+            });
+            let show = move |window: &mut Window, cx: &mut App| shows.update(cx, |panel, cx| panel.show(window, cx));
+            Dialog::new(t!("Messages"), panel.clone()).width(560.).extra(hide).main(t!("Show"), show).main_off(!ready)
+        });
     }
 
     pub(super) fn render_clear_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -177,7 +185,7 @@ impl MessagesPanel {
     fn new(operator: WeakEntity<Operator>, db: &Rc<Db>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let setting = |key: &str| db.setting(key).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
         let style = MessageStyle::parse(setting("message_style").as_deref());
-        let hint = t!("Message, e.g. Parent of child {} please come to the nursery");
+        let hint = t!("e.g. Parent of child {}, please come to the nursery");
         let text = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Fills the {} in the message")));
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name (optional)")));
@@ -192,14 +200,14 @@ impl MessagesPanel {
         let slider = |(min, max): (f32, f32), v: f32| SliderState::new().min(min).max(max).step(1.).default_value(v);
         let size = cx.new(|_| slider(MessageStyle::SIZES, style.size));
         let speed = cx.new(|_| slider(MessageStyle::SPEEDS, style.speed));
-        let typed = |this: &mut Self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>| match event {
-            InputEvent::Change => cx.notify(),
-            InputEvent::PressEnter { .. } => this.show(window, cx),
-            _ => {}
+        let typed = |event: &InputEvent, cx: &mut Context<Self>| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
         };
         let subscriptions = vec![
-            cx.subscribe_in(&text, window, move |this, _, e, window, cx| typed(this, e, window, cx)),
-            cx.subscribe_in(&value, window, move |this, _, e, window, cx| typed(this, e, window, cx)),
+            cx.subscribe(&text, move |_, _, e, cx| typed(e, cx)),
+            cx.subscribe(&value, move |_, _, e, cx| typed(e, cx)),
             cx.subscribe_in(&size, window, |this, _, e: &SliderEvent, _, cx| {
                 if let SliderEvent::Change(v) = e {
                     this.set_style(cx, |s| s.size = v.start());
@@ -308,7 +316,7 @@ impl MessagesPanel {
         let json = serde_json::to_string(&self.saved).unwrap_or_default();
         if let Err(e) = self.db.set_setting("messages", &json) {
             log::error!("{e:#}");
-            window.push_notification(Notification::error(t!("Can't save the messages: %{error}", error = format!("{e:#}"))), cx);
+            Notice::error(t!("Can't save the messages: %{error}", error = format!("{e:#}"))).show(window, cx);
         }
         cx.notify();
     }
@@ -316,112 +324,77 @@ impl MessagesPanel {
 
 impl Render for MessagesPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+        let line = cx.theme().border;
         let muted = crate::look::secondary(false, cx);
-        let showing = self.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
         let placeholder = self.text.read(cx).value().contains("{}");
-        let ready = self.ready(cx).is_some();
         let save_name = self.save_name(cx);
         let updates = save_name.as_ref().is_some_and(|n| self.saved.iter().any(|s| &s.name == n));
-        let heading = |text: &'static str| div().text_sm().font_semibold().child(t!(text));
         let rows = self.saved.iter().enumerate().map(|(ix, s)| {
-            let picked = Some(ix) == self.selected;
-            h_flex()
-                .id(("saved-message", ix))
-                .gap_2()
-                .pl_2()
-                .pr_1()
+            let quiet = crate::look::secondary(Some(ix) == self.selected, cx);
+            let ring = parts::focus_ring(px(2.), cx);
+            let row = parts::list_row(v_flex().id(("use-message", ix)), Some(ix) == self.selected, cx)
+                .aria_label(format!("{}, {}", s.name, s.text))
+                .tab_index(0)
+                .focus_visible(|d| d.shadow(vec![ring]))
                 .py_1()
-                .rounded_md()
-                .hover(|d| d.bg(theme.secondary_hover))
-                .when(picked, |d| d.bg(theme.secondary_active))
-                .child(
-                    v_flex()
-                        .id(("use-message", ix))
-                        .role(Role::Button)
-                        .aria_label(SharedString::from(s.name.clone()))
-                        .aria_selected(picked)
-                        .flex_1()
-                        .min_w_0()
-                        .cursor_pointer()
-                        .child(div().text_sm().font_medium().truncate().child(s.name.clone()))
-                        .child(div().text_xs().text_color(muted).truncate().child(s.text.clone()))
-                        .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx))),
-                )
-                .child(
-                    Button::new(("delete-message", ix))
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Trash)
-                        .accessibility_label(t!("Delete this saved message"))
-                        .tooltip(t!("Delete this saved message"))
-                        .on_click(cx.listener(move |this, click, window, cx| {
-                            // The next message has moved up under it.
-                            if !repeated(click) {
-                                this.delete(ix, window, cx);
-                            }
-                        })),
-                )
+                .child(div().w_full().text_sm().font_medium().truncate().child(s.name.clone()))
+                .child(div().w_full().text_xs().text_color(quiet).truncate().child(s.text.clone()))
+                .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx)));
+            let bin = parts::icon_button(("delete-message", ix), IconName::Trash, t!("Delete the saved message %{name}", name = s.name))
+                .custom(parts::quiet_danger(cx))
+                .on_click(cx.listener(move |this, click, window, cx| {
+                    // The next message has moved up under it.
+                    if !repeated(click) {
+                        this.delete(ix, window, cx);
+                    }
+                }));
+            h_flex().gap_1().child(div().flex_1().min_w_0().child(row)).child(bin)
         });
         let saved = v_flex()
             .id("saved-messages")
-            .max_h(scaled(168.))
-            .overflow_y_scroll()
+            .role(Role::List)
+            .aria_label(t!("Saved messages"))
             .gap_0p5()
+            // Room for a row's focus ring, which the list would cut off.
+            .p(px(2.))
             .children(rows)
-            .when(self.saved.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(t!("No saved messages yet."))));
+            .when(self.saved.is_empty(), |d| {
+                d.child(div().text_sm().text_color(muted).child(words(t!("No saved messages yet."))))
+            });
         let style = self.style;
-        let position = ButtonGroup::new("message-position")
-            .small()
-            .outline()
-            .child(Button::new("bottom").label(t!("Bottom")).selected(!style.top))
-            .child(Button::new("top").label(t!("Top")).selected(style.top))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                this.set_style(cx, |s| s.top = clicked.contains(&1))
-            }));
+        let position = parts::segmented(
+            "message-position",
+            t!("Position"),
+            &[t!("Bottom"), t!("Top")],
+            usize::from(style.top),
+            cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.top = *ix == 1)),
+            cx,
+        );
         let labelled = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(scaled(136.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
+            h_flex().gap_3().child(div().w(scaled(136.)).text_sm().child(words(t!(label)))).child(div().flex_1().child(control))
         };
-        let slider = |state: &Entity<SliderState>, label: &'static str, value: String, off: bool| {
-            h_flex()
-                .gap_3()
-                .child(Slider::new(state).disabled(off).accessibility_label(t!(label)))
-                .child(div().w(scaled(56.)).text_xs().text_right().child(value))
-                .into_any_element()
-        };
-        let divider = || div().h_px().bg(theme.border);
+        let size = parts::slider(&self.size, t!("Text size"), format!("{:.0}%", style.size), false);
+        let speed = parts::slider(&self.speed, t!("Ticker speed"), format!("{:.0}%/s", style.speed), !style.ticker);
+        let ticker = parts::switch("message-ticker", t!("Ticker"), style.ticker)
+            .on_click(cx.listener(|this, on: &bool, _, cx| this.set_style(cx, |s| s.ticker = *on)));
+        let divider = || div().h_px().flex_none().bg(line);
         v_flex()
             .gap_3()
-            .child(heading(tk!("Message")))
-            .child(Input::new(&self.text))
-            .when(placeholder, |d| d.child(Input::new(&self.value)))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .when(showing, |d| {
-                        d.child(Button::new("message-hide").label(t!("Hide message")).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                window.close_dialog(cx);
-                                _ = this.operator.update(cx, |op, cx| op.hide_message(window, cx));
-                            },
-                        )))
-                    })
-                    .child(Button::new("message-show").primary().label(t!("Show")).disabled(!ready).on_click(
-                        cx.listener(|this, _, window, cx| this.show(window, cx)),
-                    )),
-            )
+            .child(parts::field(&self.text, t!("Message"), parts::NORMAL).w_full())
+            .when(placeholder, |d| {
+                d.child(parts::field(&self.value, t!("What {} in the message says"), parts::NORMAL).w_full())
+            })
             .child(divider())
-            .child(heading(tk!("Saved messages")))
+            .child(parts::heading(t!("Saved messages")))
             .child(saved)
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.name).small()))
+                    // Enter would show the message.
+                    .on_action(cx.listener(|this, _: &Enter, window, cx| this.save(window, cx)))
+                    .child(div().flex_1().min_w_0().child(parts::field(&self.name, t!("Name (optional)"), parts::NORMAL).w_full()))
                     .child(
-                        Button::new("save-message")
-                            .small()
-                            .outline()
+                        parts::pill(Button::new("save-message"), true)
                             .label(if updates { t!("Update saved message") } else { t!("Save message") })
                             .disabled(save_name.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
@@ -430,34 +403,22 @@ impl Render for MessagesPanel {
             .child(divider())
             .child(
                 v_flex()
-                    .child(heading(tk!("How messages look")))
-                    .child(div().text_xs().text_color(muted).child(t!("Changes apply the next time a message is shown."))),
+                    .child(parts::heading(t!("How messages look")))
+                    .child(div().text_xs().text_color(muted).child(words(t!("Changes apply the next time a message is shown.")))),
             )
             .child(labelled(tk!("Position"), position.into_any_element()))
-            .child(labelled(tk!("Text size"), slider(&self.size, tk!("Text size"), format!("{:.0}%", style.size), false)))
+            .child(labelled(tk!("Text size"), size.w_full().into_any_element()))
             .child(labelled(
                 tk!("Ticker"),
-                h_flex()
-                    .gap_3()
-                    .child(Switch::new("message-ticker").checked(style.ticker).accessibility_label(t!("Ticker")).on_click(
-                        cx.listener(|this, on: &bool, _, cx| this.set_style(cx, |s| s.ticker = *on)),
-                    ))
-                    .child(div().flex_1().child(slider(
-                        &self.speed,
-                        tk!("Ticker speed"),
-                        format!("{:.0}%/s", style.speed),
-                        !style.ticker,
-                    )))
-                    .into_any_element(),
+                h_flex().gap_3().child(ticker).child(speed.w_auto().flex_1()).into_any_element(),
             ))
             .child(labelled(
                 tk!("Auto-hide"),
                 h_flex()
                     .gap_2()
-                    .child(
-                        div().w(scaled(120.)).child(NumberInput::new(&self.minutes).small().accessibility_label(t!("Auto-hide minutes"))),
-                    )
-                    .child(div().text_xs().text_color(muted).child(t!("minutes, 0 = stays until hidden")))
+                    .on_action(|_: &Enter, _, _| {})
+                    .child(parts::number(&self.minutes, t!("Auto-hide minutes"), parts::NORMAL))
+                    .child(div().text_xs().text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
                     .into_any_element(),
             ))
     }

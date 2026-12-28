@@ -5,6 +5,7 @@ use super::*;
 use super::scripture::Asked;
 use crate::bible::{self, Reference};
 pub(super) use crate::bible::reference_label;
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 
@@ -317,7 +318,7 @@ impl Operator {
         let item = match target {
             Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
             Target::Passage(r) | Target::Guess(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
-                Some(Err(missing)) => return window.push_notification(Notification::warning(missing), cx),
+                Some(Err(missing)) => return Notice::warning(missing).show(window, cx),
                 _ => self.passage(r),
             },
             _ => None,

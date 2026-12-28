@@ -554,3 +554,35 @@ _version: 2
   pt-BR: "Tela %{n} · %{size} (esta tela)"
   ko: "디스플레이 %{n} · %{size} (이 화면)"
   id: "Layar %{n} · %{size} (layar ini)"
+
+"Cut|clipboard":
+  en: "Cut"
+  fil: "I-cut"
+  es: "Cortar"
+  pt-BR: "Recortar"
+  ko: "잘라내기"
+  id: "Potong"
+
+"Paste":
+  en: "Paste"
+  fil: "I-paste"
+  es: "Pegar"
+  pt-BR: "Colar"
+  ko: "붙여넣기"
+  id: "Tempel"
+
+"Select All":
+  en: "Select All"
+  fil: "Piliin lahat"
+  es: "Seleccionar todo"
+  pt-BR: "Selecionar tudo"
+  ko: "모두 선택"
+  id: "Pilih semua"
+
+"Select a date":
+  en: "Select a date"
+  fil: "Pumili ng petsa"
+  es: "Elegir una fecha"
+  pt-BR: "Escolher uma data"
+  ko: "날짜 선택"
+  id: "Pilih tanggal"
