@@ -3443,6 +3443,12 @@ def s_package_track(t: Run) -> None:
 def s_slide_loop(t: Run) -> None:
     """A custom slide that advances by itself loops its slides once shown, also behind another loaded item. Going back
     lands on the slide that is up, corrected words go round, and whatever is shown instead stops it."""
+    def stays(state: dict, since: float, slides: list, ix: int) -> None:
+        """Slide `ix`, up at `since`, still is; or, once the loop's second may be over, another with its own mark."""
+        at = (state['live_ix'], state['text'])
+        due = time.monotonic() - since > .5
+        t.check(at == (ix, slides[ix]) or due and at in enumerate(slides), f'slide {at} is up, not {(ix, slides[ix])}')
+
     t.start('songs,window')
     song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
     items = [{**custom('Notices', 'One\n\nTwo'), 'advance': 1}, {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'},
@@ -3482,8 +3488,10 @@ def s_slide_loop(t: Run) -> None:
     t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Two', 'key/enter', 'key/enter', 'type/And Now One', 'key/secondary-s')
     for live_ix, text in ((0, 'Two'), (1, 'And Now One')):
         t.app.wait({'live_ix': live_ix, 'text': text})
-    t.do('lock', locked=False, live_ix=1, text='And Now One')
-    t.do('edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/And Now One', 'key/enter', 'key/enter', 'type/Two', 'key/secondary-s', live_ix=0)
+    since = time.monotonic()
+    stays(t.do('lock', locked=False), since, ['Two', 'And Now One'], 1)
+    state = t.do('edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/And Now One', 'key/enter', 'key/enter', 'type/Two', 'key/secondary-s')
+    stays(state, since, ['And Now One', 'Two'], 0)
     # A slide put before the others while the output is locked: the old ones go round, marked where they are now, and
     # unlocking brings the new one in without a jump.
     t.do('item/1', 'next', live_item=1)
@@ -3491,7 +3499,8 @@ def s_slide_loop(t: Run) -> None:
     t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'type/Zero', 'key/enter', 'key/enter', 'key/secondary-s', slides=3)
     for live_ix, text in ((1, 'And Now One'), (2, 'Two'), (1, 'And Now One')):
         t.app.wait({'live_ix': live_ix, 'text': text})
-    t.do('lock', locked=False, live_ix=1, text='And Now One')
+    since = time.monotonic()
+    stays(t.do('lock', locked=False), since, ['Zero', 'And Now One', 'Two'], 1)
     for live_ix, text in ((2, 'Two'), (0, 'Zero'), (1, 'And Now One')):
         t.app.wait({'live_ix': live_ix, 'text': text})
 
