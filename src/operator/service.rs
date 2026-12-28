@@ -169,10 +169,16 @@ impl ItemEditor {
     }
 }
 
+/// Says why a dialog stays open: once, however long Enter is held.
+pub(super) fn refuse(why: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    struct Refused;
+    window.push_notification(Notification::warning(why).id::<Refused>(), cx);
+}
+
 /// Whether there is a name; says so if not.
 pub(super) fn named(name: &str, window: &mut Window, cx: &mut App) -> bool {
     if name.is_empty() {
-        window.push_notification(Notification::warning(t!("It needs a name.")), cx);
+        refuse(t!("It needs a name."), window, cx);
     }
     !name.is_empty()
 }
@@ -485,7 +491,7 @@ impl Operator {
         self.ask_text(labels, value, move |this, text, window, cx| {
             let minutes = parse_minutes(&text);
             if minutes.is_none() && !text.is_empty() {
-                window.push_notification(Notification::warning(t!("A length is whole minutes, 1 to 999")), cx);
+                refuse(t!("A length is whole minutes, 1 to 999"), window, cx);
                 return false;
             }
             this.update_item(id, |it| it.planned_minutes = minutes, window, cx);

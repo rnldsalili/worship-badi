@@ -3,26 +3,36 @@ use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Call before the first window opens.
 pub fn init(cx: &mut App) {
-    cx.set_global(Questions(0));
     Root::register_plugin(cx, |_, _| SecondPress { over: None });
 }
 
-/// How many questions have opened: one may open over a dialog, and the kit doesn't say how many are open.
-struct Questions(usize);
+static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
 
-impl Global for Questions {}
+/// Kept by a question that may be over a dialog: the kit doesn't say how many are open, so each counts when it opens and
+/// when it is gone.
+pub struct Question(());
 
-pub fn question_opens(cx: &mut App) {
-    cx.global_mut::<Questions>().0 += 1;
+impl Question {
+    pub fn opens() -> Question {
+        QUESTIONS.fetch_add(1, Ordering::Relaxed);
+        Question(())
+    }
+}
+
+impl Drop for Question {
+    fn drop(&mut self) {
+        QUESTIONS.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// The kit makes a dialog's whole backdrop the window's drag area. Its press there closes the dialog, or, as high as
 /// a title bar, is left to the system, which on Windows takes it for a double click on the caption and zooms the window.
 struct SecondPress {
-    /// The questions opened by the first press, if a dialog was open.
+    /// `QUESTIONS` at the first press, if a dialog was open.
     over: Option<usize>,
 }
 
@@ -53,7 +63,7 @@ impl Render for SecondPress {
                     return;
                 }
                 let dialog = window.has_active_dialog(cx);
-                let questions = cx.global::<Questions>().0;
+                let questions = QUESTIONS.load(Ordering::Relaxed);
                 if this.update(cx, |this, _| this.stops(press.click_count, dialog, questions)) {
                     cx.stop_propagation();
                 }

@@ -4443,8 +4443,9 @@ def s_message(t: Run) -> None:
 
 def s_dialog_double_click(t: Run) -> None:
     """*New header* stays open on Enter without a name. A double click on its *Add* adds one header and shows no slide
-    behind it, and one on a saved message's bin deletes that message only."""
-    app = t.start('songs,service')
+    behind it, and one on a saved message's bin deletes that message only. One on a Bible's licence downloads none from the list
+    behind it."""
+    app = t.start('songs,bible,service')
     t.do('reduce_motion/on', 'resize/1280/800', 'song/Doxology', 'key/secondary-3', live_ix=None)
     headers = lambda: [row['title'] for row in service_rows(app) if row['kind'] == 'header']
     before = headers()
@@ -4457,6 +4458,9 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('double_click/889/320', dialog=True)
     saved = json.loads(query(app.library, "SELECT value FROM settings WHERE key = 'messages'"))
     t.check([message['name'] for message in saved] == ['Car lights'], f'after a double click on a bin the messages are {saved}')
+    t.do('key/escape', 'key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
+    t.do(f'download/{CEBUANO}', 'double_click/761/441', dialog=True, bible_download='idle')
+    t.do('key/escape', dialog=False)  # the list: the licence was closed by the first click
 
 
 def s_output_lock(t: Run) -> None:

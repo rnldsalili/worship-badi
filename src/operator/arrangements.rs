@@ -1,4 +1,4 @@
-use super::service::{Entry, ItemEditor, named};
+use super::service::{Entry, ItemEditor, named, refuse};
 use super::songs::{MAX_SONG_LINES, PREVIEW_W, copyright_line, editor_body, editor_header, lines_label, preview_column, song_slides};
 use super::*;
 
@@ -338,7 +338,7 @@ fn name_free(orders: &[(String, String)], name: &str, except: Option<usize>) -> 
 fn taken(name: &str, window: &mut Window, cx: &mut App) {
     if named(name, window, cx) {
         let text = t!("There's already an arrangement called \"%{name}\"", name = name);
-        window.push_notification(Notification::warning(text), cx);
+        refuse(text, window, cx);
     }
 }
 
