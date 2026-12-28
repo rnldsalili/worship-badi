@@ -138,6 +138,7 @@ fn main() -> anyhow::Result<()> {
         settings::apply_text_size(cx);
         // Not at the top right, the kit's place for them: the LIVE preview is there.
         gpui_kit::component::Theme::global_mut(cx).notification.placement = gpui_kit::Anchor::BottomCenter;
+        look::double_click::init(cx);
         operator::bind_keys(cx);
         settings::init(cx);
         bind_quit(cx);

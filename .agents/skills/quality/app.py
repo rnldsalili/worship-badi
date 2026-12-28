@@ -4237,7 +4237,19 @@ def s_theme_editor(t: Run) -> None:
     long = 'W' * 60  # the longest the app keeps
     t.do('click/left/868/28' if sys.platform == 'darwin' else 'click/left/730/28', 'key/secondary-a', f'type/{long}', 'key/enter')
     t.check(names() == [*before, long], f'after the rename the themes are {names()}')
-    t.do('click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_tab=0)
+    # The second press of a double click neither goes to the system, which would zoom the window, nor closes the dialog.
+    rename, delete = (868, 932) if sys.platform == 'darwin' else (730, 794)
+    for x in (rename, delete):
+        for y in (28, 38):
+            t.do(f'double_click/{x}/{y}', settings_dialog=True, press_left=False)
+            t.do('key/escape', settings_dialog=False)
+            time.sleep(0.5)  # a dialog fading out still takes the clicks
+    # Over an open dialog the bar still zooms the window.
+    t.do(f'click/left/{rename}/28', settings_dialog=True)
+    t.do('double_click/500/28', settings_dialog=True, press_left=True)
+    t.do('key/escape', settings_dialog=False)
+    time.sleep(0.5)
+    t.do(f'click/left/{delete}/28', settings_tab=0)
     t.do('key/enter', settings_page='themes', settings_tab=None)
     t.check(names() == before, f'after the delete the themes are {names()}')
     t.do('key/secondary-,', 'quiet/300', settings_page='general', windows=2)
@@ -4328,6 +4340,10 @@ def s_message(t: Run) -> None:
     t.do('key/enter', message='Car AB 123 is blocking the gate', text=VERSE[0])
     t.do('next', message='Car AB 123 is blocking the gate', text=VERSE[1])
     t.do('message/hide', message=None, text=VERSE[1])
+    if sys.platform == 'darwin':  # the title bar's menus are elsewhere on the others
+        time.sleep(0.5)  # a dialog fading out still takes the clicks
+        t.do('resize/1440/900', 'click/left/886/37')
+        t.do('double_click/925/232', dialog=True, press_left=False)  # *Messages…*
 
 
 def s_output_lock(t: Run) -> None:

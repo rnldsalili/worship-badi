@@ -27,6 +27,7 @@
 //! | `hold/<keystroke>` | As `key/`, but the key stays down: another `hold/` of it is the key repeating (as X11 sends it, not marked as a repeat), and `key/` lets it go |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
+//! | `double_click/<x>/<y>` | Two left clicks there, the second counted as the second of a double click, as Windows sends them over a title bar |
 //! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
 //! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
@@ -140,6 +141,8 @@
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
 //! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over`, `settings_question_below` | The tab of the theme editor (0 to 4) while Settings shows one, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, how far something is past the edge of its card, and how far the question before a merge of duplicate songs reaches below what the dialog shows (null without one) |
+//! | `settings_dialog` | A dialog or question is open in the Settings window |
+//! | `press_left` | The app left the last mouse press to the system. Over a title bar or a dialog's backdrop, Windows then moves the window, or zooms it for the second press of a double click |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `windows` | How many windows the app has open, of any kind |
 //! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
@@ -158,6 +161,7 @@
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
+use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use std::io::{BufRead as _, Seek as _};
 use std::path::PathBuf;
@@ -300,6 +304,7 @@ enum Command {
     Keys(Vec<Keystroke>),
     Hold(Keystroke),
     Click(MouseButton, Point<Pixels>),
+    DoubleClick(Point<Pixels>),
     /// The left button goes down there, else up.
     Mouse(bool, Point<Pixels>),
     /// So many times, one each so long.
@@ -388,10 +393,14 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             let mut at = || Some(px(f32::from(parts.next()?.parse::<u16>().ok()?)));
             Command::Click(button, point(at()?, at()?))
         }
-        "mouse_down" | "mouse_up" => {
+        "mouse_down" | "mouse_up" | "double_click" => {
             let (x, y) = arg.trim().split_once('/')?;
             let at = |n: &str| Some(px(f32::from(n.parse::<u16>().ok()?)));
-            Command::Mouse(name.eq_ignore_ascii_case("mouse_down"), point(at(x)?, at(y)?))
+            let at = point(at(x)?, at(y)?);
+            match name.eq_ignore_ascii_case("double_click") {
+                true => Command::DoubleClick(at),
+                false => Command::Mouse(name.eq_ignore_ascii_case("mouse_down"), at),
+            }
         }
         "repeat" => {
             let mut parts = arg.trim().splitn(3, '/');
@@ -498,8 +507,12 @@ impl Channel {
                 }
             }),
             Command::Hold(key) => self.press(key, cx),
-            Command::Click(button, at) => self.mouse_down(button, at, cx) && self.mouse_up(button, at, cx),
-            Command::Mouse(true, at) => self.mouse_down(MouseButton::Left, at, cx),
+            Command::Click(button, at) => self.mouse_down(button, at, 1, cx) && self.mouse_up(button, at, cx),
+            Command::DoubleClick(at) => {
+                let left = MouseButton::Left;
+                [1, 2].into_iter().all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
+            }
+            Command::Mouse(true, at) => self.mouse_down(MouseButton::Left, at, 1, cx),
             Command::Mouse(false, at) => self.mouse_up(MouseButton::Left, at, cx),
             Command::Repeat(key, times, every) => {
                 let window = cx.update(|cx| self.key_window(cx));
@@ -613,10 +626,10 @@ impl Channel {
         }
     }
 
-    fn mouse_down(&mut self, button: MouseButton, position: Point<Pixels>, cx: &mut AsyncApp) -> bool {
+    fn mouse_down(&mut self, button: MouseButton, position: Point<Pixels>, click_count: usize, cx: &mut AsyncApp) -> bool {
         let modifiers = Modifiers::default();
         let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
-        let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+        let down = MouseDownEvent { button, position, modifiers, click_count, first_mouse: false };
         self.mouse(PlatformInput::MouseMove(moved), cx) && self.mouse(PlatformInput::MouseDown(down), cx)
     }
 
@@ -627,10 +640,13 @@ impl Channel {
 
     /// Drawn after it: what is under the pointer may come with the next.
     fn mouse(&mut self, event: PlatformInput, cx: &mut AsyncApp) -> bool {
-        let sent =
-            cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(event, cx)).is_ok());
+        let press = matches!(event, PlatformInput::MouseDown(_));
+        let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| window.dispatch_event(event, cx)));
+        if let (true, Ok(sent)) = (press, &sent) {
+            self.counts.press_left = sent.propagate;
+        }
         self.draw(cx);
-        sent
+        sent.is_ok()
     }
 
     fn press(&mut self, key: Keystroke, cx: &mut AsyncApp) -> bool {
@@ -680,6 +696,8 @@ impl Channel {
             },
             windows: cx.windows().len(),
             settings_open: crate::settings::window(cx).is_some(),
+            settings_dialog: crate::settings::window(cx)
+                .is_some_and(|settings| settings.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false)),
             rem_sizes: [Target::Operator, Target::Settings, Target::Output, Target::Stage].map(|target| {
                 let window = self.find(target, cx)?;
                 window.update(cx, |_, window, _| f32::from(window.rem_size())).ok()
@@ -823,6 +841,8 @@ pub struct State {
     pub stage_open: bool,
     pub windows: usize,
     pub settings_open: bool,
+    pub settings_dialog: bool,
+    pub press_left: bool,
     pub settings_page: Option<&'static str>,
     pub settings_names_over: f32,
     pub settings_tab: Option<usize>,
@@ -1139,6 +1159,7 @@ mod tests {
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
+        assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(point(px(20.), px(300.)))));
         assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
         let right = Keystroke::parse("right").expect("a key");
         assert_eq!(parse("repeat/right/20/33"), Some(Command::Repeat(right, 20, Duration::from_millis(33))));
@@ -1174,7 +1195,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/", "download/", "download/KJV", "download_from/",
             "download_from/https://worship.tellbadi.com/", "download_from/http://127.0.0.1:80@example.com/", "download_from/http://127.0.0.1:80/x", "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
@@ -1233,7 +1254,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_question_below", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",
