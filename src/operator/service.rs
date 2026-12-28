@@ -68,7 +68,7 @@ impl Render for DraggedItem {
 
 pub(super) struct ServiceRows {
     selected: Option<usize>,
-    live: Option<Tally>,
+    live: Tally,
     up_next: Option<usize>,
     resume: Option<usize>,
     numbers: Vec<Option<usize>>,
@@ -1458,7 +1458,7 @@ impl Operator {
         };
         let shared = ServiceRows {
             selected,
-            live: self.live_item_tally(cx),
+            live: self.seen(cx),
             // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
             // from Songs), so the operator sees where the service goes on.
             up_next: self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume)),
@@ -1560,14 +1560,6 @@ impl Operator {
             )
     }
 
-    pub(super) fn live_item_tally(&self, cx: &mut App) -> Option<Tally> {
-        let open = self.output_open(cx);
-        match on_air(open, self.live.read(cx)) {
-            true => Some(Tally::Live),
-            false => (open && self.cleared).then_some(Tally::Cleared),
-        }
-    }
-
     fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = self.service.get(ix) else { return div().into_any_element() };
         let (rows, entity, theme) = (self.service.len(), cx.entity().downgrade(), cx.theme());
@@ -1575,15 +1567,13 @@ impl Operator {
         let header = !e.item.is_presentable();
         let unknown = matches!(e.item, Item::Unknown(_));
         let is_sel = Some(ix) == shared.selected;
-        let tally = shared.live.filter(|_| Some(id) == self.live_item);
+        let tally = (Some(id) == self.live_item).then_some(shared.live);
         let is_loaded = Some(id) == self.loaded_item;
         let is_next = Some(ix) == shared.up_next;
         // Done: before the resume point. What is on screen, or comes back with Esc, stays bright.
         let done = shared.resume.is_some_and(|r| ix < r) && tally.is_none();
         // Spoken as a list, so each part is a whole phrase of its own.
         let states = [
-            (tally == Some(Tally::Live), tk!("live")),
-            (tally == Some(Tally::Cleared), tk!("cleared")),
             (is_loaded, tk!("loaded")),
             (is_next, tk!("up next")),
             (done, tk!("done")),
@@ -1595,6 +1585,7 @@ impl Operator {
             }
             None => vec![t!("Header").into_owned(), e.label.to_string()],
         };
+        label.extend(tally.map(Tally::spoken));
         label.extend(states.iter().filter(|s| s.0).map(|&(_, state)| t!(state).into_owned()));
         label.extend((!e.available).then(|| t!("unavailable").into_owned()));
         label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));

@@ -901,6 +901,18 @@ impl Operator {
         }
     }
 
+    /// The one answer to whether the audience sees the slide that went up last.
+    fn seen(&self, cx: &mut App) -> Tally {
+        let shown = self.output_open(cx) || self.phones_see(cx);
+        Tally::seen(self.practice.is_some(), shown, self.live.read(cx).black, self.over.as_ref(), self.cleared)
+    }
+
+    /// People's phones get the words also while the outputs are hidden.
+    fn phones_see(&self, cx: &App) -> bool {
+        let prefs = self.prefs.read(cx);
+        prefs.remote && prefs.remote_words
+    }
+
     /// Moving between slides stays black until pressed again.
     fn toggle_black(&mut self, cx: &mut Context<Self>) {
         self.live.update(cx, |live, cx| {
@@ -1553,7 +1565,6 @@ impl Operator {
         if settled {
             self.cue_outputs((!nothing_next).then_some(&next), cx);
         }
-        let open = self.output_open(cx);
         let round = |slide: &Live, motion: Motion, window: &mut Window, cx: &mut App| {
             let corners = output::plays_video(slide, motion).then(|| crate::look::round_corners(PREVIEW_RADIUS, crate::look::palette(cx).panel, cx));
             render_rounded(slide, preview, motion, PREVIEW_RADIUS, window, cx).children(corners)
@@ -1584,7 +1595,7 @@ impl Operator {
                 .child(el)
         };
         let palette = crate::look::palette(cx);
-        let live_border = (open && !live.black && live.shows_something()).then_some(palette.live.into());
+        let live_border = (self.seen(cx) == Tally::Live && live.shows_something()).then_some(palette.live.into());
         let overlay = if live.black {
             Some(t!("BLACK · . to restore"))
         } else if let Some(text) = self.override_text() {
@@ -1932,9 +1943,9 @@ struct Pane {
     _watch: [Subscription; 3],
 }
 
-/// What the toolbar (Black, Clear menu, message pill, Listen) and the library (a service row's LIVE
-/// tag) show of `Live`: a slide change within an item or a caption word changes none of it.
-#[derive(PartialEq)]
+/// What the toolbar (Black, Clear menu, message pill, Listen), the library (a service row's LIVE tag) and the slides
+/// (theirs, and the frame's red) show of `Live`: a slide change within an item or a caption word changes none of it.
+#[derive(Default, PartialEq)]
 struct LiveShown {
     black: bool,
     blank: bool,
@@ -1945,14 +1956,18 @@ struct LiveShown {
 }
 
 fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
-    matches!(kind, PaneKind::Toolbar | PaneKind::Library).then(|| LiveShown {
-        black: live.black,
-        blank: live.text.is_empty() && live.media.is_none(),
-        hide_background: live.layers.hide_background,
-        message: live.layers.message.as_ref().map(|m| m.text.clone()),
-        overlay: live.layers.overlay.is_some(),
-        captions: live.layers.captions.is_some(),
-    })
+    match kind {
+        PaneKind::Toolbar | PaneKind::Library => Some(LiveShown {
+            black: live.black,
+            blank: live.text.is_empty() && live.media.is_none(),
+            hide_background: live.layers.hide_background,
+            message: live.layers.message.as_ref().map(|m| m.text.clone()),
+            overlay: live.layers.overlay.is_some(),
+            captions: live.layers.captions.is_some(),
+        }),
+        PaneKind::Center => Some(LiveShown { black: live.black, ..LiveShown::default() }),
+        PaneKind::Preview | PaneKind::Timers => None,
+    }
 }
 
 impl Pane {
@@ -2081,14 +2096,13 @@ fn preview_name(heading: Cow<'static, str>, tag: Option<Cow<'static, str>>, live
     parts.into_iter().flatten().collect::<Vec<_>>().join(". ").into()
 }
 
-/// Which slide is live is its selected state, not its name.
 fn slide_name(slide: &SlideItem, small: bool, tally: Option<Tally>) -> SharedString {
     let name = match (slide.label.is_empty(), slide.text.is_empty()) {
         (_, true) => t!("Background only").into(),
         (true, false) => plain_text(&slide.text),
         (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)),
     };
-    let name = if tally == Some(Tally::Cleared) { format!("{name}, {}", t!("cleared")) } else { name };
+    let name = tally.map_or(name.clone(), |tally| format!("{name}, {}", tally.spoken()));
     if small { format!("{name}. {}", t!("Small on the screen. Split this slide with a blank line.")).into() } else { name.into() }
 }
 
@@ -2152,22 +2166,39 @@ fn reveal_row(rows: &ListState, ix: usize, new: bool, pane: &Entity<Pane>, cx: &
     Some(ix)
 }
 
-fn on_air(open: bool, live: &Live) -> bool {
-    open && (!live.text.is_empty() || live.media.is_some()) && !live.black
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Of the slide that went up last: `Live` while the audience sees its words, else what keeps them away.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Tally {
     Live,
+    #[default]
+    Hidden,
+    Black,
+    Logo,
+    /// By a quick text or the test pattern.
+    Covered,
     Cleared,
+    Practice,
     Cued,
 }
 
 impl Tally {
-    /// Live wins over the cue.
-    fn of(is_live: bool, is_cue: bool, cleared: bool) -> Option<Self> {
+    /// `shown`: an output is open, or the words go to people's phones.
+    fn seen(practice: bool, shown: bool, black: bool, over: Option<&controls::Override>, cleared: bool) -> Self {
+        match over {
+            _ if practice => Tally::Practice,
+            _ if !shown => Tally::Hidden,
+            _ if black => Tally::Black,
+            Some(controls::Override::Logo { .. }) => Tally::Logo,
+            Some(_) => Tally::Covered,
+            None if cleared => Tally::Cleared,
+            None => Tally::Live,
+        }
+    }
+
+    /// `seen` wins over the cue.
+    fn of(is_live: bool, is_cue: bool, seen: Tally) -> Option<Self> {
         match (is_live, is_cue) {
-            (true, _) => Some(if cleared { Tally::Cleared } else { Tally::Live }),
+            (true, _) => Some(seen),
             (false, true) => Some(Tally::Cued),
             _ => None,
         }
@@ -2177,9 +2208,19 @@ impl Tally {
     fn name(self) -> &'static str {
         match self {
             Tally::Live => tk!("LIVE"),
+            Tally::Hidden => tk!("HIDDEN"),
+            Tally::Black => tk!("BLACK"),
+            Tally::Logo => tk!("LOGO"),
+            Tally::Covered => tk!("COVERED"),
             Tally::Cleared => tk!("CLEARED"),
+            Tally::Practice => tk!("PRACTICE"),
             Tally::Cued => tk!("NEXT"),
         }
+    }
+
+    /// A screen reader may spell out a word in capitals.
+    fn spoken(self) -> String {
+        t!(self.name()).to_lowercase()
     }
 
     fn tag(self, cx: &App) -> Div {
@@ -2249,20 +2290,41 @@ fn own_theme(theme_id: Option<i64>, themes: &[Arc<Theme>]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Next, PaneKind, SlideItem, Step, Tally, next_target, preview_name, section_parts,
-        shown_of_live, step_target,
+        Live, Next, PaneKind, SlideItem, Step, Tally, next_target, preview_name, section_parts, shown_of_live, slide_name,
+        step_target,
     };
+    use super::controls::Override;
     use crate::layers::{Captions, Layers};
     use std::sync::Arc;
 
     #[test]
     fn a_slide_says_live_only_while_its_words_are_up() {
-        let name = |live, cue, cleared| Tally::of(live, cue, cleared).map(Tally::name);
-        assert_eq!(name(true, true, false), Some("LIVE"));
-        assert_eq!(name(true, true, true), Some("CLEARED"));
-        // Clear says nothing of the cue, or of another slide.
-        assert_eq!(name(false, true, true), Some("NEXT"));
-        assert_eq!(name(false, false, true), None);
+        let seen = |shown, black, over, cleared| Tally::seen(false, shown, black, over, cleared).name();
+        let logo = Override::Logo { under: Live::default(), was: None };
+        assert_eq!(seen(true, false, None, false), "LIVE");
+        assert_eq!(seen(true, false, None, true), "CLEARED");
+        assert_eq!(seen(true, false, Some(&Override::QuickText), false), "COVERED");
+        assert_eq!(seen(true, false, Some(&Override::TestPattern), true), "COVERED");
+        assert_eq!(seen(true, false, Some(&logo), true), "LOGO");
+        assert_eq!(seen(true, true, Some(&logo), true), "BLACK");
+        assert_eq!(seen(false, true, None, true), "HIDDEN");
+        assert_eq!(Tally::seen(true, true, true, None, true).name(), "PRACTICE");
+
+        let name = |live, cue, seen| Tally::of(live, cue, seen).map(Tally::name);
+        assert_eq!(name(true, true, Tally::Hidden), Some("HIDDEN"));
+        // What covers the live slide says nothing of the cue, or of another slide.
+        assert_eq!(name(false, true, Tally::Cleared), Some("NEXT"));
+        assert_eq!(name(false, false, Tally::Live), None);
+    }
+
+    #[test]
+    fn a_slide_says_in_words_whether_it_is_live() {
+        let slide = |text: &'static str| SlideItem {
+            label: "Verse 1".into(), text: text.into(), caption: "".into(), verses: None, chords: "".into(),
+        };
+        assert_eq!(slide_name(&slide("Amazing"), false, Some(Tally::Live)), "Verse 1: Amazing, live");
+        assert_eq!(slide_name(&slide("Amazing"), false, Some(Tally::Cued)), "Verse 1: Amazing, next");
+        assert_eq!(slide_name(&slide("Amazing"), false, None), "Verse 1: Amazing");
     }
 
     #[test]
@@ -2293,8 +2355,10 @@ mod tests {
             assert!(shown(&slide) != shown(&Live { text: "".into(), ..slide.clone() }));
             assert!(shown(&slide) != shown(&words("a")));
         }
-        // The centre shows none of it; the preview all of it, so it redraws for every change.
-        assert!(shown_of_live(PaneKind::Center, &slide).is_none());
+        // The slides' tags follow Black only; the preview shows all of it, so it redraws for every change.
+        let center = |live: &Live| shown_of_live(PaneKind::Center, live);
+        assert!(center(&slide) != center(&Live { black: true, ..slide.clone() }));
+        assert!(center(&slide) == center(&words("a")));
         assert!(shown_of_live(PaneKind::Preview, &slide).is_none());
     }
 

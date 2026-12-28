@@ -428,6 +428,13 @@ _version: 2
   pt-BR: "Saída oculta"
   ko: "출력 숨김"
   id: "Output tersembunyi"
+"Output hidden · phones see it":
+  en: "Output hidden · phones see it"
+  fil: "Nakatago ang output · nakikita sa mga phone"
+  es: "Salida oculta · se ve en los teléfonos"
+  pt-BR: "Saída oculta · aparece nos celulares"
+  ko: "출력 숨김 · 휴대폰에는 보임"
+  id: "Output tersembunyi · terlihat di ponsel"
 
 "Cleared":
   en: "Cleared"
@@ -488,6 +495,13 @@ _version: 2
   pt-BR: "Texto rápido"
   ko: "빠른 텍스트"
   id: "Teks cepat"
+"Test pattern":
+  en: "Test pattern"
+  fil: "Test pattern"
+  es: "Patrón de prueba"
+  pt-BR: "Padrão de teste"
+  ko: "테스트 패턴"
+  id: "Pola uji"
 "Logo":
   en: "Logo"
   fil: "Logo"
@@ -2346,6 +2360,20 @@ _version: 2
   pt-BR: "LIMPO"
   ko: "지워짐"
   id: "BERSIH"
+"HIDDEN":
+  en: "HIDDEN"
+  fil: "NAKATAGO"
+  es: "OCULTO"
+  pt-BR: "OCULTO"
+  ko: "숨김"
+  id: "SEMBUNYI"
+"COVERED":
+  en: "COVERED"
+  fil: "NATAKPAN"
+  es: "TAPADO"
+  pt-BR: "COBERTO"
+  ko: "가려짐"
+  id: "TERTUTUP"
 "On screen: %{text}":
   en: "On screen: %{text}"
   fil: "Nasa screen: %{text}"
@@ -2820,13 +2848,6 @@ _version: 2
   ko: "마지막으로 제거한 예배 항목 되돌리기"
   id: "Kembalikan item ibadah yang terakhir dihapus"
 
-"cleared":
-  en: "cleared"
-  fil: "na-clear"
-  es: "limpio"
-  pt-BR: "limpo"
-  ko: "지워짐"
-  id: "dibersihkan"
 "Layout · %{name}":
   en: "Layout · %{name}"
   fil: "Layout · %{name}"

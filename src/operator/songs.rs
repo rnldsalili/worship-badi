@@ -821,7 +821,7 @@ impl Operator {
 
     pub(super) fn render_songs(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
-        let live = self.song_on_screen().zip(self.live_item_tally(cx));
+        let live = self.song_on_screen().map(|id| (id, self.seen(cx)));
         let tag_chips = (!self.song_list.tags.is_empty()).then(|| self.render_tag_chips(cx));
         v_flex()
             .flex_1()
@@ -950,11 +950,7 @@ impl Operator {
         let key = ("song", id as u64);
         let tally = live.filter(|live| live.0 == id).map(|live| live.1);
         let shown = self.song_list.last_shown.get(&id).cloned();
-        let tag_words = match tally {
-            Some(Tally::Live) => t!("LIVE"),
-            Some(Tally::Cleared) => t!("CLEARED"),
-            _ => "".into(),
-        };
+        let tag_words = tally.map_or("".into(), |tally| t!(tally.name()));
         let entity = cx.entity().downgrade();
         let operator = entity.clone();
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -1018,9 +1014,8 @@ impl Operator {
         };
         let row = parts::list_row(watched(h_flex()).id(key).h_full().gap_2(), is_selected, cx)
             .aria_label(match tally {
-                Some(Tally::Live) => format!("{}, {}", song.title, t!("live")).into(),
-                Some(Tally::Cleared) => format!("{}, {}", song.title, t!("cleared")).into(),
-                _ => SharedString::from(song.title.clone()),
+                Some(tally) => format!("{}, {}", song.title, tally.spoken()).into(),
+                None => SharedString::from(song.title.clone()),
             })
             .child(
                 v_flex()

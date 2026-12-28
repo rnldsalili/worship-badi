@@ -41,8 +41,8 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// `framed` is the slide in the frame: the live one, else the next.
-    pub fn of(live: Option<usize>, next: Option<usize>, cleared: bool, columns: usize) -> Pose {
+    /// `framed` is the slide in the frame: the live one, else the next. `seen`: the audience sees the live one.
+    pub fn of(live: Option<usize>, next: Option<usize>, seen: bool, columns: usize) -> Pose {
         let framed = live.or(next);
         let mut lit = BTreeMap::new();
         for (ix, is) in [(framed, Lit { large: 1., ..Lit::default() }), (live, Lit { large: 1., live: 1., next: 0. })] {
@@ -56,7 +56,7 @@ impl Pose {
             lit,
             column: (at % columns) as f32,
             row: (at / columns) as f32,
-            red: if live.is_some() && !cleared { 1. } else { 0. },
+            red: if live.is_some() && seen { 1. } else { 0. },
             shown: if framed.is_some() { 1. } else { 0. },
         }
     }
@@ -313,7 +313,7 @@ mod tests {
     const VIEW: f32 = 300.;
 
     fn at(ix: usize) -> Pose {
-        Pose::of(Some(ix), Some(ix + 1), false, 1)
+        Pose::of(Some(ix), Some(ix + 1), true, 1)
     }
 
     fn ms(n: u64) -> Duration {
@@ -352,18 +352,18 @@ mod tests {
 
     #[test]
     fn the_live_slide_has_the_frame_and_else_the_next_one() {
-        let pose = Pose::of(Some(3), Some(4), false, 1);
+        let pose = Pose::of(Some(3), Some(4), true, 1);
         assert_eq!((pose.row, pose.red, pose.shown), (3., 1., 1.));
         assert_eq!(pose.lit(3), Lit { large: 1., live: 1., next: 0. });
         assert_eq!(pose.lit(4), Lit { large: 0., live: 0., next: 1. });
         assert_eq!(pose.lit(5), Lit::default());
-        let pose = Pose::of(None, Some(4), false, 3);
+        let pose = Pose::of(None, Some(4), true, 3);
         assert_eq!((pose.column, pose.row, pose.red), (1., 1., 0.));
         assert_eq!(pose.lit(4), Lit { large: 1., live: 0., next: 1. });
         // Cleared: Next brings the same slide back.
-        let pose = Pose::of(Some(3), Some(3), true, 1);
+        let pose = Pose::of(Some(3), Some(3), false, 1);
         assert_eq!((pose.red, pose.lit(3)), (0., Lit { large: 1., live: 1., next: 0. }));
-        assert_eq!(Pose::of(None, None, false, 1).shown, 0.);
+        assert_eq!(Pose::of(None, None, true, 1).shown, 0.);
     }
 
     #[test]
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn a_screen_that_draws_less_often_than_the_key_repeats_keeps_up() {
         for columns in [1, 3] {
-            let pose = |ix| Pose::of(Some(ix), Some(ix + 1), false, columns);
+            let pose = |ix| Pose::of(Some(ix), Some(ix + 1), true, columns);
             let (rows, t0) = (rows(60 / columns), Instant::now());
             let mut glide = Glide::default();
             glide.rest(pose(0), 0.);
@@ -540,7 +540,7 @@ mod tests {
     #[test]
     fn a_frame_that_comes_or_goes_does_so_in_its_place() {
         let t0 = Instant::now();
-        let none = Pose::of(None, None, false, 1);
+        let none = Pose::of(None, None, true, 1);
         let mut glide = Glide::default();
         glide.rest(none.clone(), 0.);
         glide.go(at(5), 0., VIEW, |_| 0..9, false, t0);

@@ -354,17 +354,20 @@ impl Operator {
     }
 
     pub(super) fn screen_status(&self, cx: &mut App) -> Status {
-        let (open, waiting) = (self.output_open(cx), self.output_waiting());
+        let (open, waiting, seen) = (self.output_open(cx), self.output_waiting(), self.seen(cx));
         let live = self.live.read(cx);
-        let word = match (open, live.black, self.cleared, !live.shows_something()) {
-            _ if self.practice.is_some() => tk!("Practice"),
+        let word = match seen {
+            Tally::Practice => tk!("Practice"),
             _ if waiting => tk!("Projector disconnected"),
-            (false, ..) => tk!("Output hidden"),
-            (true, true, ..) => tk!("Black"),
-            _ if self.logo_up() => tk!("Logo"),
-            (true, false, true, _) => tk!("Cleared"),
-            (true, false, false, true) => tk!("Nothing on screen"),
-            (true, false, false, false) => tk!("On the screen"),
+            Tally::Live if !open && live.shows_something() => tk!("Output hidden · phones see it"),
+            _ if !open => tk!("Output hidden"),
+            Tally::Black => tk!("Black"),
+            Tally::Logo => tk!("Logo"),
+            Tally::Covered if live.test_pattern => tk!("Test pattern"),
+            Tally::Covered => tk!("Quick text"),
+            Tally::Cleared => tk!("Cleared"),
+            _ if !live.shows_something() => tk!("Nothing on screen"),
+            _ => tk!("On the screen"),
         };
         Status { word, no_background: live.layers.hide_background && open && !waiting && !live.black }
     }
@@ -373,16 +376,14 @@ impl Operator {
         let status = self.screen_status(cx);
         let palette = look::palette(cx);
         let dot = match status.word {
-            "On the screen" => palette.live,
+            "On the screen" | "Output hidden · phones see it" => palette.live,
             "Practice" | "Projector disconnected" => palette.warning,
             _ => palette.secondary,
         };
         let label = status.label();
-        let position = match (self.slides.len(), self.live_ix) {
-            (0, _) => "".into(),
-            (count, Some(ix)) => t!("%{n} of %{count}", n = ix + 1, count = count),
-            (count, None) => t!("%{n} of %{count}", n = "–", count = count),
-        };
+        let stands_in = self.over.as_ref().is_some_and(controls::Override::stands_in);
+        let position = self.item_on_screen().filter(|_| !stands_in)
+            .map(|on| t!("%{n} of %{count}", n = on.ix + 1, count = on.slides.len()));
         h_flex()
             .gap_2()
             .child(
@@ -406,7 +407,7 @@ impl Operator {
                     .text_sm()
                     .text_color(palette.secondary)
                     .font_features(TABULAR.clone())
-                    .child(position),
+                    .children(position),
             )
     }
 
@@ -574,8 +575,8 @@ pub(super) fn key_hint(key: &'static str, what: impl Into<SharedString>, cx: &Ap
 pub(super) fn tally_tag(tally: Tally, cx: &App) -> Div {
     let kind = match tally {
         Tally::Live => Tag::Live,
-        Tally::Cleared => Tag::Quiet,
         Tally::Cued => Tag::Strong,
+        _ => Tag::Quiet,
     };
     parts::tag(t!(tally.name()), kind, cx)
 }

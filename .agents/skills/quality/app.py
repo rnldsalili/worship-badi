@@ -4220,21 +4220,31 @@ def s_put_back(t: Run) -> None:
 
 
 def s_cleared_tag(t: Run) -> None:
-    """While the words are cleared, the live slide's row and its service item's say CLEARED, not LIVE: also under Black
-    and the logo, with another item loaded, and, on the slide only, in practice and with the output hidden."""
+    """The live slide's row and its service item's say LIVE only while the audience sees the words, else why not: with
+    the output hidden, under Black, the logo, a quick text and the test pattern, cleared, in practice, and with another
+    item loaded. The status names what is up instead."""
     t.start('service,window,logo')
-    t.do('item/1', 'next', live_slide_tag='LIVE', live_item_tag=None)
-    t.do('output', wait={'outputs_open': 1}, live_item_tag='LIVE')
-    t.do('clear', cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
-    t.do('black', black=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
-    t.do('black', 'logo', logo=True, cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
-    t.do('logo', 'clear', logo=False, cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
-    t.do('item/2', 'clear', item=2, live_item=1, live_slide_tag=None, live_item_tag='CLEARED')
-    t.do('clear', item=1, live_slide_tag='LIVE', live_item_tag='LIVE')
-    t.do('clear', 'next', cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
-    t.do('output', wait={'outputs_open': 0}, live_item_tag=None)
+
+    def says(*lines: str, tag: str, slide: bool = True, **more: object) -> None:
+        t.do(*lines, live_slide_tag=tag if slide else None, live_item_tag=tag, **more)
+
+    says('item/1', 'next', tag='HIDDEN', status='Output hidden')
+    says('output', tag='LIVE', wait={'outputs_open': 1}, status='On the screen')
+    says('clear', tag='CLEARED', cleared=True, status='Cleared')
+    says('black', tag='BLACK', black=True, status='Black')
+    says('black', 'logo', tag='LOGO', logo=True, cleared=True, status='Logo')
+    says('logo', 'clear', tag='LIVE', logo=False, cleared=False)
+    says('action/operator::QuickText', 'type/Welcome all', 'key/enter', tag='COVERED', text='Welcome all', status='Quick text')
+    says('next', tag='LIVE', status='On the screen')
+    says('action/operator::ShowTestPattern', tag='COVERED', test_pattern=True, status='Test pattern')
+    says('item/1', 'next', tag='LIVE', test_pattern=False)
+    says('item/2', 'clear', tag='CLEARED', slide=False, item=2, live_item=1)
+    says('clear', tag='LIVE', item=1)
+    says('clear', 'next', tag='LIVE', cleared=False)
+    says('output', tag='HIDDEN', wait={'outputs_open': 0})
     t.do('action/operator::TogglePractice', practice=True)
-    t.do('item/1', 'next', 'clear', live_slide_tag='CLEARED', live_item_tag=None)
+    says('item/1', 'next', tag='PRACTICE', status='Practice')
+    says('clear', tag='PRACTICE', cleared=True)
 
 
 def s_settings_window(t: Run) -> None:

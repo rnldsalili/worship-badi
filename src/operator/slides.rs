@@ -103,6 +103,8 @@ pub(super) struct Slides {
     clicked: Option<(Instant, Point<Pixels>)>,
     /// The slide whose menu the keyboard asked for: it opens once the slide is drawn in view.
     menu_asked: Option<usize>,
+    /// `Operator::seen`, asked once a frame.
+    seen: Tally,
     /// The slide with that menu, and where in the pane it opened. A menu goes when its place does, so this one stays put
     /// while the slides move.
     menu: Option<(usize, Point<Pixels>)>,
@@ -194,7 +196,9 @@ impl Operator {
         let (width, view, aspect) = (f32::from(size.width), f32::from(size.height), self.output_aspect(cx));
         let columns = self.thumbnails.then(|| grid_layout(width - 2. * sizes.pad_x, small).0);
         let laid = Laid { width, view, k, small, columns, aspect };
+        let seen = self.seen(cx);
         let pane = &mut self.slide_pane;
+        pane.seen = seen;
         let new = pane.changed || pane.laid != Some(laid) || pane.rows.0.len() != self.slides.len().div_ceil(columns.unwrap_or(1));
         // The live row stays in view when the rows change, unless the operator had scrolled away from it.
         let framed_ix = self.live_ix.or(self.cue);
@@ -212,7 +216,7 @@ impl Operator {
             _ => None,
         };
         let per_row = columns.unwrap_or(1);
-        let to = Pose::of(self.live_ix, next, self.cleared, per_row);
+        let to = Pose::of(self.live_ix, next, seen == Tally::Live, per_row);
         let target = self.scroll_target.take().or(framed_ix.filter(|_| was_shown));
         let pane = &mut self.slide_pane;
         let y = -f32::from(pane.scroll.offset().y);
@@ -378,13 +382,12 @@ impl Operator {
 
     /// A slide as a screen reader and a click have it, `id` its element's.
     fn slide_button(&self, id: &'static str, ix: usize, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let is_live = Some(ix) == self.live_ix;
-        let tally = Tally::of(is_live, self.slide_pane.glide.goal().lit(ix).next == 1., self.cleared);
+        let cued = self.slide_pane.glide.goal().lit(ix).next == 1.;
+        let tally = Tally::of(Some(ix) == self.live_ix, cued, self.slide_pane.seen);
         div()
             .id((id, ix))
             .role(Role::Button)
             .aria_label(slide_name(&self.slides[ix], small, tally))
-            .aria_selected(is_live)
             .absolute()
             .cursor_pointer()
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
@@ -411,10 +414,10 @@ impl Operator {
         }
     }
 
-    /// LIVE (or CLEARED) and NEXT, each as visible as the slide is it, one over the other.
+    /// LIVE (or why it isn't seen) and NEXT, each as visible as the slide is it, one over the other.
     fn slide_tags(&self, ix: usize, cx: &App) -> Option<Div> {
         let lit = self.slide_pane.glide.pose.lit(ix);
-        let live = if self.cleared && Some(ix) == self.live_ix { Tally::Cleared } else { Tally::Live };
+        let live = if Some(ix) == self.live_ix { self.slide_pane.seen } else { Tally::Live };
         let tags = [(lit.next, Tally::Cued), (lit.live, live)].into_iter().filter(|tag| tag.0 > 0.);
         let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown * self.slide_pane.glide.opacity)).collect();
         let last = tags.len().checked_sub(1)?;

@@ -472,14 +472,6 @@ _version: 2
 
 # Spoken service rows: a list of these parts, read with commas between them
 
-"live":
-  en: "live"
-  fil: "live"
-  es: "en vivo"
-  pt-BR: "ao vivo"
-  ko: "라이브"
-  id: "tayang"
-
 "loaded":
   en: "loaded"
   fil: "naka-load"
