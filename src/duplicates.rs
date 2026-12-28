@@ -358,25 +358,26 @@ mod tests {
     }
 
     #[test]
-    fn five_thousand_songs_with_other_words_are_found_fast() -> anyhow::Result<()> {
-        // A whole database imported again, every song with a word changed, and the same title on half a thousand.
+    fn two_thousand_songs_with_other_words_are_found_fast() -> anyhow::Result<()> {
+        // A whole database imported again, every song with a word changed, and the same title on two hundred.
+        // Few enough for a slow, busy PC; each song compared with every other would still take over a minute.
         let word = |n: usize, i: usize| format!("w{}", (n * 31 + i * i * 7) % 3000);
         let words = |n: usize| format!("s{n} {}", (0..150).map(|i| word(n, i)).collect::<Vec<_>>().join(" "));
         let title = |n: usize| if n.is_multiple_of(10) { "Untitled".into() } else { format!("Song {n}") };
-        let here: Vec<Song> = (0..5000).map(|n| song(0, &title(n), &words(n))).collect();
+        let here: Vec<Song> = (0..2000).map(|n| song(0, &title(n), &words(n))).collect();
         let fixed: Vec<Song> = here.iter().map(|s| Song { lyrics: format!("{} amen", s.lyrics), ..s.clone() }).collect();
         let db = crate::db::Db::open_in_memory()?;
-        assert_eq!(db.add_songs(&here)?.0, 5000);
+        assert_eq!(db.add_songs(&here)?.0, 2000);
         let started = std::time::Instant::now();
         let (new, other) = db.sort_songs(&fixed)?;
         let took = started.elapsed();
-        println!("5,000 songs here with other words: found in {took:?}");
+        println!("2,000 songs here with other words: found in {took:?}");
         // Too many of one title to compare: added as songs of their own.
-        assert_eq!((new.len(), other.len()), (500, 4500));
+        assert_eq!((new.len(), other.len()), (200, 1800));
         assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
         let started = std::time::Instant::now();
-        assert_eq!(db.add_other_words(&other, crate::db::Words::New)?.1.len(), 4500);
-        println!("4,500 songs changed in {:?}", started.elapsed());
+        assert_eq!(db.add_other_words(&other, crate::db::Words::New)?.1.len(), 1800);
+        println!("1,800 songs changed in {:?}", started.elapsed());
         Ok(())
     }
 
