@@ -3044,7 +3044,7 @@ def s_inbox_song(t: Run) -> None:
     t.do('key/escape', 'quiet/300', dialog=False, songs=4)
     offered('Amazing Grace.txt', 'Empty.txt', service)
     t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
-    t.do('key/shift-tab', 'key/shift-tab', 'key/enter', dialog=False, songs=4)
+    t.do(*AT_LEFT(1), dialog=False, songs=4)
     offered('Empty.txt', service)
     t.do('song/Amazing Grace', slides=3)
     t.do(f'inbox/{service}', wait={'dialog': True})
@@ -4626,7 +4626,7 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('click/left/254/106', 'key/up', 'key/enter', dialog=True)
     t.do('key/enter', dialog=True)
     t.check(headers() == before, f'after an empty name the headers are {headers()}')
-    t.do('type/Closing', 'double_click/790/199', dialog=False, live_ix=None)
+    t.do('type/Closing', f'double_click/{704 if sys.platform == "win32" else 790}/199', dialog=False, live_ix=None)
     t.check(sorted(headers()) == sorted([*before, 'Closing']), f'after a double click on Add the headers are {headers()}')
     t.do('key/secondary-j', dialog=True)
     t.do('double_click/846/248', dialog=True)
@@ -4636,12 +4636,14 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('key/escape', 'key/secondary-j', 'key/tab', 'key/enter', 'quiet/300', 'type/AB 123', 'key/enter', message='The car with licence plate AB 123 has its lights on')
     t.do('message/hide', message=None)
     t.do('key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
-    t.do(f'download/{CEBUANO}', 'double_click/757/425', dialog=True, bible_download='idle')
+    # The licence's *Cancel*.
+    cancel = '825/455' if sys.platform == 'win32' else '757/425'
+    t.do(f'download/{CEBUANO}', f'double_click/{cancel}', dialog=True, bible_download='idle')
     t.do('reduce_motion/off', f'download/{CEBUANO}', dialog=True)
     time.sleep(0.5)
-    t.do('click/left/757/425')  # it fades out, and the list under it takes clicks already
+    t.do(f'click/left/{cancel}')  # it fades out, and the list under it takes clicks already
     time.sleep(0.05)
-    t.do('second_click/757/425', dialog=True, bible_download='idle')
+    t.do(f'second_click/{cancel}', dialog=True, bible_download='idle')
     time.sleep(0.5)
     t.do('key/escape', dialog=False)  # the list: the licence was closed by the first click
 
@@ -4727,7 +4729,7 @@ def s_editor_keys(t: Run) -> None:
 
     def beside() -> None:
         # The library's empty part, a row, its header's name, another tab's list, the gap between panels, the title bar.
-        for at in ('150/600', '150/257', '80/305', '320/500', '608/36'):
+        for at in ('150/600', '150/257', '80/305', '320/500', '418/36' if sys.platform == 'win32' else '608/36'):
             typed('key/secondary-3', f'click/left/{at}')
         typed('action/operator::ShowListener')
         typed('key/secondary-1', 'key/escape')
@@ -6630,7 +6632,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', 'click/left/900/607'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{592 if sys.platform == "win32" else 607}'
 
 
 def s_remote_words(t: Run) -> None:
