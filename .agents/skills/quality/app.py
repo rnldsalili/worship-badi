@@ -4676,7 +4676,7 @@ def s_dialog_double_click(t: Run) -> None:
     t.do('message/hide', message=None)
     t.do('key/secondary-2', 'click/left/69/106', 'key/up', 'key/up', 'key/up', 'key/enter', dialog=True)
     # The licence's *Cancel*.
-    cancel = '825/455' if sys.platform == 'win32' else '757/425'
+    cancel = '825/431' if sys.platform == 'win32' else '757/425'
     t.do(f'download/{CEBUANO}', f'double_click/{cancel}', dialog=True, bible_download='idle')
     t.do('reduce_motion/off', f'download/{CEBUANO}', dialog=True)
     time.sleep(0.5)
@@ -6680,7 +6680,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{592 if sys.platform == "win32" else 607}'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{600 if sys.platform == "win32" else 607}'
 
 
 def s_remote_words(t: Run) -> None:

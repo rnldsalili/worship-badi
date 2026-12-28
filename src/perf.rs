@@ -736,7 +736,7 @@ fn perf_media_thumb() {
     let picture = jpeg(&dir.0);
     let thumb = dir.0.join("thumb.png");
     bench("media_thumb_1920x1080", "ms", || crate::media::make_thumb(&picture, &thumb).unwrap());
-    assert_eq!(image::image_dimensions(&thumb).unwrap(), (128, 72));
+    assert_eq!(image::image_dimensions(&thumb).unwrap(), (160, 90));
 }
 
 /// The wireless stage display's push ([remote](crate::remote)): a slide change serialized as the main thread does it,
