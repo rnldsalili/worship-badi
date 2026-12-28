@@ -1810,9 +1810,11 @@ def s_media_returns(t: Run) -> None:
         while not back(*seen) and time.monotonic() < deadline:
             time.sleep(0.2)
         t.check(all(seen.values()), f'the files are back, and still missing: {[what for what, there in seen.items() if not there]}')
-    log = (app.dir / 'errors.log').read_text(encoding='utf-8')
+    # Without the time: the picture is missing in two places, the preview of the first item and the overlay.
+    log = [line.split(' UTC ', 1)[-1] for line in (app.dir / 'errors.log').read_text(encoding='utf-8').splitlines()]
+    t.check(len(log) == len(set(log)), f'errors.log names a file twice: {log}')
     for what in missing:
-        t.check(log.count(what) == 1, f'one file was missing, and errors.log says {log.count(what)} times "{what}"')
+        t.check(any(what in line for line in log), f'errors.log never says "{what}"')
 
 
 @alone
@@ -4834,7 +4836,8 @@ def s_item_notes(t: Run) -> None:
     slides = lambda title, text, note='': {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None, 'note': note}
     items = [slides('One', 'First\n\nLast', 'Wait for the choir'), slides('Two', 'Second', 'Pastor prays first'), slides('Three', 'Third')]
     import_service(t, 'Notes', items)
-    t.do('output', wait={'outputs_open': 1}, note=None, next_note=None)
+    # Nothing is loaded: Next loads the first item.
+    t.do('output', wait={'outputs_open': 1}, note=None, next_note='Wait for the choir')
     seen = []
     with phone_stream(remote_address(t)) as signed_in:
         stream = events(signed_in)

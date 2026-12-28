@@ -494,11 +494,6 @@ impl Operator {
             stage::Pace::Closing => palette.warning,
             stage::Pace::Over => palette.danger,
         };
-        // Beside a clock and a service timer the smallest panel has no room for the length: the tooltip has it.
-        let length = (!(small && service.is_some())).then(|| {
-            div().pb(scaled(if small { 1. } else { 2.5 })).text_size(scaled(12.)).font_medium().text_color(palette.secondary)
-                .child(format!(" / {target}:00"))
-        });
         let running = self.sermon_running();
         // The kit's button is as wide as its words want to be: a long name gets what the other readouts leave.
         let taken = |time: &str, name: Cow<'static, str>| {
@@ -507,8 +502,16 @@ impl Operator {
             time.max(text_width(&name, 0.75, FontWeight::MEDIUM, window, cx)) + 16.
         };
         let others = taken(&self.clock, t!("Clock")) + service.as_ref().map_or(0., |time| taken(time, t!("Service")));
+        let room = frame.right_w - 2. * frame.pad_x() - 2. - others - 8.;
+        let of = format!(" / {target}:00");
+        // Without the room for the length, the tooltip has it.
+        let wanted = text_width(&sermon, if small { 17. } else { 22. } / 16., FontWeight::BOLD, window, cx)
+            + text_width(&of, 0.75, FontWeight::MEDIUM, window, cx);
+        let length = (wanted <= room).then(|| {
+            div().pb(scaled(if small { 1. } else { 2.5 })).text_size(scaled(12.)).font_medium().text_color(palette.secondary).child(of)
+        });
         let label = h_flex()
-            .max_w(px(frame.right_w - 2. * frame.pad_x() - 2. - others - 8.))
+            .max_w(px(room))
             .gap_1()
             .child(Icon::new(if running { IconName::Pause } else { IconName::Play }).size(scaled(10.)).flex_none())
             .child(div().min_w_0().truncate().child(t!("Sermon timer")));
