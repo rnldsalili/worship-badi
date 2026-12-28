@@ -417,18 +417,18 @@ impl Render for MessagesPanel {
             }))
             .child(divider())
             .child(
-                h_flex().child(
+                h_flex().child(parts::expander(
                     Button::new("message-look")
                         .ghost()
                         .ml(px(-10.))
                         .icon(if self.look { IconName::ChevronDown } else { IconName::ChevronRight })
                         .label(t!("How messages look"))
-                        .aria_expanded(self.look)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.look = !this.look;
                             cx.notify();
                         })),
-                ),
+                    self.look,
+                )),
             )
             .when(self.look, |d| {
                 d.child(div().typed(Type::Small).text_color(muted).child(words(t!("Changes apply the next time a message is shown."))))

@@ -240,18 +240,18 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
         ),
         v_flex()
             .gap_3()
-            .child(
+            .child(parts::expander(
                 parts::pill(Button::new("looks"), true)
                     .ghost()
                     .self_start()
                     .icon(if folded { IconName::ChevronRight } else { IconName::ChevronDown })
-                    .aria_expanded(!folded)
                     .label(t!("For streaming and extra screens"))
                     .on_click(move |_, _, cx| looks_open.update(cx, |open, cx| {
                         *open = !*open;
                         cx.notify();
                     })),
-            )
+                !folded,
+            ))
             .when(!folded, |d| {
                 d.child(section(
                     Some(t!("Looks")),

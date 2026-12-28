@@ -441,16 +441,16 @@ pub fn menu_from(
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
         }
     });
-    MenuButton(button).dropdown_menu_with_anchor(corner, menu).on_open_change(on_open)
+    MenuButton(button, false).dropdown_menu_with_anchor(corner, menu).on_open_change(on_open)
 }
 
 /// A button whose menu a screen reader hears is open or closed.
 #[derive(IntoElement)]
-struct MenuButton(Button);
+struct MenuButton(Button, bool);
 
 impl Selectable for MenuButton {
     fn selected(self, selected: bool) -> Self {
-        MenuButton(self.0.selected(selected))
+        MenuButton(self.0.selected(selected), self.1)
     }
 
     fn is_selected(&self) -> bool {
@@ -458,7 +458,7 @@ impl Selectable for MenuButton {
     }
 
     fn open(self, open: bool) -> Self {
-        MenuButton(self.0.open(open).aria_expanded(open))
+        MenuButton(self.0.open(open), open)
     }
 
     fn is_open(&self) -> bool {
@@ -481,6 +481,51 @@ impl InteractiveElement for MenuButton {
 impl DropdownMenu for MenuButton {}
 
 impl RenderOnce for MenuButton {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        Expander(self.0).says(self.1)
+    }
+}
+
+/// A button that opens and closes a part of the page. A screen reader hears whether it is `open` and can change it.
+pub fn expander(button: Button, open: bool) -> impl IntoElement {
+    Expander(button).says(open)
+}
+
+#[derive(IntoElement)]
+struct Expander(Button);
+
+impl Expander {
+    /// Windows then offers "expand" and "collapse" in place of a press, and GPUI does nothing on either: here both press
+    /// the button in its middle, as GPUI does on a screen reader's press.
+    fn says(self, open: bool) -> Self {
+        // Only to know where the button is drawn.
+        let at = ScrollHandle::new();
+        let press = {
+            let at = at.clone();
+            move |_: Option<&accesskit::ActionData>, window: &mut Window, cx: &mut App| {
+                let (button, position) = (MouseButton::Left, at.bounds().center());
+                let down = MouseDownEvent { button, position, click_count: 1, ..Default::default() };
+                window.dispatch_event(PlatformInput::MouseDown(down), cx);
+                let up = MouseUpEvent { button, position, click_count: 1, ..Default::default() };
+                window.dispatch_event(PlatformInput::MouseUp(up), cx);
+            }
+        };
+        Expander(self.0.aria_expanded(open))
+            .track_scroll(&at)
+            .on_a11y_action(accesskit::Action::Expand, press.clone())
+            .on_a11y_action(accesskit::Action::Collapse, press)
+    }
+}
+
+impl InteractiveElement for Expander {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.0.interactivity()
+    }
+}
+
+impl StatefulInteractiveElement for Expander {}
+
+impl RenderOnce for Expander {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.0
     }
