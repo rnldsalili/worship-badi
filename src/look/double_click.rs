@@ -6,23 +6,33 @@ use gpui_kit::*;
 
 /// Call before the first window opens.
 pub fn init(cx: &mut App) {
-    Root::register_plugin(cx, |_, _| SecondPress { over_dialog: false });
+    cx.set_global(Questions(0));
+    Root::register_plugin(cx, |_, _| SecondPress { over: None });
+}
+
+/// How many questions have opened: one may open over a dialog, and the kit doesn't say how many are open.
+struct Questions(usize);
+
+impl Global for Questions {}
+
+pub fn question_opens(cx: &mut App) {
+    cx.global_mut::<Questions>().0 += 1;
 }
 
 /// The kit makes a dialog's whole backdrop the window's drag area. Its press there closes the dialog, or, as high as
 /// a title bar, is left to the system, which on Windows takes it for a double click on the caption and zooms the window.
 struct SecondPress {
-    /// A dialog was open at the first press.
-    over_dialog: bool,
+    /// The questions opened by the first press, if it was over a dialog.
+    over: Option<usize>,
 }
 
 impl SecondPress {
     /// Whether the press must go no further.
-    fn stops(&mut self, click_count: usize, dialog: bool) -> bool {
+    fn stops(&mut self, click_count: usize, dialog: bool, questions: usize) -> bool {
         if click_count <= 1 {
-            self.over_dialog = dialog;
+            self.over = dialog.then_some(questions);
         }
-        dialog && !self.over_dialog
+        dialog && self.over != Some(questions)
     }
 }
 
@@ -42,7 +52,8 @@ impl Render for SecondPress {
                     return;
                 }
                 let dialog = window.has_active_dialog(cx);
-                if this.update(cx, |this, _| this.stops(press.click_count, dialog)) {
+                let questions = cx.global::<Questions>().0;
+                if this.update(cx, |this, _| this.stops(press.click_count, dialog, questions)) {
                     cx.stop_propagation();
                 }
             });
@@ -67,12 +78,14 @@ mod tests {
 
     #[test]
     fn only_a_dialog_opened_by_the_first_press_is_kept_from_the_next_ones() {
-        let mut presses = SecondPress { over_dialog: false };
-        assert!(!presses.stops(1, false));
-        assert!(presses.stops(2, true) && presses.stops(3, true));
+        let mut presses = SecondPress { over: None };
+        assert!(!presses.stops(1, false, 0));
+        assert!(presses.stops(2, true, 0) && presses.stops(3, true, 0));
         // A new click on the open dialog, and a double click on its backdrop.
-        assert!(!presses.stops(1, true) && !presses.stops(2, true));
-        assert!(!presses.stops(1, false) && !presses.stops(2, false), "no dialog, nothing to keep it from");
+        assert!(!presses.stops(1, true, 0) && !presses.stops(2, true, 0));
+        assert!(presses.stops(2, true, 1), "the click before opened a question over the dialog");
+        assert!(!presses.stops(1, true, 1) && !presses.stops(2, true, 1));
+        assert!(!presses.stops(1, false, 1) && !presses.stops(2, false, 1), "no dialog, nothing to keep it from");
     }
 
     #[test]

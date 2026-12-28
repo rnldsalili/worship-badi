@@ -217,6 +217,7 @@ fn remember(buttons: &mut Vec<WeakFocusHandle>, button: Option<FocusHandle>) {
 
 /// Opens a question on its last button, the one Enter presses: the kit would show the focus on *Cancel*.
 pub(crate) fn ask(window: &mut Window, cx: &mut App, build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static) {
+    crate::look::double_click::question_opens(cx);
     let opened = Cell::new(false);
     window.open_alert_dialog(cx, move |alert, window, cx| {
         if !opened.replace(true) {
