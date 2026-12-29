@@ -1709,6 +1709,74 @@ def s_photo_backgrounds(t: Run) -> None:
     t.check(grew < 250, f'five photo backgrounds took {grew:.0f} MB more')
 
 
+def s_theme_pictures(t: Run) -> None:
+    """The theme editor's *Image* offers the included pictures and changes nothing until one is picked. The live slide
+    then has it at once, a second theme shares its file, a file of the user's is a tile of its own, and all of it is
+    known after a restart, also under another file name."""
+    app = t.start('window,songs')
+    presets = ['indigo', 'dusk', 'mist', 'sea', 'night', 'rose', 'ember', 'graphite']
+    hills = app.dir / 'Hills.png'
+    hills.write_bytes(png(2400, 1350, (90, 140, 60)))
+    media = app.dir / 'media'
+
+    def backgrounds() -> list:
+        with contextlib.closing(sqlite3.connect(app.library)) as db:
+            return [json.loads(data)['background'] for data, in db.execute('SELECT data FROM themes ORDER BY id')]
+
+    def files() -> list[str]:
+        return sorted(file.name for file in media.iterdir()) if media.is_dir() else []
+
+    before = backgrounds()
+    background = THEME_TABS[4]
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], theme_picture=None)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, background, settings_tab=4, theme_pictures=None)
+    t.do('theme_background/image', theme_pictures=presets, theme_picture_chosen=None, theme_picture=None)
+    t.check(backgrounds() == before, 'Image alone changed the theme')
+    t.do('theme_background/colour', theme_pictures=None)
+    t.do('theme_background/image', ALL_THEMES, FIRST_THEME, settings_tab=4, theme_pictures=None)
+    t.check(backgrounds() == before and not files(), f'a theme left without a choice changed, or there are files: {files()}')
+    t.do('theme_background/image', 'theme_background/dusk', wait={'theme_picture': 'dusk.jpg', 'theme_picture_chosen': 'dusk'})
+    t.check(files() == ['dusk.jpg'], f'the media folder has {files()}')
+    if PIXELS:
+        def evening() -> bool:
+            row = grab(app, 'theme-pictures')[4]  # the evening sky, dark blue at its top
+            blue, green, red = row[len(row) // 2 // 3 * 3:][:3]
+            return blue > red and blue > green
+        t.eventually(evening, 'the output does not show the evening sky')
+    t.do('theme_background/sea', wait={'theme_picture': 'sea.jpg', 'theme_picture_chosen': 'sea'})
+    t.do('theme_background/dusk', wait={'theme_picture': 'dusk.jpg', 'theme_picture_chosen': 'dusk'})
+    t.do(ALL_THEMES, 'click/left/590/140', settings_tab=4)
+    t.do('theme_background/image', 'theme_background/dusk', wait={'theme_picture_chosen': 'dusk'})
+    t.check([b == {'Image': 'dusk.jpg'} for b in backgrounds()[:2]] == [True, True], f'the themes have {backgrounds()}')
+    t.check(files() == ['dusk.jpg', 'sea.jpg'], f'the media folder has {files()}')
+    t.do(f'theme_background/{hills}', wait={'theme_pictures': [*presets, 'Hills.png'], 'theme_picture_chosen': 'Hills.png'})
+    # Another one is tried, and the own one is still there to go back to.
+    t.do('theme_background/mist', wait={'theme_picture_chosen': 'mist'}, theme_pictures=[*presets, 'Hills.png'])
+    t.do('theme_background/own', wait={'theme_picture_chosen': 'Hills.png'}, theme_picture='dusk.jpg')
+    own = {'theme_pictures': [*presets, 'Hills.png'], 'theme_picture_chosen': 'Hills.png'}
+    t.do(ALL_THEMES, 'click/left/590/140', 'resize/970/680', wait=own, settings_tab=4)
+    app.stop()
+    (media / 'dusk.jpg').rename(media / 'Evening.jpg')
+    edit_song_theme(app, background={'Image': 'Evening.jpg'})
+    (media / 'Hills.png').rename(app.dir / 'away.png')
+    t.expected_log = ["can't show the picture"]
+    app.launch()
+    t.step = 'after a restart'
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, background, 'resize/970/680',
+         wait={'theme_picture_chosen': 'dusk'}, theme_pictures=presets)
+    missing = 'Hills.png (missing)'
+    t.do(ALL_THEMES, 'click/left/590/140', background, 'resize/960/680', wait={'theme_picture_chosen': missing}, theme_pictures=[*presets, missing])
+    (app.dir / 'away.png').rename(media / 'Hills.png')
+    t.do('resize/970/680', wait={'theme_picture_chosen': 'Hills.png'})
+    # One that is gone is not offered again once another is chosen.
+    (media / 'Hills.png').unlink()
+    t.do('resize/960/680', wait={'theme_picture_chosen': missing})
+    t.do('theme_background/rose', wait={'theme_picture_chosen': 'rose'}, theme_pictures=presets)
+
+
 @alone
 def s_photo_waits(t: Run) -> None:
     """A cut to a photo that wasn't cued, so not decoded: the output goes from the old one to the new, never through
