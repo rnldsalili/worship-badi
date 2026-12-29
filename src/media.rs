@@ -280,6 +280,8 @@ impl Global for Pictures {}
 
 #[derive(Default)]
 struct Picture {
+    /// Another for a new file under an old name, so what was still decoding of the old one isn't taken for it.
+    id: u64,
     /// Upright, once read.
     size: Option<(u32, u32)>,
     /// BGRA, as GPUI draws them, and when each was last drawn (`Pictures.clock`).
@@ -343,10 +345,7 @@ fn picture_at(
     queued: bool,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
-    let pictures = cx.default_global::<Pictures>();
-    pictures.clock += 1;
-    let now = pictures.clock;
-    let picture = pictures.files.entry(path.to_path_buf()).or_default();
+    let (picture, now) = cx.default_global::<Pictures>().drawn(path);
     let need = picture.size.map(|size| needed(size, px, cover));
     let drawn = picture.copy_for(need, now);
     if let Some((image, true)) = drawn {
@@ -364,9 +363,22 @@ fn picture_at(
         None => stepped(px.0.max(px.1).ceil() as u32, u32::MAX),
     };
     if picture.ask(target) {
-        decode_picture(path.to_path_buf(), px, cover, target, queued, cx);
+        decode_picture((path.to_path_buf(), picture.id), px, cover, target, queued, cx);
     }
     drawn.map(|(image, _)| image)
+}
+
+impl Pictures {
+    fn drawn(&mut self, path: &Path) -> (&mut Picture, u64) {
+        self.clock += 1;
+        let now = self.clock;
+        (self.files.entry(path.to_path_buf()).or_insert_with(|| Picture { id: now, ..Picture::default() }), now)
+    }
+
+    /// Not if the file that was decoded is gone, or another now.
+    fn asked(&self, path: &Path, id: u64) -> bool {
+        self.files.get(path).is_some_and(|picture| picture.id == id)
+    }
 }
 
 impl Picture {
@@ -405,7 +417,7 @@ impl Picture {
 /// so a picture going live is never stuck behind the grid's.
 static DECODING: smol::lock::Semaphore = smol::lock::Semaphore::new(2);
 
-fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queued: bool, cx: &mut App) {
+fn decode_picture((path, id): (PathBuf, u64), px: (f32, f32), cover: bool, target: u32, queued: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let turn = if queued { Some(DECODING.acquire().await) } else { None };
         let src = path.clone();
@@ -413,6 +425,9 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
         drop(turn);
         cx.update(|cx| {
             let pictures = cx.global_mut::<Pictures>();
+            if !pictures.asked(&path, id) {
+                return;
+            }
             let Some(picture) = pictures.files.get_mut(&path) else { return };
             picture.landed(target);
             match decoded {
@@ -1041,6 +1056,18 @@ mod tests {
         assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
         assert!(pictures.evict(0, &HashSet::from([PathBuf::from("a.jpg")])).len() == 2);
         assert_eq!(pictures.files[Path::new("a.jpg")].copies.len(), 1);
+    }
+
+    #[test]
+    fn what_was_decoding_of_a_replaced_file_is_not_the_new_ones() {
+        let (mut pictures, path) = (Pictures::default(), Path::new("a.jpg"));
+        let old = pictures.drawn(path).0.id;
+        assert_eq!(pictures.drawn(path).0.id, old);
+        assert!(pictures.asked(path, old));
+        pictures.files.remove(path);
+        assert!(!pictures.asked(path, old), "deleted");
+        let new = pictures.drawn(path).0.id;
+        assert!(!pictures.asked(path, old) && pictures.asked(path, new), "written again");
     }
 
     #[test]
