@@ -792,12 +792,22 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
 }
 
 fn key(s: &str) -> String {
-    fold_name(s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect())
+    key_chars(s).collect()
 }
+
+/// `fold_name` of the name in lower case without spaces and dots, a letter at a time: every name is compared with each
+/// reference typed, and nearly all differ in the first.
+fn key_chars(s: &str) -> impl Iterator<Item = char> + '_ {
+    let lower = || s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase);
+    let job = lower().eq(JOB.chars());
+    lower().map(move |c| if job { c } else { fold(c) })
+}
+
+const JOB: &str = "jó";
 
 /// A lower-case book name without its accents, but for "jó": in Portuguese that is Job, and "Jo" is short for João.
 pub(crate) fn fold_name(name: String) -> String {
-    if name == "jó" { name } else { name.chars().map(fold).collect() }
+    if name == JOB { name } else { name.chars().map(fold).collect() }
 }
 
 fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
@@ -811,8 +821,8 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
         return Some((number, rest));
     }
 
-    let own = || books.iter().map(|b| (b.number, key(&b.name)));
-    let english = || STANDARD_BOOKS.iter().zip(1..).filter(|(_, n)| has(*n)).map(|(s, n)| (n, key(s)));
+    let own = || books.iter().map(|b| (b.number, b.name.as_str()));
+    let english = || STANDARD_BOOKS.iter().copied().zip(1..).filter(|(_, n)| has(*n)).map(|(s, n)| (n, s));
     let names = || own().chain(english());
     let aliases = || {
         let korean = KOREAN_BOOKS.iter().copied().zip(1..);
@@ -820,12 +830,15 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
     };
     // "Jó" may begin a longer name too (Czech "Jób").
     let start = book.replace('ó', "o");
-    let begins = |(n, name): (u32, String)| name.starts_with(&start).then_some(n);
+    let begins = |(n, name): (u32, &str)| {
+        let mut name = key_chars(name);
+        start.chars().all(|c| name.next() == Some(c)).then_some(n)
+    };
     let number = names()
-        .find(|(_, name)| *name == book)
+        .find(|(_, name)| key_chars(name).eq(book.chars()))
         .map(|(n, _)| n)
         .or_else(|| aliases().find(|(a, _)| *a == book).map(|(_, n)| n))
-        .or_else(|| names().find(|(_, name)| book == "jo" && name == "joao").map(|(n, _)| n))
+        .or_else(|| names().find(|(_, name)| book == "jo" && key(name) == "joao").map(|(n, _)| n))
         // The Bible's own names first: "Ez" is Ezequiel, not the English Ezra, in a Bible whose Ezra is Esdras.
         .or_else(|| own().filter_map(begins).min())
         .or_else(|| english().filter_map(begins).min())?;
