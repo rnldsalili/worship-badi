@@ -111,11 +111,6 @@
     drawLive(live, true);
   }
 
-  /* Why the audience doesn't see the live slide, in the computer's own words. */
-  var OFF = {
-    practice: t('PRACTICE'), hidden: t('HIDDEN'), black: t('BLACK'), covered: t('COVERED'), logo: t('LOGO'), cleared: t('CLEARED')
-  };
-
   var marked = [];
   function drawLive(next, force) {
     if (!next) return;
@@ -124,7 +119,7 @@
     R.show(nodes.badge, !!live.off);
     if (live.off) {
       nodes.badge.className = 'badge ' + live.off;
-      R.setText(nodes.badge, OFF[live.off]);
+      R.setText(nodes.badge, R.off[live.off]);
     }
     marked.forEach(function (row) {
       row.classList.remove('live', 'held', 'cue');
@@ -134,8 +129,8 @@
     marked = [];
     // The position is about the slides this phone has: until those come, nothing is marked.
     if (!slides || live.token !== slides.token) return;
-    mark(live.cue, 'cue', t('NEXT'));
-    mark(live.live, live.off ? 'held' : 'live', live.off ? OFF[live.off] : t('LIVE'));
+    mark(live.next, 'cue', live.went_back ? t('READY') : t('NEXT'));
+    mark(live.live, live.off ? 'held' : 'live', live.off ? R.off[live.off] : t('LIVE'));
     if (moved || force) scrollToLive(false);
   }
 
@@ -151,7 +146,7 @@
 
   function scrollToLive(now) {
     if (!live || !slides || live.token !== slides.token) return;
-    var row = rows[live.live === null ? live.cue : live.live];
+    var row = rows[live.live === null ? live.next : live.live];
     if (!row || (!now && Date.now() - touched < 3000)) return;
     var list = nodes.list;
     var top = row.offsetTop - list.offsetTop;

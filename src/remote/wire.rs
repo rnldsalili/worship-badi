@@ -280,7 +280,14 @@ pub struct Live {
     /// The `token` of the `slides` this is about: a phone draws the two together only when they match.
     pub token: u32,
     pub live: Option<usize>,
-    pub cue: Option<usize>,
+    /// The slide tagged NEXT, or READY with `went_back`: Previous shows that one.
+    pub next: Option<usize>,
+    pub went_back: bool,
+    /// Service items by `Row::id`, marked as the computer's list marks them: the one on screen, the one the service
+    /// goes on with while something else is loaded, and the one before which all are done.
+    pub item: Option<i64>,
+    pub up_next: Option<i64>,
+    pub resume: Option<i64>,
     pub locked: bool,
     /// Why the audience doesn't see the live slide; None while it does.
     pub off: Option<Off>,

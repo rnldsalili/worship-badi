@@ -890,6 +890,14 @@ impl Operator {
         }
     }
 
+    /// Previous at an item's start: as `load_behind_editor`, with its last slide ready.
+    pub(super) fn load_at_end(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_behind_editor(ix, window, cx);
+        self.cue = (!self.slides.is_empty()).then(|| self.last_of_item());
+        self.scroll_target = self.cue;
+        self.came_back = true;
+    }
+
     /// Loads `entry`, an item of any service or (id 0) of none; one in the open service is the resume point from now on.
     pub(super) fn load_listed(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
         self.load_item(entry, window, cx);
@@ -935,7 +943,7 @@ impl Operator {
         if self.chapter.is_none() {
             self.cue = (!self.slides.is_empty()).then_some(0);
         }
-        let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));
+        let last = self.last_of_item();
         self.cue = self.cue.map(|first| self.reopens_at(entry.id, first, last));
         self.scroll_target = self.cue;
     }
@@ -954,6 +962,12 @@ impl Operator {
         let delta = if delta < 0 && out { delta + 1 } else { delta };
         let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
         step_index(self.ix_of(self.service_resume), delta, &presentable)
+    }
+
+    /// What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded from Songs), so the
+    /// operator sees where the service goes on.
+    pub(super) fn marked_up_next(&self) -> Option<usize> {
+        self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume))
     }
 
     fn item_note(&self, ix: usize) -> Option<SharedString> {
@@ -1048,8 +1062,25 @@ impl Operator {
         if !self.of_service(id) {
             return false;
         }
-        let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));
-        self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= last))
+        self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= self.last_of_item()))
+    }
+
+    /// Whether the loaded service item has nothing before what is up for Previous to show. A passage starts at its
+    /// verses, not at its chapter's.
+    pub(super) fn at_item_start(&self) -> bool {
+        if !self.loaded_item.is_some_and(|id| self.of_service(id)) {
+            return false;
+        }
+        if self.slides.is_empty() {
+            return self.went_back();
+        }
+        let merged = self.chapter.as_ref().and_then(|ch| ch.merged.as_ref());
+        let first = merged.and_then(|m| scripture::slide_with_verse(&self.slides, m.start)).unwrap_or(0);
+        self.live_ix.is_some_and(|ix| (ix == first || ix == 0) && self.is_up(ix))
+    }
+
+    fn last_of_item(&self) -> usize {
+        last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()))
     }
 
     pub(super) fn build_custom(&mut self, item: &Item, prefs: &Prefs) {
@@ -1566,9 +1597,7 @@ impl Operator {
         let shared = ServiceRows {
             selected,
             live: self.seen(cx),
-            // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
-            // from Songs), so the operator sees where the service goes on.
-            up_next: self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume)),
+            up_next: self.marked_up_next(),
             resume: self.ix_of(self.service_resume),
             numbers,
             count,

@@ -2862,6 +2862,43 @@ def s_overshoot(t: Run) -> None:
     t.do('item/next', item=2, item_title='Welcome')
 
 
+def s_previous_item(t: Run) -> None:
+    """Previous on an item's first slide loads the item before with its last slide ready, and the screen keeps its words:
+    Previous again shows that slide, Next returns to the item on air. Nothing before the first item; a passage starts at
+    its own verses; a slide picked with the arrows is what Next shows again."""
+    t.start('service,bible')
+    hymn = 'Holy holy holy\nLord God Almighty'
+    on_air = dict(item=2, live_item=2, live_ix=0, cue_ix=None, text=hymn)
+    t.do('item/2', 'next', **on_air)
+    ready = dict(item=1, item_title='Amazing Grace', cue_ix=2, live_ix=None, live_item=2, text=hymn)
+    t.do('previous', **ready)
+    t.do('next', **on_air)
+    t.do('previous', **ready)
+    t.do('previous', item=1, live_item=1, live_ix=2, cue_ix=None, text=VERSE[2])
+    t.do('next', item=2, cue_ix=0, live_ix=None, text=VERSE[2])
+    t.do('previous', item=1, live_ix=2, text=VERSE[2])
+    t.do('first', 'previous', item=1, live_ix=0, text=VERSE[0])
+    # Cleared words come back before anything moves on.
+    t.do('item/2', 'next', 'clear', cleared=True, text='')
+    t.do('previous', **on_air, cleared=False)
+    # Loaded with `[`, the way back is still Previous.
+    t.do('item/previous', item=1, cue_ix=0, live_ix=None)
+    t.do('previous', **on_air)
+    # The operator picks another slide of the item gone back to.
+    t.do('previous', **ready)
+    t.reach('slides')
+    t.do('key/up', cue_ix=1, text=hymn)
+    t.do('next', item=1, live_item=1, live_ix=1, text=VERSE[1])
+    passage = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 17, 'verse_end': 17, 'label': 'John 3:17'}
+    import_service(t, 'Reading', [custom('Notice', 'Please sit'), passage, custom('Thanks', 'Thank you')],
+                   passages=[{'item': 1, 'translation': 'QAV', 'verses': []}])
+    verse = t.do('item/2', 'next', item=2, live_item=2)
+    t.do('previous', item=1, cue_ix=0, live_ix=None, live_item=2, text=verse['text'])
+    t.do('item/3', 'next', item=3, text='Thank you')
+    t.do('previous', item=2, cue_ix=verse['live_ix'], live_ix=None, text='Thank you')
+    t.do('previous', live_item=2, live_ix=verse['live_ix'], text=verse['text'])
+
+
 def s_edit_live_song(t: Run) -> None:
     """Saving an edit to the song on screen puts the corrected words up at once and keeps its slide, also when the edit
     adds slides, when another item is loaded by then, and, on unlocking, while the output is locked."""
@@ -3080,7 +3117,8 @@ def s_restored_song(t: Run) -> None:
     t.do('previous', **on_air)
     t.do(*delete, 'item/3', 'next', live_ix=0, text='Welcome home')
     t.do('restore_song/Amazing Grace', item=3, live_ix=0, text='Welcome home')
-    t.do('previous', item=3, live_ix=0)
+    t.do('previous', item=2, live_ix=None, text='Welcome home')
+    t.do('next', item=3, live_ix=0)
     t.do(*delete, 'item/1', slides=0, cue_ix=None, text='Welcome home')
     t.do('restore_song/Amazing Grace', item=1, slides=3, cue_ix=0, live_ix=None, text='Welcome home')
     t.do('next', live_ix=0, text=VERSE[0])
@@ -6109,6 +6147,16 @@ def s_remote_phone(t: Run) -> None:
         status, answer = ok({'cmd': 'slide', 'index': 3, 'token': slides['token']})
         t.check(answer == {'ok': False, 'error': 'stale'}, f'a slide past the end got {status} {answer}')
         t.expect(live_ix=2)
+        t.step = 'marks'
+        marks = lambda **want: until(t, stream, 'live', lambda live: {k: live[k] for k in want} == want)
+        t.do('item/2', 'next', live_item=2)
+        marks(item=ids['Bilingual Hymn'], resume=ids['Bilingual Hymn'], up_next=None, live=0, went_back=False)
+        t.check(ok({'cmd': 'previous'}) == (200, {'ok': True}), 'previous was refused')
+        t.app.wait({'item': 1, 'cue_ix': 2, 'live_item': 2})
+        marks(item=ids['Bilingual Hymn'], resume=ids['Amazing Grace'], live=None, next=2, went_back=True)
+        t.check(ok({'cmd': 'previous'}) == (200, {'ok': True}), 'previous was refused')
+        t.app.wait({'live_ix': 2, 'live_item': 1, 'text': VERSE[2]})
+        marks(item=ids['Amazing Grace'], live=2, next=None, went_back=False)
         t.step = 'move'
         version = service['version']
         t.check(ok({'cmd': 'move', 'id': ids['Amazing Grace'], 'by': 1, 'version': version}) == (200, {'ok': True}),

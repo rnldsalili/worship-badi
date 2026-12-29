@@ -364,6 +364,13 @@ _version: 2
   pt-BR: "PRÓXIMO"
   ko: "다음"
   id: "BERIKUT"
+"READY":
+  en: "READY"
+  fil: "HANDA"
+  es: "LISTA"
+  pt-BR: "PRONTO"
+  ko: "준비됨"
+  id: "SIAP"
 "Background only":
   en: "Background only"
   fil: "Background lang"
@@ -2642,13 +2649,20 @@ _version: 2
   pt-BR: "Próximo"
   ko: "다음"
   id: "Berikutnya"
-"Previous slide (← or ↑)":
-  en: "Previous slide (← or ↑)"
-  fil: "Nakaraang slide (← o ↑)"
-  es: "Diapositiva anterior (← o ↑)"
-  pt-BR: "Slide anterior (← ou ↑)"
-  ko: "이전 슬라이드 (← 또는 ↑)"
-  id: "Slide sebelumnya (← atau ↑)"
+"Ready":
+  en: "Ready"
+  fil: "Handa"
+  es: "Lista"
+  pt-BR: "Pronto"
+  ko: "준비됨"
+  id: "Siap"
+"Previous slide; at an item's start, the item before (← or ↑)":
+  en: "Previous slide; at an item's start, the item before (← or ↑)"
+  fil: "Nakaraang slide; sa simula ng item, ang nakaraang item (← o ↑)"
+  es: "Diapositiva anterior; al inicio de un elemento, el elemento anterior (← o ↑)"
+  pt-BR: "Slide anterior; no início de um item, o item anterior (← ou ↑)"
+  ko: "이전 슬라이드; 항목의 처음에서는 이전 항목 (← 또는 ↑)"
+  id: "Slide sebelumnya; di awal item, item sebelumnya (← atau ↑)"
 "Next slide; at an item's end, the next item (→ or Space)":
   en: "Next slide; at an item's end, the next item (→ or Space)"
   fil: "Susunod na slide; sa dulo ng item, ang susunod na item (→ o Space)"

@@ -498,6 +498,10 @@
       listeners[name].push(fn);
       if (state[name]) fn(state[name]);
     },
+    /* Why the audience doesn't see the live slide, by `live.off`, in the computer's own words. */
+    off: {
+      practice: t('PRACTICE'), hidden: t('HIDDEN'), black: t('BLACK'), covered: t('COVERED'), logo: t('LOGO'), cleared: t('CLEARED')
+    },
     state: state,
     send: send,
     toast: toast,

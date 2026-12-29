@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var nodes = {}, service = null, editing = false;
+  var nodes = {}, service = null, live = null, items = [], editing = false;
 
   R.tab({ id: 'service', label: t('Service'), build: build, show: scrollToLoaded });
 
@@ -34,6 +34,7 @@
     nodes.list.setAttribute('role', 'list');
     pane.appendChild(nodes.list);
     R.on('service', draw);
+    R.on('live', function (next) { live = next; mark(); });
   }
 
   function small(word, symbol, fn, disabled) {
@@ -55,6 +56,7 @@
     if (!next.rows.length) {
       list.appendChild(el('p', 'empty', next.name ? t('This service has no items yet.') : t('No service is open on the computer.')));
     }
+    items = [];
     next.rows.forEach(function (row, ix) {
       var header = row.number === null;
       var node = el(header || editing ? 'div' : 'button', header ? 'divider' : 'item');
@@ -64,12 +66,9 @@
         names.appendChild(el('span', 'title', row.title));
         names.appendChild(el('span', 'detail', row.detail));
         node.appendChild(names);
-        if (row.id === next.loaded) {
-          node.classList.add('loaded');
-          node.setAttribute('aria-current', 'true');
-          // Under Change order the frame alone marks it: the arrows need the room.
-          if (!editing) node.appendChild(el('span', 'tag', t('LOADED')));
-        }
+        var tag = el('span', 'tag');
+        node.appendChild(tag);
+        items.push({ id: row.id, ix: ix, node: node, tag: tag });
         if (!row.available) node.classList.add('unavailable');
       } else {
         node.appendChild(el('span', 'title', row.title));
@@ -90,7 +89,29 @@
       item.appendChild(node);
       list.appendChild(item);
     });
+    mark();
     if (first) scrollToLoaded();
+  }
+
+  /* As the computer's list has it (`render_service_row`): what is on screen, or why it isn't seen, wins over loaded. */
+  function mark() {
+    if (!service) return;
+    var now = live || { item: null, up_next: null, resume: null, off: null };
+    var resume = -1;
+    items.forEach(function (item) { if (item.id === now.resume) resume = item.ix; });
+    items.forEach(function (item) {
+      var up = item.id === now.item, loaded = item.id === service.loaded;
+      var word = up ? (now.off ? R.off[now.off] : t('LIVE')) : loaded ? t('LOADED') : item.id === now.up_next ? t('UP NEXT') : '';
+      var list = item.node.classList;
+      list.toggle('live', up && !now.off);
+      list.toggle('held', up && !!now.off);
+      list.toggle('loaded', loaded);
+      list.toggle('done', !up && item.ix < resume);
+      if (loaded) item.node.setAttribute('aria-current', 'true');
+      else item.node.removeAttribute('aria-current');
+      // Under Change order the frame alone marks it: the arrows need the room.
+      R.setText(item.tag, editing ? '' : word);
+    });
   }
 
   function change(cmd, row, by) {

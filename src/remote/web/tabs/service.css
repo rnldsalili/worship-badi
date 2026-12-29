@@ -25,7 +25,15 @@ div.item .title { white-space: normal; overflow-wrap: anywhere; }
 .item .title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .detail { flex: none; max-width: 45%; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .detail:empty { display: none; }
+.item .tag { flex: none; padding: 0 5px; border: 1px solid var(--edge); border-radius: 6px; }
+.item .tag:empty { display: none; }
+.item.done .title { color: var(--dim); font-weight: 400; }
+.item.held { border-color: var(--edge); }
 .item.loaded { border-color: var(--text); }
+.item.loaded .tag { border-color: var(--text); background: var(--text); color: var(--bg); }
+.item.held .tag { border-color: var(--edge); background: none; color: var(--text); }
+.item.live { border-color: var(--live); background: var(--live-bg); }
+.item.live .tag { border-color: var(--live-tag); background: var(--live-tag); color: #fff; }
 .item.unavailable .title { color: var(--dim); text-decoration: line-through; }
 .divider {
   display: flex;

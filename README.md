@@ -422,6 +422,8 @@ default one and *Check service…* says so.
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
   Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
+- *Previous* works the same way backwards: on the first slide of an item, or on a picture or video, it loads the item
+  before with its last slide **READY**. Press *Previous* again to show it, or *Next* to return to what is on screen.
 - Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
   item and slide on screen. The screen doesn't change.
 - *R* goes back to what was on screen before this: item 3 after a verse that was asked for, say. It
@@ -1070,7 +1072,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
   *Logo*. Tap a slide to show it. While the audience doesn't see it, its row says why as on the
   computer (*HIDDEN*, *BLACK*, *CLEARED*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
   tab.
-- **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
+- **Service** lists the service, marked as on the computer: *LIVE* is on screen (or its row says why it isn't seen),
+  *LOADED* is ready. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
@@ -1399,7 +1402,7 @@ key in the app, grouped, with a search field. On a Mac the menu bar has the live
 | Key | Action |
 | --- | --- |
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
-| ← ↑ · PgUp | previous slide; before the loaded item has shown one, back to the item on screen |
+| ← ↑ · PgUp | previous slide; on the first slide of a service item, load the item before with its last slide ready; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |

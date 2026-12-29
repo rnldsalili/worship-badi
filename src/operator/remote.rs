@@ -353,7 +353,18 @@ impl Operator {
     /// `slides` comes before `live`, so a phone has the slides a position is about.
     fn phone_events(&self, cx: &App) -> Vec<(&'static str, Rc<str>)> {
         let (token, slides) = self.kept_slides();
-        let live = wire::Live { token, live: self.live_ix, cue: self.cue, locked: self.output_locked, off: self.off_air(cx), hidden: !self.output_shown(cx) };
+        let live = wire::Live {
+            token,
+            live: self.live_ix,
+            next: self.tagged_next().filter(|&ix| self.live_ix != Some(ix)),
+            went_back: self.went_back(),
+            item: self.live_item,
+            up_next: self.marked_up_next().map(|ix| self.service[ix].id),
+            resume: self.service_resume,
+            locked: self.output_locked,
+            off: self.off_air(cx),
+            hidden: !self.output_shown(cx),
+        };
         vec![
             ("slides", slides),
             ("live", json("live", &live)),

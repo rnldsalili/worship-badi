@@ -281,6 +281,8 @@ pub struct Operator {
     /// Service item whose slide went to the output last. Like `loaded_item`, it stays when the item is removed or
     /// another service opens: an id is never another item's (`db::NEXT_ITEM_ID`), and Undo gives it back.
     live_item: Option<i64>,
+    /// The loaded item was gone back to with Previous, so Next is the way back (`went_back`).
+    came_back: bool,
     removed: HashSet<i64>,
     undos: Vec<service::Undo>,
     /// New choices for the item on screen (a song's lines per slide, its words from an import, a countdown's length) wait for the next slide:
@@ -525,6 +527,7 @@ impl Operator {
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            came_back: false,
             removed: HashSet::new(),
             undos: Vec::new(),
             live_waits: false,
@@ -673,6 +676,7 @@ impl Operator {
         self.live_ix = None;
         self.cue = None;
         self.loaded_item = None;
+        self.came_back = false;
         self.scroll_target = None;
         self.slide_pane.start_at_top();
     }
@@ -863,10 +867,13 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        let following = (delta > 0 && self.at_item_end()).then(|| self.item_at(1)).flatten();
-        let on_air = self.places.on_air.is_some();
-        match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
-            Step::Following(ix) => self.load_behind_editor(ix, window, cx),
+        let went_back = self.went_back();
+        let at_edge = if delta > 0 { !went_back && self.at_item_end() } else { self.at_item_start() };
+        let beside = at_edge.then(|| self.item_at(delta)).flatten();
+        let way_back = self.places.on_air.is_some().then_some(if went_back { 1 } else { -1 });
+        match step_target(delta, self.cue, self.live_ix, self.cleared, beside, way_back) {
+            Step::Item(ix) if delta < 0 => self.load_at_end(ix, window, cx),
+            Step::Item(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
             Step::Show(ix) => {
                 // Nowhere further to go.
@@ -877,10 +884,21 @@ impl Operator {
 
     /// The slide on screen stays, so a video in it plays on.
     fn show_unless_up(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
-        if !up || self.over.is_some() || self.audio_over(ix) {
+        if !self.is_up(ix) {
             self.show(ix, cx);
         }
+    }
+
+    /// Slide `ix` is on screen as it is now: showing it would change nothing.
+    fn is_up(&self, ix: usize) -> bool {
+        let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
+        up && self.over.is_none() && !self.audio_over(ix)
+    }
+
+    /// The loaded item was gone back to and hasn't shown anything: Previous shows its last slide, and Next returns to
+    /// the item on air.
+    fn went_back(&self) -> bool {
+        self.came_back && self.live_ix.is_none() && self.places.on_air.is_some()
     }
 
     /// What NEXT previews, and the stage display shows as next, with its section label: the
@@ -904,6 +922,14 @@ impl Operator {
             (Next::Item(_), _) => true,
             (Next::Slide(ix), Some(last)) => ix <= last || self.over.is_some() || self.live_waits || self.audio_over(last),
             (Next::Slide(_), None) => false,
+        }
+    }
+
+    /// The loaded item's slide with the NEXT tag, or READY (`went_back`).
+    fn tagged_next(&self) -> Option<usize> {
+        match self.next_target() {
+            Next::Slide(ix) if ix < self.slides.len() => Some(ix),
+            _ => None,
         }
     }
 
@@ -1579,6 +1605,8 @@ impl Operator {
         let by = rows * self.slide_pane.columns() as isize;
         let to = self.cue.or(self.live_ix).map_or(0, |ix| ix.saturating_add_signed(by).min(last));
         self.cue = (self.live_ix != Some(to)).then_some(to);
+        // A slide picked by hand is what Next shows.
+        self.came_back = false;
         self.scroll_target = Some(to);
         cx.notify();
     }
@@ -1769,7 +1797,8 @@ impl Operator {
             overlay.clone(),
             &live,
         );
-        let next_name = preview_name(t!("NEXT"), nothing_next.then(|| t!("NOTHING NEXT")), &next);
+        let (next_heading, next_tag) = if self.went_back() { (t!("Ready"), t!("READY")) } else { (t!("Next"), t!("NEXT")) };
+        let next_name = preview_name(next_tag, nothing_next.then(|| t!("NOTHING NEXT")), &next);
         let small_line = |line: Div| line.pt(px(PREVIEW_GAP));
         let [above_live, above_next, under_next, above_transport] = preview_gaps(frame);
         v_flex()
@@ -1805,7 +1834,7 @@ impl Operator {
                     .pt(px(above_next))
                     .pb(px(under_next))
                     .gap_3()
-                    .child(crate::look::parts::heading(t!("Next")).flex_none())
+                    .child(crate::look::parts::heading(next_heading).flex_none())
                     .map(|d| match self.next_note() {
                         Some(note) => d.child(div().flex_1().min_w_0().child(service::note_line("next-note", note, cx))),
                         None => d.child(
@@ -1896,7 +1925,7 @@ impl Operator {
                     .icon(Icon::new(IconName::ArrowLeft).size_5())
                     .accessibility_label(t!("Previous"))
                     .disabled(locked || empty && self.places.on_air.is_none())
-                    .tooltip(t!("Previous slide (← or ↑)"))
+                    .tooltip(t!("Previous slide; at an item's start, the item before (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.prev(&PrevSlide, window, cx))),
             )
             .child(if locked { unlock() } else {
@@ -2233,25 +2262,27 @@ enum Next {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
-    Following(usize),
+    /// Loads the service item beside the loaded one: the following one, or the one before at its last slide.
+    Item(usize),
     /// Loads the item on air again: the loaded one hasn't shown anything.
     Back,
     Show(usize),
 }
 
-/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: the item after
-/// a service item Next is at the end of; `on_air`: another item is on air. A slide past the last one means the last.
+/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `beside`: the service item that way,
+/// at the loaded one's edge; `way_back`: the `delta` that returns to another item on air. A slide past the last one
+/// means the last.
 fn step_target(
     delta: isize,
     cue: Option<usize>,
     live: Option<usize>,
     cleared: bool,
-    following: Option<usize>,
-    on_air: bool,
+    beside: Option<usize>,
+    way_back: Option<isize>,
 ) -> Step {
-    match (following, cue, live) {
-        (Some(item), ..) => Step::Following(item),
-        (_, _, None) if delta < 0 && on_air => Step::Back,
+    match (beside, cue, live) {
+        (Some(item), ..) => Step::Item(item),
+        (_, _, None) if way_back == Some(delta) => Step::Back,
         (_, Some(cue), _) => Step::Show(cue),
         (_, None, Some(ix)) if cleared => Step::Show(ix),
         (_, None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
@@ -2361,6 +2392,8 @@ enum Tally {
     Cleared,
     Practice,
     Cued,
+    /// The slide an item was gone back to at: Previous shows it, not Next.
+    Ready,
 }
 
 impl Tally {
@@ -2377,11 +2410,11 @@ impl Tally {
         }
     }
 
-    /// `seen` wins over the cue.
-    fn of(is_live: bool, is_cue: bool, seen: Tally) -> Option<Self> {
+    /// `seen` wins over the cue. `went_back`: as `Operator::went_back`.
+    fn of(is_live: bool, is_cue: bool, seen: Tally, went_back: bool) -> Option<Self> {
         match (is_live, is_cue) {
             (true, _) => Some(seen),
-            (false, true) => Some(Tally::Cued),
+            (false, true) => Some(if went_back { Tally::Ready } else { Tally::Cued }),
             _ => None,
         }
     }
@@ -2397,6 +2430,7 @@ impl Tally {
             Tally::Cleared => tk!("CLEARED"),
             Tally::Practice => tk!("PRACTICE"),
             Tally::Cued => tk!("NEXT"),
+            Tally::Ready => tk!("READY"),
         }
     }
 
@@ -2408,7 +2442,7 @@ impl Tally {
     fn kind(self) -> parts::Tag {
         match self {
             Tally::Live => parts::Tag::Live,
-            Tally::Cued => parts::Tag::Strong,
+            Tally::Cued | Tally::Ready => parts::Tag::Strong,
             _ => parts::Tag::Quiet,
         }
     }
@@ -2504,11 +2538,13 @@ mod tests {
         assert_eq!(seen(false, true, None, true), "HIDDEN");
         assert_eq!(Tally::seen(true, true, true, None, true).name(), "PRACTICE");
 
-        let name = |live, cue, seen| Tally::of(live, cue, seen).map(Tally::name);
+        let name = |live, cue, seen| Tally::of(live, cue, seen, false).map(Tally::name);
         assert_eq!(name(true, true, Tally::Hidden), Some("HIDDEN"));
         // What covers the live slide says nothing of the cue, or of another slide.
         assert_eq!(name(false, true, Tally::Cleared), Some("NEXT"));
         assert_eq!(name(false, false, Tally::Live), None);
+        assert_eq!(Tally::of(false, true, Tally::Live, true).map(Tally::name), Some("READY"));
+        assert_eq!(Tally::of(true, false, Tally::Live, true).map(Tally::name), Some("LIVE"));
     }
 
     #[test]
@@ -2576,18 +2612,29 @@ mod tests {
     fn previous_goes_back_to_the_item_on_air_until_the_loaded_one_shows() {
         let (next, previous) = (1, -1);
         // Loaded after an overshoot, or looked up: cued or not, nothing of it shown.
-        assert_eq!(step_target(previous, Some(0), None, false, None, true), Step::Back);
-        assert_eq!(step_target(previous, None, None, true, None, true), Step::Back);
-        assert_eq!(step_target(next, Some(0), None, false, None, true), Step::Show(0));
+        assert_eq!(step_target(previous, Some(0), None, false, None, Some(-1)), Step::Back);
+        assert_eq!(step_target(previous, None, None, true, None, Some(-1)), Step::Back);
+        assert_eq!(step_target(next, Some(0), None, false, None, Some(-1)), Step::Show(0));
         // Nothing is on air, or the loaded item is.
-        assert_eq!(step_target(previous, Some(3), None, false, None, false), Step::Show(3));
-        assert_eq!(step_target(previous, None, Some(2), false, None, false), Step::Show(1));
-        assert_eq!(step_target(previous, None, Some(0), false, None, false), Step::Show(0));
+        assert_eq!(step_target(previous, Some(3), None, false, None, None), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), false, None, None), Step::Show(1));
+        assert_eq!(step_target(previous, None, Some(0), false, None, None), Step::Show(0));
         // Cleared text comes back first, both ways.
-        assert_eq!(step_target(previous, None, Some(2), true, None, false), Step::Show(2));
-        assert_eq!(step_target(next, None, Some(2), true, None, false), Step::Show(2));
-        assert_eq!(step_target(next, None, Some(2), false, Some(4), false), Step::Following(4));
-        assert_eq!(step_target(next, None, Some(2), false, None, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), true, None, None), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), true, None, None), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), false, Some(4), None), Step::Item(4));
+        assert_eq!(step_target(next, None, Some(2), false, None, None), Step::Show(3));
+    }
+
+    #[test]
+    fn previous_at_an_items_start_goes_to_the_item_before_and_next_returns() {
+        let (next, previous) = (1, -1);
+        assert_eq!(step_target(previous, None, Some(0), false, Some(1), None), Step::Item(1));
+        // Gone back: Previous shows the slide that is ready, Next returns to the item on air.
+        assert_eq!(step_target(previous, Some(2), None, false, None, Some(1)), Step::Show(2));
+        assert_eq!(step_target(next, Some(2), None, false, None, Some(1)), Step::Back);
+        // An item with nothing to show is passed over.
+        assert_eq!(step_target(previous, None, None, false, Some(0), Some(1)), Step::Item(0));
     }
 
     #[test]

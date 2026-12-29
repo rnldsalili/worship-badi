@@ -104,6 +104,7 @@ pub(super) struct Slides {
     menu_asked: Option<usize>,
     /// `Operator::seen`, asked once a frame.
     seen: Tally,
+    went_back: bool,
     /// The slide with that menu, and where in the pane it opened. A menu goes when its place does, so this one stays put
     /// while the slides move.
     menu: Option<(usize, Point<Pixels>)>,
@@ -200,9 +201,9 @@ impl Operator {
         let (width, view, aspect) = (f32::from(size.width), f32::from(size.height), self.output_aspect(cx));
         let columns = self.thumbnails.then(|| grid_layout(width - 2. * sizes.pad_x, small).0);
         let laid = Laid { width, view, k, small, columns, aspect };
-        let seen = self.seen(cx);
+        let (seen, went_back) = (self.seen(cx), self.went_back());
         let pane = &mut self.slide_pane;
-        pane.seen = seen;
+        (pane.seen, pane.went_back) = (seen, went_back);
         let new = pane.changed || pane.laid != Some(laid) || pane.rows.0.len() != self.slides.len().div_ceil(columns.unwrap_or(1));
         // The live row stays in view when the rows change, unless the operator had scrolled away from it.
         let framed_ix = self.live_ix.or(self.cue);
@@ -215,10 +216,7 @@ impl Operator {
             self.lay_out(laid, &sizes, window, cx);
         }
 
-        let next = match self.next_target() {
-            Next::Slide(ix) if ix < self.slides.len() => Some(ix),
-            _ => None,
-        };
+        let next = self.tagged_next();
         let per_row = columns.unwrap_or(1);
         let to = Pose::of(self.live_ix, next, seen == Tally::Live, per_row);
         let target = self.scroll_target.take().or(framed_ix.filter(|_| was_shown));
@@ -387,7 +385,7 @@ impl Operator {
     /// A slide as a screen reader and a click have it, `id` its element's.
     fn slide_button(&self, id: &'static str, ix: usize, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let cued = self.slide_pane.glide.goal().lit(ix).next == 1.;
-        let tally = Tally::of(Some(ix) == self.live_ix, cued, self.slide_pane.seen);
+        let tally = Tally::of(Some(ix) == self.live_ix, cued, self.slide_pane.seen, self.slide_pane.went_back);
         div()
             .id((id, ix))
             .role(Role::Button)
@@ -418,10 +416,10 @@ impl Operator {
         }
     }
 
-    /// LIVE (or why it isn't seen) or NEXT.
+    /// LIVE (or why it isn't seen), NEXT or READY.
     fn slide_tag(&self, ix: usize, cx: &App) -> Option<Div> {
         let glide = &self.slide_pane.glide;
-        let tally = Tally::of(glide.pose.live == Some(ix), glide.pose.next == Some(ix), self.slide_pane.seen)?;
+        let tally = Tally::of(glide.pose.live == Some(ix), glide.pose.next == Some(ix), self.slide_pane.seen, self.slide_pane.went_back)?;
         // In a row of its own: in a column a word wider than it would break.
         Some(div().flex_none().flex().child(tally.tag(cx).opacity(glide.opacity)))
     }
