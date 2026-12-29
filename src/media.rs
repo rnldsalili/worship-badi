@@ -237,7 +237,8 @@ struct BadPicture {
 /// the copies on air (`on_air`), which are never dropped.
 const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
-const PICTURE_STEP: u32 = 256;
+/// 1920 and 3840 are multiples of it.
+const PICTURE_STEP: u32 = 128;
 /// How soon a file that couldn't be shown is tried again, by the next view that draws it: it may be back.
 const TRY_AGAIN: Duration = Duration::from_secs(3);
 
@@ -884,13 +885,13 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
+    fn a_copy_is_as_long_as_its_box_needs_in_128_px_steps() {
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
         assert_eq!(needed((4032, 3024), (3840., 2160.), false), 2880);
         assert_eq!(needed((3024, 4032), (640., 360.), false), 360);
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
-        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
+        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 1920, 128));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
     }
 
@@ -986,7 +987,7 @@ mod tests {
         let red = dir.join("red.png");
         image::RgbaImage::from_pixel(1000, 500, image::Rgba([255, 0, 0, 255])).save(&red)?;
         let (pixels, size) = scaled_picture(&red, (100., 100.), false)?;
-        assert_eq!((pixels.dimensions(), size), ((256, 128), (1000, 500)));
+        assert_eq!((pixels.dimensions(), size), ((128, 64), (1000, 500)));
         assert_eq!(pixels.get_pixel(10, 10).0, [0, 0, 255, 255]);
         assert_eq!(scaled_picture(&red, (3840., 2160.), true)?.0.dimensions(), (1000, 500));
         std::fs::write(dir.join("not.png"), "not a picture")?;
