@@ -5128,7 +5128,8 @@ def s_window_look(t: Run) -> None:
     """Settings → General: the background, tone, blur and appearance of the app's own windows show at once, survive a
     restart, and leave the output as it was."""
     app = t.start('songs,window')
-    t.expect(window_background='indigo', window_tone='soft', window_blur=80, window_dark=True, window_settled=True)
+    app.wait({'window_settled': True})
+    t.expect(window_background='indigo', window_tone='soft', window_blur=80, window_dark=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     t.do('general/tone/muted', allow_bad=True, bad=1, window_tone='soft')  # Settings isn't open
