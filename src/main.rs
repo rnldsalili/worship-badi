@@ -94,6 +94,7 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };
+    platform::wait_for_the_one_before();
     // Before anything that can fail, so even a library that won't open leaves its reason in errors.log.
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
     // worshipbadi:// URLs and opened service packages can arrive before the operator window exists: they wait in

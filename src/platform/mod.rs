@@ -68,6 +68,10 @@ fn one_file(prompt: gpui_kit::SharedString) -> gpui_kit::PathPromptOptions {
     gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt) }
 }
 
+/// `relaunch` starts the next copy once this one has gone.
+#[cfg(not(target_os = "windows"))]
+pub fn wait_for_the_one_before() {}
+
 /// Whether this is a build for another processor that the system translates (an Intel build on Apple silicon).
 #[cfg(not(target_os = "macos"))]
 pub fn translated() -> bool {
