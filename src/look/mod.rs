@@ -9,7 +9,7 @@ pub mod picture;
 
 use crate::db::Db;
 use crate::library::{Library, OperatorWindow};
-use gpui_kit::component::{Theme as UiTheme, ThemeMode};
+use gpui_kit::component::{Theme as UiTheme, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
@@ -246,6 +246,19 @@ pub fn wash(cx: &App) -> f32 {
 
 pub fn settled(cx: &App) -> bool {
     cx.try_global::<Shown>().is_some_and(|s| !s.making && s.picture.is_some())
+}
+
+/// `gpui_kit::init`, with a monospace font named, which nothing here draws in. Else the kit makes sure of its own by asking
+/// for a font no system has, and for each of the four names GPUI then tries Windows looks through all its fonts anew.
+pub fn init_kit(cx: &mut App) {
+    let mut theme = UiTheme::default();
+    theme.mono_font_family = FONT.into();
+    cx.set_global(theme);
+    gpui_kit::init(cx);
+    let themes = ThemeRegistry::global(cx);
+    let (light, dark) = (themes.default_light_theme().clone(), themes.default_dark_theme().clone());
+    let theme = UiTheme::global_mut(cx);
+    (theme.light_theme, theme.dark_theme) = (light, dark);
 }
 
 pub fn add_fonts(cx: &App) {

@@ -129,7 +129,7 @@ fn main() -> anyhow::Result<()> {
     };
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        look::init_kit(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
         settings::init_look(cx);
