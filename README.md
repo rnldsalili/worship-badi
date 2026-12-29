@@ -237,15 +237,16 @@ Was blind, but now I see
 
 - `[Verse 1]`, `[Chorus]`, `[Bridge]`… start a section.
 - A blank line starts a new slide.
-- *Order of sections*, in *Details* (for example `V1 C V2 C B C`), repeats sections. Sections left out of it are skipped.
+- *Order of verses and choruses*, in *Details* (for example `V1 C V2 C B C`), repeats sections. Sections left
+  out of it are skipped.
 - Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain"
   for a song nobody owns: it shows without ©.
-- *Theme* picks the song's look. *Default* follows the default song theme. The preview beside
+- *Theme* picks the song's look. *Song default* follows the theme set for all songs. The preview beside
   the editor shows each slide in that theme.
 
 In *Details* a song can also keep:
 
-- its key and tempo
+- its key and tempo (BPM)
 - tags (comma-separated)
 - song book and number
 - an alternate title
@@ -280,14 +281,15 @@ A note says what changed. *Revert* (or ⌘Z in the lyrics) undoes it.
 
 A song can have named arrangements ("Short", "Christmas") beside its default one.
 
-- Pick one in *Arrangement*, next to *Order of sections*, to edit it. Add, rename or delete one there too.
+- Pick one in *Arrangement*, next to *Order of verses and choruses*, to edit it. Add, rename or delete one
+  there too.
 - *New arrangement…* starts from the one you are editing.
 - Loading a song from *Songs* always plays its default arrangement. A song in a service can play a
   named one ([Options for one service](#options-for-one-service)).
 
 #### Translation
 
-The *Translation* switch above the lyrics opens a second box for the song in another language.
+The *Second language* switch above the lyrics opens a second box for the song in another language.
 Use the same section markers in it.
 
 - Each translated line shows under the matching lyric line of that section, smaller and in
@@ -295,7 +297,7 @@ Use the same section markers in it.
 - *Lines per slide* counts a line and its translation as one.
 - A section the translation lacks shows alone.
 - Loading a song from *Songs* shows its translation. A song in a service can hide it
-  (right-click → *Options for this service…*).
+  (right-click → *Change for this service only…*).
 
 #### Find a song
 
@@ -351,7 +353,8 @@ to publishers and are not available as free files.
 
 **Give a Bible a short name.** Its name shows under every verse on screen, and some files come with a
 very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
-`ESV`. Passages already in your services keep working.
+`ESV`. Passages already in your services keep working. *Delete* in that menu removes the translation you
+picked, after a question.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -385,16 +388,19 @@ slides where it fits.
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
 start of a word, case and accents are ignored, and verses with the exact phrase come first. When no
 verse has the words, a misspelled one (`the lord is my shephard`) is taken for the nearest word this
-translation has, and *Closest matches for* names the words that were used. ⌘K and the phone do the same. In ⌘K, press Enter
-twice or click to load one.
+translation has, and *Closest matches for* names the words that were used. The list stops at 200 verses: add a
+word to find fewer. ⌘K and the phone search the same way. In ⌘K, press Enter twice or click to load one.
+
+**Read on.** *Previous chapter* and *Next chapter* above the slides load the chapter before or after the
+passage. Nothing shows until you press *Next*.
 
 **Go back to a passage.** The clock beside the search box lists the passages that were on screen
 earlier. Pick one to load it as it was, ready to show.
 
-**Show two translations.** With two or more translations installed, *Second translation* under
-the translation menu shows another one under each verse. The reference names both. It applies to
-what you look up next, and to the loaded passage from its next slide. A passage added to the
-service keeps it.
+**Show two translations.** With two or more translations installed, *Add a second Bible* under
+the translation menu shows another one under each verse; *None* there takes it away. The reference names
+both. It applies to what you look up next, and to the loaded passage from its next slide. A passage added to
+the service keeps it.
 
 ### Service
 
@@ -408,15 +414,18 @@ the notice brings a deleted service back whole.
 
 These two menus:
 
-- lists services by date: coming up first (nearest first), then past ones, then undated
-- opens another service
-- starts a new one (named and dated today)
-- makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
-- duplicates this one, to reuse last week's order (the copy is for the next same weekday, and a name
-  that was only the date becomes the new date)
-- sets its date (*Set date…*) and start time (*Set start time…*)
-- checks it (*Check service…*, [below](#check-service))
-- deletes it
+- list services by date: coming up first (nearest first), then past ones, then undated
+- open another service
+- start a new one (*New service*, named and dated today)
+- make a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
+- bring one in or save one as a file (*Import service…* and *Export service…*,
+  [Service packages](#service-packages))
+- copy this one, to reuse last week's order (*Duplicate service*: the copy is for the next same weekday,
+  and a name that was only the date becomes the new date)
+- set its date (*Set date…*) and start time (*Set start time…*, or click the planned times under the name)
+- check it (*Check service…*, [below](#check-service))
+- print it (*Print…*, [Print](#print))
+- delete it (*Delete service*)
 
 The open service is remembered. If its date has passed when you start the app and another
 service is coming up, that one opens instead, and a notice says so.
@@ -430,7 +439,7 @@ name (or in ⌘K), paste it, one item on each line, and press *Create*.
   times and bullets in front don't matter.
 - A line that only comes close, such as a misspelled title, gets the nearest song and a note with
   the line as you pasted it. Check those.
-- Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
+- Everything else ("Welcome", "Sermon", a song you don't have) becomes a heading, with the note
   "Not found in the library". Right-click it → *Replace with…* to put a song there.
 
 Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
@@ -449,13 +458,14 @@ new custom slide, split so that no slide is too long to read. Change what you li
 - **From Songs or Bible:** press *Add to service* at the end of a song's row, or right-click a song, a verse
   in the search results, or a chapter. The item goes after the selected item.
 - **What is loaded now:** press *Add to service* in the slide header.
-- **With *+* in the Service tab:** go to Songs or Bible to find one, or add one of these:
+- **With *+* in the Service tab:** *Song…* and *Bible passage…* open a search: pick one and it is added.
+  *Media…* does the same with your media files. Or add one of these:
 
 | Item | What it is |
 | --- | --- |
-| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. *Several slides* can move on by themselves every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else. |
+| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. With several slides, *Change slides* is *By hand*, or moves them on every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else. |
 | Countdown | A text beside the clock, and either *For* a number of minutes or *Until* a time of day. It starts when you show it and stops at 0:00. A time that has already passed shows 0:00. |
-| Header | A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it. |
+| Heading | A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it. |
 
 A notice says where the new item went.
 
@@ -464,7 +474,7 @@ countdown editor). A note icon in the list shows it on hover. While the item is 
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
 *Next*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
-The band can have a note too: right-click → *Options for this service…* → *Note for the band*
+The band can have a note too: right-click → *Change for this service only…* → *Note for the band*
 ("Capo 2, bridge twice"); a custom slide and a countdown have it in their editor. The stage
 display shows it on one line under the header while the item is on screen, or while it is loaded
 before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.
@@ -475,7 +485,7 @@ A song in the service can differ from the song in your library, for this service
 play one of its named arrangements, in another theme, with other lines per slide, or without
 its translation.
 
-- Right-click it → *Options for this service…* for all of them, with a preview.
+- Right-click it → *Change for this service only…* for all of them, with a preview.
 - *Arrangement* is in that menu itself too.
 
 Rest the pointer on its row to see what was changed. The song itself, and loading
@@ -532,7 +542,7 @@ closes it.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
 - *End practice* on the bar ends it and keeps the output hidden. *Start projecting* (⇧⌘O) ends it and
   opens the output, empty. What you practised never appears there.
-- Ending it clears what you loaded and showed, messages, the overlay, the lock, and timers
+- Ending it clears what you loaded and showed, messages, the corner logo, the lock, and timers
   you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
   in the middle of a service, *Resume* takes you back to your place.
 - Changes you make to songs and to the service are real and stay.
@@ -541,11 +551,12 @@ closes it.
 #### Reorder, edit and remove
 
 - Drag items to reorder them, or press ⌥↑/⌥↓.
-- The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
+- The right-click menu (or *⋯*) also has *Open*, *Edit*, *Move to top*, *Move up*, *Move down* and *Move to
+  bottom*.
 - *Edit* above the slides changes the loaded song, custom slide or countdown.
 - Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
-  and length (the band's note and the stage layout go with the old one). It works on headers too, such as a song that a pasted list didn't find. Nothing is
-  loaded, and what is on screen stays.
+  and length (the band's note and the stage layout go with the old one). It works on headings too, such as a
+  song that a pasted list didn't find. Nothing is loaded, and what is on screen stays.
 - *Remove from service* (or Backspace) takes the item out. *Undo* is in the notice.
 - ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
   edits. An item goes back to the service it came from, also when another one is open.
@@ -554,22 +565,22 @@ closes it.
 
 Give items a planned length (right-click → *Length…*) and give the service a start time. Then:
 
-- Each row shows when it should start, and each header when its first item does. What is on screen has its LIVE tag
+- Each row shows when it should start, and each heading when its first item does. What is on screen has its LIVE tag
   there instead, and a loaded item, or one with a problem, has the time beside that where its title leaves room. Rest
   the pointer on a row to see when it starts and how long it takes.
 - The line under the title shows the planned start, end and total, with AM and PM where your computer writes them.
-- Headers take as long as their items. An item without a length counts as taking none.
+- Headings take as long as their items. An item without a length counts as taking none.
 - Once the service has started (an item loaded at or after its start time, on its day), that
   line says whether you are on time, behind or ahead. It compares when you loaded the last item
   with when it was planned.
 
 #### Check service
 
-*Check service…* lists what would go wrong, before it does: first in the room, then in the items.
+*Check service…* lists what would go wrong, before it does: first the screens and the computer, then the items.
 Most lines have a button that leads there: the item or its editor, *Start projecting*, or the page in
 Settings.
 
-This room:
+Screens and computer:
 
 - an output without its projector or screen, or every output off
 - a hidden output
@@ -577,7 +588,7 @@ This room:
 - fonts that aren't on this computer (another font would show)
 - no backup in the last 14 days
 
-Problems:
+Problems in the service:
 
 - deleted songs
 - deleted translations (also a passage's second translation)
@@ -597,12 +608,14 @@ Warnings:
 
 The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
 
-- **Add files** with *+* or by dropping them on the window. They are copied into the library.
+- **Add files** with *+* or by dropping them on the window. They are copied into the library. Pictures can be
+  JPEG, PNG or GIF (on a Mac HEIC too), videos MP4, MOV or M4V, audio MP3, M4A, AAC, WAV or AIFF. A PDF
+  locked with a password can't be added: remove the password first.
 - **Find files** by name. Each one shows a thumbnail and its length or page count.
-- **Load** one with a click (first slide ready). ⌘-click several and *Load* or *Add to service*
+- **Load** one with a click (first slide ready). ⌘-click several and *Open* or *Add to service*
   them as one slide show.
-- **Right-click** for *Add to service* and *Delete…*. A file that a theme, song or service still
-  uses is kept, and the notice says where.
+- **Right-click** for *Open*, *Add to service*, *Rename…* and *Delete…*. A file that a theme, song or service
+  still uses is kept, and the notice says where.
 - **Play part of a video:** right-click it and choose *Start and end…* (below).
 
 How each kind plays:
@@ -626,19 +639,19 @@ the new ones count from the next time you show it. A theme's background plays th
 The menu in the slide header sets:
 
 - *Fit, with black bars* (the default) or *Fill the screen*
-- a slide show that moves on by itself every 5 to 30 seconds and loops until you show something
+- how a slide show moves on: *By hand*, or by itself every 5 to 30 seconds, looping until you show something
   else
 - *Play again at the end*, for video and audio
 
-The time left shows under the live preview and on the stage display, which shows the file's
-name instead of words.
+The time left, or the time to the next slide, shows under the live preview and on the stage display, which shows
+the file's name instead of words.
 
 #### Backing tracks
 
 A song can start its own music: a click track, pads or a full recording.
 
 1. Add the audio file in the *Media* tab.
-2. Edit the song, open *Details* and pick the file in *Backing track*.
+2. Edit the song, open *Details* and pick the file under *Backing track*.
 
 The track starts when you show the song's first slide, not when you load it. It plays on through
 the other slides, *Black*, *Clear* and the next song, until it ends, you press stop in the audio
@@ -731,37 +744,38 @@ Press ⌘K (it works while typing too) for one search over everything:
 - songs
 - Bible passages
 - the open service's items
-- actions, each with its key: Black, clear text, logo, quick text, output lock, test pattern,
-  identify displays, output, practice, stage display, sermon timer, Sermon Listener, captions, next/previous service item,
-  new song, print, Settings, the tabs, message for the audience, hide message, overlay, clear background, clear
-  all, keyboard shortcuts
+- actions, each with its key: Black, clear text, logo, text instead of the slide, output lock, test pattern,
+  a number on each screen, output, practice, stage display, sermon timer, Sermon Listener, captions,
+  next/previous service item, edit this slide, resume where you stopped, new song, new service from a list,
+  print, Settings, the tabs, connect a phone or screen, message over the slide, hide audience message, corner
+  logo, clear background, clear all, keyboard shortcuts
 
 Before you type, it starts with *Recent*: what was on screen earlier, newest first.
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide ready (a song found by its lyrics: the slide with the matching line), so nothing reaches
 the screen until you press *Next*. Esc clears what you typed, then closes the search. On the
-*Service* and *Listen* tabs, ⌘F opens it too.
+*Service* and *Listen* tabs, ⌘F opens it too, and so does *Search* at the foot of the *Service* tab.
 
 ### Print
 
 Press ⌘P, or choose *Print…* in the *⋯* beside the service's name. You can print:
 
-- **The run sheet** of the open service: its name and date, the items with their numbers
-  with headers as dividers, each song's writers, key, tempo and arrangement, the passage, countdown or
+- ***Order of service***: the open service's name and date, its items with their numbers, planned times and
+  lengths, headings as dividers, each song's writers, key, tempo and arrangement, the passage, countdown or
   custom slide, and your notes in italics.
-- **Lyric sheets** for every song in the service.
-- **One song:** the song loaded or being edited. Lyrics follow the song's arrangement, with its
+- ***Lyric sheets for this service***: every song in it.
+- ***This song***: the song loaded or being edited. Lyrics follow the song's arrangement, with its
   copyright and CCLI line.
-- **The song index:** every song in your library by title, with its author and key.
-- **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
+- ***Song index***: every song in your library by title, with its author and key.
+- ***One-page guide*** for a new volunteer: the keys that matter, and what to do when the screen
   is wrong.
 
 Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
-from a music stand), one or two columns for lyrics and the index, and whether each song starts a
-page. Your choices are remembered. The guide picks the largest text that fits its page.
+from a music stand), one or two columns for lyrics and the index, and *Each song on a new page* for lyric
+sheets. Your choices are remembered. The guide picks the largest text that fits its page.
 
-For the band, tick *Chords above the words* with lyric sheets or one song. Each chord prints in bold
+For the band, tick *Chords above the words* with lyric sheets or this song. Each chord prints in bold
 above the syllable it is played on, chord lines print too, and the key stands under the title. Chords
 print in the song's own key: *Transpose for the band* moves them on the stage only.
 
@@ -786,17 +800,31 @@ slide included. What it sets depends on what is loaded:
 | A song whose service item has its own theme | that item's theme |
 
 *Edit themes…* opens the theme editor. *Settings → Themes* shows every theme: click one to change
-it, and *‹ Themes* to go back. *New theme* there starts one from the default look, or from *Easy to
+it, and *‹ Themes* to go back. *New theme* there starts one from *Standard*, the default look, or from *Easy to
 read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
-Under the preview in a theme's editor, *Use for songs…* gives the theme to all songs, to those with a tag, or to
-every song that has no theme of its own (*Default*). A theme chosen for a song in a service stays. *Use for Bible*
-gives it to every passage. While a slide with the theme is on the screen, a line there says so: changes show straight away.
+The buttons beside a theme's name rename, duplicate or delete it, and *Revert* undoes every change since you
+opened it. The last theme can't be deleted. The editor has five tabs:
+
+| Tab | Sets |
+| --- | --- |
+| *Text* | The font, bold, italic, ALL CAPS, colour, largest size and line spacing, and the size, colour and italics of a translation under the words. |
+| *Layout* | Where the words sit on the screen, and the margins. |
+| *Effects* | A shadow or an outline to lift the words off the background, and the [transition](#transitions). |
+| *Bible* | Where a passage's reference sits, its alignment, colour and size. |
+| *Background* | A colour, picture or video behind the words. |
+
+*Song*, *Bible* and *Two languages* under the preview choose what it shows.
+
+*Use for songs…* there gives the theme to *All songs*, to those *With a tag*, or to *Songs without a theme* of
+their own, new ones too. A theme chosen for a song in a service stays. *Use for Bible* gives it to every
+passage. While a slide with the theme is on the screen, a line there says so: changes show straight away.
 Deleting a theme says which one takes its place, and *Undo* brings it back to everything that used it.
 
 **Background.** In a theme's *Background* tab, choose a plain *Colour*, an *Image* or a *Video*. *Image* shows the eight
 pictures that come with Worship Badi, and *Add…* for a picture of your own. The theme stays as it is until you pick one.
-*Dim* makes the picture darker behind the words.
+*Darken background* makes the picture or video darker behind the words. A picture can be JPEG, PNG or GIF (on a
+Mac HEIC too), a video MP4, MOV or M4V.
 
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
@@ -834,7 +862,7 @@ same place whatever is loaded.
 | *Clear* | Esc | Hides the text and keeps the background. With nothing on screen it does nothing. |
 | *Black* | `.` or ⇧⌘B | Fades everything to black. It stays black while you move between slides, until you press it again. |
 | *Logo* | L | Shows your church's logo. Press L again, or show any slide, to hide it. Your place in the song and the slide that is ready are kept. |
-| *Lock* | ⌘L | Locks the output. Until you unlock it, nothing but *Black* changes what the audience sees. You can still load, search and edit. *Next* then reads *Locked · Unlock*: press it to unlock. |
+| *Lock* | ⌘L | Locks the output. Until you unlock it, nothing but *Black* changes what the audience sees. You can still load, search and edit. *Next* then reads *Unlock*: press it to unlock. |
 
 These four buttons keep their place. While one is on, it is filled. Press it again to turn it off.
 In a narrow window more of the buttons at the top show only their icons; hover for their names.
@@ -844,41 +872,43 @@ screen*.
 
 #### Quick text
 
-⌘T opens *Quick text*. Type a line and press Enter to show it at once in the default song theme
-(Esc cancels). It isn't saved, and the next slide or Esc takes it away.
+⌘T, or *Text instead of the slide…* in the menu beside *Clear*, opens *Quick text*. Type a line and press Enter
+to show it at once in the default song theme (Esc cancels). It isn't saved, and the next slide or Esc takes it
+away.
 
 #### Message for the audience
 
-⌘J opens *Message for the audience*, for notices such as "Parent of child 42 please come to the nursery".
+⌘J, or *Message over the slide…* in the menu beside *Clear*, opens *Message for the audience*, for notices such
+as "Parent of child 42 please come to the nursery".
 
-1. Type a message or pick a saved one. A `{}` in it asks for the *Number or name* to fill in (the
-   child's number).
+1. Type a message or pick a saved one; two examples come with the app. A `{}` in it asks for the *Number or
+   name* to fill in (the child's number).
 2. *Show* puts it in a band across the bottom (or top) of the output, over whatever is on screen.
 3. It stays up while you change slides or items, until you hide it (the *Message* pill in the
-   toolbar, or ⌘J → *Hide message*), or after the minutes you set for *Auto-hide*.
+   toolbar, or ⌘J → *Hide message*), or after the minutes you set in *Hide after*.
 
 In the same dialog you can save messages (saving under a name you already used updates that
-one) and delete them. *How messages look* opens the position, text size, *Auto-hide* and *Scrolling text*.
-With *Scrolling text* the message moves across, *Slow*, *Normal* or *Fast*; it stands still with Reduce
-Motion.
+one) and delete them. *How messages look* opens the position, text size, *Scrolling text* and *Hide after*
+(minutes; 0 keeps the message up). With *Scrolling text* the message moves across, and *Scrolling speed* is
+*Slow*, *Normal* or *Fast*; it stands still with Reduce Motion.
 
 *Black* covers the message. The stage display tells the musicians *On screen: …*.
 
 #### Hide one thing at a time
 
-The menu beside *Clear* hides more than the words, and shows a quick text, a message or the
-overlay:
+The menu beside *Clear* hides more than the words, and shows a [quick text](#quick-text), a
+[message](#message-for-the-audience), the corner logo or, on a Mac, [captions](#captions):
 
 | Item | Does |
 | --- | --- |
 | *Clear text* (Esc) | Hides the words. Esc again brings them back. |
 | *Clear background* | Puts black behind the text. Press again to bring the background back. Showing the logo turns it off. |
-| *Hide message* | Hides the message for the audience. |
+| *Hide audience message* | Hides the message for the audience. |
 | *Corner logo* | Shows or hides your corner image, chosen in *Settings → Outputs → Corner logo*. |
-| *Clear all* (⇧Esc) | Text, background, message and overlay at once. *Black* stays as it is. Esc then brings the text back. |
+| *Clear all* (⇧Esc) | Text, background, message, corner logo and captions at once. *Black* stays as it is. Esc then brings the text back. |
 
-The overlay stays up while you change slides. It never shows on the stage display or in the
-slide thumbnails.
+The corner logo stays up while you change slides. It never shows on the stage display or in the
+slide thumbnails. Its corner, size, margin and opacity are in *Settings → Outputs* too.
 
 #### Set up the projector
 
@@ -889,12 +919,15 @@ The menu beside *Start projecting* also has:
   instead, and the display menus name each display by its size.
 - *Show test pattern*: a grid, circles, grey steps, colour bars and the safe-area edges, for
   lining up the projector. Esc or the next slide takes it away. It can't be picked while a slide is up.
+- *Window (for OBS or recording)*: the output as an ordinary window ([Streaming and OBS](#streaming-and-obs)).
+- *Practice*: try a service with nothing on the audience's screen ([Practice](#practice)).
+- *Screen settings…*: opens *Settings → Outputs*.
 
 #### Transitions
 
 Each theme sets how its slides come in (*Settings → Themes → Effects → Transition*): Fade, Cut,
-Slide, Zoom, or Rise, line by line. *Preview* plays it. *Length* sets how long it takes; 0 is a
-hard cut. With Reduce Motion on (in Windows, *Animation effects* off), every style crossfades.
+Slide, Zoom, or Rise, line by line. *Preview* plays it. *Transition time* sets how long it takes; at
+its lowest it is a hard cut. With Reduce Motion on (in Windows, *Animation effects* off), every style crossfades.
 
 #### If the projector disconnects
 
@@ -921,7 +954,7 @@ output has:
 
 - a name
 - an on/off switch
-- where it shows: a display, *Any free display*, or *Window, for screen capture* (an ordinary
+- where it shows: a display, *Any free display*, or *Window (for OBS or recording)* (an ordinary
   window whose picture stays 16:9 as you resize it)
 - a *look*
 
@@ -932,13 +965,13 @@ showing, and *Undo* brings it back.
 
 #### Looks
 
-Open *For streaming and extra screens* at the end of *Settings → Outputs*. A look decides how
+Open *Looks for streaming and extra screens* at the end of *Settings → Outputs*. A look decides how
 an output draws what is live:
 
 - in the slide's own theme or another one
 - with *The theme's own* background, black, a *Plain colour* for a chroma key (green, blue or magenta) or
   transparent (window outputs only)
-- with or without the text, media, message, overlay and captions
+- with or without the text, media, message, corner logo (*Overlay* there) and captions
 
 | Built-in look | Shows |
 | --- | --- |
@@ -949,7 +982,7 @@ an output draws what is live:
 *New look* copies any look for you to change, rename or delete. It also sets:
 
 - *Bible passages*: another theme for passages on that output
-- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+- *Most lines per slide*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
   joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
   they are.
 
@@ -975,7 +1008,7 @@ second address shown. If OBS was open before Worship Badi, use the source's *Ref
 
 The other way captures an output's window:
 
-1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
+1. In *Settings → Outputs*, add an output with *Window (for OBS or recording)* and a look such as
    *Lower third on green*.
 2. Turn on the outputs (⇧⌘O).
 3. In OBS, add a *Window Capture* source (on a Mac, *macOS Screen Capture* works too) and pick the
@@ -1007,7 +1040,7 @@ It shows:
 - the loaded item's time left, when it has a planned length (amber in its last minute, red with
   the overtime past it)
 
-When you clear the text or go black, the band still sees the words, marked *WORDS HIDDEN* or
+When you clear the text or go black, the band still sees the words, marked *CLEARED* or
 *BLACK*. Under the logo or the test pattern it keeps the words too, marked *LOGO* or *TEST PATTERN*. A message for the audience reads *On screen: …*.
 
 #### Choose its display
@@ -1037,13 +1070,14 @@ When you clear the text or go black, the band still sees the words, marked *WORD
 | *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
-*Options for this service…* → *Stage layout*, or open the editor of a custom slide or countdown. The stage has it while that item is on screen, then goes back to the one chosen in the
-menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
+*Change for this service only…* → *Stage layout*, or open the editor of a custom slide or countdown. The stage
+has it while that item is on screen, then goes back to the one chosen in the menu (*As chosen in the Stage
+menu*). A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
 #### One language
 
 For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
-*First only* or *Second only*. The audience still sees both. A slide without the language you
+*First language only* or *Second language only*. The audience still sees both. A slide without the language you
 picked shows what it has, and in the layouts with chords a slide that has them is always in the original words.
 
 #### Transpose for the band
@@ -1058,9 +1092,9 @@ The *Stage* menu has a *Service timer* and a *Sermon timer*. Both count up (12:3
 an hour). Start, pause and reset them there.
 
 - ⇧⌘T starts or pauses the sermon timer. So does clicking it at the bottom right of the window.
-- Pick the length under *Stage → Sermon timer* (30 minutes unless you change it). The window shows the
-  time and the length, *12:34 / 30:00*, in the same colours as the stage. On the stage the sermon timer
-  turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
+- Pick the *Sermon length* under *Stage → Sermon timer*, 10 to 60 minutes (30 unless you change it). The window
+  shows the time and the length, *12:34 / 30:00*, in the same colours as the stage. On the stage the sermon
+  timer turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).
 - Running timers show beside the stage's clock. The window has the time of day and the sermon timer at the
   bottom right, and the service timer between them while it runs.
 - Timers start from zero at each launch.
@@ -1069,8 +1103,8 @@ an hour). Start, pause and reset them there.
 
 *Stage → Stage message…*: type a message, or click a preset (*Repeat chorus*, *One more time*,
 *Wrap up*, *5 minutes*, *2 minutes*) to send it at once. It shows large in an amber banner on
-the stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
-audience never sees it.
+the stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it there or with
+*Stage → Clear stage message*. The audience never sees it.
 
 ### Wireless stage display
 
@@ -1080,8 +1114,8 @@ to install. It shows the same layout, slides, timers and message as the stage di
 1. Open *Connect a phone or screen* from ⌘K (on a Mac, also the app menu) and click *Turn on*. Or turn on
    *Let phones and screens connect* in *Settings → Phones and screens*, then click *Show how to connect…*.
 2. On the device, scan the code with its camera, or type the address shown (for example
-   `192.168.1.20`) into its browser. On a Mac, `name.local` works too and keeps working when the
-   address changes.
+   `192.168.1.20`) into its browser and choose *Stage display*. On a Mac, `name.local` works too and keeps
+   working when the address changes.
 3. The device must be on the same Wi-Fi as this computer. The dialog counts the screens connected.
 
 - The first time, the computer may ask whether Worship Badi may accept incoming connections:
@@ -1110,7 +1144,7 @@ someone who can't see the screen, or who reads better in larger type.
    phones*. It is off until you turn it on.
 2. *Show how to connect…* now has a third code, **People's phones**, and the address under it (for
    example `192.168.1.20/words`) to tell people. To show the code on the big screen like any picture, click
-   *Add to Media* beside *Code for people's phones*. Add it again if the computer's address changes.
+   *Add to Media* beside *QR code for people's phones*. Add it again if the computer's address changes.
 
 - The page shows the live slide with its copyright line, the Bible reference, and messages for the
   audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
@@ -1137,31 +1171,31 @@ on stage. It uses the phone's web browser; there is nothing to install.
    `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Phones and screens*.
 
 - **Live** shows what is on screen and what comes next, with *Black*, *Clear* and
-  *Logo*. Tap a slide to show it. While the audience doesn't see it, its row says why as on the
-  computer (*HIDDEN*, *BLACK*, *WORDS HIDDEN*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
-  tab.
+  *Logo*. Tap a slide to show it, or *First slide* and *Last slide* to jump. While the audience doesn't see it,
+  its row says why as on the computer (*HIDDEN*, *BLACK*, *WORDS HIDDEN*…), and a bar says when the output is
+  hidden. The big *Next* and *Previous* at the bottom work from every tab.
 - **Service** lists the service, marked as on the computer: *LIVE* is on screen (or its row says why it isn't seen),
-  *OPEN* is ready. Tap an item to load it (nothing shows until *Next*). *Change
-  order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
-  what a phone changed.
+  *OPEN* is ready. Tap an item to load it, or use *Previous item* and *Next item* (nothing shows until *Next*).
+  *Change order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows what
+  a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
   colon needed: `jn 3 16` works too; so do lists such as `jn 3:16,18`), or words such as `the lord
-  is my shepherd`. Or tap *Books*, then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
-  computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it at the
-  end of the service. While a passage is up, *+ verse* adds the next verse to the screen and *All
-  verses* opens its verses on the Live tab. The translation's name at the top switches the
-  translation, on the computer too.
+  is my shepherd`. Or tap *Books*, then a book, a chapter and a verse. Each result has three buttons: *Open*
+  gets it ready on the computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it
+  at the end of the service. While a passage is up, *Add next verse* adds it to the screen and *All verses*
+  opens its verses on the Live tab. The translation's name at the top switches the translation, on the computer
+  too.
 - Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a
   preacher can line up the sermon's verses beforehand without changing anything on the computer.
 - **Songs** searches the song library (an empty search lists the songs) and shows the matching lyric
-  line, or the closest songs when none matches. Tap a song for *Load*,
-  *Show* (its first slide on screen) and *Add* (to the end of the service); after *Load* or *Show*
+  line, or the closest songs when none matches. Tap a song for *Open*,
+  *Show* (its first slide on screen) and *Add* (to the end of the service); after *Open* or *Show*
   the Live tab opens, so you can tap straight to the chorus.
 - **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the
   time); they are the same timers as the computer's *Stage* menu, so the stage display follows.
   *Stage message* sends a short note only the band and preacher see: type it and tap
   *Send*, or tap a ready-made one such as *Wrap up*; *Clear* takes it down. *On the screen* turns
-  the overlay and, on a Mac, captions on and off. *Themes* picks which theme the loaded service
+  the corner logo (*Overlay* there) and, on a Mac, captions on and off. *Themes* picks which theme the loaded service
   item uses (a song item, custom slide or countdown, only in this service), and the theme for
   songs and for Bible passages.
 - The phone can choose among the themes you already have, but it can't change how a theme looks,
@@ -1192,7 +1226,7 @@ It is off at every launch and never starts by itself.
 thirteen four through seven" appear in the *Listen* tab, newest first, with the verse text from
 the Bible tab's translation and the words heard around it.
 
-**Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
+**Load one** with Enter (the selected row, else the newest), a double click, or *Open*. The
 passage loads with the verse ready; nothing reaches the screen until you press *Next*.
 
 **Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
@@ -1200,12 +1234,12 @@ and "the next verse" are listed in full, in the same book (in English). Before a
 heard, they go on from the passage you have loaded.
 
 **Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
-God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+God so loved the world, that he…"), the verse is listed too, marked *Matched by words*. It is found in the
 Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
 passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
 
-The same reference heard again within two minutes stays one row. *Clear the list*, the bin above
-it, empties it; *Undo* or ⌘Z brings the references back.
+The same reference heard again within two minutes stays one row. The list keeps the newest 100. *Empty list*,
+the bin above it, empties it; *Undo* or ⌘Z brings the references back.
 
 #### Microphone, language and privacy
 
@@ -1253,7 +1287,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, [the window's background](#window-background), [text size](#text-size), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Themes* | The theme editor. |
-| *Outputs* | Outputs and looks, the logo screen, the overlay's image, corner, size, margin and opacity. |
+| *Outputs* | Outputs and looks, the logo screen, the corner logo's image, corner, size, margin and opacity. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Phones and screens* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for the phone remote, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Listener and captions* | The Sermon Listener's language and microphone, and how captions look (Mac only). |
@@ -1278,7 +1312,8 @@ the panels are solid, with clear edges and no picture.
 *Settings → General → Text size* sets how large the words, buttons and lists in Worship Badi's own
 windows are, at once: *Small* is an eighth smaller than *Normal* and shows more at a time, *Large* is
 a quarter larger. What the audience, the stage display and the phones show and what you print stay
-the same. Until you choose one, a Windows or Linux computer set to larger text starts with *Large*.
+the same. Until you choose one, a Windows or Linux computer set to larger text starts with *Large*, and one set
+to smaller text with *Small*.
 
 In a small window some buttons show only their icon, more of them with *Large*; point at one to read
 what it does. A larger window brings the words back.
@@ -1345,7 +1380,7 @@ saving your edits adds them as a second song.
 
 #### Find duplicates
 
-*Find duplicates* lists songs that are probably one song imported twice, most likely first.
+*Find duplicates → Find…* lists songs that are probably one song imported twice, most likely first.
 Two songs match when they have:
 
 - the same title or alternate title, ignoring case, accents, punctuation, a leading "The" and a
@@ -1356,7 +1391,7 @@ Each song is shown with its writers, key, first line, how often it was shown and
 using it.
 
 1. Pick the song to keep.
-2. Compare the lyrics side by side.
+2. *Compare lyrics* shows them side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
    they go to [Recently deleted](#recently-deleted) for 30 days.
@@ -1392,7 +1427,7 @@ puts the old words back, and the newer ones take their place in the list.
   backup holds no media files, the ones you have now stay in place.
 - *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
   while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
-  folder. *Backups to keep* (10 by default) deletes older automatic backups there; nothing else in the
+  folder. *Backups to keep* (1 to 100, 10 by default) deletes older automatic backups there; nothing else in the
   folder is touched.
   - Until you choose a folder, backups stay on this computer, in the `backups` folder next to the
     library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files.
@@ -1445,7 +1480,7 @@ usage report* saves a CSV file for your CCLI report:
 - Pick the days, from and to. It starts with this year; *Last year* is one click.
 - *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
   it was shown, and the first and last of them.
-- *Only days with a service dated that day* leaves out rehearsals. Date your services for it
+- *Only days that had a service* leaves out rehearsals. Date your services for it
   (*Set date…*). The dialog says how many days it leaves out.
 - *Export day by day…* saves every song and day on record, whatever the dates.
 
@@ -1473,7 +1508,7 @@ key in the app, grouped, with a search field. On a Mac the menu bar has the live
 | ← ↑ · PgUp | previous slide; on the first slide of a service item, load the item before with its last slide ready; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
-| ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
+| ⇧Esc | clear all: text, background, message, corner logo and captions (Black stays) |
 | . · ⇧⌘B | fade to black, background included; press again to bring it back. ⇧⌘B also works while you type, in a dialog and in Settings |
 | L | show the logo, press again to hide it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
@@ -1495,7 +1530,7 @@ key in the app, grouped, with a search field. On a Mac the menu bar has the live
 | ⌘T | quick text: show a line typed now |
 | ⌘L | lock or unlock the output |
 | ⌘J | message for the audience |
-| ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
+| ⌘P | print the order of service or lyric sheets, or save them as a PDF |
 | ⇧⌘L | start or stop the Sermon Listener |
 | ⇧⌘C | show or hide captions |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, search everything |
@@ -1530,8 +1565,8 @@ drive it.
 | `worshipbadi://output`, `stage` | show or hide the output (ends practice) / the stage display |
 | `worshipbadi://logo`, `lock` | show or hide the logo / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the message for the audience |
-| `worshipbadi://overlay` | show or hide the overlay |
-| `worshipbadi://clearall` | clear text, background, message, overlay and captions, like ⇧Esc |
+| `worshipbadi://overlay` | show or hide the corner logo |
+| `worshipbadi://clearall` | clear text, background, message, corner logo and captions, like ⇧Esc |
 | `worshipbadi://captions` | show or hide captions, like ⇧⌘C |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, ready to show |
 | `worshipbadi://item/3` | load service item 3, ready to show |
