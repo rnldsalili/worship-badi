@@ -9,7 +9,7 @@ use crate::look::parts::{self, Type, Typed, number, pill, switch, words};
 use crate::operator::Operator;
 use crate::restore::Restore;
 use crate::songfile::{self, Imported};
-use crate::backup;
+use crate::backup::{self, Health};
 use anyhow::Context as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
@@ -471,24 +471,24 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) -> Task<bool> {
     // and the copy rewrites the whole database (Bibles too), through a connection of its own. At low
     // priority: it starts while the service is set up and video decodes.
     cx.spawn(async move |cx| {
-        let (damaged, written) = cx
+        let (health, written) = cx
             .background_executor()
             .spawn_with_priority(Priority::Low, async move {
                 let dir = dir.map_or_else(|| backup::make_own_folder(&library), Ok);
                 let due = dir.and_then(|dir| Ok(backup::auto_backup_due(&dir)?.then_some(dir)));
                 let dir = match due {
                     Ok(Some(dir)) => dir,
-                    Ok(None) => return (false, Ok(None)),
-                    Err(e) => return (false, Err(e)),
+                    Ok(None) => return (Health::Healthy, Ok(None)),
+                    Err(e) => return (Health::Unknown, Err(e)),
                 };
-                let (damaged, snapshot) = backup::Snapshot::take_auto(&library, media);
-                (damaged, snapshot.and_then(|snapshot| snapshot.write_auto(&dir, keep)).map(Some))
+                let (health, snapshot) = backup::Snapshot::take_auto(&library, media);
+                (health, snapshot.and_then(|snapshot| snapshot.write_auto(&dir, keep)).map(Some))
             })
             .await;
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
-            let backed_up = written.is_ok() && !damaged;
-            if damaged {
+            let backed_up = written.is_ok() && health != Health::Damaged;
+            if health == Health::Damaged {
                 library_damaged(window, cx);
             }
             match written {

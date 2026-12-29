@@ -176,33 +176,46 @@ pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
     opened
 }
 
-/// SQLite's own word that a file's contents are wrong. Busy, locked, out of reach or a full disk is none.
+/// SQLite's own word that a file's contents are wrong.
 fn is_corrupt(e: &rusqlite::Error) -> bool {
-    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
-    matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))
+    use rusqlite::ffi::{SQLITE_CORRUPT, SQLITE_NOTADB};
+    e.sqlite_extended_error_code().is_some_and(|code| [SQLITE_CORRUPT, SQLITE_NOTADB].contains(&(code & 0xff)))
 }
 
 pub fn is_damage(e: &anyhow::Error) -> bool {
     e.chain().filter_map(|cause| cause.downcast_ref()).any(is_corrupt)
 }
 
-/// Whether SQLite finds the file inconsistent. False when it couldn't look. A changed letter in a lyric it can't see.
-fn damaged(conn: &Connection) -> bool {
-    let first = |r: &rusqlite::Row| Ok(String::from_utf8_lossy(r.get_ref(0)?.as_bytes()?).into_owned());
-    match conn.query_row("PRAGMA integrity_check(1)", [], first) {
-        Ok(found) if found == "ok" => false,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    Healthy,
+    Damaged,
+    /// It couldn't be checked, which says nothing about it.
+    Unknown,
+}
+
+/// Whether SQLite finds the file consistent. A changed letter in a lyric it can't see.
+fn health(conn: &Connection) -> Health {
+    let found = conn.prepare("PRAGMA integrity_check(20)").and_then(|mut check| {
+        let line = |r: &rusqlite::Row| Ok(String::from_utf8_lossy(r.get_ref(0)?.as_bytes()?).into_owned());
+        check.query_map([], line)?.collect::<rusqlite::Result<Vec<_>>>()
+    });
+    match found {
+        Ok(found) if found == ["ok"] => Health::Healthy,
         // FTS5's words for a check that failed for a reason other than damage, such as a lock.
-        Ok(found) if found.starts_with("unable to validate") => {
-            log::warn!("can't check a library: {found}");
-            false
+        Ok(found) if found.iter().all(|line| line.starts_with("unable to validate")) => {
+            log::warn!("can't check a library: {found:?}");
+            Health::Unknown
         }
         Ok(found) => {
-            log::error!("a library is damaged: {found}");
-            true
+            log::error!("a library is damaged: {}", found[0]);
+            Health::Damaged
         }
         Err(e) => {
             log::error!("the check of a library failed: {e}");
-            is_corrupt(&e)
+            // The general error is what a broken or missing search table gives the check.
+            let broken = is_corrupt(&e) || e.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_ERROR);
+            if broken { Health::Damaged } else { Health::Unknown }
         }
     }
 }
@@ -694,7 +707,8 @@ pub struct Snapshot {
     tmp: PathBuf,
     /// Empty = the database alone.
     media: PathBuf,
-    damaged: bool,
+    /// Automatic backups older than the ones to keep go once it is written.
+    prunes: bool,
 }
 
 impl Snapshot {
@@ -709,17 +723,22 @@ impl Snapshot {
         Snapshot::new(media, |into| crate::db::vacuum_into(&conn, into))
     }
 
-    /// `take_file` for an automatic backup, and whether the library is damaged. Checked before the copy, which hides
+    /// `take_file` for an automatic backup, and how the library is. Checked before the copy, which hides
     /// some damage: it makes the indexes anew.
-    pub fn take_auto(library: &Path, media: PathBuf) -> (bool, Result<Snapshot>) {
+    pub fn take_auto(library: &Path, media: PathBuf) -> (Health, Result<Snapshot>) {
         let conn = match read_only(library) {
             Ok(conn) => conn,
-            Err(e) => return (is_damage(&e), Err(e)),
+            Err(e) => return (if is_damage(&e) { Health::Damaged } else { Health::Unknown }, Err(e)),
         };
-        let damaged = damaged(&conn);
+        let mut health = health(&conn);
         let snapshot = Snapshot::new(media, |into| crate::db::vacuum_into(&conn, into));
-        let damaged = damaged || snapshot.as_ref().is_err_and(is_damage);
-        (damaged, snapshot.map(|mut snapshot| { snapshot.damaged = damaged; snapshot }))
+        if snapshot.as_ref().is_err_and(is_damage) {
+            health = Health::Damaged;
+        }
+        (health, snapshot.map(|mut snapshot| {
+            snapshot.prunes = health == Health::Healthy;
+            snapshot
+        }))
     }
 
     fn new(media: PathBuf, copy: impl FnOnce(&Path) -> Result<()>) -> Result<Snapshot> {
@@ -728,7 +747,7 @@ impl Snapshot {
         let n = N.fetch_add(1, Ordering::Relaxed);
         let tmp = std::env::temp_dir().join(format!("{SNAPSHOT_PREFIX}{}-{n}", std::process::id()));
         _ = std::fs::remove_dir_all(&tmp);
-        let snapshot = Snapshot { tmp, media, damaged: false };
+        let snapshot = Snapshot { tmp, media, prunes: true };
         std::fs::create_dir_all(&snapshot.tmp).context("can't create a temporary folder")?;
         // Never a raw copy: the live database's latest changes may still be in its -wal file.
         copy(&snapshot.tmp.join(DB_NAME))?;
@@ -763,7 +782,7 @@ impl Snapshot {
         zipped.with_context(|| format!("can't write {}", zip.display()))
     }
 
-    /// Of a damaged library, it deletes no older backup: one of them may be the last good one.
+    /// Unless the library was found healthy it deletes no older backup: one of them may be the last good one.
     pub fn write_auto(self, dir: &Path, keep: usize) -> Result<Written> {
         // First too: what a run killed halfway copied (no backup lists it) goes once past its grace period.
         prune_mirror(dir);
@@ -785,7 +804,7 @@ impl Snapshot {
             return Err(e);
         }
         // The backup is written whatever happens from here.
-        if !self.damaged {
+        if self.prunes {
             prune_zips(dir, AUTO_PREFIX, keep, &zip);
         }
         let unreadable = prune_mirror(dir);
@@ -917,7 +936,7 @@ fn check(path: &Path, max_version: i32) -> Result<(i64, bool)> {
         )));
     }
     let songs = conn.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).with_context(not_library)?;
-    let damaged = damaged(&conn);
+    let damaged = health(&conn) == Health::Damaged;
     // Folds any -wal file that came with it into library.db, the one file staging moves.
     conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(())).with_context(not_library)?;
     Ok((songs, damaged))
@@ -2007,31 +2026,47 @@ mod tests {
         assert!(changed > 0);
     }
 
-    fn check_of(library: &Path) -> bool {
-        damaged(&read_only(library).unwrap())
+    fn search_settings_gone(library: &Path) {
+        break_search(library, "DELETE FROM songs_fts_config");
+    }
+
+    fn search_table_gone(library: &Path) {
+        break_search(library, "DROP TABLE songs_fts_config");
+    }
+
+    fn break_search(library: &Path, sql: &str) {
+        let conn = Connection::open(library).unwrap();
+        conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false).unwrap();
+        conn.execute_batch(sql).unwrap();
+    }
+
+    fn check_of(library: &Path) -> Health {
+        health(&read_only(library).unwrap())
     }
 
     #[test]
     fn damage_is_told_from_a_healthy_library() {
         type Damage = fn(&Path);
         // Whether SQLite can still copy it.
-        let ways: [(&str, Damage, bool); 6] = [
+        let ways: [(&str, Damage, bool); 8] = [
             ("header", garbage_header, false),
             ("truncated", truncated, false),
             ("songs page", |l| wipe_page_of(l, "songs"), false),
             ("index page", |l| wipe_page_of(l, "songs_by_title"), false),
             ("index", index_behind, true),
             ("search", damaged_search, true),
+            ("search settings", search_settings_gone, true),
+            ("search table", search_table_gone, true),
         ];
         for (name, damage, copies) in ways {
             let base = temp(&format!("damage-{}", name.replace(' ', "-")));
             let library = library_to_damage(&base);
-            assert!(!check_of(&library), "{name}: healthy before");
+            assert_eq!(check_of(&library), Health::Healthy, "{name}: before");
             damage(&library);
-            assert!(check_of(&library), "{name}");
+            assert_eq!(check_of(&library), Health::Damaged, "{name}");
             let before = fs::read(&library).unwrap();
-            let (damaged, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
-            assert_eq!((damaged, snapshot.is_ok()), (true, copies), "{name}: {:?}", snapshot.err());
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert_eq!((health, snapshot.is_ok()), (Health::Damaged, copies), "{name}: {:?}", snapshot.err());
             assert!(fs::read(&library).unwrap() == before, "{name}: only read");
         }
     }
@@ -2045,16 +2080,16 @@ mod tests {
             db.conn().query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
             let song = |n: usize| Song { title: format!("Song {n}"), lyrics: "You call me".into(), ..Song::default() };
             db.add_songs_v1(&(0..50).map(song).collect::<Vec<_>>())?;
-            assert!(!check_of(&library), "version {version}");
-            let (damaged, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
-            assert!(!damaged && !check_of(&snapshot?.tmp.join(DB_NAME)), "version {version}: its copy");
+            assert_eq!(check_of(&library), Health::Healthy, "version {version}");
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert_eq!((health, check_of(&snapshot?.tmp.join(DB_NAME))), (Health::Healthy, Health::Healthy), "version {version}: its copy");
             drop(db);
             // Its deleted and changed songs leave marks in the full-text index.
             let db = Db::open(&library)?;
             for song in db.search_songs("")?.into_iter().take(20) {
                 db.delete_song(song.id)?;
             }
-            assert!(!check_of(&library), "version {version}, updated and edited");
+            assert_eq!(check_of(&library), Health::Healthy, "version {version}, updated and edited");
         }
         Ok(())
     }
@@ -2075,8 +2110,8 @@ mod tests {
             n
         });
         for _ in 0..10 {
-            let (damaged, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
-            assert!(!damaged && snapshot.is_ok());
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert!(health == Health::Healthy && snapshot.is_ok());
         }
         stop.send(())?;
         assert!(writer.join().unwrap() > 0);
@@ -2086,7 +2121,7 @@ mod tests {
         conn.execute_batch("BEGIN EXCLUSIVE")?;
         let other = read_only(&library)?;
         other.busy_timeout(Duration::ZERO)?;
-        assert!(!damaged(&other));
+        assert_eq!(health(&other), Health::Unknown);
         let busy = version_of_now(&other).unwrap_err();
         assert!(!is_damage(&busy) && !restore_helps(&busy), "{busy:#}");
         Ok(())
@@ -2104,10 +2139,15 @@ mod tests {
         for day in 1..=5 {
             fs::write(folder.join(format!("{AUTO_PREFIX}2020-01-0{day} 0900.zip")), "older")?;
         }
+        // Not checked is not healthy.
+        let mut unchecked = Snapshot::take_file(&library, PathBuf::new())?;
+        unchecked.prunes = false;
+        fs::remove_file(unchecked.write_auto(&folder, 2)?.zip)?;
+        assert_eq!(own(&library).len(), 5);
         damaged_search(&library);
-        let (damaged, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+        let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
         let written = snapshot?.write_auto(&folder, 2)?;
-        assert!(damaged && written.zip.is_file());
+        assert!(health == Health::Damaged && written.zip.is_file());
         assert_eq!(own(&library).len(), 6);
         // Damaged but readable: it restores, and says so.
         let unpacked = unpack(&written.zip, &base, SCHEMA_VERSION)?;
@@ -2119,9 +2159,9 @@ mod tests {
         // Healthy again, the older ones go.
         fs::remove_file(&written.zip)?;
         let healthy = library_to_damage(&base.join("healthy"));
-        let (damaged, snapshot) = Snapshot::take_auto(&healthy, PathBuf::new());
+        let (health, snapshot) = Snapshot::take_auto(&healthy, PathBuf::new());
         let written = snapshot?.write_auto(&folder, 2)?;
-        assert!(!damaged && !unpack(&written.zip, &base, SCHEMA_VERSION)?.damaged);
+        assert!(health == Health::Healthy && !unpack(&written.zip, &base, SCHEMA_VERSION)?.damaged);
         assert_eq!(own(&library).len(), 2);
         Ok(())
     }
