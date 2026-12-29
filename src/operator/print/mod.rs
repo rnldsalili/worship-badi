@@ -29,7 +29,7 @@ const THIS_SONG: usize = 2;
 const SONG_INDEX: usize = 3;
 const GUIDE: usize = 4;
 const WHAT: [&str; 5] =
-    [tk!("Run sheet"), tk!("Lyric sheets for this service"), tk!("This song"), tk!("Song index"), tk!("One-page guide")];
+    [tk!("Order of service"), tk!("Lyric sheets for this service"), tk!("This song"), tk!("Song index"), tk!("One-page guide")];
 
 const GUIDE_KEYS: [&str; 10] = ["right", "left", "]", "c", "1–9", "escape", ".", "l", "secondary-shift-o", "secondary-k"];
 
@@ -178,7 +178,7 @@ impl Operator {
             return;
         }
         let Some((title, paras, columns)) = self.print_document(what, &setup, cx) else {
-            let note = Notice::warning(t!("There's nothing to print for that."));
+            let note = Notice::warning(t!("There's nothing to print for the chosen option."));
             return note.show(window, cx);
         };
         window.close_dialog(cx);
@@ -225,7 +225,8 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| match this.report(written, window, cx) {
                 Some((path, false)) if preview => cx.open_with_system(&path),
                 Some((path, _)) if !preview => {
-                    Notice::success(t!("Saved %{path}", path = path.display())).show(window, cx)
+                    let file = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+                    Notice::success(t!("Saved %{path}", path = file)).show(window, cx)
                 }
                 _ => {}
             });

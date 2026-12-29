@@ -405,7 +405,7 @@ impl Operator {
             // Taken out, or its service deleted, since it was offered.
             let items = this.report(this.db.service_items(service), window, cx).unwrap_or_default();
             if !items.iter().any(|it| it.id == item) {
-                return Notice::warning(t!("That's no longer there.")).show(window, cx);
+                return Notice::warning(t!("That item was removed from the service.")).show(window, cx);
             }
             if this.service_id != Some(service) {
                 this.reload_services(Some(service), window, cx);

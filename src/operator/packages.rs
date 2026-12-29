@@ -20,7 +20,8 @@ impl Operator {
             let written = cx.background_spawn(async move { packed.write(&path).map(|()| path) }).await;
             _ = this.update_in(cx, |this, window, cx| {
                 if let Some(path) = this.report(written, window, cx) {
-                    let message = t!("Exported \"%{name}\" to %{path}", name = name, path = path.display());
+                    let file = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+                    let message = t!("Exported \"%{name}\" to %{path}", name = name, path = file);
                     Notice::success(message).show(window, cx);
                 }
             });
@@ -133,8 +134,10 @@ impl Operator {
                     Ok(Some(fresh)) if tries < 5 => here = fresh,
                     // A backstop: a library that changes under every try.
                     Ok(Some(_)) => {
-                        let message = t!("The library kept changing while %{file} was imported, so it wasn't. Import it again.",
-                            file = file);
+                        let message = t!(
+                            "Couldn't finish importing %{file} because the library was being updated at the same time. Try importing it again.",
+                            file = file
+                        );
                         _ = this.update_in(cx, |_, window, cx| Notice::error(message).show(window, cx));
                         break;
                     }
@@ -179,7 +182,7 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let button = button
             .accessibility_label(spoken)
-            .tooltip(t!("New service packages, songs and Bibles in the Inbox folder"))
+            .tooltip(t!("Services, songs and Bibles waiting to be imported"))
             .dropdown_menu(move |menu, window, cx| {
                 let menu = files.iter().fold(menu.scrollable(true), |menu, file| {
                     let (entity, file) = (entity.clone(), file.clone());

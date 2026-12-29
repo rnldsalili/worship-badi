@@ -53,7 +53,7 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 }
 
 /// Under *Transition*, naming the system's own setting for less movement.
-pub const TRANSITION_NOTE: &str = tk!("How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades.");
+pub const TRANSITION_NOTE: &str = tk!("Rise brings in the lines one after another. If Animation effects is off in Windows settings, every style becomes a simple fade.");
 pub const MAC_CONVENTIONS: bool = false;
 pub fn main_button_first() -> bool {
     true

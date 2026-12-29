@@ -118,8 +118,8 @@ enum StageLanguage {
 impl StageLanguage {
     const ALL: [(StageLanguage, &str, &str); 3] = [
         (StageLanguage::Both, "both", tk!("Both")),
-        (StageLanguage::First, "first", tk!("First only")),
-        (StageLanguage::Second, "second", tk!("Second only")),
+        (StageLanguage::First, "first", tk!("First language only")),
+        (StageLanguage::Second, "second", tk!("Second language only")),
     ];
 
     fn parse(value: Option<&str>) -> Self {
@@ -677,7 +677,7 @@ impl Operator {
         let state = match (&chosen, shown.filter(|_| self.stage.is_some())) {
             (None, _) => t!("Stage off"),
             (Some(_), Some(ix)) => t!("Stage · Display %{n}", n = ix + 1),
-            (Some(_), None) => t!("Stage · waiting"),
+            (Some(_), None) => t!("Stage · screen not connected"),
         };
         let keys = key_label("secondary-shift-m");
         let tip = t!("Stage display for the band: display, layout, timers and message (%{keys})", keys = keys);

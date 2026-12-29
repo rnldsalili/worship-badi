@@ -578,3 +578,51 @@ _version: 2
   pt-BR: "Escolher uma data"
   ko: "날짜 선택"
   id: "Pilih tanggal"
+
+"Corner logo":
+  en: "Corner logo"
+  fil: "Logo sa sulok"
+  es: "Logo en la esquina"
+  pt-BR: "Logo no canto"
+  ko: "모서리 로고"
+  id: "Logo sudut"
+
+"Not projecting":
+  en: "Not projecting"
+  fil: "Hindi nagpo-project"
+  es: "Sin proyectar"
+  pt-BR: "Não projetando"
+  ko: "투사 중지됨"
+  id: "Tidak memproyeksikan"
+
+"Start projecting":
+  en: "Start projecting"
+  fil: "Simulan ang pag-project"
+  es: "Iniciar proyección"
+  pt-BR: "Iniciar projeção"
+  ko: "투사 시작"
+  id: "Mulai proyeksi"
+
+"Stop projecting":
+  en: "Stop projecting"
+  fil: "Itigil ang pag-project"
+  es: "Detener proyección"
+  pt-BR: "Parar projeção"
+  ko: "투사 중지"
+  id: "Hentikan proyeksi"
+
+"Window (for OBS or recording)":
+  en: "Window (for OBS or recording)"
+  fil: "Window (para sa OBS o pag-record)"
+  es: "Ventana (para OBS o grabación)"
+  pt-BR: "Janela (para OBS ou gravação)"
+  ko: "창 (OBS 또는 녹화용)"
+  id: "Jendela (untuk OBS atau perekaman)"
+
+"\"%{name}\" isn't a picture Worship Badi can read.":
+  en: "\"%{name}\" isn't a picture Worship Badi can read."
+  fil: "Hindi mabasang larawan ng Worship Badi ang \"%{name}\"."
+  es: "\"%{name}\" no es una imagen que Worship Badi pueda leer."
+  pt-BR: "\"%{name}\" não é uma imagem que o Worship Badi consiga ler."
+  ko: "\"%{name}\"은(는) Worship Badi에서 읽을 수 있는 이미지가 아닙니다."
+  id: "\"%{name}\" bukan gambar yang dapat dibaca Worship Badi."

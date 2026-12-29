@@ -4,6 +4,77 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// A plain, translated error message meant for the user; `log::error!` still keeps the full `{e:#}` chain.
+#[derive(Debug)]
+pub struct UserError(pub String);
+
+impl std::fmt::Display for UserError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for UserError {}
+
+pub fn user_error(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(UserError(message.into()))
+}
+
+/// Turns an internal error chain into a plain, translated sentence for a notice or dialog.
+pub fn plain_error(error: &anyhow::Error, action: Option<&str>) -> String {
+    if let Some(user) = error.downcast_ref::<UserError>().or_else(|| error.chain().find_map(|c| c.downcast_ref::<UserError>())) {
+        return user.0.clone();
+    }
+    if let Some(refused) = error
+        .downcast_ref::<crate::songfile::Refused>()
+        .or_else(|| error.chain().find_map(|c| c.downcast_ref::<crate::songfile::Refused>()))
+    {
+        return t!(refused.0).into_owned();
+    }
+    if error.downcast_ref::<crate::db::NewerLibrary>().is_some()
+        || error.chain().any(|c| c.downcast_ref::<crate::db::NewerLibrary>().is_some())
+    {
+        return t!(
+            "It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your \
+             library hasn't been changed."
+        )
+        .into_owned();
+    }
+    if let Some(io) = error.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>()) {
+        use std::io::ErrorKind;
+        let reason = match io.kind() {
+            ErrorKind::NotFound => Some(match action {
+                Some(action) => t!("%{action}. The file or folder could not be found.", action = action),
+                None => t!("The file or folder could not be found."),
+            }),
+            ErrorKind::PermissionDenied => Some(match action {
+                Some(action) => t!("%{action}. Permission was denied.", action = action),
+                None => t!("Permission was denied."),
+            }),
+            ErrorKind::StorageFull => Some(match action {
+                Some(action) => t!("%{action}. The disk is full.", action = action),
+                None => t!("The disk is full."),
+            }),
+            ErrorKind::ReadOnlyFilesystem => Some(match action {
+                Some(action) => t!("%{action}. The folder or drive is read-only.", action = action),
+                None => t!("The folder or drive is read-only."),
+            }),
+            ErrorKind::TimedOut => Some(match action {
+                Some(action) => t!("%{action}. It took too long to respond.", action = action),
+                None => t!("It took too long to respond."),
+            }),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            return reason.into_owned();
+        }
+    }
+    match action {
+        Some(action) => t!("%{action}. Try again, or check Problem reports in Settings → General.", action = action).into_owned(),
+        None => t!("That didn't work. Try again, or check Problem reports in Settings → General.").into_owned(),
+    }
+}
+
 const MAX_LOG: u64 = 1 << 20;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -122,7 +193,29 @@ fn utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{harmless_debug_probe, left_a_closed_window, utc};
+    use super::{UserError, harmless_debug_probe, left_a_closed_window, plain_error, user_error, utc};
+    use anyhow::Context as _;
+
+    #[test]
+    fn plain_error_hides_internal_chains_and_maps_common_io_errors() {
+        let wrapped = Err::<(), _>(std::io::Error::other("raw inner")).context(UserError("Plain message.".into())).unwrap_err();
+        assert_eq!(plain_error(&wrapped, None), "Plain message.");
+        assert_eq!(plain_error(&user_error("Outer.").context("dev wrapper"), Some("Ignored")), "Outer.");
+
+        let missing: anyhow::Error = std::io::Error::from(std::io::ErrorKind::NotFound).into();
+        assert_eq!(plain_error(&missing, None), "The file or folder could not be found.");
+        assert_eq!(plain_error(&missing, Some("Couldn't save")), "Couldn't save. The file or folder could not be found.");
+
+        let denied: anyhow::Error = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
+        assert_eq!(plain_error(&denied, Some("Automatic backup failed")), "Automatic backup failed. Permission was denied.");
+
+        let internal = anyhow::anyhow!("service 12 not found");
+        assert_eq!(plain_error(&internal, None), "That didn't work. Try again, or check Problem reports in Settings → General.");
+        assert_eq!(
+            plain_error(&internal, Some("Couldn't save the messages")),
+            "Couldn't save the messages. Try again, or check Problem reports in Settings → General."
+        );
+    }
 
     #[test]
     fn utc_dates() {

@@ -75,7 +75,7 @@ impl Operator {
         } else if overlay.has_image() {
             self.set_layers(cx, |l| l.overlay = Some(Arc::new(overlay)));
         } else {
-            let notice = t!("No overlay image yet. Choose one in Settings → Outputs → Overlay.");
+            let notice = t!("No corner logo yet. Choose one in Settings → Outputs → Corner logo.");
             Notice::warning(notice).show(window, cx);
         }
     }
@@ -154,13 +154,13 @@ impl Operator {
                     .label(t!("Clear"))
                     .item(keyed(tk!("Clear text"), "escape", clear_text).checked(cleared).disabled(!can_clear))
                     .item(item(tk!("Clear background"), Box::new(ToggleClearBackground)).checked(l.hide_background))
-                    .item(item(tk!("Hide message"), Box::new(HideMessage)).disabled(l.message.is_none()))
+                    .item(item(tk!("Hide audience message"), Box::new(HideMessage)).disabled(l.message.is_none()))
                     .item(keyed(tk!("Clear all"), "shift-escape", Self::clear_all))
                     .separator()
                     .label(t!("Show"))
-                    .item(item(tk!("Quick text…"), Box::new(controls::QuickText)))
-                    .item(item(tk!("Message for the audience…"), Box::new(OpenMessages)))
-                    .item(item(tk!("Overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
+                    .item(item(tk!("Text instead of the slide…"), Box::new(controls::QuickText)))
+                    .item(item(tk!("Message over the slide…"), Box::new(OpenMessages)))
+                    .item(item(tk!("Corner logo"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
                     .when(crate::platform::SPEECH, |menu| {
                         menu.item(keyed(tk!("Captions"), "secondary-shift-c", Self::toggle_captions).checked(l.captions.is_some()))
                     })
@@ -201,7 +201,7 @@ impl MessagesPanel {
         let style = MessageStyle::parse(setting("message_style").as_deref());
         let hint = t!("e.g. Parent of child {}, please come to the nursery");
         let text = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Fills the {} in the message")));
+        let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Goes in place of {}, e.g. 42")));
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name (optional)")));
         let minutes = cx.new(|cx| {
             InputState::new(window, cx)
@@ -324,7 +324,7 @@ impl MessagesPanel {
         let json = serde_json::to_string(&self.saved).unwrap_or_default();
         if let Err(e) = self.db.set_setting("messages", &json) {
             log::error!("{e:#}");
-            Notice::error(t!("Can't save the messages: %{error}", error = format!("{e:#}"))).show(window, cx);
+            Notice::error(crate::diag::plain_error(&e, Some(&t!("Couldn't save the messages")))).show(window, cx);
         }
         cx.notify();
     }
@@ -437,12 +437,12 @@ impl Render for MessagesPanel {
                     .child(labelled(tk!("Scrolling text"), ticker.into_any_element()))
                     .when(style.ticker, |d| d.child(labelled(tk!("Scrolling speed"), speed.into_any_element())))
                     .child(labelled(
-                        tk!("Auto-hide"),
+                        tk!("Hide after"),
                         h_flex()
                             .gap_2()
                             .on_action(|_: &Enter, _, _| {})
                             .child(parts::number(&self.minutes, t!("Auto-hide minutes"), parts::NORMAL))
-                            .child(div().typed(Type::Small).text_color(muted).child(words(t!("minutes, 0 = stays until hidden"))))
+                            .child(div().typed(Type::Small).text_color(muted).child(words(t!("minutes (0 = never)"))))
                             .into_any_element(),
                     ))
             })

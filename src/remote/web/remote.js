@@ -97,9 +97,9 @@
   /* What a refused command says, by the reason the computer gives. */
   var REASONS = {
     locked: t('Locked by the operator'),
-    stale: t('That changed on the computer. Try again.'),
+    stale: t('The service was just updated on the computer. Tap again.'),
     waiting: t('The operator is saving their changes on the computer.'),
-    not_found: t("That's no longer there."),
+    not_found: t('That item was removed from the service.'),
     busy: t('The computer is busy. Try again.'),
     bad: t('Something went wrong. Try again.'),
     no_captions: t("Captions didn't start. The computer shows why."),
@@ -116,7 +116,8 @@
     request.timeout = 8000;
     request.onload = function () {
       var answer;
-      try { answer = JSON.parse(request.responseText); } catch (e) { answer = { ok: false, error: 'bad' }; }
+      try { answer = JSON.parse(request.responseText); }
+      catch (e) { answer = { ok: false, error: request.status === 503 ? 'busy' : 'bad' }; }
       then(request.status, answer);
     };
     request.onerror = request.ontimeout = function () { then(0, { ok: false, error: 'offline' }); };
@@ -253,7 +254,7 @@
       cls = 'locked';
     }
     if (state.live && state.live.hidden && (!cls || cls === 'locked')) {
-      text = (state.live.off ? t('Output hidden · The audience sees nothing') : t('Output hidden · Only people\'s phones show the words'))
+      text = (state.live.off ? t('Not projecting') : t('Not projecting · Only people\'s phones show the words'))
         + (text && ' · ' + text);
       cls = cls || 'unseen';
     }
@@ -319,10 +320,10 @@
       waitTimer = setInterval(tick, 1000);
     } else {
       setText(hint, {
-        wrong: t('Wrong PIN. Find the right one in Settings → Remote on the computer.'),
-        changed: t('The PIN has changed. Type the new one from Settings → Remote on the computer.'),
+        wrong: t('Wrong PIN. Find the right one in Settings → Phones and screens on the computer.'),
+        changed: t('The PIN has changed. Type the new one from Settings → Phones and screens on the computer.'),
         offline: REASONS.offline
-      }[why] || t('Find it in Settings → Remote on the computer.'));
+      }[why] || t('Find it in Settings → Phones and screens on the computer.'));
       if (why) say(hint.textContent);
     }
     document.body.classList.toggle('waiting', !!waitTimer);
@@ -500,7 +501,7 @@
     },
     /* Why the audience doesn't see the live slide, by `live.off`, in the computer's own words. */
     off: {
-      practice: t('PRACTICE'), hidden: t('HIDDEN'), black: t('BLACK'), covered: t('COVERED'), logo: t('LOGO'), cleared: t('CLEARED')
+      practice: t('PRACTICE'), hidden: t('HIDDEN'), black: t('BLACK'), covered: t('NOT SHOWN'), logo: t('LOGO'), cleared: t('WORDS HIDDEN')
     },
     state: state,
     send: send,

@@ -165,7 +165,10 @@ pub fn import_summary(Imported { added, changed, kept, duplicates }: Imported, f
         }
         .into_owned();
     }
-    let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
+    let mut parts = vec![];
+    if added > 0 || (changed == 0 && kept == 0 && duplicates == 0 && failed.is_empty()) {
+        parts.push(if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) });
+    }
     if changed > 0 {
         parts.push(match changed {
             1 => t!("new words for 1 song"),
@@ -1635,10 +1638,10 @@ CCLI License # 1234567
             import_summary(Imported { added: 42, duplicates: 3, ..Imported::default() }, &["a.txt".into(), "b.xml".into()]),
             "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml"
         );
-        assert_eq!(import_summary(Imported { added: 0, duplicates: 1, ..Imported::default() }, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
+        assert_eq!(import_summary(Imported { added: 0, duplicates: 1, ..Imported::default() }, &["c".into()]), "skipped 1 duplicate, 1 file couldn't be read: c");
         let many: Vec<String> = (1..=8).map(|n| format!("{n}.txt")).collect();
         let summary = import_summary(Imported { added: 0, duplicates: 0, ..Imported::default() }, &many);
-        assert!(summary.ends_with("8 files couldn't be read: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 3 more"), "{summary}");
+        assert_eq!(summary, "8 files couldn't be read: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 3 more");
         assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
         assert_eq!(file_stem(" ..hidden"), "hidden");
         assert_eq!(file_stem("  "), "Song");

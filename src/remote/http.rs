@@ -135,8 +135,8 @@ const PAGE_WORDS: [&str; 46] = [
     tk!("Up a semitone"),
     tk!("Language"),
     tk!("Both"),
-    tk!("First only"),
-    tk!("Second only"),
+    tk!("First language only"),
+    tk!("Second language only"),
     tk!("Done"),
 ];
 
@@ -524,6 +524,25 @@ pub fn json(status: u16, body: &str) -> Answer {
         body.len()
     );
     Answer { head, body: body.as_bytes().to_vec(), close: false }
+}
+
+/// A small HTML page shown when connections are full, so a phone browser never sees raw JSON.
+pub fn busy_page() -> Answer {
+    let lang = rust_i18n::locale();
+    let lang = &*lang;
+    let text = escape(&t!("Too many people are connecting. This page will try again in a moment.", locale = &lang));
+    let body = format!(
+        "<!doctype html><html lang=\"{lang}\"><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Worship Badi</title>\
+         <body style=\"font:18px/1.5 system-ui,sans-serif;text-align:center;padding:3rem 1.5rem\">{text}</body></html>"
+    );
+    let head = format!(
+        "HTTP/1.1 503 {}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\n",
+        reason(503),
+        body.len()
+    );
+    Answer { head, body: body.into_bytes(), close: false }
 }
 
 fn reason(status: u16) -> &'static str {

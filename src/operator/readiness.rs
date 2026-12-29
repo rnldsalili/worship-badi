@@ -50,7 +50,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
                 add(false, t!("Its second translation was deleted: it shows in one language").into())
             }
             Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
-                add(false, t!("No text, and its theme has no image or video: it shows a blank screen").into())
+                add(false, t!("This slide has no text or background image or video, so it will show a blank screen").into())
             }
             &Item::Countdown { until: Some(until), .. } if lookup.now.is_some_and(|now| now >= until) => {
                 add(false, t!("Counts down to %{time}, which has passed: it shows 0:00", time = time_label(until)).into())
@@ -60,7 +60,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
         }
         // Not on an unknown item: its row menu can't give it a length.
         if timed && e.planned_minutes.is_none() && e.item.is_presentable() && !matches!(e.item, Item::Unknown(_)) {
-            add(true, t!("No planned length: the times after it count it as taking none").into());
+            add(true, t!("No planned length, so the times after it may be too early").into());
         }
         if let Item::Media { ids, .. } = &e.item {
             let files: Vec<_> = ids.iter().filter_map(|id| (lookup.media)(*id)).collect();
@@ -74,12 +74,12 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
                 }
             }
             for m in files.iter().filter(|m| !(lookup.exists)(&m.path)) {
-                add(false, t!("The file of \"%{name}\" is missing from the library folder", name = m.name).into());
+                add(false, t!("\"%{name}\" is missing — add it to Media again", name = m.name).into());
             }
         }
         if let Some(song) = &song {
             if let Some(m) = song.track_id.and_then(lookup.media).filter(|m| !(lookup.exists)(&m.path)) {
-                add(false, t!("The file of its backing track \"%{name}\" is missing from the library folder", name = m.name).into());
+                add(false, t!("Its backing track \"%{name}\" is missing — add it to Media again", name = m.name).into());
             }
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
                 add(false, t!("Arrangement: %{problem}", problem = problem).into());
@@ -162,7 +162,7 @@ fn room_problems(room: &Room, prefs: &Prefs) -> Vec<Row> {
     if !prefs.outputs.iter().any(|o| o.enabled) {
         add(false, t!("Every output is off. Turn one on in Settings → Outputs.").into(), settings(Section::Outputs));
     } else if room.hidden {
-        add(true, t!("The output is hidden").into(), Some((tk!("Show output"), Act::ShowOutput)));
+        add(true, t!("Not projecting").into(), Some((tk!("Start projecting"), Act::ShowOutput)));
     }
     if let Some(stage) = &room.stage {
         add(false, stage.clone(), None);
@@ -190,9 +190,9 @@ fn room_problems(room: &Room, prefs: &Prefs) -> Vec<Row> {
     // "Recorded in this library": a restored library only knows the backups made before the one it came from.
     let age = room.last_backup.as_deref().and_then(iso_days).map(|day| room.today - day);
     match age {
-        None => add(true, t!("No backup is recorded in this library yet").into(), settings(Section::Library)),
+        None => add(true, t!("No backup has been made yet").into(), settings(Section::Library)),
         Some(days) if days > BACKUP_DAYS => {
-            let text = t!("The last backup recorded in this library was %{days} days ago", days = days);
+            let text = t!("Last backup was %{days} days ago", days = days);
             add(true, text.into(), settings(Section::Library));
         }
         Some(_) => {}
@@ -303,7 +303,7 @@ impl Operator {
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .when(!room.is_empty(), |d| {
-                    d.child(heading(t!("This room").into()))
+                    d.child(heading(t!("Screens and computer").into()))
                         .children(lines("room-problem", &room, in_room))
                         .child(heading(t!("Service").into()))
                 })
@@ -465,14 +465,14 @@ mod tests {
             (false, "Arrangement: Unknown section \"X\""),
         ]);
         assert_eq!(at(1), []);
-        assert_eq!(at(10), [(false, "The file of its backing track \"M2\" is missing from the library folder")]);
+        assert_eq!(at(10), [(false, "Its backing track \"M2\" is missing — add it to Media again")]);
         assert_eq!(at(2), [(false, "The song was deleted")]);
         assert_eq!(at(3), [
             (false, "Its Bible translation was deleted"),
             (false, "Theme \"T2\" is missing its background file \"gone.jpg\""),
         ]);
         assert_eq!(at(4), []);
-        assert_eq!(at(5), [(false, "No text, and its theme has no image or video: it shows a blank screen")]);
+        assert_eq!(at(5), [(false, "This slide has no text or background image or video, so it will show a blank screen")]);
         // Empty over a video that exists: an intended background-only slide.
         assert_eq!(at(6), []);
         assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
@@ -508,7 +508,7 @@ mod tests {
         // The default order (as written) is fine; the item's own order is the one checked.
         assert_eq!(at(0), []);
         assert_eq!(at(1), [(false, "Arrangement: Unknown section \"X\"")]);
-        assert_eq!(at(2), [(false, "The song has no arrangement \"Long\" any more: it plays its default one")]);
+        assert_eq!(at(2), [(false, "The arrangement \"Long\" was deleted, so this song will use its default order.")]);
         assert_eq!(at(3), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
     }
 
@@ -530,7 +530,7 @@ mod tests {
         let texts = found(&entries, None);
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
         assert_eq!(at(0), []);
-        assert_eq!(at(1), [(false, "The file of \"M2\" is missing from the library folder")]);
+        assert_eq!(at(1), [(false, "\"M2\" is missing — add it to Media again")]);
         assert_eq!(at(2), [(false, "Its file was deleted from Media")]);
         assert_eq!(at(3), [(false, "2 of its 3 files were deleted from Media")]);
     }
@@ -541,7 +541,7 @@ mod tests {
         let header = Entry { planned_minutes: None, ..entry(Item::Header { title: "Word".into() }, true) };
         assert_eq!(found(&[timed(None), timed(None)], None), []);
         let got = found(&[header, timed(Some(5)), timed(None)], None);
-        assert_eq!(got, [(2, true, "No planned length: the times after it count it as taking none".to_string())]);
+        assert_eq!(got, [(2, true, "No planned length, so the times after it may be too early".to_string())]);
     }
 
     /// A room where nothing is wrong, on day 1000.
@@ -567,10 +567,10 @@ mod tests {
         assert_eq!(said(&dark, &on), [
             (false, "No display for \"Main\": its projector or screen isn't connected".into()),
             (false, "No display for \"Foyer\": its projector or screen isn't connected".into()),
-            (true, "The output is hidden".into()),
+            (true, "Not projecting".into()),
             (false, "Stage display disconnected.".into()),
         ]);
-        assert_eq!(room_problems(&dark, &on)[2].button, Some(("Show output", Act::ShowOutput)));
+        assert_eq!(room_problems(&dark, &on)[2].button, Some(("Start projecting", Act::ShowOutput)));
         // With every output off there is nothing to show: turning one on comes first.
         let off = Prefs { outputs: vec![crate::outputs::Output { enabled: false, ..Default::default() }], ..Prefs::default() };
         let found = said(&Room { hidden: true, ..room() }, &off);
@@ -604,8 +604,8 @@ mod tests {
         let at = |day: Option<&str>| said(&Room { last_backup: day.map(String::from), ..room() }, &on);
         // Day 1000 is 1972-09-27; a day to come (the clock was set back) is not old.
         assert_eq!((at(Some("1972-09-13")), at(Some("1972-10-01"))), (vec![], vec![]));
-        assert_eq!(at(Some("1972-09-12")), [(true, "The last backup recorded in this library was 15 days ago".to_string())]);
-        let none = [(true, "No backup is recorded in this library yet".to_string())];
+        assert_eq!(at(Some("1972-09-12")), [(true, "Last backup was 15 days ago".to_string())]);
+        let none = [(true, "No backup has been made yet".to_string())];
         assert_eq!(at(None), none);
         assert_eq!(at(Some("soon")), none);
     }

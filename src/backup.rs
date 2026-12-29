@@ -1,7 +1,7 @@
 //! A restore is swapped in at the next start, before the database opens, so no file is ever replaced under an open
 //! connection, whose stale -wal would corrupt the restored database.
 use crate::db::{Db, SCHEMA_VERSION};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -260,7 +260,11 @@ pub(crate) fn add_folder(writer: &mut ZipOut, name: &str) -> Result<()> {
 /// Deflate level 2: zip's default 6 took twice as long for a library.db 7% smaller; level 1 was 42% bigger.
 pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &str) -> Result<()> {
     if name.contains('\\') {
-        bail!("{} has a backslash in its name; rename it and try again", path.display());
+        let file_name = path.file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned());
+        return Err(crate::diag::user_error(t!(
+            "Can't back up \"%{name}\" because its file name has a backslash (\\). Rename it and try again.",
+            name = file_name
+        )));
     }
     let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let options = match STORED.contains(&ext.as_str()) {
@@ -293,7 +297,11 @@ fn list_dir(dir: &Path, prefix: &str, each: &mut impl FnMut(String, Option<&Path
     for entry in entries {
         let (path, name) = (entry.path(), format!("{prefix}{}", entry.file_name().to_string_lossy()));
         if name.contains('\\') {
-            bail!("{} has a backslash in its name; rename it and try again", path.display());
+            let file_name = path.file_name().map_or_else(|| name.clone(), |n| n.to_string_lossy().into_owned());
+            return Err(crate::diag::user_error(t!(
+                "Can't back up \"%{name}\" because its file name has a backslash (\\). Rename it and try again.",
+                name = file_name
+            )));
         }
         if path.is_dir() {
             each(name.clone(), None)?;
@@ -371,12 +379,18 @@ pub(crate) fn checked<R: Read + std::io::Seek>(
 
 pub(crate) fn too_big(max_bytes: u64, max_entries: usize) -> anyhow::Error {
     let size = format!("{} GB", max_bytes.div_ceil(1 << 30));
-    anyhow::anyhow!(t!("The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.",
-        size = size, count = max_entries).into_owned())
+    crate::diag::user_error(t!(
+        "This file is too large to open safely (over %{size} or %{count} files).",
+        size = size,
+        count = max_entries
+    ))
 }
 
 fn refused(name: &str) -> anyhow::Error {
-    anyhow::anyhow!(t!("The file holds %{name}, which is a link or leads outside it, so it wasn't opened.", name = name).into_owned())
+    crate::diag::user_error(t!(
+        "This file couldn't be opened because it contains an unsafe file path (%{name}).",
+        name = name
+    ))
 }
 
 fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
@@ -780,14 +794,17 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     // is deleted on another thread, maybe after this one unpacked.
     let dir = new_dir(library_dir, UNPACKED)?;
     let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0, missing: vec![], media: false };
+    let zip_name = zip.file_name().map_or_else(|| zip.display().to_string(), |n| n.to_string_lossy().into_owned());
     unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
-        .with_context(|| format!("can't open {} as a zip file", zip.display()))?;
-    unpacked.root = find_db(&unpacked.dir).context("This isn't a Worship Badi backup: there's no library.db in it.")?;
+        .with_context(|| crate::diag::UserError(t!("Couldn't open \"%{file}\" as a backup file.", file = zip_name).into_owned()))?;
+    unpacked.root = find_db(&unpacked.dir)
+        .ok_or_else(|| crate::diag::user_error(t!("This isn't a Worship Badi backup file.")))?;
     unpacked.songs = check(&unpacked.root.join(DB_NAME), max_version)?;
     // An automatic backup: its media from the mirror beside it, after the check, as it can be big.
     let list_file = unpacked.root.join(MEDIA_LIST);
     if list_file.is_file() {
-        let list = read_list(File::open(&list_file)?).context("This backup's media list is damaged.")?;
+        let list = read_list(File::open(&list_file)?)
+            .with_context(|| crate::diag::UserError(t!("This backup file is damaged.").into_owned()))?;
         let mirror = zip.parent().unwrap_or(Path::new("")).join(MIRROR);
         unpacked.missing = restore_media(&list, &mirror, &unpacked.root.join("media"))?;
         std::fs::remove_file(&list_file)?;
@@ -819,15 +836,17 @@ fn find_db(dir: &Path) -> Option<PathBuf> {
 }
 
 fn check(path: &Path, max_version: i32) -> Result<i64> {
-    let not_library = "This backup's library.db isn't a Worship Badi library.";
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).context(not_library)?;
-    let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).context(not_library)?;
+    let not_library = || crate::diag::UserError(t!("This backup file is damaged or not a Worship Badi backup.").into_owned());
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).with_context(not_library)?;
+    let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).with_context(not_library)?;
     if version > max_version {
-        bail!("This backup was made by a newer version of Worship Badi. Update the app, then restore it.");
+        return Err(crate::diag::user_error(t!(
+            "This backup was made by a newer version of Worship Badi. Update the app, then restore it."
+        )));
     }
-    let songs = conn.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).context(not_library)?;
+    let songs = conn.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).with_context(not_library)?;
     // Folds any -wal file that came with it into library.db, the one file staging moves.
-    conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(())).context(not_library)?;
+    conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(())).with_context(not_library)?;
     Ok(songs)
 }
 
@@ -983,10 +1002,10 @@ mod tests {
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("readme.txt"), "hi")?;
         let err = unpack(&zip(&folder), &base, 4).err().expect("refused");
-        assert!(err.to_string().contains("no library.db"), "{err:#}");
+        assert!(err.to_string().contains("isn't a Worship Badi backup"), "{err:#}");
         fs::write(folder.join(DB_NAME), "not sqlite")?;
         let err = unpack(&zip(&folder), &base, 4).err().expect("refused");
-        assert!(err.to_string().contains("isn't a Worship Badi library"), "{err:#}");
+        assert!(err.to_string().contains("damaged or not a Worship Badi backup"), "{err:#}");
         fs::remove_file(folder.join(DB_NAME))?;
         Connection::open(folder.join(DB_NAME))?.execute_batch("CREATE TABLE other (x);")?;
         assert!(unpack(&zip(&folder), &base, 4).is_err());
@@ -1128,12 +1147,12 @@ mod tests {
             assert!(entry_parts(name).is_err(), "{name}");
             crafted(&zip, &[("ok.txt", Some(b"fine")), (name, Some(b"evil"))]);
             let e = unzip(&zip, &base.join("out"), 1 << 20, 100).err().unwrap_or_else(|| panic!("{name} accepted"));
-            assert!(e.to_string().contains("leads outside"), "{name}: {e:#}");
+            assert!(e.to_string().contains("unsafe file path"), "{name}: {e:#}");
             assert!(!base.join("out").exists(), "{name}");
         }
         crafted(&zip, &[("ok.txt", Some(b"fine")), ("media/hosts.jpg", None)]);
         let e = unzip(&zip, &base.join("out"), 1 << 20, 100).unwrap_err();
-        assert!(e.to_string().contains("is a link"), "{e:#}");
+        assert!(e.to_string().contains("unsafe file path"), "{e:#}");
         crafted(&zip, &[("a..b/c.txt", Some(b"1")), ("__MACOSX/._c.txt", Some(b"2")), ("a..b/.DS_Store", Some(b"3"))]);
         unzip(&zip, &base.join("out"), 1 << 20, 100).unwrap();
         assert_eq!(tree(&base.join("out")), [("a..b/".to_string(), None), ("a..b/c.txt".into(), Some(b"1".to_vec()))]);
@@ -1147,7 +1166,7 @@ mod tests {
         let out = base.join("out");
         for (bytes, entries) in [(1000, 10), (2000, 1)] {
             let e = unzip(&zip, &out, bytes, entries).unwrap_err();
-            assert!(e.to_string().contains("unpacks to more than"), "{e:#}");
+            assert!(e.to_string().contains("too large to open safely"), "{e:#}");
             assert!(!out.exists());
         }
         unzip(&zip, &out, 1200, 2).unwrap();
@@ -1653,7 +1672,7 @@ mod tests {
             let zip = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
             snapshot(&db).zip_with(&zip, Some(&list))?;
             let e = unpack(&zip, &base, db.schema_version()?).err().expect("refused");
-            assert!(format!("{e:#}").contains("leads outside"), "{path} {object}: {e:#}");
+            assert!(format!("{e:#}").contains("unsafe file path"), "{path} {object}: {e:#}");
             assert!(!base.join(UNPACKED).exists());
         }
         drop(db);

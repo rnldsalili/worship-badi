@@ -135,7 +135,7 @@ impl Operator {
         let Some(ed) = &self.item_editor else { return div() };
         let ItemEditor { song: Some(SongOptions { song, item }), view, .. } = ed else {
             let small = self.center_w(window, cx) < scaled_px(520., cx);
-            let header = editor_header(t!("Options for this service"), Some(ed.title(cx).into()), small, None, true, cx);
+            let header = editor_header(t!("Change for this service only"), Some(ed.title(cx).into()), small, None, true, cx);
             let body = editor_body("item-options-body", false, small, &ed.view, self.render_asides(ed, cx), None);
             return div().size_full().child(v_flex().size_full().child(header).child(body));
         };
@@ -227,7 +227,7 @@ impl Operator {
             .children(self.item_editor.as_ref().map(|ed| self.render_asides(ed, cx)));
         let preview = preview_column("song-options-preview", card, cards, &[], cx);
         let body = editor_body("song-options-body", under, small, &view, form, Some(preview));
-        let header = editor_header(t!("Options for this service"), Some(song.title.into()), small, None, true, cx);
+        let header = editor_header(t!("Change for this service only"), Some(song.title.into()), small, None, true, cx);
         div().size_full().child(v_flex().size_full().child(header).child(body))
     }
 }
@@ -278,7 +278,7 @@ pub(super) fn song_item_choices(e: &Entry, themes: &[Arc<Theme>]) -> (Vec<String
 }
 
 pub(super) fn missing_arrangement(name: &str) -> String {
-    t!("The song has no arrangement \"%{name}\" any more: it plays its default one", name = name).into()
+    t!("The arrangement \"%{name}\" was deleted, so this song will use its default order.", name = name).into()
 }
 
 fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>; 4] {

@@ -499,10 +499,10 @@ fn busy() -> http::Answer {
     http::json(503, r#"{"ok":false,"error":"busy"}"#)
 }
 
-/// One connection too many: a short 503, so a real device shows something sensible rather than a reset, then a
-/// moment for its request to arrive and be dropped (closing on unread bytes would reset it after all).
+/// One connection too many: a short 503 page, so a browser shows something readable rather than raw JSON or a reset,
+/// then a moment for its request to arrive and be dropped (closing on unread bytes would reset it after all).
 async fn refuse(mut stream: TcpStream) {
-    let answer = busy().again().bytes(None);
+    let answer = http::busy_page().again().bytes(None);
     if !matches!(within(Duration::from_secs(1), stream.write_all(&answer)).await, Some(Ok(()))) {
         return;
     }
@@ -1097,7 +1097,12 @@ pub(crate) mod tests {
         _ = extra.write_all(b"GET /stage HTTP/1.1\r\n\r\n");
         let mut answer = String::new();
         _ = extra.read_to_string(&mut answer);
-        assert!(answer.starts_with("HTTP/1.1 503 ") && answer.contains(r#""error":"busy""#), "{answer}");
+        assert!(
+            answer.starts_with("HTTP/1.1 503 ")
+                && answer.contains("Content-Type: text/html")
+                && answer.contains("Too many people are connecting."),
+            "{answer}"
+        );
         // A page refused loads again by itself.
         assert!(answer.contains("\r\nRefresh: 3\r\n"), "{answer}");
         let port = server.port();

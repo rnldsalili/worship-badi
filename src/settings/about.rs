@@ -16,19 +16,19 @@ pub(super) fn rows(cx: &App) -> [AnyElement; 3] {
     [
         setting_row(
             concat!("Worship Badi ", env!("CARGO_PKG_VERSION")),
-            t!("Whose work the app and the texts and font in it are, and on what terms."),
+            t!("Credits and licences for the app, its texts and its font."),
             button("licences", t!("Licences…"), show_licences),
             cx,
         ),
         setting_row(
             t!("Keyboard shortcuts"),
-            t!("Every key that does something, in the main window."),
+            t!("All the keyboard shortcuts for the main window."),
             button("shortcuts", t!("Show…"), show_shortcuts),
             cx,
         ),
         setting_row(
-            t!("Log folder"),
-            t!("What went wrong and when, kept on this computer only. Add the files to a report about a problem."),
+            t!("Problem reports"),
+            t!("A record of errors, kept only on this computer. If you report a problem, attach these files."),
             button("logs", t!("Open"), |_, cx| {
                 if let Some(dir) = crate::diag::dir() {
                     cx.open_with_system(dir);

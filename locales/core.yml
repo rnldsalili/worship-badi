@@ -331,14 +331,6 @@ _version: 2
   ko: "이름이 \"%{name}\"인 성경이 이미 있습니다."
   id: "Sudah ada Alkitab bernama \"%{name}\"."
 
-"This file has more books than a Bible.":
-  en: "This file has more books than a Bible."
-  fil: "Mas marami ang aklat sa file na ito kaysa sa isang Bible."
-  es: "Este archivo tiene más libros que una Biblia."
-  pt-BR: "Este arquivo tem mais livros do que uma Bíblia."
-  ko: "이 파일에는 성경보다 많은 책이 들어 있습니다."
-  id: "File ini memuat lebih banyak kitab daripada Alkitab."
-
 # package.rs: what a service package import did. Each piece is a whole clause or sentence.
 "1 song added":
   en: "1 song added"
@@ -436,46 +428,6 @@ _version: 2
   ko: "\"%{service}\"을(를) 가져왔습니다: %{parts}."
   id: "\"%{service}\" diimpor: %{parts}."
 
-"1 passage became custom slides (not installed: %{translations}).":
-  en: "1 passage became custom slides (not installed: %{translations})."
-  fil: "Naging custom na slide ang 1 sipi (mga bersyong hindi naka-install: %{translations})."
-  es: "1 pasaje se convirtió en diapositivas personalizadas (versiones no instaladas: %{translations})."
-  pt-BR: "1 passagem virou slides personalizados (versões não instaladas: %{translations})."
-  ko: "본문 1개를 사용자 슬라이드로 바꿨습니다(설치되지 않은 역본: %{translations})."
-  id: "1 bacaan Alkitab menjadi slide kustom (versi belum terpasang: %{translations})."
-
-"%{count} passages became custom slides (not installed: %{translations}).":
-  en: "%{count} passages became custom slides (not installed: %{translations})."
-  fil: "Naging custom na slide ang %{count} sipi (mga bersyong hindi naka-install: %{translations})."
-  es: "%{count} pasajes se convirtieron en diapositivas personalizadas (versiones no instaladas: %{translations})."
-  pt-BR: "%{count} passagens viraram slides personalizados (versões não instaladas: %{translations})."
-  ko: "본문 %{count}개를 사용자 슬라이드로 바꿨습니다(설치되지 않은 역본: %{translations})."
-  id: "%{count} bacaan Alkitab menjadi slide kustom (versi belum terpasang: %{translations})."
-
-"1 part couldn't be read.":
-  en: "1 part couldn't be read."
-  fil: "Hindi mabasa ang 1 bahagi."
-  es: "No se pudo leer 1 parte."
-  pt-BR: "1 parte não pôde ser lida."
-  ko: "1개 항목을 읽지 못했습니다."
-  id: "1 bagian tidak bisa dibaca."
-
-"%{count} parts couldn't be read.":
-  en: "%{count} parts couldn't be read."
-  fil: "Hindi mabasa ang %{count} bahagi."
-  es: "No se pudieron leer %{count} partes."
-  pt-BR: "%{count} partes não puderam ser lidas."
-  ko: "%{count}개 항목을 읽지 못했습니다."
-  id: "%{count} bagian tidak bisa dibaca."
-
-"This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file.":
-  en: "This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file."
-  fil: "Hindi ito Bibliyang nababasa ng Worship Badi. Mag-import ng zip mula sa eBible.org (USFX), o ng Zefania, OSIS, Beblia o OpenSong XML file."
-  es: "Worship Badi no puede leer esta Biblia. Importa un zip de eBible.org (USFX), o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
-  pt-BR: "Esta não é uma Bíblia que o Worship Badi consiga ler. Importe um zip do eBible.org (USFX), ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
-  ko: "Worship Badi가 읽을 수 있는 성경이 아닙니다. eBible.org의 zip 파일(USFX) 또는 Zefania, OSIS, Beblia, OpenSong XML 파일을 가져오세요."
-  id: "Ini bukan Alkitab yang bisa dibaca Worship Badi. Impor zip dari eBible.org (USFX), atau file XML Zefania, OSIS, Beblia, atau OpenSong."
-
 "This file is too big to be a Bible.":
   en: "This file is too big to be a Bible."
   fil: "Masyadong malaki ang file na ito para maging Bibliya."
@@ -484,23 +436,7 @@ _version: 2
   ko: "이 파일은 성경이라기에는 너무 큽니다."
   id: "File ini terlalu besar untuk sebuah Alkitab."
 
-"It was made by a newer version: what this version doesn't know was left out or shows as unavailable.":
-  en: "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."
-  fil: "Gawa ito ng mas bagong bersyon ng app: ang hindi kilala ng bersyong ito ay hindi isinama o lumalabas na hindi available."
-  es: "Lo creó una versión más nueva: lo que esta versión no reconoce se omitió o aparece como no disponible."
-  pt-BR: "Foi criado por uma versão mais nova: o que esta versão não reconhece foi deixado de fora ou aparece como indisponível."
-  ko: "더 새로운 버전에서 만들었습니다. 이 버전이 모르는 항목은 빠졌거나 사용할 수 없음으로 표시됩니다."
-  id: "Dibuat oleh versi yang lebih baru: yang tidak dikenali versi ini dilewati atau tampil sebagai tidak tersedia."
-
 # inbox.rs: the sentence wrapped around a folder error (the error stays English).
-"%{error}. Check the Inbox folder in Settings → Library.":
-  en: "%{error}. Check the Inbox folder in Settings → Library."
-  fil: "%{error}. Tingnan ang folder ng inbox sa Mga Setting → Library."
-  es: "%{error}. Revisa la carpeta de la bandeja de entrada en Ajustes → Biblioteca."
-  pt-BR: "%{error}. Verifique a pasta da caixa de entrada em Ajustes → Biblioteca."
-  ko: "%{error}. 설정 → 라이브러리에서 수신함 폴더를 확인하세요."
-  id: "%{error}. Periksa folder kotak masuk di Pengaturan → Pustaka."
-
 # inbox.rs: the notice after files were imported by themselves.
 "From the Inbox: %{names}":
   en: "From the Inbox: %{names}"
@@ -593,60 +529,8 @@ _version: 2
   ko: "차량 번호 {} 차량의 전조등이 켜져 있습니다"
   id: "Mobil dengan pelat nomor {} lampunya menyala"
 
-"The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.":
-  en: "The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened."
-  fil: "Lalampas sa %{size} ang file kapag binuksan o may higit sa %{count} na file ito, kaya hindi ito binuksan."
-  es: "El archivo ocupa más de %{size} al descomprimirse o contiene más de %{count} archivos, así que no se abrió."
-  pt-BR: "O arquivo ocupa mais de %{size} ao ser descompactado ou contém mais de %{count} arquivos, por isso não foi aberto."
-  ko: "압축을 풀면 %{size}를 넘거나 파일이 %{count}개를 넘어서 열지 않았습니다."
-  id: "File ini berukuran lebih dari %{size} setelah diekstrak atau berisi lebih dari %{count} file, jadi tidak dibuka."
-
-"The file holds %{name}, which is a link or leads outside it, so it wasn't opened.":
-  en: "The file holds %{name}, which is a link or leads outside it, so it wasn't opened."
-  fil: "May %{name} ang file na isang link o tumuturo palabas nito, kaya hindi ito binuksan."
-  es: "El archivo contiene %{name}, que es un enlace o apunta fuera de él, así que no se abrió."
-  pt-BR: "O arquivo contém %{name}, que é um link ou aponta para fora dele, por isso não foi aberto."
-  ko: "파일 안의 %{name} 항목이 링크이거나 파일 밖을 가리켜서 열지 않았습니다."
-  id: "File ini berisi %{name}, yang berupa tautan atau mengarah ke luar file, jadi tidak dibuka."
-
 # platform/linux.rs, platform/linux_pdf.rs: what Media needs installed
-"Videos and audio need GStreamer and its base plugins, which aren't installed on this system.":
-  en: "Videos and audio need GStreamer and its base plugins, which aren't installed on this system."
-  fil: "Kailangan ng mga video at audio ang GStreamer at ang mga base plugin nito, na hindi naka-install sa system na ito."
-  es: "Los videos y el audio necesitan GStreamer y sus complementos base, que no están instalados en este sistema."
-  pt-BR: "Vídeos e áudio precisam do GStreamer e de seus plugins básicos, que não estão instalados neste sistema."
-  ko: "동영상과 오디오를 재생하려면 GStreamer와 기본 플러그인이 필요하지만 이 시스템에 설치되어 있지 않습니다."
-  id: "Video dan audio memerlukan GStreamer beserta plugin dasarnya, yang tidak terpasang di sistem ini."
-"PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system.":
-  en: "PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system."
-  fil: "Kailangan ng mga PDF ang mga command-line tool ng Poppler (pdfinfo at pdftoppm), na hindi naka-install sa system na ito."
-  es: "Los PDF necesitan las herramientas de línea de comandos de Poppler (pdfinfo y pdftoppm), que no están instaladas en este sistema."
-  pt-BR: "PDFs precisam das ferramentas de linha de comando do Poppler (pdfinfo e pdftoppm), que não estão instaladas neste sistema."
-  ko: "PDF를 표시하려면 Poppler의 명령줄 도구(pdfinfo, pdftoppm)가 필요하지만 이 시스템에 설치되어 있지 않습니다."
-  id: "PDF memerlukan alat baris perintah Poppler (pdfinfo dan pdftoppm), yang tidak terpasang di sistem ini."
-
 # remote/: why phones and screens can't connect; the wireless stage page's own words (sent to the browser).
-"Another program already uses port %{port}. Pick another one under Advanced, or leave it empty.":
-  en: "Another program already uses port %{port}. Pick another one under Advanced, or leave it empty."
-  fil: "May ibang program na gumagamit na ng port %{port}. Pumili ng iba sa Advanced, o iwanang blangko."
-  es: "Otro programa ya usa el puerto %{port}. Elige otro en Avanzado, o déjalo vacío."
-  pt-BR: "Outro programa já usa a porta %{port}. Escolha outra em Avançado ou deixe vazio."
-  ko: "다른 프로그램이 이미 포트 %{port}을(를) 쓰고 있습니다. 고급에서 다른 포트를 고르거나 비워 두세요."
-  id: "Program lain sudah memakai port %{port}. Pilih port lain di Lanjutan, atau biarkan kosong."
-"This computer only lets administrators use port %{port}. Pick one above 1024 under Advanced, or leave it empty.":
-  en: "This computer only lets administrators use port %{port}. Pick one above 1024 under Advanced, or leave it empty."
-  fil: "Mga administrator lang ang pinapayagan ng computer na ito na gumamit ng port %{port}. Pumili ng lampas sa 1024 sa Advanced, o iwanang blangko."
-  es: "Este equipo solo deja usar el puerto %{port} a los administradores. Elige uno mayor que 1024 en Avanzado, o déjalo vacío."
-  pt-BR: "Este computador só deixa administradores usarem a porta %{port}. Escolha uma acima de 1024 em Avançado ou deixe vazio."
-  ko: "이 컴퓨터에서는 관리자만 포트 %{port}을(를) 쓸 수 있습니다. 고급에서 1024보다 큰 포트를 고르거나 비워 두세요."
-  id: "Komputer ini hanya mengizinkan administrator memakai port %{port}. Pilih port di atas 1024 di Lanjutan, atau biarkan kosong."
-"Phones and screens can't connect: %{error}":
-  en: "Phones and screens can't connect: %{error}"
-  fil: "Hindi makakonekta ang mga phone at screen: %{error}"
-  es: "Los teléfonos y pantallas no pueden conectarse: %{error}"
-  pt-BR: "Celulares e telas não conseguem se conectar: %{error}"
-  ko: "휴대폰과 화면을 연결할 수 없습니다: %{error}"
-  id: "Ponsel dan layar tidak bisa terhubung: %{error}"
 "Reconnecting…":
   en: "Reconnecting…"
   fil: "Kumokonekta ulit…"
@@ -817,3 +701,307 @@ _version: 2
   pt-BR: "nenhuma palavra encontrada"
   ko: "글자를 찾지 못했습니다"
   id: "tidak ada kata yang ditemukan"
+
+"That didn't work. Try again, or check Problem reports in Settings → General.":
+  en: "That didn't work. Try again, or check Problem reports in Settings → General."
+  fil: "Hindi ito gumana. Subukan ulit, o tingnan ang Mga ulat ng problema sa Mga Setting → Pangkalahatan."
+  es: "Eso no funcionó. Inténtalo de nuevo o revisa Informes de problemas en Ajustes → General."
+  pt-BR: "Isso não funcionou. Tente novamente ou verifique Relatórios de problemas em Ajustes → Geral."
+  ko: "작업을 완료하지 못했습니다. 다시 시도하거나 설정 → 일반의 문제 보고서를 확인하세요."
+  id: "Tindakan itu gagal. Coba lagi, atau periksa Laporan masalah di Pengaturan → Umum."
+
+"%{action}. Try again, or check Problem reports in Settings → General.":
+  en: "%{action}. Try again, or check Problem reports in Settings → General."
+  fil: "%{action}. Subukan ulit, o tingnan ang Mga ulat ng problema sa Mga Setting → Pangkalahatan."
+  es: "%{action}. Inténtalo de nuevo o revisa Informes de problemas en Ajustes → General."
+  pt-BR: "%{action}. Tente novamente ou verifique Relatórios de problemas em Ajustes → Geral."
+  ko: "%{action}. 다시 시도하거나 설정 → 일반의 문제 보고서를 확인하세요."
+  id: "%{action}. Coba lagi, atau periksa Laporan masalah di Pengaturan → Umum."
+
+"The file or folder could not be found.":
+  en: "The file or folder could not be found."
+  fil: "Hindi mahanap ang file o folder."
+  es: "No se pudo encontrar el archivo o la carpeta."
+  pt-BR: "Não foi possível encontrar o arquivo ou a pasta."
+  ko: "파일 또는 폴더를 찾을 수 없습니다."
+  id: "File atau folder tidak ditemukan."
+
+"%{action}. The file or folder could not be found.":
+  en: "%{action}. The file or folder could not be found."
+  fil: "%{action}. Hindi mahanap ang file o folder."
+  es: "%{action}. No se pudo encontrar el archivo o la carpeta."
+  pt-BR: "%{action}. Não foi possível encontrar o arquivo ou a pasta."
+  ko: "%{action}. 파일 또는 폴더를 찾을 수 없습니다."
+  id: "%{action}. File atau folder tidak ditemukan."
+
+"Permission was denied.":
+  en: "Permission was denied."
+  fil: "Tinanggihan ang pahintulot."
+  es: "Se denegó el permiso."
+  pt-BR: "Permissão negada."
+  ko: "권한이 거부되었습니다."
+  id: "Izin ditolak."
+
+"%{action}. Permission was denied.":
+  en: "%{action}. Permission was denied."
+  fil: "%{action}. Tinanggihan ang pahintulot."
+  es: "%{action}. Se denegó el permiso."
+  pt-BR: "%{action}. Permissão negada."
+  ko: "%{action}. 권한이 거부되었습니다."
+  id: "%{action}. Izin ditolak."
+
+"The disk is full.":
+  en: "The disk is full."
+  fil: "Puno na ang disk."
+  es: "El disco está lleno."
+  pt-BR: "O disco está cheio."
+  ko: "디스크 공간이 부족합니다."
+  id: "Disk penuh."
+
+"%{action}. The disk is full.":
+  en: "%{action}. The disk is full."
+  fil: "%{action}. Puno na ang disk."
+  es: "%{action}. El disco está lleno."
+  pt-BR: "%{action}. O disco está cheio."
+  ko: "%{action}. 디스크 공간이 부족합니다."
+  id: "%{action}. Disk penuh."
+
+"The folder or drive is read-only.":
+  en: "The folder or drive is read-only."
+  fil: "Read-only ang folder o drive na ito."
+  es: "La carpeta o unidad es de solo lectura."
+  pt-BR: "A pasta ou unidade é somente leitura."
+  ko: "폴더 또는 드라이브가 읽기 전용입니다."
+  id: "Folder atau drive ini hanya bisa dibaca."
+
+"%{action}. The folder or drive is read-only.":
+  en: "%{action}. The folder or drive is read-only."
+  fil: "%{action}. Read-only ang folder o drive na ito."
+  es: "%{action}. La carpeta o unidad es de solo lectura."
+  pt-BR: "%{action}. A pasta ou unidade é somente leitura."
+  ko: "%{action}. 폴더 또는 드라이브가 읽기 전용입니다."
+  id: "%{action}. Folder atau drive ini hanya bisa dibaca."
+
+"It took too long to respond.":
+  en: "It took too long to respond."
+  fil: "Masyadong matagal bago sumagot."
+  es: "Tardó demasiado en responder."
+  pt-BR: "Demorou demais para responder."
+  ko: "응답 시간이 초과되었습니다."
+  id: "Terlalu lama merespons."
+
+"%{action}. It took too long to respond.":
+  en: "%{action}. It took too long to respond."
+  fil: "%{action}. Masyadong matagal bago sumagot."
+  es: "%{action}. Tardó demasiado en responder."
+  pt-BR: "%{action}. Demorou demais para responder."
+  ko: "%{action}. 응답 시간이 초과되었습니다."
+  id: "%{action}. Terlalu lama merespons."
+
+"Couldn't check the Inbox folder":
+  en: "Couldn't check the Inbox folder"
+  fil: "Hindi masuri ang Inbox folder"
+  es: "No se pudo revisar la carpeta Inbox"
+  pt-BR: "Não foi possível verificar a pasta Inbox"
+  ko: "Inbox 폴더를 확인할 수 없습니다"
+  id: "Tidak dapat memeriksa folder Inbox"
+
+"Can't back up \"%{name}\" because its file name has a backslash (\\). Rename it and try again.":
+  en: "Can't back up \"%{name}\" because its file name has a backslash (\\). Rename it and try again."
+  fil: "Hindi mai-back up ang \"%{name}\" dahil may backslash (\\) sa pangalan nito. Palitan ang pangalan at subukan ulit."
+  es: "No se puede respaldar \"%{name}\" porque su nombre tiene una barra invertida (\\). Cámbiale el nombre e inténtalo de nuevo."
+  pt-BR: "Não é possível fazer backup de \"%{name}\" porque o nome contém uma barra invertida (\\). Renomeie e tente novamente."
+  ko: "파일 이름에 백슬래시(\\)가 있어 \"%{name}\"을(를) 백업할 수 없습니다. 이름을 바꾼 뒤 다시 시도하세요."
+  id: "Tidak dapat mencadangkan \"%{name}\" karena namanya mengandung garis miring terbalik (\\). Ubah namanya lalu coba lagi."
+
+"This file is too large to open safely (over %{size} or %{count} files).":
+  en: "This file is too large to open safely (over %{size} or %{count} files)."
+  fil: "Masyadong malaki ang file na ito para ligtas na buksan (mahigit %{size} o %{count} file)."
+  es: "Este archivo es demasiado grande para abrirlo de forma segura (más de %{size} o %{count} archivos)."
+  pt-BR: "Este arquivo é grande demais para abrir com segurança (mais de %{size} ou %{count} arquivos)."
+  ko: "이 파일은 안전하게 열기에 너무 큽니다(%{size} 또는 %{count}개 파일 초과)."
+  id: "File ini terlalu besar untuk dibuka dengan aman (lebih dari %{size} atau %{count} file)."
+
+"This file couldn't be opened because it contains an unsafe file path (%{name}).":
+  en: "This file couldn't be opened because it contains an unsafe file path (%{name})."
+  fil: "Hindi mabuksan ang file na ito dahil may hindi ligtas na path ng file (%{name})."
+  es: "No se pudo abrir este archivo porque contiene una ruta de archivo no segura (%{name})."
+  pt-BR: "Não foi possível abrir este arquivo porque ele contém um caminho de arquivo inseguro (%{name})."
+  ko: "안전하지 않은 파일 경로(%{name})가 포함되어 있어 이 파일을 열 수 없습니다."
+  id: "File ini tidak dapat dibuka karena berisi jalur file yang tidak aman (%{name})."
+
+"Couldn't open \"%{file}\" as a backup file.":
+  en: "Couldn't open \"%{file}\" as a backup file."
+  fil: "Hindi mabuksan ang \"%{file}\" bilang backup file."
+  es: "No se pudo abrir \"%{file}\" como un archivo de respaldo."
+  pt-BR: "Não foi possível abrir \"%{file}\" como um arquivo de backup."
+  ko: "\"%{file}\"을(를) 백업 파일로 열 수 없습니다."
+  id: "Tidak dapat membuka \"%{file}\" sebagai file cadangan."
+
+"This isn't a Worship Badi backup file.":
+  en: "This isn't a Worship Badi backup file."
+  fil: "Hindi ito backup file ng Worship Badi."
+  es: "Este no es un archivo de respaldo de Worship Badi."
+  pt-BR: "Este não é um arquivo de backup do Worship Badi."
+  ko: "Worship Badi 백업 파일이 아닙니다."
+  id: "Ini bukan file cadangan Worship Badi."
+
+"This backup file is damaged.":
+  en: "This backup file is damaged."
+  fil: "Sira ang backup file na ito."
+  es: "Este archivo de respaldo está dañado."
+  pt-BR: "Este arquivo de backup está danificado."
+  ko: "이 백업 파일이 손상되었습니다."
+  id: "File cadangan ini rusak."
+
+"This backup file is damaged or not a Worship Badi backup.":
+  en: "This backup file is damaged or not a Worship Badi backup."
+  fil: "Sira ang backup file na ito o hindi ito backup ng Worship Badi."
+  es: "Este archivo de respaldo está dañado o no es un respaldo de Worship Badi."
+  pt-BR: "Este arquivo de backup está danificado ou não é um backup do Worship Badi."
+  ko: "이 백업 파일이 손상되었거나 Worship Badi 백업이 아닙니다."
+  id: "File cadangan ini rusak atau bukan cadangan Worship Badi."
+
+"This backup was made by a newer version of Worship Badi. Update the app, then restore it.":
+  en: "This backup was made by a newer version of Worship Badi. Update the app, then restore it."
+  fil: "Ginawa ang backup na ito ng mas bagong bersyon ng Worship Badi. I-update muna ang app, saka ito i-restore."
+  es: "Este respaldo fue creado con una versión más reciente de Worship Badi. Actualiza la aplicación y vuelve a restaurarlo."
+  pt-BR: "Este backup foi feito em uma versão mais recente do Worship Badi. Atualize o aplicativo e depois restaure."
+  ko: "이 백업은 더 최신 버전의 Worship Badi에서 만들어졌습니다. 앱을 업데이트한 뒤 복원하세요."
+  id: "Cadangan ini dibuat oleh versi Worship Badi yang lebih baru. Perbarui aplikasi terlebih dahulu, lalu pulihkan."
+
+"That song is no longer in Recently deleted.":
+  en: "That song is no longer in Recently deleted."
+  fil: "Wala na ang kantang iyon sa Kamakailang na-delete."
+  es: "Esa canción ya no está en Eliminadas recientemente."
+  pt-BR: "Essa música não está mais em Apagadas recentemente."
+  ko: "해당 곡은 최근 삭제됨 목록에 더 이상 없습니다."
+  id: "Lagu itu sudah tidak ada di Baru saja dihapus."
+
+"Worship Badi couldn't read this Bible file. Try a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "Worship Badi couldn't read this Bible file. Try a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "Hindi mabasa ng Worship Badi ang file ng Bibliya na ito. Subukan ang zip mula sa eBible.org (USFX), o Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Worship Badi no pudo leer este archivo de Biblia. Prueba con un zip de eBible.org (USFX), o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "O Worship Badi não conseguiu ler este arquivo da Bíblia. Tente um zip do eBible.org (USFX) ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "Worship Badi에서 이 성경 파일을 읽을 수 없습니다. eBible.org(USFX) zip 파일이나 Zefania, OSIS, Beblia, OpenSong XML 파일을 사용해 보세요."
+  id: "Worship Badi tidak dapat membaca file Alkitab ini. Coba file zip dari eBible.org (USFX), atau file XML Zefania, OSIS, Beblia, atau OpenSong."
+
+"This file doesn't look like a valid Bible.":
+  en: "This file doesn't look like a valid Bible."
+  fil: "Mukhang hindi wastong file ng Bibliya ito."
+  es: "Este archivo no parece ser una Biblia válida."
+  pt-BR: "Este arquivo não parece ser uma Bíblia válida."
+  ko: "올바른 성경 파일이 아닌 것 같습니다."
+  id: "File ini tampaknya bukan file Alkitab yang valid."
+
+"Couldn't open \"%{file}\" as a service file.":
+  en: "Couldn't open \"%{file}\" as a service file."
+  fil: "Hindi mabuksan ang \"%{file}\" bilang file ng serbisyo."
+  es: "No se pudo abrir \"%{file}\" como un archivo de culto."
+  pt-BR: "Não foi possível abrir \"%{file}\" como um arquivo de culto."
+  ko: "\"%{file}\"을(를) 예배 파일로 열 수 없습니다."
+  id: "Tidak dapat membuka \"%{file}\" sebagai file ibadah."
+
+"\"%{file}\" isn't a Worship Badi service file.":
+  en: "\"%{file}\" isn't a Worship Badi service file."
+  fil: "Hindi file ng serbisyo ng Worship Badi ang \"%{file}\"."
+  es: "\"%{file}\" no es un archivo de culto de Worship Badi."
+  pt-BR: "\"%{file}\" não é um arquivo de culto do Worship Badi."
+  ko: "\"%{file}\"은(는) Worship Badi 예배 파일이 아닙니다."
+  id: "\"%{file}\" bukan file ibadah Worship Badi."
+
+"This service file is damaged and couldn't be opened.":
+  en: "This service file is damaged and couldn't be opened."
+  fil: "Sira ang file ng serbisyo na ito at hindi mabuksan."
+  es: "Este archivo de culto está dañado y no se pudo abrir."
+  pt-BR: "Este arquivo de culto está danificado e não pôde ser aberto."
+  ko: "이 예배 파일이 손상되어 열 수 없습니다."
+  id: "File ibadah ini rusak dan tidak dapat dibuka."
+
+"1 Bible passage was imported as plain text because %{translations} isn't installed.":
+  en: "1 Bible passage was imported as plain text because %{translations} isn't installed."
+  fil: "1 sipi ng Bibliya ang na-import bilang plain text dahil hindi naka-install ang %{translations}."
+  es: "Se importó 1 pasaje bíblico como texto sin formato porque %{translations} no está instalada."
+  pt-BR: "1 passagem bíblica foi importada como texto simples porque %{translations} não está instalada."
+  ko: "%{translations}이(가) 설치되어 있지 않아 성경 본문 1개를 일반 텍스트로 가져왔습니다."
+  id: "1 bacaan Alkitab diimpor sebagai teks biasa karena %{translations} belum terpasang."
+
+"%{count} Bible passages were imported as plain text because %{translations} isn't installed.":
+  en: "%{count} Bible passages were imported as plain text because %{translations} isn't installed."
+  fil: "%{count} sipi ng Bibliya ang na-import bilang plain text dahil hindi naka-install ang %{translations}."
+  es: "Se importaron %{count} pasajes bíblicos como texto sin formato porque %{translations} no está instalada."
+  pt-BR: "%{count} passagens bíblicas foram importadas como texto simples porque %{translations} não está instalada."
+  ko: "%{translations}이(가) 설치되어 있지 않아 성경 본문 %{count}개를 일반 텍스트로 가져왔습니다."
+  id: "%{count} bacaan Alkitab diimpor sebagai teks biasa karena %{translations} belum terpasang."
+
+"1 item in this file couldn't be read.":
+  en: "1 item in this file couldn't be read."
+  fil: "1 item sa file na ito ang hindi mabasa."
+  es: "No se pudo leer 1 elemento de este archivo."
+  pt-BR: "Não foi possível ler 1 item deste arquivo."
+  ko: "이 파일의 항목 1개를 읽을 수 없습니다."
+  id: "1 item dalam file ini tidak dapat dibaca."
+
+"%{count} items in this file couldn't be read.":
+  en: "%{count} items in this file couldn't be read."
+  fil: "%{count} item sa file na ito ang hindi mabasa."
+  es: "No se pudieron leer %{count} elementos de este archivo."
+  pt-BR: "Não foi possível ler %{count} itens deste arquivo."
+  ko: "이 파일의 항목 %{count}개를 읽을 수 없습니다."
+  id: "%{count} item dalam file ini tidak dapat dibaca."
+
+"This service was saved in a newer version of Worship Badi. Some newer items couldn't be opened — update Worship Badi to see everything.":
+  en: "This service was saved in a newer version of Worship Badi. Some newer items couldn't be opened — update Worship Badi to see everything."
+  fil: "Na-save ang serbisyong ito sa mas bagong bersyon ng Worship Badi. May ilang bagong item na hindi mabuksan — i-update ang Worship Badi para makita ang lahat."
+  es: "Este culto se guardó con una versión más reciente de Worship Badi. Algunos elementos nuevos no se pudieron abrir: actualiza Worship Badi para verlo todo."
+  pt-BR: "Este culto foi salvo em uma versão mais recente do Worship Badi. Alguns itens novos não puderam ser abertos — atualize o Worship Badi para ver tudo."
+  ko: "이 예배는 더 최신 버전의 Worship Badi에서 저장되었습니다. 일부 새 항목을 열 수 없습니다. 모두 보려면 Worship Badi를 업데이트하세요."
+  id: "Ibadah ini disimpan di versi Worship Badi yang lebih baru. Beberapa item baru tidak dapat dibuka — perbarui Worship Badi untuk melihat semuanya."
+
+"This computer can't play video or audio yet. Ask whoever looks after it to install GStreamer and its base plugins.":
+  en: "This computer can't play video or audio yet. Ask whoever looks after it to install GStreamer and its base plugins."
+  fil: "Hindi pa makapag-play ng video o audio ang computer na ito. Hilingin sa nag-aasikaso nito na i-install ang GStreamer at ang mga base plugin nito."
+  es: "Esta computadora aún no puede reproducir video ni audio. Pide a quien la administra que instale GStreamer y sus complementos base."
+  pt-BR: "Este computador ainda não consegue reproduzir vídeo nem áudio. Peça a quem cuida dele para instalar o GStreamer e seus plugins básicos."
+  ko: "이 컴퓨터에서는 아직 동영상이나 오디오를 재생할 수 없습니다. 관리자에게 GStreamer와 기본 플러그인 설치를 요청하세요."
+  id: "Komputer ini belum dapat memutar video atau audio. Minta pengelola komputer untuk memasang GStreamer beserta plugin dasarnya."
+
+"This computer can't show PDFs yet. Ask whoever looks after it to install Poppler (pdfinfo and pdftoppm).":
+  en: "This computer can't show PDFs yet. Ask whoever looks after it to install Poppler (pdfinfo and pdftoppm)."
+  fil: "Hindi pa makapagpakita ng PDF ang computer na ito. Hilingin sa nag-aasikaso nito na i-install ang Poppler (pdfinfo at pdftoppm)."
+  es: "Esta computadora aún no puede mostrar archivos PDF. Pide a quien la administra que instale Poppler (pdfinfo y pdftoppm)."
+  pt-BR: "Este computador ainda não consegue exibir PDFs. Peça a quem cuida dele para instalar o Poppler (pdfinfo e pdftoppm)."
+  ko: "이 컴퓨터에서는 아직 PDF를 표시할 수 없습니다. 관리자에게 Poppler(pdfinfo 및 pdftoppm) 설치를 요청하세요."
+  id: "Komputer ini belum dapat menampilkan PDF. Minta pengelola komputer untuk memasang Poppler (pdfinfo dan pdftoppm)."
+
+"Another program already uses port %{port}. Under Advanced, leave Port blank or pick another number.":
+  en: "Another program already uses port %{port}. Under Advanced, leave Port blank or pick another number."
+  fil: "Ginagamit na ng ibang program ang port %{port}. Sa ilalim ng Advanced, iwang blangko ang Port o pumili ng ibang numero."
+  es: "Otro programa ya usa el puerto %{port}. En Avanzado, deja el puerto vacío o elige otro número."
+  pt-BR: "Outro programa já está usando a porta %{port}. Em Avançado, deixe a porta em branco ou escolha outro número."
+  ko: "다른 프로그램이 이미 포트 %{port}을(를) 사용하고 있습니다. 고급에서 포트를 비워 두거나 다른 번호를 입력하세요."
+  id: "Program lain sudah menggunakan port %{port}. Di bagian Lanjutan, kosongkan Port atau pilih nomor lain."
+
+"Port %{port} needs administrator access. Under Advanced, leave Port blank or try a number like 4747.":
+  en: "Port %{port} needs administrator access. Under Advanced, leave Port blank or try a number like 4747."
+  fil: "Kailangan ng administrator access para sa port %{port}. Sa ilalim ng Advanced, iwang blangko ang Port o subukan ang numerong tulad ng 4747."
+  es: "El puerto %{port} requiere permisos de administrador. En Avanzado, deja el puerto vacío o prueba un número como 4747."
+  pt-BR: "A porta %{port} exige permissão de administrador. Em Avançado, deixe a porta em branco ou tente um número como 4747."
+  ko: "포트 %{port}은(는) 관리자 권한이 필요합니다. 고급에서 포트를 비워 두거나 4747 같은 번호를 사용해 보세요."
+  id: "Port %{port} memerlukan akses administrator. Di bagian Lanjutan, kosongkan Port atau coba nomor seperti 4747."
+
+"Phones and screens can't connect right now. Check your network connection, or try restarting Worship Badi.":
+  en: "Phones and screens can't connect right now. Check your network connection, or try restarting Worship Badi."
+  fil: "Hindi makakonekta ang mga phone at screen ngayon. Suriin ang koneksyon sa network, o subukang i-restart ang Worship Badi."
+  es: "Los teléfonos y pantallas no pueden conectarse ahora. Revisa la conexión de red o intenta reiniciar Worship Badi."
+  pt-BR: "Celulares e telas não conseguem se conectar agora. Verifique a conexão de rede ou tente reiniciar o Worship Badi."
+  ko: "지금은 휴대폰과 화면을 연결할 수 없습니다. 네트워크 연결을 확인하거나 Worship Badi를 다시 시작해 보세요."
+  id: "Ponsel dan layar tidak dapat terhubung saat ini. Periksa koneksi jaringan, atau coba mulai ulang Worship Badi."
+
+"Too many people are connecting. This page will try again in a moment.":
+  en: "Too many people are connecting. This page will try again in a moment."
+  fil: "Masyadong maraming kumokonekta ngayon. Susubukan ulit ng pahinang ito maya-maya."
+  es: "Hay demasiadas personas conectándose. Esta página lo intentará de nuevo en un momento."
+  pt-BR: "Muitas pessoas estão se conectando ao mesmo tempo. Esta página tentará novamente em instantes."
+  ko: "동시에 너무 많은 사람이 연결하고 있습니다. 잠시 후 이 페이지가 자동으로 다시 시도합니다."
+  id: "Terlalu banyak orang yang sedang terhubung. Halaman ini akan mencoba lagi sebentar lagi."

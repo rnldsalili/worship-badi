@@ -13,8 +13,9 @@ use std::time::Duration;
 
 /// Of the key line under the operator's window and the gap over it, at the Normal text size: no notice covers it.
 const CLEAR_OF: f32 = 50.;
-/// How long an *Undo* that is nowhere else can be pressed; a pointer on it stops the clock.
+/// How long an *Undo* or warning stays visible before auto-hiding; a pointer on it stops the clock.
 const UNDO_FOR: Duration = Duration::from_secs(10);
+const WARNING_FOR: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(250);
 
 /// Call again when the text size changes.
@@ -67,11 +68,11 @@ impl Notice {
     }
 
     pub fn warning(text: impl Into<SharedString>) -> Self {
-        Self::new(Kind::Warning, text.into())
+        Notice { ends: Ends::After(WARNING_FOR), ..Self::new(Kind::Warning, text.into()) }
     }
 
     pub fn error(text: impl Into<SharedString>) -> Self {
-        Self::new(Kind::Error, text.into())
+        Notice { ends: Ends::ByHand, ..Self::new(Kind::Error, text.into()) }
     }
 
     /// Of something done that `undo` takes back.

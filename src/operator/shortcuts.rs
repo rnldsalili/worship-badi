@@ -117,7 +117,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(
         LIBRARY,
         &["shift-f10", "menu"],
-        tk!("The menu of the selected row or the live slide, as a right click opens it"),
+        tk!("Open the right-click menu for the selected row or live slide"),
         &["ShowContextMenu"],
     ),
     row(SERVICES, &["]", "secondary-right"], tk!("Next service item, with its first slide ready"), &["NextItem"]),

@@ -429,8 +429,10 @@ fn looked(dir: &Path, look: Result<Look>, cx: &mut App) -> Vec<Found> {
         Err(e) => {
             if !std::mem::replace(&mut inbox.warned, true) {
                 log::error!("inbox: {e:#}");
-                let message = t!("%{error}. Check the Inbox folder in Settings → Library.", error = format!("{e:#}"));
-                notify(Notice::warning(message.into_owned()), cx);
+                let message = crate::diag::plain_error(&e, Some(&t!("Couldn't check the Inbox folder")));
+                let notice = Notice::warning(message)
+                    .action(t!("Open Settings"), |_, cx| crate::settings::open(crate::settings::Section::Library, cx));
+                notify(notice, cx);
             }
             vec![]
         }

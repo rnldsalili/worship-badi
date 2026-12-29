@@ -34,8 +34,8 @@
     names.appendChild(nodes.item = el('div', 'item-title'));
     names.appendChild(nodes.sub = el('div', 'item-sub'));
     listHead.appendChild(names);
-    listHead.appendChild(button('small', t('First'), 'first', true));
-    listHead.appendChild(button('small', t('Last'), 'last', true));
+    listHead.appendChild(button('small', t('First slide'), 'first', true));
+    listHead.appendChild(button('small', t('Last slide'), 'last', true));
     pane.appendChild(listHead);
 
     nodes.list = el('div', 'slides scroll');
@@ -43,7 +43,7 @@
     // While the operator scrolls the list, it doesn't jump to the live slide under their finger.
     nodes.list.addEventListener('touchstart', function () { touched = Date.now(); }, { passive: true });
     nodes.list.addEventListener('wheel', function () { touched = Date.now(); }, { passive: true });
-    nodes.empty = el('p', 'empty', t('Nothing is loaded yet. Load an item from the Service tab.'));
+    nodes.empty = el('p', 'empty', t('Nothing is open yet. Open an item from the Service tab.'));
     nodes.list.appendChild(nodes.empty);
     pane.appendChild(nodes.list);
 

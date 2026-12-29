@@ -44,8 +44,8 @@ const FONT_W: f32 = 150.;
 /// Room for the longest names, whatever the field has.
 const FONT_LIST_W: f32 = 280.;
 /// The font list's entry for an empty `font_family`: the system UI font.
-const SYSTEM_FONT: &str = tk!("System");
-const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Reference"), tk!("Background")];
+const SYSTEM_FONT: &str = tk!("System font");
+const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Bible"), tk!("Background")];
 
 const BACKGROUND_TAB: usize = 4;
 
@@ -1040,7 +1040,7 @@ impl ThemesPage {
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let starts: [(_, _, fn() -> Theme); 2] = [
-                    (t!("Default look"), t!("New theme"), Theme::default),
+                    (t!("Standard"), t!("New theme"), Theme::default),
                     (t!("Easy to read"), t!("Easy to read"), Theme::easy_to_read),
                 ];
                 starts.into_iter().fold(menu, |menu, (label, name, start)| {
@@ -1066,7 +1066,7 @@ impl ThemesPage {
             .child(
                 icon_button("revert", IconName::Undo, t!("Revert"))
                     .disabled(!changed)
-                    .tooltip(t!("Restore the theme as it was when you selected it"))
+                    .tooltip(t!("Undo all changes since you opened this theme"))
                     .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
             )
             .child(
@@ -1192,13 +1192,12 @@ impl ThemesPage {
                 slider(Knob::TextSize, t!("Largest size")),
                 noted(
                     switch_row("one-size", t!("One size per song"), t.one_size, |t, on| t.one_size = on, cx),
-                    t!("Text shrinks below the largest size when its lines are long or many. One size per song keeps a \
-                        song's slides all at the smallest size any of them needs."),
+                    t!("Long slides use smaller text so everything fits. Turn on One size per song to keep the text the same size on every slide of a song."),
                     cx,
                 ),
                 slider(Knob::LineSpacing, t!("Line spacing")),
                 about(
-                    t!("A song's translation or a passage's second translation, under each line: see the Two languages sample."),
+                    t!("These settings are for the second language shown under each line. To see it, choose Two languages under the preview."),
                     cx,
                 ),
                 color(Paint::Secondary, t!("Translation colour")),
@@ -1213,7 +1212,7 @@ impl ThemesPage {
             1 => vec![
                 row(t!("Position"), self.render_position_picker(t, cx)).into_any_element(),
                 slider(Knob::MarginX, t!("Side margins")),
-                slider(Knob::MarginY, t!("Top & bottom")),
+                slider(Knob::MarginY, t!("Top and bottom margins")),
             ],
             2 => {
                 let mut rows = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
@@ -1238,7 +1237,7 @@ impl ThemesPage {
                     t.outline = on.then(Outline::default)
                 }, cx));
                 if t.outline.is_some() {
-                    rows.extend([color(Paint::Outline, t!("Outline colour")), slider(Knob::OutlineWidth, t!("Width"))]);
+                    rows.extend([color(Paint::Outline, t!("Outline colour")), slider(Knob::OutlineWidth, t!("Outline width"))]);
                 }
                 let style = t.transition_style;
                 let preview = pill(Button::new("preview-transition"), true)
@@ -1270,7 +1269,7 @@ impl ThemesPage {
                 ));
                 // Cut has no length.
                 if style != TransitionStyle::Cut {
-                    rows.push(slider(Knob::Transition, t!("Length")));
+                    rows.push(slider(Knob::Transition, t!("Transition time")));
                 }
                 rows
             }
@@ -1344,7 +1343,7 @@ impl ThemesPage {
                     _ if self.shows_pictures(t) => {
                         rows.push(self.render_pictures(t, cx));
                         if !self.picking {
-                            rows.push(slider(Knob::Dim, t!("Dim")));
+                            rows.push(slider(Knob::Dim, t!("Darken background")));
                         }
                     }
                     Some((kind, path)) => {
@@ -1354,7 +1353,7 @@ impl ThemesPage {
                             .label(t!("Choose…"))
                             .on_click(cx.listener(move |this, _, window, cx| this.choose_media(kind, window, cx)));
                         rows.push(file_row(name, button));
-                        rows.push(slider(Knob::Dim, t!("Dim")));
+                        rows.push(slider(Knob::Dim, t!("Darken background")));
                     }
                     None => rows.push(color(Paint::Fill, t!("Colour"))),
                 }
@@ -1608,7 +1607,7 @@ impl SongsFor {
         let (all, tags) = (db.song_ids()?, db.songs_by_tag()?);
         let mut choices = vec![];
         if !is_default {
-            choices.push((Songs::Default, tk!("Default")));
+            choices.push((Songs::Default, tk!("Songs without a theme")));
         }
         choices.push((Songs::All, tk!("All songs")));
         if !tags.is_empty() {

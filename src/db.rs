@@ -3,7 +3,7 @@ use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 pub use crate::video::Clip;
 use crate::theme::{Background, Theme, VAlign};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -1396,7 +1396,7 @@ impl Db {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .optional()?
-            .context("the song is no longer among the deleted songs")?;
+            .ok_or_else(|| crate::diag::user_error(t!("That song is no longer in Recently deleted.")))?;
         let song = Song { id, ..serde_json::from_str(&data)? };
         match self.song(id)? {
             Some(now) => _ = self.keep_version(&now)?,
@@ -1719,7 +1719,7 @@ impl Db {
                     }
                     let book = bible.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
                     let verse = format!("{book} {}:{}", v.chapter, v.verse);
-                    anyhow!(t!("This Bible file has %{verse} twice, so it wasn't imported.", verse = verse).into_owned())
+                    crate::diag::user_error(t!("This Bible file has %{verse} twice, so it wasn't imported.", verse = verse))
                 })?;
             }
         }
@@ -1753,7 +1753,7 @@ impl Db {
         }
         let tx = write_tx(&self.conn)?;
         if tx.query_row("SELECT EXISTS (SELECT 1 FROM bibles WHERE name = ?1 AND id <> ?2)", params![name, id], |r| r.get(0))? {
-            bail!(t!("There is already a Bible named \"%{name}\".", name = name).into_owned());
+            return Err(crate::diag::user_error(t!("There is already a Bible named \"%{name}\".", name = name)));
         }
         note_bible_id(&tx, id)?;
         tx.execute("UPDATE bibles SET name = ?1 WHERE id = ?2", params![name, id])?;
@@ -2519,7 +2519,7 @@ impl Db {
             Ok(tx.prepare(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
         };
         let Some(other) = ids("SELECT id FROM themes WHERE id != ?1 ORDER BY id LIMIT 1")?.pop() else {
-            bail!("the last theme can't be deleted")
+            return Err(crate::diag::user_error(t!("The last theme can't be deleted")));
         };
         let mut defaults = vec![];
         for key in THEME_SETTINGS {

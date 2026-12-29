@@ -13,13 +13,6 @@ _version: 2
   pt-BR: "Buscar músicas"
   ko: "곡 검색"
   id: "Cari lagu"
-"John 3:16, words":
-  en: "John 3:16, words"
-  fil: "Juan 3:16, salita"
-  es: "Juan 3:16, texto"
-  pt-BR: "João 3:16, texto"
-  ko: "요 3:16, 단어"
-  id: "Yoh 3:16, kata"
 "Service name":
   en: "Service name"
   fil: "Pangalan ng serbisyo"
@@ -41,27 +34,6 @@ _version: 2
   pt-BR: "Sem tela"
   ko: "디스플레이 없음"
   id: "Tanpa layar"
-"Show output":
-  en: "Show output"
-  fil: "Ipakita ang output"
-  es: "Mostrar salida"
-  pt-BR: "Mostrar saída"
-  ko: "출력 보기"
-  id: "Tampilkan output"
-"Hide output":
-  en: "Hide output"
-  fil: "Itago ang output"
-  es: "Ocultar salida"
-  pt-BR: "Ocultar saída"
-  ko: "출력 숨기기"
-  id: "Sembunyikan output"
-"Show or hide the output (%{keys})":
-  en: "Show or hide the output (%{keys})"
-  fil: "Ipakita o itago ang output (%{keys})"
-  es: "Mostrar u ocultar la salida (%{keys})"
-  pt-BR: "Mostrar ou ocultar a saída (%{keys})"
-  ko: "출력 보기 또는 숨기기 (%{keys})"
-  id: "Tampilkan atau sembunyikan output (%{keys})"
 "Where the first output shows. More outputs and looks: Settings → Outputs":
   en: "Where the first output shows. More outputs and looks: Settings → Outputs"
   fil: "Kung saan lumalabas ang unang output. Iba pang output at look: Mga Setting → Mga output"
@@ -69,13 +41,6 @@ _version: 2
   pt-BR: "Onde a primeira saída aparece. Mais saídas e visuais: Ajustes → Saídas"
   ko: "첫 번째 출력이 표시되는 곳입니다. 다른 출력과 표시 방식: 설정 → 출력"
   id: "Tempat output pertama tampil. Output dan preset lain: Pengaturan → Output"
-"Outputs and looks…":
-  en: "Outputs and looks…"
-  fil: "Mga output at look…"
-  es: "Salidas y aspectos…"
-  pt-BR: "Saídas e visuais…"
-  ko: "출력 및 표시 방식…"
-  id: "Output dan preset…"
 "Hide the text on the output, keeping your place (Esc)":
   en: "Hide the text on the output, keeping your place (Esc)"
   fil: "Itago ang teksto sa output nang hindi nawawala ang puwesto mo (Esc)"
@@ -252,13 +217,6 @@ _version: 2
   pt-BR: "anterior"
   ko: "이전"
   id: "sebelumnya"
-"add verse":
-  en: "add verse"
-  fil: "dagdag na talata"
-  es: "agregar versículo"
-  pt-BR: "adicionar versículo"
-  ko: "절 추가"
-  id: "tambah ayat"
 "clear":
   en: "clear"
   fil: "i-clear"
@@ -392,14 +350,6 @@ _version: 2
   pt-BR: "TEXTO E FUNDO LIMPOS"
   ko: "텍스트와 배경 지워짐"
   id: "TEKS DAN LATAR DIBERSIHKAN"
-"Small on the screen. Split this slide with a blank line.":
-  en: "Small on the screen. Split this slide with a blank line."
-  fil: "Maliit sa screen. Hatiin ang slide na ito gamit ang blangkong linya."
-  es: "Se ve pequeño en la pantalla. Divide esta diapositiva con una línea en blanco."
-  pt-BR: "Fica pequeno na tela. Divida este slide com uma linha em branco."
-  ko: "화면에 작게 보입니다. 빈 줄로 이 슬라이드를 나누세요."
-  id: "Kecil di layar. Pisahkan slide ini dengan baris kosong."
-
 "NOTHING NEXT":
   en: "NOTHING NEXT"
   fil: "WALANG SUSUNOD"
@@ -407,13 +357,6 @@ _version: 2
   pt-BR: "NADA A SEGUIR"
   ko: "다음 없음"
   id: "TIDAK ADA BERIKUTNYA"
-"CLEARED · Esc to show":
-  en: "CLEARED · Esc to show"
-  fil: "NA-CLEAR · Esc para ipakita"
-  es: "LIMPIO · Esc para mostrar"
-  pt-BR: "LIMPO · Esc para mostrar"
-  ko: "지워짐 · Esc로 표시"
-  id: "DIBERSIHKAN · Esc untuk menampilkan"
 "BACKGROUND CLEARED":
   en: "BACKGROUND CLEARED"
   fil: "NA-CLEAR ANG BACKGROUND"
@@ -442,20 +385,6 @@ _version: 2
   pt-BR: "Projetor desconectado"
   ko: "프로젝터 연결 끊김"
   id: "Proyektor terputus"
-"Output hidden":
-  en: "Output hidden"
-  fil: "Nakatago ang output"
-  es: "Salida oculta"
-  pt-BR: "Saída oculta"
-  ko: "출력 숨김"
-  id: "Output tersembunyi"
-"Output hidden · phones see it":
-  en: "Output hidden · phones see it"
-  fil: "Nakatago ang output · nakikita sa mga phone"
-  es: "Salida oculta · se ve en los teléfonos"
-  pt-BR: "Saída oculta · aparece nos celulares"
-  ko: "출력 숨김 · 휴대폰에는 보임"
-  id: "Output tersembunyi · terlihat di ponsel"
 "HIDDEN":
   en: "HIDDEN"
   fil: "NAKATAGO"
@@ -463,28 +392,6 @@ _version: 2
   pt-BR: "OCULTO"
   ko: "숨김"
   id: "TAK TAMPIL"
-"Output hidden · The audience sees nothing":
-  en: "Output hidden · The audience sees nothing"
-  fil: "Nakatago ang output · Walang nakikita ang mga tao"
-  es: "Salida oculta · El público no ve nada"
-  pt-BR: "Saída oculta · O público não vê nada"
-  ko: "출력 숨김 · 회중에게는 아무것도 보이지 않습니다"
-  id: "Output tersembunyi · Jemaat tidak melihat apa pun"
-"Output hidden · Only people's phones show the words":
-  en: "Output hidden · Only people's phones show the words"
-  fil: "Nakatago ang output · Sa phone lang ng mga tao lumalabas ang mga salita"
-  es: "Salida oculta · La letra solo se ve en los teléfonos de la gente"
-  pt-BR: "Saída oculta · A letra só aparece nos celulares das pessoas"
-  ko: "출력 숨김 · 사람들의 휴대폰에만 가사가 나옵니다"
-  id: "Output tersembunyi · Teks hanya tampil di ponsel jemaat"
-
-"Cleared":
-  en: "Cleared"
-  fil: "Na-clear"
-  es: "Limpio"
-  pt-BR: "Limpo"
-  ko: "지워짐"
-  id: "Dibersihkan"
 "Nothing on screen":
   en: "Nothing on screen"
   fil: "Walang nasa screen"
@@ -509,13 +416,6 @@ _version: 2
 
 # Logo, quick text, lock, test pattern, identify displays (src/operator/controls.rs)
 
-"Output locked. Only Black (.) works until you unlock it (%{keys}).":
-  en: "Output locked. Only Black (.) works until you unlock it (%{keys})."
-  fil: "Naka-lock ang output. Itim (.) lang ang gumagana hangga't hindi mo ito ina-unlock (%{keys})."
-  es: "Salida bloqueada. Solo Negro (.) funciona hasta que la desbloquees (%{keys})."
-  pt-BR: "Saída bloqueada. Só Preto (.) funciona até você desbloqueá-la (%{keys})."
-  ko: "출력이 잠겼습니다. 잠금을 풀 때까지(%{keys}) 검은 화면(.)만 작동합니다."
-  id: "Output terkunci. Hanya Hitam (.) yang berfungsi sampai Anda membukanya (%{keys})."
 "No logo yet. Pick the theme that shows it in Settings → Outputs → Logo screen.":
   en: "No logo yet. Pick the theme that shows it in Settings → Outputs → Logo screen."
   fil: "Wala pang logo. Piliin ang temang nagpapakita nito sa Mga Setting → Mga output → Screen ng logo."
@@ -572,13 +472,6 @@ _version: 2
   pt-BR: "Desbloquear a saída (%{keys})"
   ko: "출력 잠금 해제 (%{keys})"
   id: "Buka kunci output (%{keys})"
-"Locked · Unlock":
-  en: "Locked · Unlock"
-  fil: "Naka-lock · I-unlock"
-  es: "Bloqueada · Desbloquear"
-  pt-BR: "Bloqueada · Desbloquear"
-  ko: "잠김 · 잠금 해제"
-  id: "Terkunci · Buka"
 "Locked":
   en: "Locked"
   fil: "Naka-lock"
@@ -586,20 +479,6 @@ _version: 2
   pt-BR: "Bloqueada"
   ko: "잠김"
   id: "Terkunci"
-"Lock the output: nothing but Black changes what the audience sees (%{keys})":
-  en: "Lock the output: nothing but Black changes what the audience sees (%{keys})"
-  fil: "I-lock ang output: Itim lang ang makapagbabago sa nakikita ng mga tao (%{keys})"
-  es: "Bloquear la salida: solo Negro cambia lo que ve el público (%{keys})"
-  pt-BR: "Bloquear a saída: só Preto muda o que o público vê (%{keys})"
-  ko: "출력 잠금: 검은 화면 외에는 회중이 보는 화면을 바꿀 수 없습니다 (%{keys})"
-  id: "Kunci output: hanya Hitam yang mengubah apa yang dilihat jemaat (%{keys})"
-"Identify displays":
-  en: "Identify displays"
-  fil: "Tukuyin ang mga display"
-  es: "Identificar pantallas"
-  pt-BR: "Identificar telas"
-  ko: "디스플레이 식별"
-  id: "Kenali layar"
 "Show test pattern":
   en: "Show test pattern"
   fil: "Ipakita ang test pattern"
@@ -638,20 +517,6 @@ _version: 2
   pt-BR: "Ocultar mensagem"
   ko: "메시지 숨기기"
   id: "Sembunyikan pesan"
-"Show the overlay":
-  en: "Show the overlay"
-  fil: "Ipakita ang overlay"
-  es: "Mostrar la superposición"
-  pt-BR: "Mostrar a sobreposição"
-  ko: "오버레이 표시"
-  id: "Tampilkan overlay"
-"Hide the overlay":
-  en: "Hide the overlay"
-  fil: "Itago ang overlay"
-  es: "Ocultar la superposición"
-  pt-BR: "Ocultar a sobreposição"
-  ko: "오버레이 숨기기"
-  id: "Sembunyikan overlay"
 "Clear background":
   en: "Clear background"
   fil: "I-clear ang background"
@@ -701,20 +566,6 @@ _version: 2
   pt-BR: "Limpar texto"
   ko: "텍스트 지우기"
   id: "Bersihkan teks"
-"Message for the audience…":
-  en: "Message for the audience…"
-  fil: "Mensahe para sa mga tao…"
-  es: "Mensaje para el público…"
-  pt-BR: "Mensagem para o público…"
-  ko: "회중용 메시지…"
-  id: "Pesan untuk jemaat…"
-"Quick text…":
-  en: "Quick text…"
-  fil: "Mabilis na teksto…"
-  es: "Texto rápido…"
-  pt-BR: "Texto rápido…"
-  ko: "빠른 텍스트…"
-  id: "Teks cepat…"
 "Message:":
   en: "Message:"
   fil: "Mensahe:"
@@ -729,13 +580,6 @@ _version: 2
   pt-BR: "ex.: Pais da criança {}, por favor venham ao berçário"
   ko: "예: {} 어린이 부모님은 유아실로 와 주세요"
   id: "mis. Orang tua anak {}, harap datang ke ruang anak"
-"Fills the {} in the message":
-  en: "Fills the {} in the message"
-  fil: "Pupunan ang {} sa mensahe"
-  es: "Completa el {} del mensaje"
-  pt-BR: "Preenche o {} da mensagem"
-  ko: "메시지의 {}를 채웁니다"
-  id: "Mengisi {} dalam pesan"
 "Name (optional)":
   en: "Name (optional)"
   fil: "Pangalan (opsyonal)"
@@ -743,13 +587,6 @@ _version: 2
   pt-BR: "Nome (opcional)"
   ko: "이름(선택)"
   id: "Nama (opsional)"
-"Can't save the messages: %{error}":
-  en: "Can't save the messages: %{error}"
-  fil: "Hindi ma-save ang mga mensahe: %{error}"
-  es: "No se pueden guardar los mensajes: %{error}"
-  pt-BR: "Não foi possível salvar as mensagens: %{error}"
-  ko: "메시지를 저장할 수 없습니다: %{error}"
-  id: "Tidak dapat menyimpan pesan: %{error}"
 "No saved messages yet.":
   en: "No saved messages yet."
   fil: "Wala pang naka-save na mensahe."
@@ -827,13 +664,6 @@ _version: 2
   pt-BR: "Rápido"
   ko: "빠르게"
   id: "Cepat"
-"Auto-hide":
-  en: "Auto-hide"
-  fil: "Auto-hide"
-  es: "Ocultar solo"
-  pt-BR: "Ocultar sozinho"
-  ko: "자동 숨김"
-  id: "Sembunyi otomatis"
 "Auto-hide minutes":
   en: "Auto-hide minutes"
   fil: "Mga minuto bago mag-auto-hide"
@@ -841,14 +671,6 @@ _version: 2
   pt-BR: "Minutos até ocultar"
   ko: "자동 숨김 시간(분)"
   id: "Menit sebelum sembunyi otomatis"
-"minutes, 0 = stays until hidden":
-  en: "minutes, 0 = stays until hidden"
-  fil: "minuto, 0 = nananatili hanggang itago"
-  es: "minutos, 0 = queda hasta ocultarlo"
-  pt-BR: "minutos, 0 = fica até ocultar"
-  ko: "분, 0 = 숨길 때까지 유지"
-  id: "menit, 0 = tetap sampai disembunyikan"
-
 # Sermon Listener (src/operator/listener.rs)
 
 "Show captions":
@@ -893,13 +715,6 @@ _version: 2
   pt-BR: "Este Mac não reconhece %{name}, e o Ouvinte do sermão nunca envia áudio a um servidor. Adicione-o em Ajustes do Sistema → Teclado → Ditado → Idiomas, ou escolha outro idioma em Ajustes → Ouvinte e legendas."
   ko: "이 Mac에서는 %{name}을(를) 인식할 수 없으며, 설교 리스너는 오디오를 서버로 보내지 않습니다. 시스템 설정 → 키보드 → 받아쓰기 → 언어에서 추가하거나, 설정 → 리스너와 자막에서 다른 언어를 고르세요."
   id: "%{name} tidak dapat dikenali di Mac ini, dan Pendengar Khotbah tidak pernah mengirim audio ke server. Tambahkan di Pengaturan Sistem → Papan Ketik → Dikte → Bahasa, atau pilih bahasa lain di Pengaturan → Pendengar, subtitel."
-"The Sermon Listener works only in the installed Worship Badi app: macOS allows speech recognition only for an app.":
-  en: "The Sermon Listener works only in the installed Worship Badi app: macOS allows speech recognition only for an app."
-  fil: "Gumagana lang ang Tagapakinig ng Sermon sa naka-install na Worship Badi app: para lang sa isang app pinapayagan ng macOS ang speech recognition."
-  es: "El Oyente del sermón solo funciona en la app Worship Badi instalada: macOS permite el reconocimiento de voz solo a una app."
-  pt-BR: "O Ouvinte do sermão só funciona no app Worship Badi instalado: o macOS permite o reconhecimento de fala só para um app."
-  ko: "설교 리스너는 설치된 Worship Badi 앱에서만 작동합니다. macOS는 앱에만 음성 인식을 허용합니다."
-  id: "Pendengar Khotbah hanya berfungsi di aplikasi Worship Badi yang terpasang: macOS hanya mengizinkan pengenalan ucapan untuk aplikasi."
 "Speech can't be recognized on this system, so the Sermon Listener and captions can't start.":
   en: "Speech can't be recognized on this system, so the Sermon Listener and captions can't start."
   fil: "Hindi makikilala ang pananalita sa system na ito, kaya hindi makakapagsimula ang Tagapakinig ng Sermon at ang caption."
@@ -942,20 +757,6 @@ _version: 2
   pt-BR: "O reconhecimento de fala em %{language} não está disponível agora neste Mac. Verifique se ele aparece em Ajustes do Sistema → Teclado → Ditado → Idiomas."
   ko: "지금 이 Mac에서는 %{language} 음성 인식을 사용할 수 없습니다. 시스템 설정 → 키보드 → 받아쓰기 → 언어에 있는지 확인하세요."
   id: "Pengenalan ucapan dalam %{language} saat ini tidak tersedia di Mac ini. Periksa apakah bahasa itu ada di Pengaturan Sistem → Papan Ketik → Dikte → Bahasa."
-"The Sermon Listener stopped: %{error}":
-  en: "The Sermon Listener stopped: %{error}"
-  fil: "Huminto ang Tagapakinig ng Sermon: %{error}"
-  es: "El Oyente del sermón se detuvo: %{error}"
-  pt-BR: "O Ouvinte do sermão parou: %{error}"
-  ko: "설교 리스너가 멈췄습니다: %{error}"
-  id: "Pendengar Khotbah berhenti: %{error}"
-"The Sermon Listener stopped: speech recognition keeps ending.":
-  en: "The Sermon Listener stopped: speech recognition keeps ending."
-  fil: "Huminto ang Tagapakinig ng Sermon: paulit-ulit na humihinto ang speech recognition."
-  es: "El Oyente del sermón se detuvo: el reconocimiento de voz se interrumpe una y otra vez."
-  pt-BR: "O Ouvinte do sermão parou: o reconhecimento de fala continua sendo interrompido."
-  ko: "설교 리스너가 멈췄습니다: 음성 인식이 계속 끊깁니다."
-  id: "Pendengar Khotbah berhenti: pengenalan ucapan terus terhenti."
 "Import a Bible to see the verse":
   en: "Import a Bible to see the verse"
   fil: "Mag-import ng Bibliya para makita ang talata"
@@ -1012,20 +813,6 @@ _version: 2
   pt-BR: "Inicia ou para o Ouvinte do sermão (⇧⌘L)"
   ko: "설교 리스너 시작 또는 중지 (⇧⌘L)"
   id: "Mulai atau hentikan Pendengar Khotbah (⇧⌘L)"
-"Clear the list":
-  en: "Clear the list"
-  fil: "I-clear ang listahan"
-  es: "Vaciar la lista"
-  pt-BR: "Limpar a lista"
-  ko: "목록 지우기"
-  id: "Kosongkan daftar"
-"References heard":
-  en: "References heard"
-  fil: "Mga narinig na sanggunian"
-  es: "Referencias escuchadas"
-  pt-BR: "Referências ouvidas"
-  ko: "들은 장절"
-  id: "Referensi yang terdengar"
 "Cleared 1 reference":
   en: "Cleared 1 reference"
   fil: "Na-clear ang 1 sanggunian"
@@ -1047,20 +834,6 @@ _version: 2
   pt-BR: "As legendas estão na saída. São geradas por máquina e podem ter erros."
   ko: "자막이 출력에 표시되고 있습니다. 기계가 만들어서 틀릴 수 있습니다."
   id: "Subtitel tampil di output. Subtitel dibuat mesin dan bisa salah."
-"Quoted":
-  en: "Quoted"
-  fil: "Sinipi"
-  es: "Citado"
-  pt-BR: "Citado"
-  ko: "인용"
-  id: "Dikutip"
-"No references yet":
-  en: "No references yet"
-  fil: "Wala pang sanggunian"
-  es: "Aún no hay referencias"
-  pt-BR: "Ainda não há referências"
-  ko: "장절이 아직 없습니다"
-  id: "Belum ada referensi"
 "Start listening during the sermon: the Bible references the preacher says appear here, newest first. Enter or a double click loads one, ready to show.":
   en: "Start listening during the sermon: the Bible references the preacher says appear here, newest first. Enter or a double click loads one, ready to show."
   fil: "Simulang makinig habang may sermon: lalabas dito ang mga sanggunian sa Bibliya na binabanggit ng mangangaral, pinakabago muna. Ang Enter o double click ay naglo-load ng isa, handang ipakita."
@@ -1068,21 +841,6 @@ _version: 2
   pt-BR: "Comece a ouvir durante o sermão: as referências bíblicas que o pregador disser aparecem aqui, as mais recentes primeiro. Enter ou um clique duplo carrega uma, pronta para mostrar."
   ko: "설교 중에 듣기를 시작하세요. 설교자가 말한 성경 장절이 최신순으로 여기에 나타납니다. Enter나 더블 클릭으로 불러와 표시할 준비를 합니다."
   id: "Mulai mendengarkan selama khotbah: referensi Alkitab yang diucapkan pengkhotbah muncul di sini, yang terbaru di atas. Enter atau klik dua kali memuatnya, siap ditampilkan."
-"Load":
-  en: "Load"
-  fil: "I-load"
-  es: "Cargar"
-  pt-BR: "Carregar"
-  ko: "불러오기"
-  id: "Muat"
-"Load this passage, ready to show (Enter)":
-  en: "Load this passage, ready to show (Enter)"
-  fil: "I-load ang siping ito, handang ipakita (Enter)"
-  es: "Cargar este pasaje, listo para mostrar (Enter)"
-  pt-BR: "Carregar esta passagem, pronta para mostrar (Enter)"
-  ko: "이 본문을 불러와 표시할 준비하기 (Enter)"
-  id: "Muat bacaan ini, siap ditampilkan (Enter)"
-
 # Media and its items (src/operator/media.rs)
 
 "Search media":
@@ -1169,13 +927,6 @@ _version: 2
   pt-BR: "Mídia · %{count} slides"
   ko: "미디어 · 슬라이드 %{count}개"
   id: "Media · %{count} slide"
-"Can't play \"%{name}\": %{error}":
-  en: "Can't play \"%{name}\": %{error}"
-  fil: "Hindi ma-play ang \"%{name}\": %{error}"
-  es: "No se puede reproducir \"%{name}\": %{error}"
-  pt-BR: "Não foi possível tocar \"%{name}\": %{error}"
-  ko: "\"%{name}\"을(를) 재생할 수 없습니다: %{error}"
-  id: "Tidak dapat memutar \"%{name}\": %{error}"
 "Not added: %{names}. Media takes images, videos, audio and PDFs.":
   en: "Not added: %{names}. Media takes images, videos, audio and PDFs."
   fil: "Hindi naidagdag: %{names}. Larawan, video, audio at PDF lang ang tinatanggap ng Media."
@@ -1267,20 +1018,6 @@ _version: 2
   pt-BR: "Preencher a tela"
   ko: "화면 채우기"
   id: "Penuhi layar"
-"Several slides":
-  en: "Several slides"
-  fil: "Maraming slide"
-  es: "Varias diapositivas"
-  pt-BR: "Vários slides"
-  ko: "슬라이드가 여러 장일 때"
-  id: "Beberapa slide"
-"Advance by hand":
-  en: "Advance by hand"
-  fil: "Manwal na paglipat"
-  es: "Avanzar a mano"
-  pt-BR: "Avançar manualmente"
-  ko: "직접 넘기기"
-  id: "Maju manual"
 "Every %{seconds} seconds, looping":
   en: "Every %{seconds} seconds, looping"
   fil: "Bawat %{seconds} segundo, paulit-ulit"
@@ -1477,21 +1214,6 @@ _version: 2
   pt-BR: "%{count} escolhidos"
   ko: "%{count}개 선택됨"
   id: "%{count} dipilih"
-"Load the picked files as one slide show":
-  en: "Load the picked files as one slide show"
-  fil: "I-load ang mga napiling file bilang isang slide show"
-  es: "Cargar los archivos elegidos como una presentación"
-  pt-BR: "Carregar os arquivos escolhidos como uma apresentação"
-  ko: "고른 파일을 하나의 슬라이드 쇼로 불러오기"
-  id: "Muat file yang dipilih sebagai satu slideshow"
-"Clear the picked files":
-  en: "Clear the picked files"
-  fil: "I-clear ang mga napiling file"
-  es: "Quitar la selección"
-  pt-BR: "Limpar a seleção"
-  ko: "선택한 파일 지우기"
-  id: "Bersihkan file yang dipilih"
-
 "Backing track (starts with the song's first slide)":
   en: "Backing track (starts with the song's first slide)"
   fil: "Backing track (nagsisimula sa unang slide ng kanta)"
@@ -2227,20 +1949,6 @@ _version: 2
   pt-BR: "Ambos"
   ko: "둘 다"
   id: "Keduanya"
-"First only":
-  en: "First only"
-  fil: "Una lang"
-  es: "Solo el primero"
-  pt-BR: "Só o primeiro"
-  ko: "첫 번째만"
-  id: "Hanya yang pertama"
-"Second only":
-  en: "Second only"
-  fil: "Ikalawa lang"
-  es: "Solo el segundo"
-  pt-BR: "Só o segundo"
-  ko: "두 번째만"
-  id: "Hanya yang kedua"
 "+%{time} over":
   en: "+%{time} over"
   fil: "+%{time} lampas"
@@ -2486,13 +2194,6 @@ _version: 2
   pt-BR: "Palco · Tela %{n}"
   ko: "무대 · 디스플레이 %{n}"
   id: "Panggung · Layar %{n}"
-"Stage · waiting":
-  en: "Stage · waiting"
-  fil: "Stage · naghihintay"
-  es: "Escenario · esperando"
-  pt-BR: "Palco · aguardando"
-  ko: "무대 · 대기 중"
-  id: "Panggung · menunggu"
 "Stage display for the band: display, layout, timers and message (%{keys})":
   en: "Stage display for the band: display, layout, timers and message (%{keys})"
   fil: "Stage display para sa banda: display, layout, timer at mensahe (%{keys})"
@@ -2542,13 +2243,6 @@ _version: 2
   pt-BR: "LIMPO"
   ko: "지워짐"
   id: "BERSIH"
-"COVERED":
-  en: "COVERED"
-  fil: "NATAKPAN"
-  es: "TAPADO"
-  pt-BR: "COBERTO"
-  ko: "가려짐"
-  id: "TERTUTUP"
 "On screen: %{text}":
   en: "On screen: %{text}"
   fil: "Nasa screen: %{text}"
@@ -2656,20 +2350,6 @@ _version: 2
   pt-BR: "Pronto"
   ko: "준비됨"
   id: "Siap"
-"Previous slide; at an item's start, the item before (← or ↑)":
-  en: "Previous slide; at an item's start, the item before (← or ↑)"
-  fil: "Nakaraang slide; sa simula ng item, ang nakaraang item (← o ↑)"
-  es: "Diapositiva anterior; al inicio de un elemento, el elemento anterior (← o ↑)"
-  pt-BR: "Slide anterior; no início de um item, o item anterior (← ou ↑)"
-  ko: "이전 슬라이드; 항목의 처음에서는 이전 항목 (← 또는 ↑)"
-  id: "Slide sebelumnya; di awal item, item sebelumnya (← atau ↑)"
-"Next slide; at an item's end, the next item (→ or Space)":
-  en: "Next slide; at an item's end, the next item (→ or Space)"
-  fil: "Susunod na slide; sa dulo ng item, ang susunod na item (→ o Space)"
-  es: "Siguiente diapositiva; al final de un elemento, el siguiente elemento (→ o Espacio)"
-  pt-BR: "Próximo slide; no fim de um item, o próximo item (→ ou Espaço)"
-  ko: "다음 슬라이드, 항목 끝에서는 다음 항목 (→ 또는 Space)"
-  id: "Slide berikutnya; di akhir item, item berikutnya (→ atau Spasi)"
 "Open Settings":
   en: "Open Settings"
   fil: "Buksan ang Mga Setting"
@@ -2806,27 +2486,6 @@ _version: 2
   pt-BR: "%{esc}, %{key} ou clique duplo: voltar a uma janela"
   ko: "%{esc}, %{key} 또는 두 번 클릭: 창으로 돌아가기"
   id: "%{esc}, %{key} atau klik dua kali: kembali ke jendela"
-"On this desktop the app can't put the output on the projector itself. Drag the output window onto the projector by the bar at its top, then click Fill screen.":
-  en: "On this desktop the app can't put the output on the projector itself. Drag the output window onto the projector by the bar at its top, then click Fill screen."
-  fil: "Sa desktop na ito, hindi kayang ilagay ng app ang output sa projector nang mag-isa. I-drag ang output window papunta sa projector gamit ang bar sa itaas nito, saka i-click ang Punuin ang screen."
-  es: "En este escritorio la app no puede poner la salida en el proyector por sí sola. Arrastra la ventana de salida hasta el proyector por la barra de arriba y haz clic en Llenar la pantalla."
-  pt-BR: "Nesta área de trabalho o app não consegue colocar a saída no projetor sozinho. Arraste a janela de saída até o projetor pela barra no topo e clique em Preencher a tela."
-  ko: "이 데스크톱에서는 앱이 출력을 프로젝터에 직접 띄울 수 없습니다. 출력 창 위쪽 막대를 잡고 프로젝터로 끌어 놓은 다음 화면 채우기를 클릭하세요."
-  id: "Di desktop ini aplikasi tidak bisa menaruh output di proyektor sendiri. Seret jendela output ke proyektor lewat bilah di atasnya, lalu klik Penuhi layar."
-"On this desktop the app can't show a number on each display. The display menus name each display by its size, and an output window's bar names the display it is for.":
-  en: "On this desktop the app can't show a number on each display. The display menus name each display by its size, and an output window's bar names the display it is for."
-  fil: "Sa desktop na ito, hindi kayang magpakita ng app ng numero sa bawat display. Pinangangalanan ng mga menu ng display ang bawat display ayon sa laki nito, at sinasabi ng bar ng output window kung para saang display ito."
-  es: "En este escritorio la app no puede mostrar un número en cada pantalla. Los menús de pantallas nombran cada una por su tamaño, y la barra de una ventana de salida dice para qué pantalla es."
-  pt-BR: "Nesta área de trabalho o app não consegue mostrar um número em cada tela. Os menus de telas identificam cada uma pelo tamanho, e a barra de uma janela de saída diz para qual tela ela é."
-  ko: "이 데스크톱에서는 앱이 각 디스플레이에 번호를 띄울 수 없습니다. 디스플레이 메뉴는 크기로 각 디스플레이를 표시하며, 출력 창의 막대에 어느 디스플레이용인지 나옵니다."
-  id: "Di desktop ini aplikasi tidak bisa menampilkan nomor di setiap layar. Menu layar menamai setiap layar menurut ukurannya, dan bilah jendela output menyebut layar tujuannya."
-"On this desktop the output opens as a window: drag it onto this display and click Fill screen.":
-  en: "On this desktop the output opens as a window: drag it onto this display and click Fill screen."
-  fil: "Sa desktop na ito, nagbubukas ang output bilang window: i-drag ito papunta sa display na ito at i-click ang Punuin ang screen."
-  es: "En este escritorio la salida se abre como ventana: arrástrala hasta esta pantalla y haz clic en Llenar la pantalla."
-  pt-BR: "Nesta área de trabalho a saída abre como janela: arraste-a até esta tela e clique em Preencher a tela."
-  ko: "이 데스크톱에서는 출력이 창으로 열립니다. 이 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
-  id: "Di desktop ini output terbuka sebagai jendela: seret ke layar ini lalu klik Penuhi layar."
 "Projector reconnected. The output is black. Drag its window onto the projector, click Fill screen, then press . or Black to show the slide.":
   en: "Projector reconnected. The output is black. Drag its window onto the projector, click Fill screen, then press . or Black to show the slide."
   fil: "Nakakonekta na ulit ang projector. Itim ang output. I-drag ang window nito papunta sa projector, i-click ang Punuin ang screen, saka pindutin ang . o ang Itim para ipakita ang slide."
@@ -2850,14 +2509,6 @@ _version: 2
   id: "Di jendela output atau layar panggung yang Anda tempatkan sendiri: penuhi layarnya, atau kembali ke jendela"
 
 # The Intel version on a Mac with Apple silicon (src/operator/intel_mac.rs)
-
-"This is the Intel version of Worship Badi. On this Mac, which has Apple silicon, it stops working after macOS 27. When you have time, install the file that ends in %{file} instead. Your library stays.":
-  en: "This is the Intel version of Worship Badi. On this Mac, which has Apple silicon, it stops working after macOS 27. When you have time, install the file that ends in %{file} instead. Your library stays."
-  fil: "Ito ang bersyon ng Worship Badi para sa Intel. Sa Mac na ito, na may Apple silicon, hindi na ito gagana pagkatapos ng macOS 27. Kapag may oras ka, i-install na lang ang file na nagtatapos sa %{file}. Mananatili ang iyong library."
-  es: "Esta es la versión de Worship Badi para Intel. En esta Mac, que tiene un chip de Apple, dejará de funcionar después de macOS 27. Cuando tengas tiempo, instala en su lugar el archivo que termina en %{file}. Tu biblioteca se conserva."
-  pt-BR: "Esta é a versão do Worship Badi para Intel. Neste Mac, que tem um chip da Apple, ela deixará de funcionar depois do macOS 27. Quando tiver tempo, instale no lugar dela o arquivo que termina em %{file}. Sua biblioteca continua como está."
-  ko: "Intel용 Worship Badi입니다. Apple 칩이 탑재된 이 Mac에서는 macOS 27 이후 버전부터 작동하지 않습니다. 시간이 있을 때 이름이 %{file}로 끝나는 파일을 대신 설치하세요. 라이브러리는 그대로 남습니다."
-  id: "Ini versi Worship Badi untuk Intel. Di Mac ini, yang memakai chip Apple, versi ini berhenti berfungsi setelah macOS 27. Saat Anda sempat, pasang file yang berakhiran %{file} sebagai gantinya. Pustaka Anda tetap ada."
 
 # Practice mode (operator/practice.rs); "PRACTICE" also on the stage displays, its sentence on phones.
 "PRACTICE":
@@ -2902,13 +2553,6 @@ _version: 2
   pt-BR: "Terminar o ensaio e manter a saída oculta"
   ko: "연습을 끝내고 출력은 숨겨 둡니다"
   id: "Akhiri latihan dan biarkan output tersembunyi"
-"End practice and show the output, empty (%{keys})":
-  en: "End practice and show the output, empty (%{keys})"
-  fil: "Tapusin ang ensayo at ipakita ang output na walang laman (%{keys})"
-  es: "Terminar el ensayo y mostrar la salida, vacía (%{keys})"
-  pt-BR: "Terminar o ensaio e mostrar a saída, vazia (%{keys})"
-  ko: "연습을 끝내고 빈 출력을 표시합니다(%{keys})"
-  id: "Akhiri latihan dan tampilkan output, kosong (%{keys})"
 "Practice while the output is on?":
   en: "Practice while the output is on?"
   fil: "Mag-ensayo habang naka-on ang output?"
@@ -2937,13 +2581,6 @@ _version: 2
   pt-BR: "O padrão de teste tiraria o slide da tela. Aperte Esc para limpá-lo primeiro."
   ko: "테스트 패턴을 띄우면 화면의 슬라이드가 사라집니다. 먼저 Esc를 눌러 지우세요."
   id: "Pola uji akan menggantikan slide di layar. Tekan Esc untuk membersihkannya dulu."
-"The audience would see the numbers. End practice first.":
-  en: "The audience would see the numbers. End practice first."
-  fil: "Makikita ng mga tao ang mga numero. Tapusin muna ang ensayo."
-  es: "El público vería los números. Termina primero el ensayo."
-  pt-BR: "O público veria os números. Termine o ensaio primeiro."
-  ko: "회중에게 번호가 보입니다. 먼저 연습을 끝내세요."
-  id: "Jemaat akan melihat nomornya. Akhiri latihan dulu."
 "Whole song":
   en: "Whole song"
   fil: "Buong kanta"
@@ -2966,14 +2603,6 @@ _version: 2
   pt-BR: "Mais ações para %{name}"
   ko: "%{name} 추가 작업"
   id: "Tindakan lainnya untuk %{name}"
-
-"The menu of the selected row or the live slide, as a right click opens it":
-  en: "The menu of the selected row or the live slide, as a right click opens it"
-  fil: "Menu ng napiling row o ng slide na naka-live, gaya ng right-click"
-  es: "El menú de la fila seleccionada o de la diapositiva en vivo, como con un clic derecho"
-  pt-BR: "O menu da linha selecionada ou do slide ao vivo, como com um clique direito"
-  ko: "선택한 행 또는 라이브 슬라이드의 메뉴(오른쪽 클릭과 같음)"
-  id: "Menu baris yang dipilih atau slide yang tayang, seperti klik kanan"
 
 "Edit this slide":
   en: "Edit this slide"
@@ -3102,3 +2731,475 @@ _version: 2
   pt-BR: "ex.: Faltam dois minutos"
   ko: "예: 2분 남았습니다"
   id: "mis. Dua menit lagi"
+
+"John 3:16 or words":
+  en: "John 3:16 or words"
+  fil: "Juan 3:16 o mga salita"
+  es: "Juan 3:16 o palabras"
+  pt-BR: "João 3:16 ou palavras"
+  ko: "요한복음 3:16 또는 단어"
+  id: "Yohanes 3:16 atau kata"
+
+"Start projecting on the output (%{keys})":
+  en: "Start projecting on the output (%{keys})"
+  fil: "Simulan ang pag-project sa output (%{keys})"
+  es: "Iniciar la proyección en la salida (%{keys})"
+  pt-BR: "Iniciar a projeção na saída (%{keys})"
+  ko: "출력 화면에 투사 시작 (%{keys})"
+  id: "Mulai proyeksi ke output (%{keys})"
+
+"Stop projecting. The screen will show what is behind it; use Black to blank it (%{keys})":
+  en: "Stop projecting. The screen will show what is behind it; use Black to blank it (%{keys})"
+  fil: "Itigil ang pag-project. Makikita sa screen kung ano ang nasa likod nito; gamitin ang Itim para padilimin ito (%{keys})"
+  es: "Detener la proyección. La pantalla mostrará lo que hay detrás; usa Negro para ponerla en negro (%{keys})"
+  pt-BR: "Parar a projeção. A tela mostrará o que está atrás dela; use Preto para deixá-la escura (%{keys})"
+  ko: "투사를 중지합니다. 화면 뒤의 내용이 보이게 되며, 화면을 가릴 때는 검은 화면을 사용하세요 (%{keys})"
+  id: "Hentikan proyeksi. Layar akan menampilkan apa yang ada di belakangnya; gunakan Hitam untuk menggelapkannya (%{keys})"
+
+"End practice and start projecting, empty (%{keys})":
+  en: "End practice and start projecting, empty (%{keys})"
+  fil: "Tapusin ang ensayo at simulan ang pag-project nang walang nakalagay (%{keys})"
+  es: "Terminar el ensayo e iniciar la proyección en blanco (%{keys})"
+  pt-BR: "Encerrar o ensaio e iniciar a projeção vazia (%{keys})"
+  ko: "연습을 마치고 빈 화면으로 투사 시작 (%{keys})"
+  id: "Akhiri latihan dan mulai proyeksi dalam keadaan kosong (%{keys})"
+
+"Not projecting · phones see it":
+  en: "Not projecting · phones see it"
+  fil: "Hindi nagpo-project · nakikita ng mga phone"
+  es: "Sin proyectar · los teléfonos lo ven"
+  pt-BR: "Não projetando · celulares veem"
+  ko: "투사 중지됨 · 휴대폰에 표시됨"
+  id: "Tidak memproyeksikan · terlihat di ponsel"
+
+"Words hidden":
+  en: "Words hidden"
+  fil: "Nakatago ang mga salita"
+  es: "Texto oculto"
+  pt-BR: "Texto oculto"
+  ko: "가사 숨김"
+  id: "Teks disembunyikan"
+
+"WORDS HIDDEN":
+  en: "WORDS HIDDEN"
+  fil: "NAKATAGO ANG SALITA"
+  es: "TEXTO OCULTO"
+  pt-BR: "TEXTO OCULTO"
+  ko: "가사 숨김"
+  id: "TEKS TERSEMBUNYI"
+
+"WORDS HIDDEN · Esc to show":
+  en: "WORDS HIDDEN · Esc to show"
+  fil: "NAKATAGO ANG SALITA · Esc para ipakita"
+  es: "TEXTO OCULTO · Esc para mostrar"
+  pt-BR: "TEXTO OCULTO · Esc para mostrar"
+  ko: "가사 숨김 · Esc로 다시 표시"
+  id: "TEKS TERSEMBUNYI · Esc untuk tampilkan"
+
+"NOT SHOWN":
+  en: "NOT SHOWN"
+  fil: "HINDI IPINAPAKITA"
+  es: "NO SE MUESTRA"
+  pt-BR: "NÃO EXIBIDO"
+  ko: "표시 안 됨"
+  id: "TIDAK DITAMPILKAN"
+
+"add verse before / after":
+  en: "add verse before / after"
+  fil: "magdagdag ng talata bago / pagkatapos"
+  es: "añadir versículo anterior / siguiente"
+  pt-BR: "adicionar versículo anterior / seguinte"
+  ko: "이전 / 다음 절 추가"
+  id: "tambah ayat sebelum / sesudah"
+
+"Press Previous to show this slide, or Next to go back to what's on screen.":
+  en: "Press Previous to show this slide, or Next to go back to what's on screen."
+  fil: "Pindutin ang Nakaraan para ipakita ang slide na ito, o Susunod para bumalik sa nasa screen."
+  es: "Pulsa Anterior para mostrar esta diapositiva, o Siguiente para volver a lo que está en pantalla."
+  pt-BR: "Pressione Anterior para mostrar este slide, ou Próximo para voltar ao que está na tela."
+  ko: "이 슬라이드를 표시하려면 이전을, 화면에 있는 내용으로 돌아가려면 다음을 누르세요."
+  id: "Tekan Sebelumnya untuk menampilkan slide ini, atau Berikutnya untuk kembali ke yang sedang tayang."
+
+"Unlock":
+  en: "Unlock"
+  fil: "I-unlock"
+  es: "Desbloquear"
+  pt-BR: "Desbloquear"
+  ko: "잠금 해제"
+  id: "Buka kunci"
+
+"Previous slide, or the previous item if this is the first slide (← or ↑)":
+  en: "Previous slide, or the previous item if this is the first slide (← or ↑)"
+  fil: "Nakaraang slide, o ang nakaraang item kung ito ang unang slide (← o ↑)"
+  es: "Diapositiva anterior, o el elemento anterior si esta es la primera (← o ↑)"
+  pt-BR: "Slide anterior, ou o item anterior se este for o primeiro slide (← ou ↑)"
+  ko: "이전 슬라이드(첫 슬라이드에서는 이전 항목) (← 또는 ↑)"
+  id: "Slide sebelumnya, atau item sebelumnya jika ini slide pertama (← atau ↑)"
+
+"Next slide, or the next item if this is the last slide (→ or Space)":
+  en: "Next slide, or the next item if this is the last slide (→ or Space)"
+  fil: "Susunod na slide, o ang susunod na item kung ito ang huling slide (→ o Space)"
+  es: "Diapositiva siguiente, o el elemento siguiente si esta es la última (→ o Espacio)"
+  pt-BR: "Próximo slide, ou o próximo item se este for o último slide (→ ou Espaço)"
+  ko: "다음 슬라이드(마지막 슬라이드에서는 다음 항목) (→ 또는 Space)"
+  id: "Slide berikutnya, atau item berikutnya jika ini slide terakhir (→ atau Spasi)"
+
+"Text will look small on screen. Add a blank line to split this slide.":
+  en: "Text will look small on screen. Add a blank line to split this slide."
+  fil: "Magiging maliit ang teksto sa screen. Magdagdag ng blangkong linya para hatiin ang slide na ito."
+  es: "El texto se verá pequeño en pantalla. Añade una línea en blanco para dividir esta diapositiva."
+  pt-BR: "O texto vai ficar pequeno na tela. Adicione uma linha em branco para dividir este slide."
+  ko: "화면에서 글자가 작게 보일 수 있습니다. 빈 줄을 넣어 슬라이드를 나누세요."
+  id: "Teks akan terlihat kecil di layar. Tambahkan baris kosong untuk membagi slide ini."
+
+"Show a number on each screen":
+  en: "Show a number on each screen"
+  fil: "Magpakita ng numero sa bawat screen"
+  es: "Mostrar un número en cada pantalla"
+  pt-BR: "Mostrar um número em cada tela"
+  ko: "각 화면에 번호 표시"
+  id: "Tampilkan nomor di setiap layar"
+
+"Screen settings…":
+  en: "Screen settings…"
+  fil: "Mga setting ng screen…"
+  es: "Ajustes de pantallas…"
+  pt-BR: "Ajustes de telas…"
+  ko: "화면 설정…"
+  id: "Pengaturan layar…"
+
+"Output is locked. Only Black (period key) works until you unlock it (%{keys}).":
+  en: "Output is locked. Only Black (period key) works until you unlock it (%{keys})."
+  fil: "Naka-lock ang output. Ang Itim (tuldok na key) lang ang gagana hangga't hindi mo ito ina-unlock (%{keys})."
+  es: "La salida está bloqueada. Solo funciona Negro (tecla de punto) hasta que la desbloquees (%{keys})."
+  pt-BR: "A saída está bloqueada. Só o Preto (tecla de ponto) funciona até você desbloquear (%{keys})."
+  ko: "출력이 잠겨 있습니다. 잠금을 해제(%{keys})하기 전까지 검은 화면(마침표 키)만 작동합니다."
+  id: "Output terkunci. Hanya Hitam (tombol titik) yang berfungsi sampai Anda membukanya (%{keys})."
+
+"Display numbers appear on every screen, even during Practice. End Practice first.":
+  en: "Display numbers appear on every screen, even during Practice. End Practice first."
+  fil: "Lalabas ang mga numero ng screen sa lahat ng screen, kahit nasa Ensayo. Tapusin muna ang Ensayo."
+  es: "Los números de pantalla aparecen en todas las pantallas, incluso durante el ensayo. Termina el ensayo primero."
+  pt-BR: "Os números aparecem em todas as telas, mesmo durante o ensaio. Encerre o ensaio primeiro."
+  ko: "연습 중에도 모든 화면에 화면 번호가 표시됩니다. 먼저 연습을 종료하세요."
+  id: "Nomor layar akan muncul di semua layar, termasuk saat Latihan. Akhiri Latihan terlebih dahulu."
+
+"Your system doesn't let apps show a number on each display. The display menus name each display by its size, and an output window's bar names the display it is for.":
+  en: "Your system doesn't let apps show a number on each display. The display menus name each display by its size, and an output window's bar names the display it is for."
+  fil: "Hindi pinapayagan ng system na ito na magpakita ng numero sa bawat screen. Ipinapakita ng mga menu ang sukat ng bawat screen, at nakalagay sa bar ng window ng output kung para sa aling screen ito."
+  es: "Tu sistema no permite mostrar un número en cada pantalla. Los menús identifican cada pantalla por su tamaño, y la barra de la ventana de salida indica para qué pantalla es."
+  pt-BR: "Seu sistema não permite mostrar um número em cada tela. Os menus identificam cada tela pelo tamanho, e a barra da janela de saída indica para qual tela ela é."
+  ko: "이 시스템에서는 각 디스플레이에 번호를 표시할 수 없습니다. 디스플레이 메뉴에는 각 화면의 크기가 표시되며, 출력 창 상단 표시줄에 대상 화면 이름이 나타납니다."
+  id: "Sistem Anda tidak mengizinkan aplikasi menampilkan nomor di setiap layar. Menu layar menamai setiap layar berdasarkan ukurannya, dan bilah jendela output menampilkan nama layar tujuannya."
+
+"Lock what the audience sees, so a stray key can't change it. Black still works (%{keys})":
+  en: "Lock what the audience sees, so a stray key can't change it. Black still works (%{keys})"
+  fil: "I-lock ang nakikita ng mga tao para hindi ito mabago ng maling pindot. Gumagana pa rin ang Itim (%{keys})"
+  es: "Bloquea lo que ve el público para que una tecla accidental no lo cambie. Negro sigue funcionando (%{keys})"
+  pt-BR: "Bloqueie o que o público vê para que uma tecla acidental não mude nada. O Preto continua funcionando (%{keys})"
+  ko: "실수로 키를 눌러도 회중 화면이 바뀌지 않도록 잠급니다. 검은 화면은 계속 작동합니다 (%{keys})"
+  id: "Kunci tampilan jemaat agar tidak berubah karena tombol tak sengaja ditekan. Hitam tetap berfungsi (%{keys})"
+
+"No corner logo yet. Choose one in Settings → Outputs → Corner logo.":
+  en: "No corner logo yet. Choose one in Settings → Outputs → Corner logo."
+  fil: "Wala pang logo sa sulok. Pumili ng isa sa Mga Setting → Mga Output → Logo sa sulok."
+  es: "Aún no hay logo en la esquina. Elige uno en Ajustes → Salidas → Logo en la esquina."
+  pt-BR: "Ainda não há logo no canto. Escolha um em Ajustes → Saídas → Logo no canto."
+  ko: "아직 모서리 로고가 없습니다. 설정 → 출력 → 모서리 로고에서 선택하세요."
+  id: "Belum ada logo sudut. Pilih satu di Pengaturan → Output → Logo sudut."
+
+"Hide audience message":
+  en: "Hide audience message"
+  fil: "Itago ang mensahe sa mga tao"
+  es: "Ocultar mensaje al público"
+  pt-BR: "Ocultar mensagem ao público"
+  ko: "회중 메시지 숨기기"
+  id: "Sembunyikan pesan jemaat"
+
+"Text instead of the slide…":
+  en: "Text instead of the slide…"
+  fil: "Teksto kapalit ng slide…"
+  es: "Texto en lugar de la diapositiva…"
+  pt-BR: "Texto no lugar do slide…"
+  ko: "슬라이드 대신 텍스트…"
+  id: "Teks pengganti slide…"
+
+"Message over the slide…":
+  en: "Message over the slide…"
+  fil: "Mensahe sa ibabaw ng slide…"
+  es: "Mensaje sobre la diapositiva…"
+  pt-BR: "Mensagem sobre o slide…"
+  ko: "슬라이드 위 메시지…"
+  id: "Pesan di atas slide…"
+
+"Show the corner logo":
+  en: "Show the corner logo"
+  fil: "Ipakita ang logo sa sulok"
+  es: "Mostrar el logo en la esquina"
+  pt-BR: "Mostrar o logo no canto"
+  ko: "모서리 로고 표시"
+  id: "Tampilkan logo sudut"
+
+"Hide the corner logo":
+  en: "Hide the corner logo"
+  fil: "Itago ang logo sa sulok"
+  es: "Ocultar el logo en la esquina"
+  pt-BR: "Ocultar o logo no canto"
+  ko: "모서리 로고 숨기기"
+  id: "Sembunyikan logo sudut"
+
+"Goes in place of {}, e.g. 42":
+  en: "Goes in place of {}, e.g. 42"
+  fil: "Papalit sa {}, hal. 42"
+  es: "Va en lugar de {}, p. ej. 42"
+  pt-BR: "Entra no lugar de {}, ex.: 42"
+  ko: "{} 자리에 들어갈 내용, 예: 42"
+  id: "Menggantikan {}, mis. 42"
+
+"Hide after":
+  en: "Hide after"
+  fil: "Itago pagkalipas ng"
+  es: "Ocultar después de"
+  pt-BR: "Ocultar após"
+  ko: "자동 숨김 시간"
+  id: "Sembunyikan setelah"
+
+"minutes (0 = never)":
+  en: "minutes (0 = never)"
+  fil: "minuto (0 = hindi itatago)"
+  es: "minutos (0 = nunca)"
+  pt-BR: "minutos (0 = nunca)"
+  ko: "분 (0 = 유지)"
+  id: "menit (0 = tidak pernah)"
+
+"Couldn't save the messages":
+  en: "Couldn't save the messages"
+  fil: "Hindi mai-save ang mga mensahe"
+  es: "No se pudieron guardar los mensajes"
+  pt-BR: "Não foi possível salvar as mensagens"
+  ko: "메시지를 저장할 수 없습니다"
+  id: "Tidak dapat menyimpan pesan"
+
+"Your system doesn't let apps move windows onto another screen automatically. Drag the output window onto the projector by its top bar, then click Fill screen.":
+  en: "Your system doesn't let apps move windows onto another screen automatically. Drag the output window onto the projector by its top bar, then click Fill screen."
+  fil: "Hindi pinapayagan ng system na ito na awtomatikong ilipat ang mga window sa ibang screen. I-drag ang window ng output papunta sa projector gamit ang itaas na bar nito, saka i-click ang Punuin ang screen."
+  es: "Tu sistema no permite mover ventanas automáticamente a otra pantalla. Arrastra la ventana de salida al proyector desde su barra superior y haz clic en Llenar pantalla."
+  pt-BR: "Seu sistema não permite mover janelas automaticamente para outra tela. Arraste a janela de saída para o projetor pela barra superior e clique em Preencher tela."
+  ko: "이 시스템에서는 앱이 창을 다른 화면으로 자동 이동할 수 없습니다. 출력 창 상단 표시줄을 끌어 프로젝터 화면으로 옮긴 뒤 화면 채우기를 클릭하세요."
+  id: "Sistem Anda tidak mengizinkan aplikasi memindahkan jendela ke layar lain secara otomatis. Seret jendela output ke proyektor melalui bilah atasnya, lalu klik Penuhi layar."
+
+"Your system opens the output as a window: drag it onto this display and click Fill screen.":
+  en: "Your system opens the output as a window: drag it onto this display and click Fill screen."
+  fil: "Binubuksan ng system na ito ang output bilang window: i-drag ito papunta sa screen na ito at i-click ang Punuin ang screen."
+  es: "Tu sistema abre la salida como una ventana: arrástrala a esta pantalla y haz clic en Llenar pantalla."
+  pt-BR: "Seu sistema abre a saída como uma janela: arraste-a para esta tela e clique em Preencher tela."
+  ko: "이 시스템에서는 출력이 창으로 열립니다. 이 화면으로 끌어다 놓은 뒤 화면 채우기를 클릭하세요."
+  id: "Sistem Anda membuka output sebagai jendela: seret ke layar ini lalu klik Penuhi layar."
+
+"You're using the older Intel version of Worship Badi on an Apple Silicon Mac (it won't run after macOS 27). When you have time, install the Apple Silicon version (%{file}) instead — your library stays safe.":
+  en: "You're using the older Intel version of Worship Badi on an Apple Silicon Mac (it won't run after macOS 27). When you have time, install the Apple Silicon version (%{file}) instead — your library stays safe."
+  fil: "Ginagamit mo ang mas lumang Intel na bersyon ng Worship Badi sa Apple Silicon na Mac (hindi na ito gagana pagkatapos ng macOS 27). Kapag may oras ka, i-install ang bersyong Apple Silicon (%{file}) — mananatiling ligtas ang library mo."
+  es: "Estás usando la versión antigua para Intel de Worship Badi en una Mac con Apple Silicon (dejará de funcionar después de macOS 27). Cuando tengas tiempo, instala la versión para Apple Silicon (%{file}): tu biblioteca se conservará intacta."
+  pt-BR: "Você está usando a versão antiga para Intel do Worship Badi em um Mac com Apple Silicon (ela deixará de funcionar após o macOS 27). Quando puder, instale a versão para Apple Silicon (%{file}) — sua biblioteca continuará intacta."
+  ko: "Apple Silicon Mac에서 구형 Intel 버전 Worship Badi를 실행 중입니다(macOS 27 이후에는 작동하지 않습니다). 시간 될 때 Apple Silicon 버전(%{file})을 설치하세요. 라이브러리는 그대로 유지됩니다."
+  id: "Anda menggunakan Worship Badi versi Intel lama di Mac Apple Silicon (tidak akan berjalan setelah macOS 27). Jika sempat, pasang versi Apple Silicon (%{file}) — pustaka Anda tetap aman."
+
+"Sermon Listener only works when Worship Badi is run from your Applications folder.":
+  en: "Sermon Listener only works when Worship Badi is run from your Applications folder."
+  fil: "Gumagana lang ang Tagapakinig ng Sermon kapag binuksan ang Worship Badi mula sa folder na Applications."
+  es: "El Oyente del sermón solo funciona cuando abres Worship Badi desde la carpeta Aplicaciones."
+  pt-BR: "O Ouvinte do sermão só funciona quando o Worship Badi é aberto da pasta Aplicativos."
+  ko: "설교 리스너는 응용 프로그램 폴더에서 Worship Badi를 실행할 때만 작동합니다."
+  id: "Pendengar Khotbah hanya berfungsi saat Worship Badi dijalankan dari folder Aplikasi."
+
+"The Sermon Listener stopped. Check the microphone, then start it again.":
+  en: "The Sermon Listener stopped. Check the microphone, then start it again."
+  fil: "Huminto ang Tagapakinig ng Sermon. Suriin ang mikropono, saka ito simulan ulit."
+  es: "El Oyente del sermón se detuvo. Revisa el micrófono y vuelve a iniciarlo."
+  pt-BR: "O Ouvinte do sermão parou. Verifique o microfone e inicie novamente."
+  ko: "설교 리스너가 중지되었습니다. 마이크를 확인한 뒤 다시 시작하세요."
+  id: "Pendengar Khotbah berhenti. Periksa mikrofon, lalu mulai lagi."
+
+"Bible verses heard":
+  en: "Bible verses heard"
+  fil: "Mga narinig na talata sa Bibliya"
+  es: "Versículos bíblicos escuchados"
+  pt-BR: "Versículos bíblicos ouvidos"
+  ko: "인식된 성경 구절"
+  id: "Ayat Alkitab yang terdengar"
+
+"No verses heard yet":
+  en: "No verses heard yet"
+  fil: "Wala pang narinig na talata"
+  es: "Aún no se ha escuchado ningún versículo"
+  pt-BR: "Nenhum versículo ouvido ainda"
+  ko: "아직 인식된 구절이 없습니다"
+  id: "Belum ada ayat yang terdengar"
+
+"Empty list":
+  en: "Empty list"
+  fil: "Alisin lahat sa listahan"
+  es: "Vaciar lista"
+  pt-BR: "Esvaziar lista"
+  ko: "목록 비우기"
+  id: "Kosongkan daftar"
+
+"Matched by words":
+  en: "Matched by words"
+  fil: "Nahanap mula sa mga salita"
+  es: "Encontrado por sus palabras"
+  pt-BR: "Encontrado pelas palavras"
+  ko: "본문 일치"
+  id: "Cocok dari kata-kata"
+
+"Open this passage here; the audience doesn't see it yet (Enter)":
+  en: "Open this passage here; the audience doesn't see it yet (Enter)"
+  fil: "Buksan dito ang siping ito; hindi pa ito makikita ng mga tao (Enter)"
+  es: "Abre este pasaje aquí; el público aún no lo ve (Enter)"
+  pt-BR: "Abre esta passagem aqui; o público ainda não vê (Enter)"
+  ko: "이 본문을 여기서 엽니다. 회중 화면에는 아직 표시되지 않습니다 (Enter)"
+  id: "Buka bacaan ini di sini; jemaat belum melihatnya (Enter)"
+
+"By hand":
+  en: "By hand"
+  fil: "Mano-mano"
+  es: "Manualmente"
+  pt-BR: "Manualmente"
+  ko: "수동으로"
+  id: "Manual"
+
+"Open the picked files as one slide show":
+  en: "Open the picked files as one slide show"
+  fil: "Buksan ang mga napiling file bilang isang slide show"
+  es: "Abrir los archivos seleccionados como una presentación"
+  pt-BR: "Abrir os arquivos selecionados como um slide show"
+  ko: "선택한 파일을 하나의 슬라이드 쇼로 열기"
+  id: "Buka file yang dipilih sebagai satu slideshow"
+
+"Unselect all":
+  en: "Unselect all"
+  fil: "Alisin lahat ng napili"
+  es: "Deseleccionar todo"
+  pt-BR: "Desmarcar tudo"
+  ko: "모두 선택 해제"
+  id: "Batalkan semua pilihan"
+
+"Can't play \"%{name}\" because the file is missing.":
+  en: "Can't play \"%{name}\" because the file is missing."
+  fil: "Hindi mai-play ang \"%{name}\" dahil nawawala ang file."
+  es: "No se puede reproducir \"%{name}\" porque falta el archivo."
+  pt-BR: "Não é possível reproduzir \"%{name}\" porque o arquivo está ausente."
+  ko: "파일이 없어 \"%{name}\"을(를) 재생할 수 없습니다."
+  id: "Tidak dapat memutar \"%{name}\" karena file tidak ditemukan."
+
+"Can't play \"%{name}\" because it is copy-protected.":
+  en: "Can't play \"%{name}\" because it is copy-protected."
+  fil: "Hindi mai-play ang \"%{name}\" dahil protektado ito laban sa pagkopya."
+  es: "No se puede reproducir \"%{name}\" porque tiene protección contra copia."
+  pt-BR: "Não é possível reproduzir \"%{name}\" porque o arquivo é protegido contra cópia."
+  ko: "복사 방지된 파일이어서 \"%{name}\"을(를) 재생할 수 없습니다."
+  id: "Tidak dapat memutar \"%{name}\" karena file dilindungi hak cipta."
+
+"Can't play \"%{name}\". Try converting it to an MP4 video or MP3 audio file.":
+  en: "Can't play \"%{name}\". Try converting it to an MP4 video or MP3 audio file."
+  fil: "Hindi mai-play ang \"%{name}\". Subukang i-convert ito sa MP4 video o MP3 audio file."
+  es: "No se puede reproducir \"%{name}\". Intenta convertirlo a un video MP4 o un audio MP3."
+  pt-BR: "Não é possível reproduzir \"%{name}\". Tente converter para vídeo MP4 ou áudio MP3."
+  ko: "\"%{name}\"을(를) 재생할 수 없습니다. MP4 동영상이나 MP3 오디오 파일로 변환해 보세요."
+  id: "Tidak dapat memutar \"%{name}\". Coba ubah ke file video MP4 atau audio MP3."
+
+"Can't play \"%{name}\". The file may be damaged or in an unsupported format.":
+  en: "Can't play \"%{name}\". The file may be damaged or in an unsupported format."
+  fil: "Hindi mai-play ang \"%{name}\". Maaaring sira ang file o hindi suportado ang format."
+  es: "No se puede reproducir \"%{name}\". Es posible que el archivo esté dañado o en un formato no compatible."
+  pt-BR: "Não é possível reproduzir \"%{name}\". O arquivo pode estar danificado ou em um formato incompatível."
+  ko: "\"%{name}\"을(를) 재생할 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다."
+  id: "Tidak dapat memutar \"%{name}\". File mungkin rusak atau formatnya tidak didukung."
+
+"\"%{name}\" is locked with a password. Remove the password and try again.":
+  en: "\"%{name}\" is locked with a password. Remove the password and try again."
+  fil: "Naka-lock ng password ang \"%{name}\". Alisin ang password at subukan ulit."
+  es: "\"%{name}\" está protegido con contraseña. Quita la contraseña e inténtalo de nuevo."
+  pt-BR: "\"%{name}\" está protegido por senha. Remova a senha e tente novamente."
+  ko: "\"%{name}\"은(는) 암호로 잠겨 있습니다. 암호를 해제한 뒤 다시 시도하세요."
+  id: "\"%{name}\" dikunci dengan kata sandi. Hapus kata sandinya lalu coba lagi."
+
+"\"%{name}\" has no pages.":
+  en: "\"%{name}\" has no pages."
+  fil: "Walang pahina ang \"%{name}\"."
+  es: "\"%{name}\" no tiene páginas."
+  pt-BR: "\"%{name}\" não tem páginas."
+  ko: "\"%{name}\"에 페이지가 없습니다."
+  id: "\"%{name}\" tidak memiliki halaman."
+
+"\"%{name}\" has too many pages to add to Media.":
+  en: "\"%{name}\" has too many pages to add to Media."
+  fil: "Masyadong maraming pahina ang \"%{name}\" para idagdag sa Media."
+  es: "\"%{name}\" tiene demasiadas páginas para añadirlo a la galería multimedia."
+  pt-BR: "\"%{name}\" tem páginas demais para adicionar à galeria de mídia."
+  ko: "\"%{name}\"은(는) 페이지가 너무 많아 미디어 보관함에 추가할 수 없습니다."
+  id: "\"%{name}\" memiliki terlalu banyak halaman untuk ditambahkan ke Media."
+
+"\"%{name}\" isn't a supported media file.":
+  en: "\"%{name}\" isn't a supported media file."
+  fil: "Hindi suportadong media file ang \"%{name}\"."
+  es: "\"%{name}\" no es un archivo multimedia compatible."
+  pt-BR: "\"%{name}\" não é um arquivo de mídia compatível."
+  ko: "\"%{name}\"은(는) 지원되는 미디어 파일이 아닙니다."
+  id: "\"%{name}\" bukan file media yang didukung."
+
+"Couldn't add \"%{name}\". Try converting it to an MP4 video or MP3 audio file.":
+  en: "Couldn't add \"%{name}\". Try converting it to an MP4 video or MP3 audio file."
+  fil: "Hindi maidagdag ang \"%{name}\". Subukang i-convert ito sa MP4 video o MP3 audio file."
+  es: "No se pudo añadir \"%{name}\". Intenta convertirlo a un video MP4 o un audio MP3."
+  pt-BR: "Não foi possível adicionar \"%{name}\". Tente converter para vídeo MP4 ou áudio MP3."
+  ko: "\"%{name}\"을(를) 추가할 수 없습니다. MP4 동영상이나 MP3 오디오 파일로 변환해 보세요."
+  id: "Tidak dapat menambahkan \"%{name}\". Coba ubah ke file video MP4 atau audio MP3."
+
+"Couldn't add \"%{name}\". The file may be damaged or in an unsupported format.":
+  en: "Couldn't add \"%{name}\". The file may be damaged or in an unsupported format."
+  fil: "Hindi maidagdag ang \"%{name}\". Maaaring sira ang file o hindi suportado ang format."
+  es: "No se pudo añadir \"%{name}\". Es posible que el archivo esté dañado o en un formato no compatible."
+  pt-BR: "Não foi possível adicionar \"%{name}\". O arquivo pode estar danificado ou em um formato incompatível."
+  ko: "\"%{name}\"을(를) 추가할 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다."
+  id: "Tidak dapat menambahkan \"%{name}\". File mungkin rusak atau formatnya tidak didukung."
+
+"First language only":
+  en: "First language only"
+  fil: "Unang wika lang"
+  es: "Solo el primer idioma"
+  pt-BR: "Apenas o primeiro idioma"
+  ko: "첫 번째 언어만"
+  id: "Bahasa pertama saja"
+
+"Second language only":
+  en: "Second language only"
+  fil: "Pangalawang wika lang"
+  es: "Solo el segundo idioma"
+  pt-BR: "Apenas o segundo idioma"
+  ko: "두 번째 언어만"
+  id: "Bahasa kedua saja"
+
+"Stage · screen not connected":
+  en: "Stage · screen not connected"
+  fil: "Stage · walang nakakonektang screen"
+  es: "Escenario · pantalla no conectada"
+  pt-BR: "Palco · tela não conectada"
+  ko: "무대 · 화면 연결 안 됨"
+  id: "Panggung · layar tidak terhubung"
+
+"Open the right-click menu for the selected row or live slide":
+  en: "Open the right-click menu for the selected row or live slide"
+  fil: "Buksan ang right-click menu para sa napiling row o live na slide"
+  es: "Abrir el menú contextual de la fila seleccionada o la diapositiva en vivo"
+  pt-BR: "Abrir o menu de contexto da linha selecionada ou do slide ao vivo"
+  ko: "선택한 항목 또는 라이브 슬라이드의 오른쪽 클릭 메뉴 열기"
+  id: "Buka menu klik kanan untuk baris yang dipilih atau slide yang tayang"
+
+"Not projecting · Only people's phones show the words":
+  en: "Not projecting · Only people's phones show the words"
+  fil: "Hindi nagpo-project · Sa phone lang ng mga tao nakikita ang mga salita"
+  es: "Sin proyectar · Solo los teléfonos de las personas muestran la letra"
+  pt-BR: "Não projetando · Só os celulares das pessoas mostram a letra"
+  ko: "투사 중지됨 · 회중 휴대폰에만 가사가 표시됩니다"
+  id: "Tidak memproyeksikan · Hanya ponsel jemaat yang menampilkan teks"

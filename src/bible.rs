@@ -3,7 +3,6 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use crate::duplicates::fold;
-use anyhow::{anyhow, bail};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::encoding::{DetectedEncoding, detect_encoding};
 use quick_xml::escape::resolve_predefined_entity;
@@ -390,8 +389,9 @@ const USFX_HEADINGS: [&str; 11] = ["mt", "mte", "ms", "mr", "r", "sr", "s", "sp"
 const USFX_LAST_LINES: [&str; 6] = ["qm", "qc", "pmr", "lh", "lf", "po"];
 
 fn not_a_bible() -> anyhow::Error {
-    anyhow!(t!("This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, \
-        Beblia or OpenSong XML file.").into_owned())
+    crate::diag::user_error(t!(
+        "Worship Badi couldn't read this Bible file. Try a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file."
+    ))
 }
 
 /// Most a Bible file may hold, zipped or not: the largest on eBible.org is under 40 MB.
@@ -469,7 +469,7 @@ fn read_capped(from: impl std::io::Read, max: u64) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     from.take(max + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
-        bail!(t!("This file is too big to be a Bible.").into_owned());
+        return Err(crate::diag::user_error(t!("This file is too big to be a Bible.")));
     }
     Ok(bytes)
 }
@@ -591,7 +591,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             .read_event()
             .map_err(|e| {
                 log::error!("can't read a Bible: invalid XML at byte {}: {e}", reader.error_position());
-                anyhow!(t!("This Bible file is damaged.").into_owned())
+                crate::diag::user_error(t!("This Bible file is damaged."))
             })?;
         let text: Cow<str> = match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
@@ -603,7 +603,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                 seen_root = true;
                 // Books are looked up in lists: a file of nothing but books would take minutes.
                 if books.len().max(unknown.len()) > MAX_BOOKS {
-                    bail!(t!("This file has more books than a Bible.").into_owned());
+                    return Err(crate::diag::user_error(t!("This file doesn't look like a valid Bible.")));
                 }
                 let number = |keys: &[&str]| keys.iter().find_map(|k| num(e, k));
                 if usfx {
@@ -1499,7 +1499,7 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         let osis: String = (0..100_000).map(|n| format!("<verse osisID=\"X{n}.1.1\">a</verse>")).collect();
         let beblia: String = (0..100_000).map(|n| format!("<book number=\"{n}\"><verse number=\"1\">a</verse></book>")).collect();
         for xml in [format!("<usfx>{usfx}</usfx>"), format!("<osis>{osis}</osis>"), format!("<bible>{beblia}</bible>")] {
-            assert_eq!(parse_bible(xml.as_bytes(), "").unwrap_err().to_string(), "This file has more books than a Bible.");
+            assert_eq!(parse_bible(xml.as_bytes(), "").unwrap_err().to_string(), "This file doesn't look like a valid Bible.");
         }
         assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }

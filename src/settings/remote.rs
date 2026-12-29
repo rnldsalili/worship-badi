@@ -91,7 +91,7 @@ pub fn save_port(text: &str, window: &mut Window, cx: &mut App) {
     let port = match parse_port(text) {
         Ok(port) => port,
         Err(()) => {
-            let notice = t!("Type a number from 1 to 65535, or leave it empty to choose one by itself.");
+            let notice = t!("Enter a port number (1–65535), or leave it empty to let Worship Badi choose.");
             return Notice::warning(notice).show(window, cx);
         }
     };
@@ -217,16 +217,18 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             .gap_3()
             .child(div().typed(Type::Title).child(parts::words(remote::grouped(&pin))))
             .child(pill(Button::new("remote-new-pin"), true).label(t!("New PIN…")).on_click(|_, window, cx| new_pin(window, cx)));
-        let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
-                       every phone out.");
-        rows.push(setting_row(t!("PIN for phones"), help, control, cx).into_any_element());
+        let help = t!("Type this PIN on a phone to control the slides, or scan the code under Show how to connect. Only share it with your team. A new PIN signs out every phone used as a remote.");
+        rows.push(setting_row(t!("PIN for the phone remote"), help, control, cx).into_any_element());
     }
     let mut words = vec![];
     if let Some(port) = status.port.filter(|_| on) {
         // This computer's own address: OBS or vMix usually runs on it, and it stays the same on any network.
         let here = format!("http://{}/stream", remote::typed("127.0.0.1", port));
-        let mut help = t!("In OBS or vMix, add a browser source with this address: %{address}. The words come with no \
-                           background, in the \"Lower third\" theme.", address = here).into_owned();
+        let mut help = t!(
+            "In OBS, add a Browser source with this address (in vMix, a Web Browser input): %{address}. The words appear at the bottom with no background, using the \"Lower third\" theme.",
+            address = here
+        )
+        .into_owned();
         if let Some(ip) = address() {
             let other = format!("http://{}/stream", remote::typed(&ip, port));
             help = format!("{help} {}", t!("On another computer, use %{address}.", address = other));
@@ -247,7 +249,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             let name = t!("Also while the output is hidden");
             let hidden = parts::switch("remote-words-hidden", name.clone(), library(cx).1.read(cx).remote_words_hidden)
                 .on_click(|on: &bool, window, cx| set_words_hidden(*on, window, cx));
-            let help = t!("For a church without a projector. Off, people's phones are empty until an output is open.");
+            let help = t!("Turn this on if you don't use a projector. When it is off, people's phones stay blank until an output is showing.");
             words.push(setting_row(name, help, hidden, cx).into_any_element());
         }
         if let Some(code) = address().filter(|_| reading).map(|ip| remote::words_qr(&ip, port)) {
@@ -255,20 +257,19 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
                 .label(t!("Add to Media"))
                 .on_click(move |_, window, cx| add_code(&code, window, cx));
             let help = t!("A picture of the QR code people scan, to project before the service.");
-            words.push(setting_row(t!("Code for people's phones"), help, add, cx).into_any_element());
+            words.push(setting_row(t!("QR code for people's phones"), help, add, cx).into_any_element());
         }
     }
     let port_row = || {
         setting_row(
             t!("Port"),
-            t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
-                need the new address."),
+            t!("Leave this empty unless Worship Badi says the port is already in use. If you change it, phones and screens need the new address."),
             field(port, t!("Port"), parts::NORMAL).w(scaled(120.)),
             cx,
         )
     };
     let port = on.then(|| section(t!("Advanced"), group([port_row().into_any_element()], cx), cx));
-    let connect = section(t!("Phones and screens"), group(rows, cx), cx);
+    let connect = section(t!("Connect"), group(rows, cx), cx);
     let words = (!words.is_empty()).then(|| section(t!("Words on other devices"), group(words, cx), cx));
     page("remote", [Some(connect), words, port].into_iter().flatten(), cx)
 }

@@ -22,8 +22,7 @@ impl Operator {
             return;
         }
         let message = t!(
-            "This is the Intel version of Worship Badi. On this Mac, which has Apple silicon, it stops working after \
-             macOS 27. When you have time, install the file that ends in %{file} instead. Your library stays.",
+            "You're using the older Intel version of Worship Badi on an Apple Silicon Mac (it won't run after macOS 27). When you have time, install the Apple Silicon version (%{file}) instead — your library stays safe.",
             file = APPLE_SILICON_FILE
         );
         let this = cx.entity().downgrade();

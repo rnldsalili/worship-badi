@@ -137,27 +137,6 @@ _version: 2
   pt-BR: "Limpar tudo"
   ko: "모두 지우기"
   id: "Bersihkan Semua"
-"Quick Text…":
-  en: "Quick Text…"
-  fil: "Mabilis na Teksto…"
-  es: "Texto rápido…"
-  pt-BR: "Texto rápido…"
-  ko: "빠른 텍스트…"
-  id: "Teks Cepat…"
-"Message for the Audience…":
-  en: "Message for the Audience…"
-  fil: "Mensahe para sa mga Tao…"
-  es: "Mensaje para el público…"
-  pt-BR: "Mensagem para o público…"
-  ko: "회중용 메시지…"
-  id: "Pesan untuk Jemaat…"
-"Show or Hide the Overlay":
-  en: "Show or Hide the Overlay"
-  fil: "Ipakita o Itago ang Overlay"
-  es: "Mostrar u ocultar la superposición"
-  pt-BR: "Mostrar ou ocultar a sobreposição"
-  ko: "오버레이 보기 또는 숨기기"
-  id: "Tampilkan atau Sembunyikan Overlay"
 "Show or Hide Captions":
   en: "Show or Hide Captions"
   fil: "Ipakita o Itago ang mga Caption"
@@ -172,13 +151,6 @@ _version: 2
   pt-BR: "Iniciar ou parar o Ouvinte do sermão"
   ko: "설교 리스너 시작 또는 중지"
   id: "Mulai atau Hentikan Pendengar Khotbah"
-"Show or Hide the Output":
-  en: "Show or Hide the Output"
-  fil: "Ipakita o Itago ang Output"
-  es: "Mostrar u ocultar la salida"
-  pt-BR: "Mostrar ou ocultar a saída"
-  ko: "출력 보기 또는 숨기기"
-  id: "Tampilkan atau Sembunyikan Output"
 "Lock or Unlock the Output":
   en: "Lock or Unlock the Output"
   fil: "I-lock o I-unlock ang Output"
@@ -271,14 +243,6 @@ _version: 2
   ko: "더 새로운 버전의 Worship Badi에서 저장했습니다. 열려면 그 버전 이상을 설치하세요. 라이브러리는 변경되지 않았습니다."
   id: "Pustaka ini disimpan oleh versi Worship Badi yang lebih baru. Instal versi itu atau yang lebih baru untuk membukanya. Pustaka Anda tidak diubah."
 
-"Your library is in %{folder}. The error was: %{error}":
-  en: "Your library is in %{folder}. The error was: %{error}"
-  fil: "Nasa %{folder} ang iyong library. Ang error ay: %{error}"
-  es: "Tu biblioteca está en %{folder}. El error fue: %{error}"
-  pt-BR: "Sua biblioteca está em %{folder}. O erro foi: %{error}"
-  ko: "라이브러리 위치: %{folder}. 오류: %{error}"
-  id: "Pustaka Anda ada di %{folder}. Galatnya: %{error}"
-
 "Backups of your library are in %{folder}.":
   en: "Backups of your library are in %{folder}."
   fil: "Nasa %{folder} ang mga backup ng iyong library."
@@ -286,3 +250,67 @@ _version: 2
   pt-BR: "Os backups da sua biblioteca estão em %{folder}."
   ko: "라이브러리 백업은 %{folder}에 있습니다."
   id: "Cadangan pustaka Anda ada di %{folder}."
+
+"Text Instead of the Slide…":
+  en: "Text Instead of the Slide…"
+  fil: "Teksto kapalit ng Slide…"
+  es: "Texto en lugar de la diapositiva…"
+  pt-BR: "Texto no lugar do slide…"
+  ko: "슬라이드 대신 텍스트…"
+  id: "Teks Pengganti Slide…"
+
+"Message Over the Slide…":
+  en: "Message Over the Slide…"
+  fil: "Mensahe sa Ibabaw ng Slide…"
+  es: "Mensaje sobre la diapositiva…"
+  pt-BR: "Mensagem sobre o slide…"
+  ko: "슬라이드 위 메시지…"
+  id: "Pesan di Atas Slide…"
+
+"Show or Hide the Corner Logo":
+  en: "Show or Hide the Corner Logo"
+  fil: "Ipakita o Itago ang Logo sa Sulok"
+  es: "Mostrar u ocultar el logo en la esquina"
+  pt-BR: "Mostrar ou ocultar o logo no canto"
+  ko: "모서리 로고 표시 또는 숨기기"
+  id: "Tampilkan atau Sembunyikan Logo Sudut"
+
+"Start or Stop Projecting":
+  en: "Start or Stop Projecting"
+  fil: "Simulan o Itigil ang Pag-project"
+  es: "Iniciar o detener la proyección"
+  pt-BR: "Iniciar ou parar a projeção"
+  ko: "투사 시작 또는 중지"
+  id: "Mulai atau Hentikan Proyeksi"
+
+"Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you.":
+  en: "Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you."
+  fil: "I-restart ang computer at subukan ulit. Kung ayaw pa rin nitong bumukas, ibahagi ang mga detalye sa ibaba sa tumutulong sa iyo."
+  es: "Reinicia la computadora e inténtalo de nuevo. Si sigue sin abrirse, comparte los detalles de abajo con quien te ayuda."
+  pt-BR: "Reinicie o computador e tente novamente. Se ainda não abrir, compartilhe os detalhes abaixo com quem ajuda você."
+  ko: "컴퓨터를 다시 시작한 뒤 다시 시도하세요. 그래도 열리지 않으면 아래 내용을 도와주는 분께 공유해 주세요."
+  id: "Mulai ulang komputer dan coba lagi. Jika masih tidak bisa dibuka, bagikan detail di bawah ini kepada orang yang membantu Anda."
+
+"Library folder: %{folder}\nDetails: %{error}":
+  en: "Library folder: %{folder}\nDetails: %{error}"
+  fil: "Folder ng library: %{folder}\nMga detalye: %{error}"
+  es: "Carpeta de la biblioteca: %{folder}\nDetalles: %{error}"
+  pt-BR: "Pasta da biblioteca: %{folder}\nDetalhes: %{error}"
+  ko: "라이브러리 폴더: %{folder}\n세부 정보: %{error}"
+  id: "Folder pustaka: %{folder}\nDetail: %{error}"
+
+"Copy details":
+  en: "Copy details"
+  fil: "Kopyahin ang mga detalye"
+  es: "Copiar detalles"
+  pt-BR: "Copiar detalhes"
+  ko: "세부 정보 복사"
+  id: "Salin detail"
+
+"Copied":
+  en: "Copied"
+  fil: "Nakopya na"
+  es: "Copiado"
+  pt-BR: "Copiado"
+  ko: "복사됨"
+  id: "Disalin"

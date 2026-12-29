@@ -57,7 +57,7 @@ impl Section {
             Section::Outputs => t!("Outputs"),
             Section::Listener => t!("Listener and captions"),
             Section::Library => t!("Library"),
-            Section::Remote => t!("Remote"),
+            Section::Remote => t!("Phones and screens"),
             Section::Themes(_) => t!("Themes"),
         }
     }
@@ -487,7 +487,7 @@ fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Op
     result
         .map_err(|e| {
             log::error!("{e:#}");
-            Notice::error(format!("{e:#}")).show(window, cx)
+            Notice::error(crate::diag::plain_error(&e, None)).show(window, cx)
         })
         .ok()
 }
@@ -881,8 +881,7 @@ impl SettingsView {
         let logo = group(
             [setting_row(
                 t!("Logo screen"),
-                t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
-                    logo as its background."),
+                t!("Press L, or click Logo in the toolbar, to fill the screen with this theme's background and no text. To show your church's logo, use it as the theme's background."),
                 logo_picker,
                 cx,
             )
@@ -891,7 +890,7 @@ impl SettingsView {
         );
         let under = [
             section(t!("Logo"), logo, cx),
-            section(t!("Overlay"), div().children(self.overlay.clone()), cx),
+            section(t!("Corner logo"), div().children(self.overlay.clone()), cx),
         ];
         let [list, looks] = outputs::render(window, cx);
         page("outputs", std::iter::once(list).chain(under).chain([looks]), cx)
@@ -903,7 +902,7 @@ impl SettingsView {
             "listener",
             [
                 section(
-                    t!("Recognition"),
+                    t!("Speech recognition"),
                     group(
                         [
                             setting_row(
@@ -916,7 +915,7 @@ impl SettingsView {
                             .into_any_element(),
                             setting_row(
                                 t!("Microphone"),
-                                t!("What the Sermon Listener and captions hear. A change counts from the next start."),
+                                t!("The microphone for the Sermon Listener and captions. A change takes effect the next time you start listening."),
                                 listener_input,
                                 cx,
                             )
@@ -930,8 +929,7 @@ impl SettingsView {
                     .gap_3()
                     .child(over_group(
                         Some(t!("Captions").into()),
-                        Some(t!("What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made \
-                            on this Mac, so they can be wrong; nothing is recorded.").into()),
+                        Some(t!("Shows what the preacher says on the output as they speak. Turn captions on with ⇧⌘C or in the Listen tab. This Mac writes them automatically, so expect mistakes; nothing is recorded.").into()),
                         None,
                         cx,
                     ))

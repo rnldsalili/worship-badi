@@ -101,7 +101,7 @@
     items.forEach(function (item) { if (item.id === now.resume) resume = item.ix; });
     items.forEach(function (item) {
       var up = item.id === now.item, loaded = item.id === service.loaded;
-      var word = up ? (now.off ? R.off[now.off] : t('LIVE')) : loaded ? t('LOADED') : item.id === now.up_next ? t('UP NEXT') : '';
+      var word = up ? (now.off ? R.off[now.off] : t('LIVE')) : loaded ? t('OPEN') : item.id === now.up_next ? t('UP NEXT') : '';
       var list = item.node.classList;
       list.toggle('live', up && !now.off);
       list.toggle('held', up && !!now.off);

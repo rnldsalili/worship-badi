@@ -2800,7 +2800,7 @@ def s_check_service(t: Run) -> None:
     items = ['2 songs have no CCLI number or copyright line: Amazing Grace, Bilingual Hymn']
     t.expect(check=None)
     found = check()
-    t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
+    t.check(found == ['Not projecting', 'No backup has been made yet'] + items, f'found {found}')
     # Space, the next slide's key, doesn't press the first row's *Show output*.
     t.do('key/space', 'quiet/300', dialog=True, outputs_open=0)
     t.do('key/escape')
@@ -2821,10 +2821,10 @@ def s_check_service(t: Run) -> None:
     app.launch()
     found = check()
     t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected',
-                          'Stage display disconnected. It comes back when the display reconnects.', 'The output is hidden',
+                          'Stage display disconnected. It comes back when the display reconnects.', 'Not projecting',
                           'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
             f'found {found}')
-    t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
+    t.check(found[4].startswith('Last backup was ') and found[5:] == items, f'found {found}')
 
 
 def s_print(t: Run) -> None:
@@ -3571,8 +3571,8 @@ def s_song_themes(t: Run) -> None:
     t.do(ALL_THEMES, 'click/left/600/140', settings_tab=0, settings_theme_live=False)
     t.do('click/left/210/419', settings_dialog=True)
     time.sleep(0.5)  # it is still sliding in
-    # Default, All songs: the second of the two.
-    t.do('click/left/380/133', 'key/enter', settings_dialog=False, wait={'theme_name': 'Lower third'})
+    # Songs without a theme, All songs: the second of the two.
+    t.do('click/left/475/133', 'key/enter', settings_dialog=False, wait={'theme_name': 'Lower third'})
     t.do('resize/960/680', settings_theme_live=True)
     t.check(themes() == '2,2,2', f'the songs have the themes {themes()}')
     time.sleep(0.5)
@@ -4540,20 +4540,20 @@ def s_cleared_tag(t: Run) -> None:
     def says(*lines: str, tag: str, slide: bool = True, **more: object) -> None:
         t.do(*lines, live_slide_tag=tag if slide else None, live_item_tag=tag, **more)
 
-    says('item/1', 'next', tag='HIDDEN', status='Output hidden')
+    says('item/1', 'next', tag='HIDDEN', status='Not projecting')
     says('output', tag='LIVE', wait={'outputs_open': 1}, status='On the screen')
-    says('clear', tag='CLEARED', cleared=True, status='Cleared')
+    says('clear', tag='WORDS HIDDEN', cleared=True, status='Words hidden')
     says('black', tag='BLACK', black=True, status='Black')
     says('black', 'logo', tag='LOGO', logo=True, cleared=True, status='Logo')
     says('logo', 'clear', tag='LIVE', logo=False, cleared=False)
-    says('action/operator::QuickText', 'type/Welcome all', 'key/enter', tag='COVERED', text='Welcome all', status='Quick text')
+    says('action/operator::QuickText', 'type/Welcome all', 'key/enter', tag='NOT SHOWN', text='Welcome all', status='Quick text')
     says('next', tag='LIVE', status='On the screen')
     # It never takes the slide the audience reads off the screen.
     says('action/operator::ShowTestPattern', tag='LIVE', test_pattern=False, status='On the screen')
     t.do('clear')
-    says('action/operator::ShowTestPattern', tag='COVERED', test_pattern=True, status='Test pattern')
+    says('action/operator::ShowTestPattern', tag='NOT SHOWN', test_pattern=True, status='Test pattern')
     says('item/1', 'next', tag='LIVE', test_pattern=False)
-    says('item/2', 'clear', tag='CLEARED', slide=False, item=2, live_item=1)
+    says('item/2', 'clear', tag='WORDS HIDDEN', slide=False, item=2, live_item=1)
     says('clear', tag='LIVE', item=1)
     says('clear', 'next', tag='LIVE', cleared=False)
     says('output', tag='HIDDEN', wait={'outputs_open': 0})
@@ -4580,7 +4580,7 @@ def s_settings_window(t: Run) -> None:
 
 # In Settings at 960x680: the first theme's picture, the way back to every theme, and the editor's tabs.
 FIRST_THEME, ALL_THEMES = 'click/left/360/140', f'click/left/{140 if sys.platform == "darwin" else 70}/28'
-THEME_TABS = [f'click/left/{x}/82' for x in (577, 636, 705, 786, 882)]
+THEME_TABS = [f'click/left/{x}/82' for x in (577, 636, 705, 770, 855)]
 
 
 def at_right(x: int) -> int:
@@ -4642,9 +4642,9 @@ def s_output_list(t: Run) -> None:
     t.do('double_click/875/83', outputs=2)
     t.do('click/left/875/83', outputs=3)
     first, *_ = names()
-    t.do('double_click/908/236', outputs=2)
+    t.do('double_click/908/254', outputs=2)
     t.check(names() == [first, 'Output 3'], f'after a double click on Remove the outputs are {names()}')
-    rename = 'click/left/877/236'
+    rename = 'click/left/877/254'
     t.do(rename, 'key/secondary-a', 'key/backspace', 'key/enter', settings_dialog=True)
     t.check(names() == [first, 'Output 3'], f'after an empty name the outputs are {names()}')
     t.do('type/Lobby', 'key/enter', settings_dialog=False)
@@ -4653,8 +4653,8 @@ def s_output_list(t: Run) -> None:
     t.check(names() == [first, 'Hall'], f'after the renames the outputs are {names()}')
     t.check([output['enabled'] for output in saved()] == [True, False], f'a new output is not off: {saved()}')
     t.step = 'remove one that is showing'
-    remove, undo = 'click/left/908/236', 'click/left/593/598'
-    t.do('click/left/290/236', 'output', wait={'outputs_open': 2})
+    remove, undo = 'click/left/908/254', 'click/left/593/598'
+    t.do('click/left/290/254', 'output', wait={'outputs_open': 2})
     t.do(remove, settings_dialog=True, outputs=2)
     t.do('key/enter', 'quiet/500', settings_dialog=False, outputs=2, outputs_open=2)
     t.do(remove, *DO_IT, wait={'outputs_open': 1}, outputs=1)
@@ -4822,7 +4822,7 @@ def s_duplicate_songs(t: Run) -> None:
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
-        t.do('click/left/900/300')
+        t.do('click/left/900/320')
         time.sleep(0.5)  # the songs are read off the window's thread
         t.do('general/text_size/large', f'general/language/{language}', 'resize/820/560', settings_dialog=True)
         # The first Esc is the question's, as Enter is after it: the list of duplicates is a dialog too.
@@ -4858,8 +4858,8 @@ def s_message(t: Run) -> None:
     t.do('message/hide', message=None, text=VERSE[1])
     if sys.platform == 'darwin':  # the title bar's menus are elsewhere on the others
         time.sleep(0.5)  # a dialog fading out still takes the clicks
-        t.do('resize/1440/900', 'click/left/830/37')
-        t.do('double_click/870/273', dialog=True, press_left=False)  # *Message…*
+        t.do('resize/1440/900', 'click/left/804/37')
+        t.do('double_click/844/273', dialog=True, press_left=False)  # *Message…*
 
 
 def s_dialog_double_click(t: Run) -> None:
@@ -4977,7 +4977,7 @@ def s_editor_keys(t: Run) -> None:
 
     def beside() -> None:
         # The library's empty part, a row, its header's name, another tab's list, the gap between panels, the title bar.
-        for at in ('150/600', '150/257', '80/305', '320/500', '418/36' if sys.platform == 'win32' else '608/36'):
+        for at in ('150/600', '150/257', '80/305', '320/500', '418/36' if sys.platform == 'win32' else '540/36'):
             typed('key/secondary-3', f'click/left/{at}')
         typed('action/operator::ShowListener')
         typed('key/secondary-1', 'key/escape')
@@ -5179,7 +5179,7 @@ def s_window_picture(t: Run) -> None:
     size = query(app.library, 'SELECT max(length(picture)) FROM window_pictures')
     t.check(size < 200_000, f'the library keeps {size} bytes of it')
     t.check(not any(app.dir.glob('media/*Hills*')), 'it went to the Media tab')
-    t.expected_log = ['is not a picture Worship Badi can read']
+    t.expected_log = ["isn't a picture Worship Badi can read"]
     t.do(f'general/add/{broken}', window_background='own:2')
     # Read for a while: what is chosen meanwhile stays, and closing Settings doesn't lose it.
     large = app.dir / 'Large.png'
@@ -5249,7 +5249,7 @@ def s_title_bar(t: Run) -> None:
 def s_screen_status(t: Run) -> None:
     """The right panel says in words what the audience sees."""
     t.start('service,window,logo')
-    t.expect(status='Output hidden')
+    t.expect(status='Not projecting')
     t.do('output', wait={'outputs_open': 1}, status='Nothing on screen')
     t.do('action/operator::ShowTestPattern', test_pattern=True, status='Test pattern')
     # With no slide to bring back, nothing is "cleared", and Esc and Clear have nothing to do.
@@ -5258,12 +5258,12 @@ def s_screen_status(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', status='Nothing on screen')
     t.do('item/1', 'next', status='On the screen')
     t.do('action/operator::ToggleClearBackground', status='On the screen · no background')
-    t.do('clear', status='Cleared · no background')
+    t.do('clear', status='Words hidden · no background')
     t.do('black', status='Black')
     t.do('black', 'action/operator::ToggleClearBackground', 'clear', status='On the screen')
     t.do('logo', status='Logo')
     t.do('logo', status='On the screen')
-    t.do('output', wait={'outputs_open': 0}, status='Output hidden')
+    t.do('output', wait={'outputs_open': 0}, status='Not projecting')
     t.do('action/operator::TogglePractice', status='Practice')
     t.do('item/1', 'next', 'black', status='Practice')
 
@@ -5274,7 +5274,7 @@ def s_next_at_the_edges(t: Run) -> None:
     t.start('service,window')
     t.do('resize/1280/800', 'next', item=1, live_ix=None, cue_ix=0, text='')
     t.do('click/left/1133/658', live_ix=0, text=VERSE[0])
-    t.do('lock', locked=True, status='Output hidden · Locked')
+    t.do('lock', locked=True, status='Not projecting · Locked')
     t.do('double_click/1133/658', locked=False, live_ix=0, text=VERSE[0])
     time.sleep(0.6)
     t.do('click/left/1133/658', live_ix=1, text=VERSE[1])
@@ -6676,7 +6676,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{600 if sys.platform == "win32" else 607}'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{636 if sys.platform == "win32" else 643}'
 
 
 def s_remote_words(t: Run) -> None:

@@ -106,7 +106,7 @@ impl Render for CaptionsGroup {
                 .into_any_element(),
                 setting_row(
                     t!("Background"),
-                    t!("The dark strip behind each line. 0% shows the slide through."),
+                    t!("The dark strip behind each line. At 0% there is no strip."),
                     slider(&self.opacity, t!("Captions background opacity"), format!("{:.0}%", s.opacity * 100.), false),
                     cx,
                 )

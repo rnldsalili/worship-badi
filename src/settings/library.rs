@@ -9,7 +9,7 @@ use crate::look::parts::{self, Type, Typed, number, pill, switch, words};
 use crate::operator::Operator;
 use crate::songfile::{self, Imported};
 use crate::backup;
-use anyhow::{Context as _, anyhow};
+use anyhow::Context as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::tooltip::Tooltip;
@@ -80,7 +80,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
         .into_any_element(),
         setting_row(
             t!("Restore from backup"),
-            t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
+            t!("Replaces this library with a backup, then restarts. A copy of your current library is kept."),
             button("restore", t!("Restore…"), restore),
             cx,
         )
@@ -104,7 +104,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                         .into_any_element(),
                         setting_row(
                             t!("Song usage report"),
-                            t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
+                            t!("A spreadsheet file (CSV) of the songs you showed, for your CCLI report. Each song counts once a day."),
                             button("export-usage", t!("Export…"), super::usage::open),
                             cx,
                         )
@@ -152,7 +152,7 @@ fn deleted_rows(cx: &App) -> Option<Div> {
     let border = cx.theme().border;
     let locale = crate::i18n::formatter_locale();
     let help = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
-        import gave it new words. Restoring an older version puts the present one here in its place.");
+        import gave it different lyrics. If you restore an older version, the current one moves here.");
     let row = move |song: &DeletedSong, cx: &App| {
         let id = song.id;
         let day = crate::operator::day_label(song.day, locale.as_deref());
@@ -210,16 +210,14 @@ pub fn restore_song(row: i64, window: &mut Window, cx: &mut App) {
 
 fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> [AnyElement; 3] {
     let settings = AutoBackup::load(&library(cx).0);
-    let folder = settings.dir.as_ref().map_or_else(|| t!("Beside the library").into_owned(), |d| d.display().to_string());
+    let folder = settings.dir.as_ref().map_or_else(|| t!("Worship Badi's own folder").into_owned(), |d| d.display().to_string());
     [
         setting_row(
             t!("Automatic backups"),
             if settings.dir.is_some() {
-                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
-                    below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.")
+                t!("Backs up your library here once a day while Worship Badi is open. Keep the \"Worship Badi backup media\" folder with your backups.")
             } else {
-                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
-                    below. Backgrounds and media files are backed up only to a folder you choose.")
+                t!("Backs up your library once a day while Worship Badi is open. Pictures and videos are not included until you choose a backup folder below.")
             },
             switch("auto-backup", t!("Automatic backups"), settings.on).on_click(
                 |on: &bool, window, cx| {
@@ -258,9 +256,8 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> [AnyElement; 3] {
         )
         .into_any_element(),
         setting_row(
-            t!("Keep the last"),
-            t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
-                there are never touched."),
+            t!("Backups to keep"),
+            t!("Older automatic backups are deleted, along with pictures and videos only they used. Your other files in the folder are never touched."),
             number(keep, t!("Automatic backups to keep"), parts::NORMAL),
             cx,
         )
@@ -320,7 +317,7 @@ fn inbox_rows(cx: &App) -> Div {
     let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
     let chosen = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
     let on = dir.is_some() && crate::inbox::is_auto(&library(cx).0);
-    let auto = switch("inbox-auto", t!("Import new files by themselves"), on)
+    let auto = switch("inbox-auto", t!("Import new files automatically"), on)
         .disabled(dir.is_none())
         .on_click(|on: &bool, window, cx| {
             if report(crate::inbox::set_auto(&library(cx).0, *on), window, cx).is_some() {
@@ -329,9 +326,9 @@ fn inbox_rows(cx: &App) -> Div {
             }
         });
     let auto = setting_row(
-        t!("Import new files by themselves"),
-        t!("Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen \
-            changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you."),
+        t!("Import new files automatically"),
+        t!("New songs and Bibles are added automatically, even during a service. The screen doesn't change. Service \
+            packages (whole services saved as a file), and anything that would replace your changes, wait in the Inbox for you."),
         auto,
         cx,
     );
@@ -510,8 +507,10 @@ fn auto_backup_unreadable(file: &str, window: AnyWindowHandle, cx: &mut App) {
     if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().told_unreadable, true) {
         return;
     }
-    let message = t!("Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. \
-        Move it out of the folder if it isn't a backup.", file = file);
+    let message = t!(
+        "Couldn't read \"%{file}\" in your backup folder. If it isn't a backup, move it out so Worship Badi can clean up old backup files.",
+        file = file
+    );
     _ = window.update(cx, |_, window, cx| Notice::warning(message).show(window, cx));
 }
 
@@ -520,8 +519,9 @@ fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
     if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().warned, true) {
         return;
     }
-    let message = t!("Automatic backup failed: %{error}. Check the folder in Settings → Library.", error = format!("{e:#}"));
-    _ = window.update(cx, |_, window, cx| Notice::warning(message).show(window, cx));
+    let message = crate::diag::plain_error(&e, Some(&t!("Automatic backup failed")));
+    let notice = Notice::warning(message).action(t!("Open Settings"), |_, cx| super::open(super::Section::Library, cx));
+    _ = window.update(cx, |_, window, cx| notice.show(window, cx));
 }
 
 pub fn import_songs(window: &mut Window, cx: &mut App) {
@@ -583,7 +583,7 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Foun
             }
             Err(e) => {
                 log::error!("{e:#}");
-                Notice::error(format!("{e:#}"))
+                Notice::error(crate::diag::plain_error(&e, Some(&t!("Couldn't import the songs"))))
             }
         };
         // Gone with its window, if that closed meanwhile; the songs are in either way.
@@ -638,8 +638,8 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
     let (answer, answered) = futures::channel::oneshot::channel();
     let answer = Rc::new(Cell::new(Some(answer)));
     let heading = match songs.len() {
-        1 => t!("1 song is already here with other words"),
-        n => t!("%{count} songs are already here with other words", count = n),
+        1 => t!("1 song is already here with different lyrics"),
+        n => t!("%{count} songs are already here with different lyrics", count = n),
     };
     let heading = SharedString::from(heading);
     let rows: Vec<(SharedString, Vec<SharedString>)> = songs
@@ -724,7 +724,7 @@ fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
                 .await;
             _ = cx.update(|window, cx| {
                 if let Some((n, dir)) = report(written, window, cx) {
-                    let folder = dir.display();
+                    let folder = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
                     let message = if n == 1 {
                         t!("Exported 1 song to %{folder}", folder = folder)
                     } else {
@@ -766,7 +766,8 @@ fn back_up(window: &mut Window, cx: &mut App) {
             }
             _ = cx.update(|window, cx| {
                 if let Some(zip) = report(written, window, cx) {
-                    Notice::success(t!("Backed up to %{file}", file = zip.display())).show(window, cx);
+                    let file = zip.file_name().map_or_else(|| zip.display().to_string(), |n| n.to_string_lossy().into_owned());
+                    Notice::success(t!("Backed up to %{file}", file = file)).show(window, cx);
                 }
             });
         })
@@ -815,6 +816,7 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
             folder = dir.display()
         )
     };
+    let mut paragraphs = vec![];
     // An automatic backup whose media folder lacks some files: the rest comes back, these are named first.
     let lost = &unpacked.missing;
     let mut files = lost.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
@@ -822,20 +824,24 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         files.push_str(", …");
     }
     let folder = backup::MIRROR;
-    let description = match lost.len() {
-        0 => description.into_owned(),
-        1 => format!("{} {description}", t!("1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it \
-            won't come back: %{files}.", folder = folder, files = files)),
-        n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
-            damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
-    };
-    let description = match unpacked.media {
-        true => description,
-        false => format!("{description} {}", t!("This backup has no background or media files, so the ones you have now stay in place.")),
-    };
+    match lost.len() {
+        0 => {}
+        1 => paragraphs.push(t!("1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it \
+            won't come back: %{files}.", folder = folder, files = files).into_owned()),
+        n => paragraphs.push(t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
+            damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files).into_owned()),
+    }
+    paragraphs.push(description.into_owned());
+    if !unpacked.media {
+        paragraphs.push(
+            t!("This backup has no background or media files, so the ones you have now stay in place.").into_owned(),
+        );
+    }
     // Restarting doesn't ask about these (`Operator::ask_quit`): said here.
-    let description =
-        format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
+    paragraphs.push(
+        t!("The output closes while it restarts, and unsaved edits to a song or slide are lost.").into_owned(),
+    );
+    let description = paragraphs.join("\n\n");
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     let left = unpacked.clone();
@@ -857,7 +863,10 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
 /// (`platform::relaunch`).
 fn relaunch(window: &mut Window, cx: &mut App) {
     if let Err(e) = crate::platform::relaunch(cx) {
-        report::<()>(Err(anyhow!("can't restart: {e}. Quit and reopen Worship Badi to finish the restore.")), window, cx);
+        let error = anyhow::Error::new(e).context(crate::diag::UserError(
+            t!("Worship Badi couldn't restart by itself. Quit and reopen it to finish the restore.").into_owned(),
+        ));
+        report::<()>(Err(error), window, cx);
     }
 }
 

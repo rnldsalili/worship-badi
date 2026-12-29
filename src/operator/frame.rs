@@ -198,7 +198,7 @@ impl Operator {
         let frame = Frame::of(window);
         let live = self.live.read(cx).clone();
         let shown = self.output_open(cx) || self.output_waiting();
-        let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
+        let (show, hide): (SharedString, SharedString) = (t!("Start projecting").into(), t!("Stop projecting").into());
         let k = f32::from(scaled_px(1., cx));
         // What the bar really shows, measured in the language showing, says which words fit.
         let width = |text: &str| typed_width(text, Type::Name, window, cx);
@@ -224,9 +224,10 @@ impl Operator {
             .when(!shown, |b| b.primary())
             .track_focus(&self.output_focus)
             .rounded_r_none()
-            .tooltip(match self.practice {
-                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
-                None => t!("Show or hide the output (%{keys})", keys = key_label("secondary-shift-o")),
+            .tooltip(match (&self.practice, shown) {
+                (Some(_), _) => t!("End practice and start projecting, empty (%{keys})", keys = key_label("secondary-shift-o")),
+                (None, true) => t!("Stop projecting. The screen will show what is behind it; use Black to blank it (%{keys})", keys = key_label("secondary-shift-o")),
+                (None, false) => t!("Start projecting on the output (%{keys})", keys = key_label("secondary-shift-o")),
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let split = |id, apart: f32| {
@@ -393,13 +394,13 @@ impl Operator {
         let word = match seen {
             Tally::Practice => tk!("Practice"),
             _ if waiting => tk!("Projector disconnected"),
-            Tally::Live if !open && live.shows_something() => tk!("Output hidden · phones see it"),
-            _ if !open => tk!("Output hidden"),
+            Tally::Live if !open && live.shows_something() => tk!("Not projecting · phones see it"),
+            _ if !open => tk!("Not projecting"),
             Tally::Black => tk!("Black"),
             Tally::Logo => tk!("Logo"),
             Tally::Covered if live.test_pattern => tk!("Test pattern"),
             Tally::Covered => tk!("Quick text"),
-            Tally::Cleared => tk!("Cleared"),
+            Tally::Cleared => tk!("Words hidden"),
             _ if !live.shows_something() => tk!("Nothing on screen"),
             _ => tk!("On the screen"),
         };
@@ -411,7 +412,7 @@ impl Operator {
         let status = self.screen_status(cx);
         let palette = look::palette(cx);
         let dot = match status.word {
-            "On the screen" | "Output hidden · phones see it" => palette.live,
+            "On the screen" | "Not projecting · phones see it" => palette.live,
             "Practice" | "Projector disconnected" => palette.warning,
             _ => palette.secondary,
         };

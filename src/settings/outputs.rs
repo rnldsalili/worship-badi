@@ -223,16 +223,14 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
         section(
             None,
             t!(
-                "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: \
-                 it plays a video's sound and goes black if its projector disconnects.",
+                "An output is a screen or window that shows your slides, such as the projector. %{keys} shows or hides every output that is turned on. The first one is for the audience: it plays video sound, and goes black if the projector disconnects.",
                 keys = crate::operator::key_label("secondary-shift-o")
             ) + if crate::platform::places_windows(cx) {
                 Cow::Borrowed("")
             } else {
                 Cow::Owned(format!(
                     " {}",
-                    t!("On this desktop an output on a display opens as a window: drag it onto its display and click \
-                        Fill screen.")
+                    t!("Your system opens each output as a window: drag it onto its display and click Fill screen.")
                 ))
             },
             add_output.into_any_element(),
@@ -245,7 +243,7 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
                     .ghost()
                     .self_start()
                     .icon(if folded { IconName::ChevronRight } else { IconName::ChevronDown })
-                    .label(t!("For streaming and extra screens"))
+                    .label(t!("Looks for streaming and extra screens"))
                     .on_click(move |_, _, cx| looks_open.update(cx, |open, cx| {
                         *open = !*open;
                         cx.notify();
@@ -255,9 +253,7 @@ pub fn render(window: &mut Window, cx: &mut App) -> [AnyElement; 2] {
             .when(!folded, |d| {
                 d.child(section(
                     Some(t!("Looks")),
-                    t!("How an output draws the slides: in which theme, on which background, and what it shows. For a \
-                        stream, OBS or a video mixer can take a plain green background away. The built-in looks can't be \
-                        changed; copy one to change it."),
+                    t!("A look sets the theme, the background and what appears on an output. For a live stream, use a plain green background: OBS or a video mixer can replace it with your camera picture. Built-in looks can't be changed, but you can copy one and change the copy."),
                     new_look.into_any_element(),
                     v_flex().gap_3().child(group(builtin_rows, cx)).when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx))),
                 ))
@@ -280,7 +276,7 @@ fn output_row(
         ADDED.set(None);
         window.focus(&focus, cx);
     }
-    let (window_label, any_label) = (t!("Window, for screen capture").into_owned(), t!("Any free display").into_owned());
+    let (window_label, any_label) = (t!("Window (for OBS or recording)").into_owned(), t!("Any free display").into_owned());
     let target_label = match &o.target {
         Target::Window => t!("Window").into_owned(),
         Target::Display(None) => any_label.clone(),
@@ -420,12 +416,12 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
     let theme_choices = |none: Cow<'static, str>| -> Vec<(Option<i64>, String)> {
         std::iter::once((None, none.into())).chain(themes.iter().map(|t| (Some(t.id), t.name.clone()))).collect()
     };
-    let theme = choice(id("look-theme"), t!("Theme"), &name, l.theme, theme_choices(t!("Slide's own")), |l, id| l.theme = id, cx);
-    let bible_choices = theme_choices(t!("Same as Theme"));
+    let theme = choice(id("look-theme"), t!("Theme"), &name, l.theme, theme_choices(t!("Slide's own theme")), |l, id| l.theme = id, cx);
+    let bible_choices = theme_choices(t!("Same theme as songs"));
     let bible_theme =
         choice(id("look-bible-theme"), t!("Bible passages"), &name, l.bible_theme, bible_choices, |l, id| l.bible_theme = id, cx);
-    let lines = (0..=3).map(|n: u8| (n, if n == 0 { t!("As the slide").into() } else { lines_label(n.into()) })).collect();
-    let lines = choice(id("look-lines"), t!("Lines"), &name, l.max_lines, lines, |l, n| l.max_lines = n, cx);
+    let lines = (0..=3).map(|n: u8| (n, if n == 0 { t!("Same as the slide").into() } else { lines_label(n.into()) })).collect();
+    let lines = choice(id("look-lines"), t!("Most lines per slide"), &name, l.max_lines, lines, |l, n| l.max_lines = n, cx);
     let (current_bg, look_name) = (l.background, name.clone());
     let background = picker(id("look-background"), t!("Background"), t!(l.background.label()), parts::NORMAL, cx)
         .max_w(scaled(PICKER_W))
@@ -507,7 +503,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         )
         .child(field(t!("Theme"), theme))
         .child(field(t!("Bible passages"), bible_theme))
-        .child(field(t!("Lines"), lines))
+        .child(field(t!("Most lines per slide"), lines))
         .child(field(
             t!("Background"),
             h_flex()

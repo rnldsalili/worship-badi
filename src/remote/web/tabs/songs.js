@@ -81,7 +81,7 @@
       row.appendChild(names);
       if (on) {
         var actions = el('div', 'actions');
-        actions.appendChild(button('act', t('Load'), function () { use(song, 'load'); }));
+        actions.appendChild(button('act', t('Open'), function () { use(song, 'load'); }));
         actions.appendChild(button('act show', t('Show'), function () { use(song, 'show'); }, true));
         actions.appendChild(button('act', t('Add'), function () { use(song, 'add'); }));
         row.appendChild(actions);

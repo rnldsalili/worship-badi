@@ -143,7 +143,7 @@ is Ctrl+Shift+O.
 3. **Plan the service.** Point at a song and press *Add to service*, the button at its end. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
-4. **Open the output.** Pick the projector in the menu beside *Show output*, then press ⇧⌘O.
+4. **Open the output.** Pick the projector in the menu beside *Start projecting*, then press ⇧⌘O.
 5. **Run it.** Press *Next*, → or Space to load the first item, again to show its first slide, and
    again for each next slide. At the end of an item, the same key loads the next one. To start
    somewhere else, double-click that item.
@@ -441,7 +441,7 @@ default one and *Check service…* says so.
 What the list tells you:
 
 - Items already done are dimmed. The slide header shows "Item 3 of 9".
-- An item is marked *LIVE* while on screen, *LOADED* when loaded, and *UP NEXT* for what `]`
+- An item is marked *LIVE* while on screen, *OPEN* when loaded, and *UP NEXT* for what `]`
   loads when you have loaded something else.
 - A deleted song or translation shows as unavailable. A restored song shows again.
 
@@ -453,7 +453,7 @@ running when you load it again; the timer button in the slide header restarts a 
 
 #### Practice
 
-*Practice* in the menu beside *Show output* (or in ⌘K) lets you try a service, or teach
+*Practice* in the menu beside *Start projecting* (or in ⌘K) lets you try a service, or teach
 someone, with nothing on the audience's screen. If the output is on, the app asks first, then
 closes it.
 
@@ -462,7 +462,7 @@ closes it.
   and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
   and for a video stream stay empty.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
-- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⇧⌘O) ends it and
+- *End practice* on the bar ends it and keeps the output hidden. *Start projecting* (⇧⌘O) ends it and
   opens the output, empty. What you practised never appears there.
 - Ending it clears what you loaded and showed, messages, the overlay, the lock, and timers
   you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
@@ -498,7 +498,7 @@ Give items a planned length (right-click → *Length…*) and give the service a
 #### Check service
 
 *Check service…* lists what would go wrong, before it does: first in the room, then in the items.
-Most lines have a button that leads there: the item or its editor, *Show output*, or the page in
+Most lines have a button that leads there: the item or its editor, *Start projecting*, or the page in
 Settings.
 
 This room:
@@ -613,9 +613,9 @@ The folder is checked at launch, every 2 minutes, with *Check the Inbox folder* 
 [`worshipbadi://inbox`](#command-urls). Worship Badi never deletes, moves or changes anything in that
 folder. If the folder is missing you get one warning and the app carries on.
 
-#### Import new files by themselves
+#### Import new files automatically
 
-Turn on *Settings → Library → Import new files by themselves*, and songs and Bibles that arrive from then on
+Turn on *Settings → Library → Import new files automatically*, and songs and Bibles that arrive from then on
 are added without a click. A short notice names them. It is safe during a service: no question opens, your
 tab, search and typing stay as they are, and nothing on the screen changes.
 
@@ -741,9 +741,9 @@ The output is what the audience sees.
 
 #### Open it
 
-Pick the display in the menu beside *Show output*, then press ⇧⌘O. A borderless window covers that display. On
+Pick the display in the menu beside *Start projecting*, then press ⇧⌘O. A borderless window covers that display. On
 your own screen it opens as a normal window. With more than one output
-([More outputs](#more-outputs)), ⇧⌘O and *Show output* show or hide all of them together.
+([More outputs](#more-outputs)), ⇧⌘O and *Start projecting* show or hide all of them together.
 
 On some Linux desktops (GNOME, and any X11 session) the app can't put a window on a display
 itself, and says so when you show the output. The output then opens as a window with a bar
@@ -753,9 +753,9 @@ Your keys keep driving the slides. Hiding and showing the output opens the windo
 during a service use *Black* or *Clear* instead. The stage display works the same way.
 
 The right-hand pane shows what is live and what is next. Its heading says what the audience sees:
-*On the screen* with a red dot, or *Output hidden*, *Cleared*, *Black*, *Logo*, *Practice* and so on.
+*On the screen* with a red dot, or *Not projecting*, *Words hidden*, *Black*, *Logo*, *Practice* and so on.
 Beside it is where you are ("2 of 4"). The slide's row and its item in the service say *LIVE* only
-while the audience really sees the words; otherwise they say why not, such as *CLEARED* or *HIDDEN*.
+while the audience really sees the words; otherwise they say why not, such as *WORDS HIDDEN* or *HIDDEN*.
 Under the previews are *Previous* and *Next* buttons that work like the arrow keys. They stay in the
 same place whatever is loaded.
 
@@ -806,7 +806,7 @@ overlay:
 | *Clear text* (Esc) | Hides the words. Esc again brings them back. |
 | *Clear background* | Puts black behind the text. Press again to bring the background back. Showing the logo turns it off. |
 | *Hide message* | Hides the message for the audience. |
-| *Overlay* | Shows or hides your corner image, chosen in *Settings → Outputs → Overlay*. |
+| *Corner logo* | Shows or hides your corner image, chosen in *Settings → Outputs → Corner logo*. |
 | *Clear all* (⇧Esc) | Text, background, message and overlay at once. *Black* stays as it is. Esc then brings the text back. |
 
 The overlay stays up while you change slides. It never shows on the stage display or in the
@@ -814,9 +814,9 @@ slide thumbnails.
 
 #### Set up the projector
 
-The menu beside *Show output* also has:
+The menu beside *Start projecting* also has:
 
-- *Identify displays*: each display shows its number, and the names of the outputs on it, for
+- *Show a number on each screen*: each display shows its number, and the names of the outputs on it, for
   3 seconds. Where the app can't place windows (see [Open it](#open-it)) a notice says so
   instead, and the display menus name each display by its size.
 - *Show test pattern*: a grid, circles, grey steps, colour bars and the safe-area edges, for
@@ -857,7 +857,7 @@ output has:
   window whose picture stays 16:9 as you resize it)
 - a *look*
 
-The first output is the one the menu beside *Show output* sets, and the only one that turns black
+The first output is the one the menu beside *Start projecting* sets, and the only one that turns black
 when its projector disconnects. A video's sound plays from the first output that is on and on a
 display; the others stay silent. A new output is off until you turn it on. *Remove* asks first if the output is
 showing, and *Undo* brings it back.
@@ -894,7 +894,7 @@ colour, so the camera picture stays clean.
 There are two ways to put lyrics over your camera picture. The first needs no window and no chroma
 key, and is ready for OBS, vMix or any mixer that can show a web page:
 
-1. In *Settings → Remote*, turn on *Let phones and screens connect*.
+1. In *Settings → Phones and screens*, turn on *Let phones and screens connect*.
 2. Beside *Words for a video stream*, click *Copy*.
 3. In OBS, add a *Browser* source, paste the address, and set its size to your video's (for example
    1920 × 1080). Put it above your camera source. In vMix, add a *Web Browser* input.
@@ -939,7 +939,7 @@ It shows:
 - the loaded item's time left, when it has a planned length (amber in its last minute, red with
   the overtime past it)
 
-When you clear the text or go black, the band still sees the words, marked *CLEARED* or
+When you clear the text or go black, the band still sees the words, marked *WORDS HIDDEN* or
 *BLACK*. Under the logo or the test pattern it keeps the words too, marked *LOGO* or *TEST PATTERN*. A message for the audience reads *On screen: …*.
 
 #### Choose its display
@@ -1010,7 +1010,7 @@ A TV, tablet or phone can show the stage display in its web browser, with no cab
 to install. It shows the same layout, slides, timers and message as the stage display.
 
 1. Open *Connect a phone or screen* from ⌘K (on a Mac, also the app menu) and click *Turn on*. Or turn on
-   *Let phones and screens connect* in *Settings → Remote*, then click *Show how to connect…*.
+   *Let phones and screens connect* in *Settings → Phones and screens*, then click *Show how to connect…*.
 2. On the device, scan the code with its camera, or type the address shown (for example
    `192.168.1.20`) into its browser. On a Mac, `name.local` works too and keeps working when the
    address changes.
@@ -1030,7 +1030,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
-  devices on your network. While it is on, the port is under *Settings → Remote → Advanced*; leave it empty
+  devices on your network. While it is on, the port is under *Settings → Phones and screens → Advanced*; leave it empty
   unless another program needs the same one.
 
 ### Words on people's phones
@@ -1038,7 +1038,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 People in the room can read the words on their own phone or tablet, in its web browser: useful for
 someone who can't see the screen, or who reads better in larger type.
 
-1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
+1. In *Settings → Phones and screens*, turn on *Let phones and screens connect*, then *Show the words on people's
    phones*. It is off until you turn it on.
 2. *Show how to connect…* now has a third code, **People's phones**, and the address under it (for
    example `192.168.1.20/words`) to tell people. To show the code on the big screen like any picture, click
@@ -1066,14 +1066,14 @@ on stage. It uses the phone's web browser; there is nothing to install.
 2. Scan the **Phone remote** code with the phone's camera and open the link. That's all: the
    phone is signed in and remembers it, also after the computer restarts.
 3. Without the code, open the address shown with `/remote` after it (for example
-   `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Remote*.
+   `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Phones and screens*.
 
 - **Live** shows what is on screen and what comes next, with *Black*, *Clear* and
   *Logo*. Tap a slide to show it. While the audience doesn't see it, its row says why as on the
-  computer (*HIDDEN*, *BLACK*, *CLEARED*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
+  computer (*HIDDEN*, *BLACK*, *WORDS HIDDEN*…), and a bar says when the output is hidden. The big *Next* and *Previous* at the bottom work from every
   tab.
 - **Service** lists the service, marked as on the computer: *LIVE* is on screen (or its row says why it isn't seen),
-  *LOADED* is ready. Tap an item to load it (nothing shows until *Next*). *Change
+  *OPEN* is ready. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
@@ -1103,7 +1103,7 @@ on stage. It uses the phone's web browser; there is nothing to install.
   else makes the computer ask about them first, and the phone says so. *Next* never asks.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
-- *New PIN…* in *Settings → Remote* signs every phone out; they then scan the new code or type the
+- *New PIN…* in *Settings → Phones and screens* signs every phone out; they then scan the new code or type the
   new PIN. Five wrong PINs make a phone wait a minute; a phone that was already signed in then
   reconnects by itself.
 - The code's link holds the PIN. The phone takes it out of the address bar, but its browser's
@@ -1187,7 +1187,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *Themes* | The theme editor. |
 | *Outputs* | Outputs and looks, the logo screen, the overlay's image, corner, size, margin and opacity. |
 | *Library* | The library's files and backups, the song usage report. |
-| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
+| *Phones and screens* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for the phone remote, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Listener and captions* | The Sermon Listener's language and microphone, and how captions look (Mac only). |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -1324,7 +1324,7 @@ puts the old words back, and the newer ones take their place in the list.
   backup holds no media files, the ones you have now stay in place.
 - *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
   while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
-  folder. *Keep the last* (10 by default) deletes older automatic backups there; nothing else in the
+  folder. *Backups to keep* (10 by default) deletes older automatic backups there; nothing else in the
   folder is touched.
   - Until you choose a folder, backups stay on this computer, in the `backups` folder next to the
     library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files.
@@ -1366,7 +1366,7 @@ version 0.2.1 or earlier for this copy: those versions would put your background
 #### Inbox folder
 
 *Inbox folder* (off until you choose one) watches a shared folder for service packages, songs and
-Bibles. *Turn off* stops it. *Import new files by themselves* (off until you turn it on) adds the songs and
+Bibles. *Turn off* stops it. *Import new files automatically* (off until you turn it on) adds the songs and
 Bibles that arrive without asking. See [Inbox](#inbox).
 
 ### Song usage
@@ -1490,7 +1490,7 @@ GitHub (it needs a free account). Say:
 3. **The logs,** if the app closed by itself or showed an error: drag `crash.log` and `errors.log` into the
    form. One of them may not exist.
 
-*Open* beside *Log folder*, at the end of *Settings → General*, opens the folder the logs are in. If the app doesn't
+*Open* beside *Problem reports*, at the end of *Settings → General*, opens the folder the logs are in. If the app doesn't
 start, copy its path from [the table below](#privacy-and-diagnostics). On a Mac, choose *Go → Go to Folder…* in
 Finder and paste it; on Windows, paste it into File Explorer's address bar; on Linux, press Ctrl+L in most file
 managers and paste it.

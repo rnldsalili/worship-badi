@@ -184,7 +184,9 @@ impl SettingsView {
         let before = look::look(cx).backdrop;
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let kept = cx.background_spawn(async move {
-            picture::kept(&path).with_context(|| t!("%{file} is not a picture Worship Badi can read.", file = path.display()))
+            let file = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            picture::kept(&path)
+                .with_context(|| crate::diag::UserError(t!("\"%{name}\" isn't a picture Worship Badi can read.", name = file).into_owned()))
         });
         // Settings may close, or open again, while a large picture is read.
         cx.spawn(async move |_, cx| {

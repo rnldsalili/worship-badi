@@ -226,15 +226,21 @@ fn show_startup_error(
     cx: &mut App,
 ) {
     rust_i18n::set_locale(i18n::system_language());
-    let detail = if e.downcast_ref::<db::NewerLibrary>().is_some() {
-        t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.")
+    let (summary, technical) = if e.downcast_ref::<db::NewerLibrary>().is_some() {
+        (
+            t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.").into_owned(),
+            None,
+        )
     } else {
         let folder = path.parent().unwrap_or(path).display();
-        t!("Your library is in %{folder}. The error was: %{error}", folder = folder, error = format!("{e:#}"))
+        (
+            t!("Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you.").into_owned(),
+            Some(t!("Library folder: %{folder}\nDetails: %{error}", folder = folder, error = format!("{e:#}")).into_owned()),
+        )
     };
-    let detail = match backup::own_backups(path) {
-        Some(backups) => format!("{detail}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
-        None => detail.into_owned(),
+    let summary = match backup::own_backups(path) {
+        Some(backups) => format!("{summary}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
+        None => summary,
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);
@@ -243,13 +249,15 @@ fn show_startup_error(
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
     let front = !qa::behind();
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(520.), px(240.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(540.), px(290.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
         app_id: Some(APP_ID.into()),
         focus: front,
         ..Default::default()
     };
-    let opened = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| StartupError(detail.into())));
+    let opened = gpui_kit::open_window(options, cx, move |_, cx| {
+        cx.new(|_| StartupError { summary: summary.into(), technical: technical.map(Into::into), copied: false })
+    });
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
         let window = match opened.await {
@@ -269,13 +277,27 @@ fn show_startup_error(
     }
 }
 
-struct StartupError(SharedString);
+struct StartupError {
+    summary: SharedString,
+    technical: Option<SharedString>,
+    copied: bool,
+}
 
 impl Render for StartupError {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::button::{Button, ButtonVariants as _};
         use crate::look::parts::{Type, Typed};
         use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+        let copy = self.technical.clone().map(|details| {
+            let label = if self.copied { t!("Copied") } else { t!("Copy details") };
+            crate::look::parts::pill(Button::new("copy-details"), true).label(label).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(details.to_string()));
+                    this.copied = true;
+                    cx.notify();
+                },
+            ))
+        });
         v_flex()
             .size_full()
             .p_6()
@@ -284,10 +306,23 @@ impl Render for StartupError {
             .text_color(cx.theme().foreground)
             .child(div().typed(Type::Title).child(t!("Worship Badi can't open your library")))
             // Scrolls, so a long error never pushes Quit out of the window.
-            .child(div().id("detail").flex_1().min_h_0().overflow_y_scroll().typed(Type::Body).child(self.0.clone()))
+            .child(
+                v_flex()
+                    .id("detail")
+                    .flex_1()
+                    .min_h_0()
+                    .gap_3()
+                    .overflow_y_scroll()
+                    .child(div().typed(Type::Body).child(self.summary.clone()))
+                    .children(self.technical.clone().map(|text| {
+                        div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(text)
+                    })),
+            )
             .child(
                 h_flex()
                     .justify_end()
+                    .gap_2()
+                    .children(copy)
                     .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
             )
     }

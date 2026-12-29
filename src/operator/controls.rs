@@ -55,7 +55,7 @@ impl Operator {
     pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
         if self.output_locked {
             let keys = key_label("secondary-l");
-            let notice = Notice::warning(t!("Output locked. Only Black (.) works until you unlock it (%{keys}).", keys = keys));
+            let notice = Notice::warning(t!("Output is locked. Only Black (period key) works until you unlock it (%{keys}).", keys = keys));
             notice.id::<LockNotice>().show(window, cx);
         }
         self.output_locked
@@ -190,14 +190,13 @@ impl Operator {
             return;
         }
         if self.practice.is_some() {
-            let notice = t!("The audience would see the numbers. End practice first.");
+            let notice = t!("Display numbers appear on every screen, even during Practice. End Practice first.");
             return Notice::warning(notice).show(window, cx);
         }
         // A badge would open wherever the desktop puts it, not on its display.
         if !crate::platform::places_windows(cx) {
             let notice = t!(
-                "On this desktop the app can't show a number on each display. The display menus name each display \
-                 by its size, and an output window's bar names the display it is for."
+                "Your system doesn't let apps show a number on each display. The display menus name each display by its size, and an output window's bar names the display it is for."
             );
             Notice::info(notice).show(window, cx);
             return;
@@ -248,7 +247,7 @@ impl Operator {
                 t!("Unlock the output (%{keys})", keys = key_label("secondary-l"))
             } else {
                 t!(
-                    "Lock the output: nothing but Black changes what the audience sees (%{keys})",
+                    "Lock what the audience sees, so a stray key can't change it. Black still works (%{keys})",
                     keys = key_label("secondary-l")
                 )
             })

@@ -106,14 +106,6 @@ _version: 2
   ko: "%{name} 제거"
   id: "Hapus %{name}"
 
-"%{file} is not a picture Worship Badi can read.":
-  en: "%{file} is not a picture Worship Badi can read."
-  fil: "Hindi mabasa ng Worship Badi ang %{file} bilang larawan."
-  es: "%{file} no es una imagen que Worship Badi pueda leer."
-  pt-BR: "%{file} não é uma imagem que o Worship Badi consiga ler."
-  ko: "%{file}은(는) Worship Badi가 읽을 수 있는 그림이 아닙니다."
-  id: "%{file} bukan gambar yang dapat dibaca Worship Badi."
-
 "Indigo":
   en: "Indigo"
   fil: "Indigo"
@@ -288,13 +280,6 @@ _version: 2
   pt-BR: "Sobre"
   ko: "정보"
   id: "Tentang"
-"Whose work the app and the texts and font in it are, and on what terms.":
-  en: "Whose work the app and the texts and font in it are, and on what terms."
-  fil: "Kung kanino ang gawang ito at ang mga teksto at font na kasama, at sa anong mga tuntunin."
-  es: "De quién son la app y los textos y la fuente que incluye, y en qué condiciones."
-  pt-BR: "De quem são o app e os textos e a fonte que ele inclui, e em que termos."
-  ko: "앱과 그 안의 텍스트, 글꼴이 누구의 것이며 어떤 조건으로 쓰이는지 보여 줍니다."
-  id: "Milik siapa aplikasi ini serta teks dan fon di dalamnya, dan dengan ketentuan apa."
 "Licences…":
   en: "Licences…"
   fil: "Mga lisensya…"
@@ -309,13 +294,6 @@ _version: 2
   pt-BR: "Licenças"
   ko: "라이선스"
   id: "Lisensi"
-"Every key that does something, in the main window.":
-  en: "Every key that does something, in the main window."
-  fil: "Bawat key na may ginagawa, sa pangunahing window."
-  es: "Todas las teclas que hacen algo, en la ventana principal."
-  pt-BR: "Todas as teclas que fazem algo, na janela principal."
-  ko: "기능이 있는 모든 키를 기본 창에 보여 줍니다."
-  id: "Semua tombol yang punya fungsi, di jendela utama."
 "Show…":
   en: "Show…"
   fil: "Ipakita…"
@@ -323,20 +301,6 @@ _version: 2
   pt-BR: "Mostrar…"
   ko: "보기…"
   id: "Tampilkan…"
-"Log folder":
-  en: "Log folder"
-  fil: "Folder ng log"
-  es: "Carpeta de registros"
-  pt-BR: "Pasta de logs"
-  ko: "로그 폴더"
-  id: "Folder log"
-"What went wrong and when, kept on this computer only. Add the files to a report about a problem.":
-  en: "What went wrong and when, kept on this computer only. Add the files to a report about a problem."
-  fil: "Kung ano ang nagkaproblema at kailan, nasa computer lang na ito. Isama ang mga file sa ulat tungkol sa problema."
-  es: "Qué falló y cuándo, guardado solo en este equipo. Agrega los archivos si informas de un problema."
-  pt-BR: "O que deu errado e quando, guardado só neste computador. Anexe os arquivos ao relatar um problema."
-  ko: "언제 무엇이 잘못되었는지 이 컴퓨터에만 기록합니다. 문제를 알릴 때 파일을 첨부하세요."
-  id: "Apa yang salah dan kapan, disimpan hanya di komputer ini. Lampirkan filenya saat melaporkan masalah."
 "Open":
   en: "Open"
   fil: "Buksan"
@@ -361,14 +325,6 @@ _version: 2
   ko: "로고 화면"
   id: "Layar logo"
 
-"L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background.":
-  en: "L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background."
-  fil: "Ipinapakita ng L o ng Logo sa toolbar ang background ng temang ito, nang walang teksto. Gawing background ng isang tema ang logo ng inyong simbahan."
-  es: "L o Logo en la barra de herramientas muestra el fondo de este tema, sin texto. Pon el logo de tu iglesia como fondo de un tema."
-  pt-BR: "L ou Logo na barra de ferramentas mostra o fundo deste tema, sem texto. Use o logo da sua igreja como fundo de um tema."
-  ko: "도구 막대의 L 또는 로고를 누르면 이 테마의 배경이 텍스트 없이 표시됩니다. 교회 로고를 배경으로 한 테마를 지정하세요."
-  id: "L atau Logo di bilah alat menampilkan latar tema ini, tanpa teks. Jadikan logo gereja Anda sebagai latar sebuah tema."
-
 "Microphone":
   en: "Microphone"
   fil: "Mikropono"
@@ -376,13 +332,6 @@ _version: 2
   pt-BR: "Microfone"
   ko: "마이크"
   id: "Mikrofon"
-"What the Sermon Listener and captions hear. A change counts from the next start.":
-  en: "What the Sermon Listener and captions hear. A change counts from the next start."
-  fil: "Ang naririnig ng Tagapakinig ng Sermon at ng mga caption. Gagana ang pagbabago sa susunod na pagsisimula."
-  es: "Lo que oyen el Oyente del sermón y los subtítulos. El cambio vale desde el próximo inicio."
-  pt-BR: "O que o Ouvinte do sermão e as legendas ouvem. A mudança vale a partir do próximo início."
-  ko: "설교 리스너와 자막이 듣는 마이크입니다. 변경하면 다음에 시작할 때 적용됩니다."
-  id: "Yang didengar Pendengar Khotbah dan subtitel. Perubahan berlaku mulai saat berikutnya dinyalakan."
 "System default":
   en: "System default"
   fil: "Default ng system"
@@ -436,14 +385,6 @@ _version: 2
   ko: "곡 사용 보고서"
   id: "Laporan penggunaan lagu"
 
-"Songs shown on the output, once per song per day, as a CSV file for your CCLI report.":
-  en: "Songs shown on the output, once per song per day, as a CSV file for your CCLI report."
-  fil: "Ang mga kantang ipinakita sa output, isang beses bawat kanta bawat araw, bilang CSV file para sa inyong ulat sa CCLI."
-  es: "Las canciones mostradas en la salida, una vez por canción y por día, en un archivo CSV para tu informe de CCLI."
-  pt-BR: "As músicas mostradas na saída, uma vez por música por dia, em um arquivo CSV para o seu relatório da CCLI."
-  ko: "출력에 표시된 곡을 하루에 곡당 한 번씩 CSV 파일로 저장합니다. CCLI 보고서에 쓰세요."
-  id: "Lagu yang ditampilkan di output, sekali per lagu per hari, sebagai file CSV untuk laporan CCLI Anda."
-
 "Song usage exported":
   en: "Song usage exported"
   fil: "Na-export ang paggamit ng kanta"
@@ -483,14 +424,6 @@ _version: 2
   ko: "작년"
   id: "Tahun lalu"
 
-"From and to":
-  en: "From and to"
-  fil: "Mula at hanggang"
-  es: "Desde y hasta"
-  pt-BR: "De e até"
-  ko: "시작일과 종료일"
-  id: "Dari dan sampai"
-
 "One row per song, with the number of days it was shown. \"Export day by day…\" saves one row per song and day, whatever the dates.":
   en: "One row per song, with the number of days it was shown. \"Export day by day…\" saves one row per song and day, whatever the dates."
   fil: "Isang hilera bawat kanta, kasama ang bilang ng araw na ipinakita ito. Ang \"I-export bawat araw…\" ay nagse-save ng isang hilera bawat kanta at araw, anuman ang mga petsa."
@@ -498,14 +431,6 @@ _version: 2
   pt-BR: "Uma linha por música, com o número de dias em que ela foi exibida. \"Exportar dia a dia…\" salva uma linha por música e dia, sejam quais forem as datas."
   ko: "곡마다 한 줄씩, 표시된 날 수와 함께 저장합니다. \"날짜별로 내보내기…\"는 날짜 범위와 관계없이 곡과 날짜마다 한 줄씩 저장합니다."
   id: "Satu baris per lagu, dengan jumlah hari lagu itu ditampilkan. \"Ekspor hari demi hari…\" menyimpan satu baris per lagu dan hari, apa pun tanggalnya."
-
-"Only days with a service dated that day":
-  en: "Only days with a service dated that day"
-  fil: "Mga araw lang na may serbisyong nakapetsa sa araw na iyon"
-  es: "Solo los días con un culto fechado ese día"
-  pt-BR: "Só os dias com um culto datado desse dia"
-  ko: "그 날짜의 예배가 있는 날만"
-  id: "Hanya hari yang memiliki ibadah bertanggal hari itu"
 
 "Days in the report: %{days}":
   en: "Days in the report: %{days}"
@@ -531,13 +456,6 @@ _version: 2
   ko: "줄 수"
   id: "Baris"
 
-"What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded.":
-  en: "What the preacher says, live on the output: ⇧⌘C or the Listen tab turns them on. Machine-made on this Mac, so they can be wrong; nothing is recorded."
-  fil: "Ang sinasabi ng mangangaral, live sa output: binubuksan ito ng ⇧⌘C o ng tab na Makinig. Gawa ng makina sa Mac na ito kaya maaaring mali; walang nire-record."
-  es: "Lo que dice el predicador, en vivo en la salida: ⇧⌘C o la pestaña Escuchar los activa. Los genera esta Mac automáticamente, así que pueden tener errores; no se graba nada."
-  pt-BR: "O que o pregador diz, ao vivo na saída: ⇧⌘C ou a aba Ouvir as ativa. São geradas automaticamente nesta Mac, então podem errar; nada é gravado."
-  ko: "설교자의 말을 출력에 실시간으로 보여 줍니다. ⇧⌘C 또는 듣기 탭에서 켭니다. 이 Mac이 자동으로 만들기 때문에 틀릴 수 있으며, 아무것도 녹음되지 않습니다."
-  id: "Ucapan pengkhotbah, langsung di output: nyalakan dengan ⇧⌘C atau tab Dengar. Dibuat otomatis oleh Mac ini, jadi bisa keliru; tidak ada yang direkam."
 "How many are shown at once. Older words scroll off the top.":
   en: "How many are shown at once. Older words scroll off the top."
   fil: "Ilan ang sabay na ipinapakita. Umaakyat at nawawala ang mas lumang salita."
@@ -578,14 +496,6 @@ _version: 2
   ko: "자막 글자 크기"
   id: "Ukuran teks subtitel"
 
-"The dark strip behind each line. 0% shows the slide through.":
-  en: "The dark strip behind each line. 0% shows the slide through."
-  fil: "Ang madilim na guhit sa likod ng bawat linya. Sa 0%, kita ang slide sa likod."
-  es: "La franja oscura detrás de cada línea. Con 0% se ve la diapositiva."
-  pt-BR: "A faixa escura atrás de cada linha. Com 0% o slide aparece por trás."
-  ko: "각 줄 뒤의 어두운 띠입니다. 0%이면 슬라이드가 비쳐 보입니다."
-  id: "Pita gelap di belakang setiap baris. Pada 0% slide terlihat tembus."
-
 "Captions background opacity":
   en: "Captions background opacity"
   fil: "Opacity ng background ng caption"
@@ -609,14 +519,6 @@ _version: 2
   pt-BR: "Legendas na tela de palco"
   ko: "무대 화면 자막"
   id: "Subtitel di layar panggung"
-
-"A small logo in a corner of the output, over the slides. Show or hide it from the toolbar's Clear menu or %{keys}.":
-  en: "A small logo in a corner of the output, over the slides. Show or hide it from the toolbar's Clear menu or %{keys}."
-  fil: "Isang maliit na logo sa isang sulok ng output, nasa ibabaw ng mga slide. Ipakita o itago ito mula sa menu na I-clear sa toolbar o sa %{keys}."
-  es: "Un logo pequeño en una esquina de la salida, sobre las diapositivas. Muéstralo u ocúltalo desde el menú Limpiar de la barra de herramientas o con %{keys}."
-  pt-BR: "Um logo pequeno em um canto da saída, sobre os slides. Mostre ou oculte pelo menu Limpar da barra de ferramentas ou por %{keys}."
-  ko: "출력 화면 모서리에 슬라이드 위로 표시할 작은 로고입니다. 도구 막대의 지우기 메뉴나 %{keys}에서 보이거나 숨깁니다."
-  id: "Logo kecil di satu sudut output, di atas slide. Tampilkan atau sembunyikan dari menu Bersihkan di bilah alat atau %{keys}."
 
 "Corner":
   en: "Corner"
@@ -690,14 +592,6 @@ _version: 2
   ko: "오버레이 불투명도"
   id: "Opasitas overlay"
 
-"Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: it plays a video's sound and goes black if its projector disconnects.":
-  en: "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: it plays a video's sound and goes black if its projector disconnects."
-  fil: "Ipinapakita ng bawat output ang nasa live; ipinapakita o itinatago ng %{keys} ang lahat ng naka-on. Ang una ay para sa kongregasyon: dito tumutunog ang video at nagiging itim ito kapag nadiskonekta ang projector nito."
-  es: "Cada salida muestra lo que está en vivo; %{keys} muestra u oculta todas las activadas. La primera es la de la congregación: reproduce el sonido de los videos y se pone en negro si se desconecta su proyector."
-  pt-BR: "Cada saída mostra o que está ao vivo; %{keys} mostra ou oculta todas as ativadas. A primeira é a da congregação: toca o som dos vídeos e fica preta se o projetor dela se desconectar."
-  ko: "각 출력은 라이브 화면을 보여 주며, %{keys}로 켜진 출력을 모두 보이거나 숨깁니다. 첫 번째 출력은 회중용으로, 동영상 소리를 내고 프로젝터 연결이 끊기면 검은 화면이 됩니다."
-  id: "Setiap output menampilkan apa yang sedang tayang; %{keys} menampilkan atau menyembunyikan semua yang menyala. Output pertama untuk jemaat: memutar suara video dan menjadi hitam jika proyektornya terputus."
-
 "Add output":
   en: "Add output"
   fil: "Magdagdag ng output"
@@ -714,13 +608,6 @@ _version: 2
   ko: "출력 %{n}"
   id: "Output %{n}"
 
-"Window, for screen capture":
-  en: "Window, for screen capture"
-  fil: "Window, para sa screen capture"
-  es: "Ventana, para captura de pantalla"
-  pt-BR: "Janela, para captura de tela"
-  ko: "창 (화면 캡처용)"
-  id: "Jendela, untuk tangkapan layar"
 "It is showing now. Its window closes at once.":
   en: "It is showing now. Its window closes at once."
   fil: "Nakikita ito ngayon. Agad magsasara ang window nito."
@@ -784,22 +671,6 @@ _version: 2
   pt-BR: "Visuais"
   ko: "표시 방식"
   id: "Preset"
-"For streaming and extra screens":
-  en: "For streaming and extra screens"
-  fil: "Para sa streaming at dagdag na screen"
-  es: "Para transmitir y pantallas adicionales"
-  pt-BR: "Para transmissão e telas extras"
-  ko: "스트리밍과 추가 화면용"
-  id: "Untuk siaran dan layar tambahan"
-
-"How an output draws the slides: in which theme, on which background, and what it shows. For a stream, OBS or a video mixer can take a plain green background away. The built-in looks can't be changed; copy one to change it.":
-  en: "How an output draws the slides: in which theme, on which background, and what it shows. For a stream, OBS or a video mixer can take a plain green background away. The built-in looks can't be changed; copy one to change it."
-  fil: "Kung paano iginuguhit ng output ang mga slide: sa anong tema, sa anong background, at ano ang ipinapakita. Para sa stream, kayang alisin ng OBS o ng video mixer ang payak na berdeng background. Hindi mababago ang mga built-in na look; kopyahin ang isa para baguhin."
-  es: "Cómo dibuja una salida las diapositivas: con qué tema, sobre qué fondo y qué muestra. Para una transmisión, OBS o un mezclador de video puede quitar un fondo verde liso. Los aspectos integrados no se pueden cambiar; copia uno para cambiarlo."
-  pt-BR: "Como uma saída desenha os slides: em qual tema, sobre qual fundo e o que mostra. Para uma transmissão, o OBS ou um mixer de vídeo consegue tirar um fundo verde liso. Os visuais integrados não podem ser alterados; copie um para alterá-lo."
-  ko: "출력이 슬라이드를 그리는 방식: 테마, 배경, 보여 줄 내용입니다. 스트리밍할 때 OBS나 비디오 믹서가 단색 초록 배경을 지울 수 있습니다. 기본 제공 표시 방식은 바꿀 수 없으니 복사해서 바꾸세요."
-  id: "Cara output menggambar slide: dengan tema apa, di atas latar apa, dan apa yang ditampilkan. Untuk siaran, OBS atau mixer video bisa menghilangkan latar hijau polos. Preset bawaan tidak bisa diubah; salin satu untuk mengubahnya."
-
 "Look":
   en: "Look"
   fil: "Look"
@@ -871,30 +742,6 @@ _version: 2
   pt-BR: "As saídas que o usam voltam para %{look}. Não é possível desfazer."
   ko: "이 방식을 쓰는 출력은 %{look}(으)로 돌아갑니다. 되돌릴 수 없습니다."
   id: "Output yang memakainya kembali ke %{look}. Tindakan ini tidak bisa dibatalkan."
-
-"Slide's own":
-  en: "Slide's own"
-  fil: "Sarili ng slide"
-  es: "Propio de la diapositiva"
-  pt-BR: "Do próprio slide"
-  ko: "슬라이드 자체"
-  id: "Milik slide"
-
-"As the slide":
-  en: "As the slide"
-  fil: "Ayon sa slide"
-  es: "Como la diapositiva"
-  pt-BR: "Como no slide"
-  ko: "슬라이드대로"
-  id: "Sesuai slide"
-
-"Same as Theme":
-  en: "Same as Theme"
-  fil: "Kapareho ng Tema"
-  es: "Igual que Tema"
-  pt-BR: "Igual ao Tema"
-  ko: "테마와 같음"
-  id: "Sama dengan Tema"
 
 
 "Shows":
@@ -1104,14 +951,6 @@ _version: 2
   ko: "백업에서 복원"
   id: "Pulihkan dari cadangan"
 
-"Replaces this library with a backup and restarts. The current library is kept beside it.":
-  en: "Replaces this library with a backup and restarts. The current library is kept beside it."
-  fil: "Papalitan ang library na ito ng isang backup at magre-restart. Itatabi sa tabi nito ang kasalukuyang library."
-  es: "Reemplaza esta biblioteca por una copia y reinicia. La biblioteca actual se guarda al lado."
-  pt-BR: "Substitui esta biblioteca por um backup e reinicia. A biblioteca atual é guardada ao lado."
-  ko: "이 라이브러리를 백업으로 바꾸고 다시 시작합니다. 현재 라이브러리는 옆에 보관됩니다."
-  id: "Mengganti pustaka ini dengan cadangan lalu memulai ulang. Pustaka saat ini disimpan di sebelahnya."
-
 "Restore…":
   en: "Restore…"
   fil: "I-restore…"
@@ -1127,30 +966,6 @@ _version: 2
   pt-BR: "Backups automáticos"
   ko: "자동 백업"
   id: "Cadangan otomatis"
-
-"Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.":
-  en: "Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share."
-  fil: "Isang beses sa isang araw, sa pagbukas o habang bukas ang Worship Badi, may backup ng library na mapupunta sa folder sa ibaba. Isang beses lang kinokopya ang mga media file sa folder nitong \"Worship Badi backup media\", na pinaghahatian ng mga backup."
-  es: "Una vez al día, al abrir Worship Badi o mientras está abierto, se guarda una copia de la biblioteca en la carpeta de abajo. Los archivos multimedia se copian una sola vez en su carpeta \"Worship Badi backup media\", que comparten las copias."
-  pt-BR: "Uma vez por dia, ao abrir o Worship Badi ou enquanto ele estiver aberto, um backup da biblioteca vai para a pasta abaixo. Os arquivos de mídia são copiados uma só vez para a pasta \"Worship Badi backup media\" dentro dela, compartilhada pelos backups."
-  ko: "하루에 한 번, Worship Badi를 실행할 때나 열려 있는 동안 아래 폴더에 라이브러리 백업이 저장됩니다. 미디어 파일은 백업들이 함께 쓰는 그 안의 \"Worship Badi backup media\" 폴더에 한 번만 복사됩니다."
-  id: "Sekali sehari, saat dibuka atau selama Worship Badi terbuka, cadangan pustaka disimpan ke folder di bawah. File media disalin sekali saja ke folder \"Worship Badi backup media\" di dalamnya, yang dipakai bersama oleh semua cadangan."
-
-"Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Backgrounds and media files are backed up only to a folder you choose.":
-  en: "Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Backgrounds and media files are backed up only to a folder you choose."
-  fil: "Isang beses sa isang araw, sa pagbukas o habang bukas ang Worship Badi, napupunta ang backup ng library sa folder sa ibaba. Bina-backup lang ang mga background at media file sa folder na pipiliin mo."
-  es: "Una vez al día, al abrir Worship Badi o mientras está abierto, se guarda una copia de la biblioteca en la carpeta de abajo. Los fondos y archivos multimedia solo se copian a una carpeta que elijas."
-  pt-BR: "Uma vez por dia, ao abrir o Worship Badi ou enquanto ele está aberto, um backup da biblioteca vai para a pasta abaixo. Fundos e arquivos de mídia só são copiados para uma pasta que você escolher."
-  ko: "하루에 한 번, Worship Badi를 열 때나 열려 있는 동안 라이브러리 백업이 아래 폴더에 저장됩니다. 배경과 미디어 파일은 직접 선택한 폴더에만 백업됩니다."
-  id: "Sekali sehari, saat Worship Badi dibuka atau selama terbuka, cadangan pustaka disimpan ke folder di bawah. Latar belakang dan file media hanya dicadangkan ke folder yang Anda pilih."
-
-"Beside the library":
-  en: "Beside the library"
-  fil: "Katabi ng library"
-  es: "Junto a la biblioteca"
-  pt-BR: "Ao lado da biblioteca"
-  ko: "라이브러리 옆"
-  id: "Di samping pustaka"
 
 "Backup folder":
   en: "Backup folder"
@@ -1176,22 +991,6 @@ _version: 2
   ko: "외장 드라이브나 클라우드와 동기화되는 폴더를 쓰면 이 컴퓨터가 고장 나도 백업이 안전합니다."
   id: "Folder eksternal atau yang tersinkron ke cloud menjaga cadangan tetap aman jika komputer ini rusak."
 
-"Keep the last":
-  en: "Keep the last"
-  fil: "Itabi ang huling"
-  es: "Conservar las últimas"
-  pt-BR: "Manter os últimos"
-  ko: "최근 백업 보관 수"
-  id: "Simpan yang terakhir"
-
-"Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files there are never touched.":
-  en: "Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files there are never touched."
-  fil: "Dine-delete ang mas lumang awtomatikong backup sa folder, pati ang mga media file na hindi na ginagamit ng natitirang backup. Hindi kailanman ginagalaw ang ibang file doon."
-  es: "Las copias automáticas más antiguas de la carpeta se eliminan, y también los archivos multimedia que ya no usa ninguna copia conservada. Los demás archivos nunca se tocan."
-  pt-BR: "Os backups automáticos mais antigos na pasta são apagados, junto com os arquivos de mídia que nenhum backup mantido usa. Outros arquivos nunca são tocados."
-  ko: "폴더의 오래된 자동 백업은 삭제되며, 남은 백업이 쓰지 않는 미디어 파일도 함께 삭제됩니다. 다른 파일은 절대 건드리지 않습니다."
-  id: "Cadangan otomatis yang lebih lama di folder dihapus, begitu juga file media yang tidak dipakai lagi oleh cadangan yang disimpan. File lain di sana tidak pernah disentuh."
-
 "Automatic backups to keep":
   en: "Automatic backups to keep"
   fil: "Bilang ng awtomatikong backup na itatabi"
@@ -1199,14 +998,6 @@ _version: 2
   pt-BR: "Backups automáticos a manter"
   ko: "보관할 자동 백업 수"
   id: "Jumlah cadangan otomatis yang disimpan"
-
-"Automatic backup failed: %{error}. Check the folder in Settings → Library.":
-  en: "Automatic backup failed: %{error}. Check the folder in Settings → Library."
-  fil: "Nabigo ang awtomatikong backup: %{error}. Tingnan ang folder sa Mga Setting → Library."
-  es: "Falló la copia automática: %{error}. Revisa la carpeta en Ajustes → Biblioteca."
-  pt-BR: "O backup automático falhou: %{error}. Verifique a pasta em Ajustes → Biblioteca."
-  ko: "자동 백업 실패: %{error}. 설정 → 라이브러리에서 폴더를 확인하세요."
-  id: "Pencadangan otomatis gagal: %{error}. Periksa folder di Pengaturan → Pustaka."
 
 "Worship Badi backs up your library once a day, on this computer only. Choose an external or synced folder to still have a backup if this computer fails.":
   en: "Worship Badi backs up your library once a day, on this computer only. Choose an external or synced folder to still have a backup if this computer fails."
@@ -1231,22 +1022,6 @@ _version: 2
   pt-BR: "Pacotes de culto, músicas e Bíblias que chegam a esta pasta (compartilhada pelo iCloud Drive, Dropbox ou Syncthing) aparecem na Caixa de entrada da barra de ferramentas para importar. Esses arquivos nunca são alterados nem apagados."
   ko: "이 폴더(iCloud Drive, Dropbox, Syncthing으로 공유)에 들어온 예배 패키지, 곡, 성경은 도구 막대의 수신함에 표시되어 가져올 수 있습니다. 폴더의 파일은 절대 바뀌거나 삭제되지 않습니다."
   id: "Paket ibadah, lagu, dan Alkitab yang masuk ke folder ini (dibagikan lewat iCloud Drive, Dropbox, atau Syncthing) muncul di Kotak masuk pada bilah alat untuk diimpor. File di sana tidak pernah diubah atau dihapus."
-
-"Import new files by themselves":
-  en: "Import new files by themselves"
-  fil: "Kusang i-import ang mga bagong file"
-  es: "Importar solos los archivos nuevos"
-  pt-BR: "Importar arquivos novos automaticamente"
-  ko: "새 파일 자동으로 가져오기"
-  id: "Impor file baru secara otomatis"
-
-"Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you.":
-  en: "Songs and Bibles that arrive from now on are added without a click, also during a service. Nothing on the screen changes. Service packages, and anything that would replace your own changes, still wait in the Inbox for you."
-  fil: "Ang mga kanta at Bibliyang darating mula ngayon ay idinaragdag nang walang click, kahit habang may serbisyo. Walang nagbabago sa screen. Ang mga package ng serbisyo, at anumang papalit sa sarili mong mga pagbabago, ay naghihintay pa rin sa iyo sa Inbox."
-  es: "Las canciones y Biblias que lleguen desde ahora se agregan sin un clic, también durante un culto. Nada cambia en la pantalla. Los paquetes de culto, y todo lo que reemplazaría tus propios cambios, te siguen esperando en la Bandeja de entrada."
-  pt-BR: "As músicas e Bíblias que chegarem a partir de agora são adicionadas sem um clique, também durante um culto. Nada muda na tela. Pacotes de culto, e tudo o que substituiria suas próprias alterações, continuam esperando você na Caixa de entrada."
-  ko: "지금부터 들어오는 곡과 성경은 예배 중에도 클릭 없이 추가됩니다. 화면에는 아무것도 바뀌지 않습니다. 예배 패키지와 직접 고친 내용을 바꾸게 될 항목은 그대로 수신함에서 기다립니다."
-  id: "Lagu dan Alkitab yang masuk mulai sekarang ditambahkan tanpa klik, juga saat ibadah berlangsung. Tidak ada yang berubah di layar. Paket ibadah, dan apa pun yang akan menggantikan perubahan Anda sendiri, tetap menunggu Anda di Kotak masuk."
 
 "Turn off":
   en: "Turn off"
@@ -1311,14 +1086,6 @@ _version: 2
   pt-BR: "%{count} arquivos de mídia da pasta \"%{folder}\" ao lado dele estão faltando ou danificados, então não voltarão: %{files}."
   ko: "옆의 \"%{folder}\" 폴더에서 미디어 파일 %{count}개가 없거나 손상되어 복원되지 않습니다: %{files}."
   id: "%{count} file media di folder \"%{folder}\" di sebelahnya hilang atau rusak, jadi tidak akan kembali: %{files}."
-
-"Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup.":
-  en: "Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup."
-  fil: "Hindi mabasa ng Worship Badi ang %{file} sa folder ng awtomatikong backup, kaya walang lumang media file doon na binubura. Ilipat ito palabas ng folder kung hindi ito backup."
-  es: "Worship Badi no puede leer %{file} en la carpeta de copias automáticas, así que no se borra allí ningún archivo multimedia antiguo. Sácalo de la carpeta si no es una copia."
-  pt-BR: "O Worship Badi não consegue ler %{file} na pasta de backups automáticos, então nenhuma mídia antiga é apagada ali. Tire-o da pasta se não for um backup."
-  ko: "Worship Badi가 자동 백업 폴더의 %{file} 파일을 읽을 수 없어 그곳의 오래된 미디어 파일을 지우지 않습니다. 백업이 아니라면 폴더 밖으로 옮기세요."
-  id: "Worship Badi tidak bisa membaca %{file} di folder cadangan otomatis, jadi tidak ada file media lama di sana yang dihapus. Pindahkan keluar dari folder jika itu bukan cadangan."
 
 "The output closes while it restarts, and unsaved edits to a song or slide are lost.":
   en: "The output closes while it restarts, and unsaved edits to a song or slide are lost."
@@ -1398,14 +1165,6 @@ _version: 2
   pt-BR: "%{count} grupos de prováveis duplicatas."
   ko: "중복일 가능성이 있는 그룹 %{count}개."
   id: "%{count} kelompok kemungkinan duplikat."
-
-"Pick the song to keep. Merging moves the others' service items, song usage and named arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days.":
-  en: "Pick the song to keep. Merging moves the others' service items, song usage and named arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days."
-  fil: "Piliin ang kantang itatabi. Sa pagsasama, inililipat dito ang mga item ng serbisyo, paggamit ng kanta at pinangalanang areglo ng iba, at pinupunan ang mga bakanteng detalye nito mula sa kanila. Mapupunta ang iba sa Kamakailang na-delete sa loob ng 30 araw."
-  es: "Elige la canción que quieres conservar. Al combinar, los elementos del culto, el uso de canciones y los arreglos con nombre de las demás pasan a ella, y sus datos vacíos se completan con los de ellas. Las demás pasan a Eliminadas recientemente durante 30 días."
-  pt-BR: "Escolha a música a manter. A mesclagem move para ela os itens de culto, o uso de músicas e os arranjos nomeados das outras e preenche os dados vazios dela com os delas. As outras vão para Apagadas recentemente por 30 dias."
-  ko: "남길 곡을 고르세요. 합치면 다른 곡의 예배 항목, 곡 사용 기록, 이름 있는 구성이 이 곡으로 옮겨지고 비어 있는 정보가 채워집니다. 다른 곡은 30일 동안 '최근 삭제된 곡'에 보관됩니다."
-  id: "Pilih lagu yang disimpan. Penggabungan memindahkan item ibadah, riwayat penggunaan lagu, dan aransemen bernama dari lagu lain ke lagu ini, serta mengisi detailnya yang kosong. Lagu lainnya masuk ke Baru dihapus selama 30 hari."
 
 "%{percent}% likely":
   en: "%{percent}% likely"
@@ -1612,14 +1371,6 @@ _version: 2
   ko: "30일 동안 '최근 삭제된 곡'에 보관: %{removed}."
   id: "Di Baru dihapus selama 30 hari: %{removed}."
 
-"Default look":
-  en: "Default look"
-  fil: "Default na hitsura"
-  es: "Aspecto predeterminado"
-  pt-BR: "Visual padrão"
-  ko: "기본 모양"
-  id: "Tampilan bawaan"
-
 "Easy to read":
   en: "Easy to read"
   fil: "Madaling basahin"
@@ -1807,14 +1558,6 @@ _version: 2
   ko: "되돌리기"
   id: "Kembalikan"
 
-"Restore the theme as it was when you selected it":
-  en: "Restore the theme as it was when you selected it"
-  fil: "Ibalik ang tema sa dati noong pinili mo ito"
-  es: "Devolver el tema a como estaba al seleccionarlo"
-  pt-BR: "Voltar o tema ao que era quando você o selecionou"
-  ko: "선택했을 때의 테마로 되돌립니다"
-  id: "Kembalikan tema seperti saat Anda memilihnya"
-
 "On the screen now: changes show straight away.":
   en: "On the screen now: changes show straight away."
   fil: "Nasa screen ngayon: makikita agad ang mga pagbabago."
@@ -1840,14 +1583,6 @@ _version: 2
   ko: "효과"
   id: "Efek"
 
-"Reference":
-  en: "Reference"
-  fil: "Sanggunian"
-  es: "Referencia"
-  pt-BR: "Referência"
-  ko: "장절"
-  id: "Referensi"
-
 "Two languages":
   en: "Two languages"
   fil: "Dalawang wika"
@@ -1863,14 +1598,6 @@ _version: 2
   pt-BR: "Fonte"
   ko: "서체"
   id: "Font"
-
-"System":
-  en: "System"
-  fil: "System"
-  es: "Sistema"
-  pt-BR: "Sistema"
-  ko: "시스템"
-  id: "Sistem"
 
 "Search fonts":
   en: "Search fonts"
@@ -1920,14 +1647,6 @@ _version: 2
   ko: "최대 크기"
   id: "Ukuran terbesar"
 
-"Text shrinks below the largest size when its lines are long or many. One size per song keeps a song's slides all at the smallest size any of them needs.":
-  en: "Text shrinks below the largest size when its lines are long or many. One size per song keeps a song's slides all at the smallest size any of them needs."
-  fil: "Lumiliit ang teksto mula sa pinakamalaking laki kapag mahaba o marami ang linya nito. Sa Isang laki bawat kanta, pare-pareho ang lahat ng slide ng kanta sa pinakamaliit na laki na kailangan ng alinman sa mga ito."
-  es: "El texto se reduce por debajo del tamaño máximo cuando sus líneas son largas o muchas. Con Un tamaño por canción, todas las diapositivas de una canción usan el tamaño más pequeño que necesite alguna de ellas."
-  pt-BR: "O texto fica menor que o tamanho máximo quando as linhas são longas ou muitas. Com Um tamanho por música, todos os slides de uma música usam o menor tamanho de que algum deles precisa."
-  ko: "줄이 길거나 많으면 텍스트가 최대 크기보다 작아집니다. 곡마다 한 크기를 켜면 곡의 모든 슬라이드가 그중 가장 작은 크기로 통일됩니다."
-  id: "Teks menjadi lebih kecil dari ukuran terbesar jika barisnya panjang atau banyak. Dengan Satu ukuran per lagu, semua slide sebuah lagu memakai ukuran terkecil yang dibutuhkan salah satunya."
-
 "One size per song":
   en: "One size per song"
   fil: "Isang laki bawat kanta"
@@ -1943,14 +1662,6 @@ _version: 2
   pt-BR: "Espaçamento entre linhas"
   ko: "줄 간격"
   id: "Spasi baris"
-
-"A song's translation or a passage's second translation, under each line: see the Two languages sample.":
-  en: "A song's translation or a passage's second translation, under each line: see the Two languages sample."
-  fil: "Ang salin ng kanta o ang ikalawang bersyon ng sipi, sa ilalim ng bawat linya: tingnan ang halimbawang Dalawang wika."
-  es: "La traducción de una canción o la segunda versión de un pasaje, bajo cada línea: mira el ejemplo Dos idiomas."
-  pt-BR: "A tradução de uma música ou a segunda versão de uma passagem, sob cada linha: veja o exemplo Dois idiomas."
-  ko: "곡의 번역이나 본문의 두 번째 역본이 각 줄 아래에 표시됩니다. 두 언어 예시를 보세요."
-  id: "Terjemahan lagu atau versi kedua dari bacaan, di bawah setiap baris: lihat contoh Dua bahasa."
 
 "Translation colour":
   en: "Translation colour"
@@ -2016,14 +1727,6 @@ _version: 2
   ko: "좌우 여백"
   id: "Margin samping"
 
-"Top & bottom":
-  en: "Top & bottom"
-  fil: "Itaas at ibaba"
-  es: "Arriba y abajo"
-  pt-BR: "Superior e inferior"
-  ko: "위아래 여백"
-  id: "Atas & bawah"
-
 "Shadow":
   en: "Shadow"
   fil: "Anino"
@@ -2079,29 +1782,6 @@ _version: 2
   ko: "윤곽선 색상"
   id: "Warna garis tepi"
 
-"Width":
-  en: "Width"
-  fil: "Kapal"
-  es: "Grosor"
-  pt-BR: "Espessura"
-  ko: "두께"
-  id: "Ketebalan"
-
-"How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.":
-  en: "How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades."
-  fil: "Kung paano nagpapalit ang mga slide: sa Pag-angat, isa-isang pumapasok ang mga linya. Kapag naka-on ang Reduce Motion, walang gumagalaw: crossfade ang bawat istilo."
-  es: "Cómo cambian las diapositivas: Subir hace entrar las líneas una tras otra. Con Reducir movimiento activado, nada se mueve: todos los estilos se funden."
-  pt-BR: "Como os slides mudam: Subir traz as linhas uma após a outra. Com Reduzir movimento ativado, nada se move: todos os estilos viram uma dissolução."
-  ko: "슬라이드가 바뀌는 방식입니다. 떠오르기는 줄을 하나씩 차례로 들여옵니다. 동작 줄이기를 켜면 아무것도 움직이지 않고 모든 방식이 디졸브됩니다."
-  id: "Cara slide berganti: Naik memunculkan baris satu per satu. Jika Kurangi Gerakan menyala, tidak ada yang bergerak: semua gaya menjadi larutan."
-"How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades.":
-  en: "How slides change: Rise brings the lines in one after another. With Animation effects off in Windows, nothing moves: every style crossfades."
-  fil: "Kung paano nagpapalit ang mga slide: sa Pag-angat, isa-isang pumapasok ang mga linya. Kapag naka-off ang Animation effects sa Windows, walang gumagalaw: crossfade ang bawat istilo."
-  es: "Cómo cambian las diapositivas: Subir hace entrar las líneas una tras otra. Con los efectos de animación de Windows desactivados, nada se mueve: todos los estilos se funden."
-  pt-BR: "Como os slides mudam: Subir traz as linhas uma após a outra. Com os efeitos de animação do Windows desativados, nada se move: todos os estilos viram uma dissolução."
-  ko: "슬라이드가 바뀌는 방식입니다. 떠오르기는 줄을 하나씩 차례로 들여옵니다. Windows에서 애니메이션 효과를 끄면 아무것도 움직이지 않고 모든 방식이 디졸브됩니다."
-  id: "Cara slide berganti: Naik memunculkan baris satu per satu. Jika Efek animasi di Windows mati, tidak ada yang bergerak: semua gaya menjadi larutan."
-
 "Transition":
   en: "Transition"
   fil: "Transition"
@@ -2150,13 +1830,6 @@ _version: 2
   ko: "미리 보기에서 전환 효과 재생"
   id: "Putar transisi di pratinjau"
 
-"Length":
-  en: "Length"
-  fil: "Haba"
-  es: "Duración"
-  pt-BR: "Duração"
-  ko: "길이"
-  id: "Durasi"
 "%{seconds} s":
   en: "%{seconds} s"
   fil: "%{seconds} s"
@@ -2229,14 +1902,6 @@ _version: 2
   ko: "%{name} (없음)"
   id: "%{name} (hilang)"
 
-"Dim":
-  en: "Dim"
-  fil: "Padilimin"
-  es: "Atenuar"
-  pt-BR: "Escurecer"
-  ko: "어둡게"
-  id: "Redupkan"
-
 "Choose a JPEG, PNG, HEIC or GIF image.":
   en: "Choose a JPEG, PNG, HEIC or GIF image."
   fil: "Pumili ng larawang JPEG, PNG, HEIC o GIF."
@@ -2252,21 +1917,6 @@ _version: 2
   pt-BR: "Escolha um vídeo MP4, MOV ou M4V."
   ko: "MP4, MOV 또는 M4V 동영상을 선택하세요."
   id: "Pilih video MP4, MOV, atau M4V."
-"Recognition":
-  en: "Recognition"
-  fil: "Pagkilala"
-  es: "Reconocimiento"
-  pt-BR: "Reconhecimento"
-  ko: "인식"
-  id: "Pengenalan"
-"On this desktop an output on a display opens as a window: drag it onto its display and click Fill screen.":
-  en: "On this desktop an output on a display opens as a window: drag it onto its display and click Fill screen."
-  fil: "Sa desktop na ito, nagbubukas bilang window ang output na nasa isang display: i-drag ito papunta sa display nito at i-click ang Punuin ang screen."
-  es: "En este escritorio una salida en una pantalla se abre como ventana: arrástrala hasta su pantalla y haz clic en Llenar la pantalla."
-  pt-BR: "Nesta área de trabalho uma saída numa tela abre como janela: arraste-a até a tela dela e clique em Preencher a tela."
-  ko: "이 데스크톱에서는 디스플레이에 표시하는 출력이 창으로 열립니다. 해당 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
-  id: "Di desktop ini output pada sebuah layar terbuka sebagai jendela: seret ke layarnya lalu klik Penuhi layar."
-
 # remote.rs: the Remote page and "Connect a phone or screen" (the wireless stage display). Plain words: no "server", "IP" or "LAN".
 "Remote":
   en: "Remote"
@@ -2324,13 +1974,6 @@ _version: 2
   pt-BR: "Porta"
   ko: "포트"
   id: "Port"
-"Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then need the new address.":
-  en: "Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then need the new address."
-  fil: "Iwanang blangko para kusa itong pumili. Palitan lang kung kailangan din ito ng ibang program; kakailanganin ng mga screen ang bagong address."
-  es: "Déjalo vacío para que se elija solo. Cámbialo solo si otro programa necesita el mismo; las pantallas necesitarán entonces la nueva dirección."
-  pt-BR: "Deixe vazio para que seja escolhida sozinha. Mude só se outro programa precisar da mesma; as telas vão precisar do novo endereço."
-  ko: "비워 두면 자동으로 고릅니다. 다른 프로그램이 같은 포트를 써야 할 때만 바꾸세요. 그러면 화면에서 새 주소를 입력해야 합니다."
-  id: "Biarkan kosong agar dipilih otomatis. Ubah hanya jika program lain memerlukan port yang sama; layar lalu memerlukan alamat baru."
 "Automatic":
   en: "Automatic"
   fil: "Awtomatiko"
@@ -2338,13 +1981,6 @@ _version: 2
   pt-BR: "Automática"
   ko: "자동"
   id: "Otomatis"
-"Type a number from 1 to 65535, or leave it empty to choose one by itself.":
-  en: "Type a number from 1 to 65535, or leave it empty to choose one by itself."
-  fil: "Mag-type ng numero mula 1 hanggang 65535, o iwanang blangko para kusa itong pumili."
-  es: "Escribe un número del 1 al 65535, o déjalo vacío para que se elija solo."
-  pt-BR: "Digite um número de 1 a 65535 ou deixe vazio para que seja escolhida sozinha."
-  ko: "1에서 65535 사이의 숫자를 입력하거나, 비워 두어 자동으로 고르게 하세요."
-  id: "Ketik angka dari 1 sampai 65535, atau biarkan kosong agar dipilih otomatis."
 "Turn on":
   en: "Turn on"
   fil: "I-on"
@@ -2457,20 +2093,6 @@ _version: 2
   pt-BR: "Um celular no mesmo Wi-Fi deste computador controla os slides como remoto, e uma TV, um tablet ou um celular mostra a tela de palco, no navegador. Nada vai para a internet."
   ko: "이 컴퓨터와 같은 Wi-Fi의 휴대폰은 원격으로 슬라이드를 넘기고, TV·태블릿·휴대폰은 웹 브라우저에서 무대 화면을 보여 줍니다. 인터넷으로는 아무것도 나가지 않습니다."
   id: "Ponsel di Wi-Fi yang sama dengan komputer ini menjalankan slide sebagai remote, dan TV, tablet, atau ponsel menampilkan layar panggung, di peramban webnya. Tidak ada yang dikirim ke internet."
-"A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs every phone out.":
-  en: "A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs every phone out."
-  fil: "Isang beses lang itong ita-type ng phone para magamit ang remote, o i-scan ang code mula sa Ipakita kung paano kumonekta. Sa bagong PIN, masa-sign out ang lahat ng phone."
-  es: "Un teléfono lo escribe una vez para usar el remoto, o escanea el código de Mostrar cómo conectar. Un PIN nuevo cierra la sesión de todos los teléfonos."
-  pt-BR: "Um celular digita uma vez para usar o remoto, ou lê o código de Mostrar como conectar. Um PIN novo desconecta todos os celulares."
-  ko: "휴대폰에서 한 번만 입력하면 원격을 쓸 수 있고, 연결 방법 보기의 코드를 스캔해도 됩니다. 새 PIN을 만들면 모든 휴대폰이 로그아웃됩니다."
-  id: "Ponsel mengetiknya sekali untuk memakai remote, atau memindai kode dari Tampilkan cara menghubungkan. PIN baru membuat semua ponsel keluar."
-"PIN for phones":
-  en: "PIN for phones"
-  fil: "PIN para sa mga phone"
-  es: "PIN para teléfonos"
-  pt-BR: "PIN para celulares"
-  ko: "휴대폰용 PIN"
-  id: "PIN untuk ponsel"
 "Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web browser, on the same Wi-Fi as this computer. Nothing goes to the internet.":
   en: "Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web browser, on the same Wi-Fi as this computer. Nothing goes to the internet."
   fil: "Patakbuhin ang mga slide mula sa phone, o ipakita ang stage display sa TV, tablet o phone: sa web browser nito, sa parehong Wi-Fi ng computer na ito. Walang napupunta sa internet."
@@ -2522,13 +2144,6 @@ _version: 2
   pt-BR: "A letra para uma transmissão de vídeo"
   ko: "영상 방송용 가사"
   id: "Teks untuk siaran video"
-"In OBS or vMix, add a browser source with this address: %{address}. The words come with no background, in the \"Lower third\" theme.":
-  en: "In OBS or vMix, add a browser source with this address: %{address}. The words come with no background, in the \"Lower third\" theme."
-  fil: "Sa OBS o vMix, magdagdag ng browser source na may ganitong address: %{address}. Walang background ang mga salita, at nasa temang \"Lower third\"."
-  es: "En OBS o vMix, agrega una fuente de navegador con esta dirección: %{address}. La letra llega sin fondo, con el tema \"Lower third\"."
-  pt-BR: "No OBS ou no vMix, adicione uma fonte de navegador com este endereço: %{address}. A letra vem sem fundo, no tema \"Lower third\"."
-  ko: "OBS나 vMix에서 이 주소로 브라우저 소스를 추가하세요: %{address}. 가사는 배경 없이 \"Lower third\" 테마로 나옵니다."
-  id: "Di OBS atau vMix, tambahkan sumber browser dengan alamat ini: %{address}. Teksnya tampil tanpa latar, dengan tema \"Lower third\"."
 "On another computer, use %{address}.":
   en: "On another computer, use %{address}."
   fil: "Sa ibang computer, gamitin ang %{address}."
@@ -2564,13 +2179,6 @@ _version: 2
   pt-BR: "Também com a saída oculta"
   ko: "출력이 숨겨져 있을 때도"
   id: "Juga saat output tersembunyi"
-"For a church without a projector. Off, people's phones are empty until an output is open.":
-  en: "For a church without a projector. Off, people's phones are empty until an output is open."
-  fil: "Para sa simbahang walang projector. Kapag naka-off, walang laman ang phone ng mga tao hangga't walang bukas na output."
-  es: "Para una iglesia sin proyector. Si está desactivado, los teléfonos de la gente quedan vacíos hasta que haya una salida abierta."
-  pt-BR: "Para uma igreja sem projetor. Desativado, os celulares das pessoas ficam vazios até uma saída ser aberta."
-  ko: "프로젝터가 없는 교회를 위한 설정입니다. 끄면 출력이 열릴 때까지 사람들의 휴대폰에는 아무것도 나오지 않습니다."
-  id: "Untuk gereja tanpa proyektor. Jika mati, ponsel jemaat kosong sampai ada output yang terbuka."
 "Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider.":
   en: "Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider."
   fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
@@ -2606,13 +2214,6 @@ _version: 2
   pt-BR: "Adicionar à mídia"
   ko: "미디어 보관함에 추가"
   id: "Tambahkan ke media"
-"Code for people's phones":
-  en: "Code for people's phones"
-  fil: "Code para sa phone ng mga tao"
-  es: "Código para los teléfonos de la gente"
-  pt-BR: "Código para os celulares das pessoas"
-  ko: "사람들의 휴대폰용 코드"
-  id: "Kode untuk ponsel jemaat"
 "A picture of the QR code people scan, to project before the service.":
   en: "A picture of the QR code people scan, to project before the service."
   fil: "Larawan ng QR code na ii-scan ng mga tao, para i-project bago ang serbisyo."
@@ -2671,22 +2272,6 @@ _version: 2
   pt-BR: "Versão anterior"
   ko: "이전 버전"
   id: "Versi lama"
-
-"1 song is already here with other words":
-  en: "1 song is already here with other words"
-  fil: "Narito na ang 1 kanta pero iba ang liriko"
-  es: "1 canción ya está aquí con otra letra"
-  pt-BR: "1 música já está aqui com outra letra"
-  ko: "1곡이 다른 가사로 이미 있습니다"
-  id: "1 lagu sudah ada di sini dengan lirik lain"
-
-"%{count} songs are already here with other words":
-  en: "%{count} songs are already here with other words"
-  fil: "Narito na ang %{count} kanta pero iba ang liriko"
-  es: "%{count} canciones ya están aquí con otra letra"
-  pt-BR: "%{count} músicas já estão aqui com outra letra"
-  ko: "%{count}곡이 다른 가사로 이미 있습니다"
-  id: "%{count} lagu sudah ada di sini dengan lirik lain"
 
 "Use the new words":
   en: "Use the new words"
@@ -2759,14 +2344,6 @@ _version: 2
   pt-BR: "A letra nova tem outras linhas, então confira depois a tradução abaixo delas: %{songs}."
   ko: "새 가사는 줄이 다르므로 나중에 그 아래의 번역을 확인하세요: %{songs}."
   id: "Lirik baru punya baris lain, jadi periksa terjemahan di bawahnya sesudahnya: %{songs}."
-
-"Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it new words. Restoring an older version puts the present one here in its place.":
-  en: "Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it new words. Restoring an older version puts the present one here in its place."
-  fil: "Mananatili rito nang 30 araw ang mga kantang i-delete mo o pagsasamahin sa iba, pati ang kanta bago ito binigyan ng bagong liriko ng isang import. Kapag ibinalik mo ang mas lumang bersiyon, ang kasalukuyan ang papalit dito."
-  es: "Las canciones que eliminas o combinas con otra quedan aquí 30 días, y también una canción como estaba antes de que una importación le diera letra nueva. Al restaurar una versión anterior, la actual pasa a ocupar su lugar aquí."
-  pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias, e também uma música como estava antes de uma importação lhe dar letra nova. Ao restaurar uma versão anterior, a atual vem para cá no lugar dela."
-  ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남고, 가져오기로 가사가 바뀌기 전의 곡도 남습니다. 이전 버전을 복원하면 지금 버전이 대신 여기로 옵니다."
-  id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari, begitu juga lagu seperti sebelum impor memberinya lirik baru. Memulihkan versi lama menaruh versi sekarang di sini sebagai gantinya."
 
 "Merge %{song}":
   en: "Merge %{song}"
@@ -2879,3 +2456,451 @@ _version: 2
   pt-BR: "Tradução em itálico"
   ko: "번역을 기울임으로"
   id: "Terjemahan miring"
+
+"Credits and licences for the app, its texts and its font.":
+  en: "Credits and licences for the app, its texts and its font."
+  fil: "Mga credit at lisensya para sa app, mga teksto at font nito."
+  es: "Créditos y licencias de la aplicación, sus textos y su fuente."
+  pt-BR: "Créditos e licenças do aplicativo, dos textos e da fonte."
+  ko: "앱, 텍스트 및 글꼴에 대한 출처와 라이선스."
+  id: "Kredit dan lisensi untuk aplikasi, teks, dan font-nya."
+
+"All the keyboard shortcuts for the main window.":
+  en: "All the keyboard shortcuts for the main window."
+  fil: "Lahat ng keyboard shortcut para sa pangunahing window."
+  es: "Todos los atajos de teclado de la ventana principal."
+  pt-BR: "Todos os atalhos de teclado da janela principal."
+  ko: "기본 창의 모든 단축키 목록."
+  id: "Semua pintasan keyboard untuk jendela utama."
+
+"Problem reports":
+  en: "Problem reports"
+  fil: "Mga ulat ng problema"
+  es: "Informes de problemas"
+  pt-BR: "Relatórios de problemas"
+  ko: "문제 보고서"
+  id: "Laporan masalah"
+
+"A record of errors, kept only on this computer. If you report a problem, attach these files.":
+  en: "A record of errors, kept only on this computer. If you report a problem, attach these files."
+  fil: "Listahan ng mga error na naka-save lang sa computer na ito. Kung mag-uulat ka ng problema, ilakip ang mga file na ito."
+  es: "Registro de errores guardado solo en esta computadora. Si reportas un problema, adjunta estos archivos."
+  pt-BR: "Registro de erros mantido apenas neste computador. Se relatar um problema, anexe estes arquivos."
+  ko: "이 컴퓨터에만 저장되는 오류 기록입니다. 문제를 신고할 때 이 파일들을 첨부하세요."
+  id: "Catatan galat yang hanya disimpan di komputer ini. Jika Anda melaporkan masalah, lampirkan file-file ini."
+
+"Press L, or click Logo in the toolbar, to fill the screen with this theme's background and no text. To show your church's logo, use it as the theme's background.":
+  en: "Press L, or click Logo in the toolbar, to fill the screen with this theme's background and no text. To show your church's logo, use it as the theme's background."
+  fil: "Pindutin ang L, o i-click ang Logo sa toolbar, para punuin ang screen ng background ng temang ito nang walang teksto. Para ipakita ang logo ng simbahan, gamitin ito bilang background ng tema."
+  es: "Pulsa L o haz clic en Logo en la barra de herramientas para llenar la pantalla con el fondo de este tema sin texto. Para mostrar el logo de tu iglesia, úsalo como fondo del tema."
+  pt-BR: "Pressione L ou clique em Logo na barra de ferramentas para preencher a tela com o fundo deste tema sem texto. Para mostrar o logo da sua igreja, use-o como fundo do tema."
+  ko: "L 키를 누르거나 도구 모음의 로고를 클릭하면 글자 없이 이 테마의 배경으로 화면을 채웁니다. 교회 로고를 표시하려면 테마 배경으로 설정하세요."
+  id: "Tekan L atau klik Logo di bilah alat untuk memenuhi layar dengan latar belakang tema ini tanpa teks. Untuk menampilkan logo gereja Anda, jadikan latar belakang tema."
+
+"Speech recognition":
+  en: "Speech recognition"
+  fil: "Pagkilala sa pagsasalita"
+  es: "Reconocimiento de voz"
+  pt-BR: "Reconhecimento de voz"
+  ko: "음성 인식"
+  id: "Pengenalan suara"
+
+"The microphone for the Sermon Listener and captions. A change takes effect the next time you start listening.":
+  en: "The microphone for the Sermon Listener and captions. A change takes effect the next time you start listening."
+  fil: "Ang mikropono para sa Tagapakinig ng Sermon at mga caption. Magkakabisa ang pagbabago sa susunod na pagsisimula ng pakikinig."
+  es: "El micrófono para el Oyente del sermón y los subtítulos. El cambio se aplica la próxima vez que inicies la escucha."
+  pt-BR: "O microfone para o Ouvinte do sermão e as legendas. A mudança passa a valer na próxima vez que iniciar a escuta."
+  ko: "설교 리스너와 자막에 사용할 마이크입니다. 변경 사항은 다음에 듣기를 시작할 때 적용됩니다."
+  id: "Mikrofon untuk Pendengar Khotbah dan subtitel. Perubahan berlaku saat Anda mulai mendengarkan berikutnya."
+
+"Shows what the preacher says on the output as they speak. Turn captions on with ⇧⌘C or in the Listen tab. This Mac writes them automatically, so expect mistakes; nothing is recorded.":
+  en: "Shows what the preacher says on the output as they speak. Turn captions on with ⇧⌘C or in the Listen tab. This Mac writes them automatically, so expect mistakes; nothing is recorded."
+  fil: "Ipinapakita sa output ang sinasabi ng tagapangaral habang nagsasalita siya. Buksan ang mga caption gamit ang ⇧⌘C o sa tab na Makinig. Awtomatikong ginagawa ito ng Mac na ito kaya maaaring may mga mali; walang nire-record."
+  es: "Muestra en la salida lo que dice el predicador mientras habla. Activa los subtítulos con ⇧⌘C o en la pestaña Escuchar. Esta Mac los genera automáticamente, así que puede haber errores; no se graba nada."
+  pt-BR: "Mostra na saída o que o pregador diz enquanto fala. Ative as legendas com ⇧⌘C ou na aba Ouvir. Este Mac gera as legendas automaticamente, então pode haver erros; nada é gravado."
+  ko: "설교자가 말하는 내용을 실시간으로 출력 화면에 표시합니다. ⇧⌘C 또는 듣기 탭에서 자막을 켜세요. 이 Mac에서 자동으로 작성하므로 오타가 있을 수 있으며, 녹음은 되지 않습니다."
+  id: "Menampilkan perkataan pengkhotbah secara langsung di output. Aktifkan subtitel dengan ⇧⌘C atau di tab Dengarkan. Mac ini membuatnya secara otomatis sehingga bisa terjadi kesalahan; tidak ada yang direkam."
+
+"The dark strip behind each line. At 0% there is no strip.":
+  en: "The dark strip behind each line. At 0% there is no strip."
+  fil: "Ang madilim na guhit sa likod ng bawat linya. Sa 0%, walang guhit."
+  es: "La franja oscura detrás de cada línea. En 0 % no hay franja."
+  pt-BR: "A faixa escura atrás de cada linha. Em 0%, não há faixa."
+  ko: "각 줄 뒤의 어두운 띠입니다. 0%에서는 띠가 표시되지 않습니다."
+  id: "Pita gelap di belakang setiap baris. Pada 0%, tidak ada pita."
+
+"A small picture, such as your church's logo, that stays in a corner on top of the slides. Show or hide it from the toolbar's Clear menu or with %{keys}.":
+  en: "A small picture, such as your church's logo, that stays in a corner on top of the slides. Show or hide it from the toolbar's Clear menu or with %{keys}."
+  fil: "Isang maliit na larawan, gaya ng logo ng simbahan, na nananatili sa isang sulok sa ibabaw ng mga slide. Ipakita o itago ito mula sa Clear menu ng toolbar o gamit ang %{keys}."
+  es: "Una imagen pequeña, como el logo de tu iglesia, que permanece en una esquina sobre las diapositivas. Muéstrala u ocúltala desde el menú Limpiar de la barra de herramientas o con %{keys}."
+  pt-BR: "Uma pequena imagem, como o logo da sua igreja, que fica em um canto sobre os slides. Mostre ou oculte pelo menu Limpar da barra de ferramentas ou com %{keys}."
+  ko: "슬라이드 위 모서리에 표시되는 교회 로고 같은 작은 이미지입니다. 도구 모음의 지우기 메뉴나 %{keys}로 표시하거나 숨길 수 있습니다."
+  id: "Gambar kecil, seperti logo gereja Anda, yang tetap tampil di sudut di atas slide. Tampilkan atau sembunyikan dari menu Bersihkan di bilah alat atau dengan %{keys}."
+
+"An output is a screen or window that shows your slides, such as the projector. %{keys} shows or hides every output that is turned on. The first one is for the audience: it plays video sound, and goes black if the projector disconnects.":
+  en: "An output is a screen or window that shows your slides, such as the projector. %{keys} shows or hides every output that is turned on. The first one is for the audience: it plays video sound, and goes black if the projector disconnects."
+  fil: "Ang output ay isang screen o window na nagpapakita ng mga slide mo, gaya ng projector. Ipinapakita o itinatago ng %{keys} ang lahat ng nakabukas na output. Ang una ay para sa mga tao: nagpapatugtog ito ng tunog ng video, at nagiging itim kung madiskonekta ang projector."
+  es: "Una salida es una pantalla o ventana que muestra tus diapositivas, como el proyector. %{keys} muestra u oculta todas las salidas activadas. La primera es para el público: reproduce el audio de los videos y se pone en negro si se desconecta el proyector."
+  pt-BR: "Uma saída é uma tela ou janela que exibe seus slides, como o projetor. %{keys} mostra ou oculta todas as saídas ligadas. A primeira é para o público: reproduz o som dos vídeos e fica preta se o projetor desconectar."
+  ko: "출력은 프로젝터처럼 슬라이드를 보여 주는 화면이나 창입니다. %{keys}로 켜진 모든 출력을 표시하거나 숨깁니다. 첫 번째 출력은 회중용으로, 동영상 소리를 재생하며 프로젝터 연결이 끊기면 검은 화면으로 전환됩니다."
+  id: "Output adalah layar atau jendela yang menampilkan slide Anda, seperti proyektor. %{keys} menampilkan atau menyembunyikan semua output yang aktif. Yang pertama untuk jemaat: memutar suara video, dan menjadi hitam jika proyektor terputus."
+
+"Your system opens each output as a window: drag it onto its display and click Fill screen.":
+  en: "Your system opens each output as a window: drag it onto its display and click Fill screen."
+  fil: "Binubuksan ng system na ito ang bawat output bilang window: i-drag ito papunta sa screen nito at i-click ang Punuin ang screen."
+  es: "Tu sistema abre cada salida como una ventana: arrástrala a su pantalla y haz clic en Llenar pantalla."
+  pt-BR: "Seu sistema abre cada saída como uma janela: arraste-a para a tela correspondente e clique em Preencher tela."
+  ko: "이 시스템에서는 각 출력이 창으로 열립니다. 해당 화면으로 끌어다 놓은 뒤 화면 채우기를 클릭하세요."
+  id: "Sistem Anda membuka setiap output sebagai jendela: seret ke layarnya lalu klik Penuhi layar."
+
+"Looks for streaming and extra screens":
+  en: "Looks for streaming and extra screens"
+  fil: "Mga look para sa streaming at dagdag na screen"
+  es: "Aspectos para transmisión y pantallas extra"
+  pt-BR: "Visuais para transmissão e telas extras"
+  ko: "스트리밍 및 추가 화면용 표시 방식"
+  id: "Preset untuk streaming dan layar tambahan"
+
+"A look sets the theme, the background and what appears on an output. For a live stream, use a plain green background: OBS or a video mixer can replace it with your camera picture. Built-in looks can't be changed, but you can copy one and change the copy.":
+  en: "A look sets the theme, the background and what appears on an output. For a live stream, use a plain green background: OBS or a video mixer can replace it with your camera picture. Built-in looks can't be changed, but you can copy one and change the copy."
+  fil: "Itinatakda ng look ang tema, background at ang makikita sa isang output. Para sa live stream, gumamit ng purong berdeng background: mapapalitan ito ng OBS o video mixer ng kuha ng camera mo. Hindi mababago ang mga nakapaloob na look, pero puwede kang kumopya ng isa at baguhin ang kopya."
+  es: "Un aspecto define el tema, el fondo y qué aparece en una salida. Para una transmisión en vivo, usa un fondo verde liso: OBS o un mezclador de video puede reemplazarlo por la imagen de tu cámara. Los aspectos integrados no se pueden modificar, pero puedes copiar uno y editar la copia."
+  pt-BR: "Um visual define o tema, o fundo e o que aparece em uma saída. Para transmissão ao vivo, use fundo verde liso: o OBS ou um mixer de vídeo pode substituí-lo pela imagem da câmera. Os visuais integrados não podem ser alterados, mas você pode copiar um e editar a cópia."
+  ko: "표시 방식은 출력에 적용할 테마, 배경 및 표시할 요소를 정합니다. 실시간 스트리밍에는 단색 녹색 배경을 사용하세요. OBS나 비디오 믹서에서 카메라 화면으로 바꿀 수 있습니다. 기본 표시 방식은 수정할 수 없지만 복사해서 변경할 수 있습니다."
+  id: "Preset mengatur tema, latar belakang, dan apa yang tampil di output. Untuk siaran langsung, gunakan latar belakang hijau polos: OBS atau mixer video dapat menggantinya dengan gambar kamera Anda. Preset bawaan tidak bisa diubah, tetapi Anda dapat menyalinnya lalu mengubah salinannya."
+
+"Same theme as songs":
+  en: "Same theme as songs"
+  fil: "Katulad ng tema ng mga kanta"
+  es: "El mismo tema que las canciones"
+  pt-BR: "Mesmo tema das músicas"
+  ko: "곡과 같은 테마"
+  id: "Tema sama seperti lagu"
+
+"Same as the slide":
+  en: "Same as the slide"
+  fil: "Katulad ng sa slide"
+  es: "Igual que la diapositiva"
+  pt-BR: "Igual ao slide"
+  ko: "슬라이드와 동일"
+  id: "Sama seperti slide"
+
+"Most lines per slide":
+  en: "Most lines per slide"
+  fil: "Pinakamaraming linya bawat slide"
+  es: "Máximo de líneas por diapositiva"
+  pt-BR: "Máximo de linhas por slide"
+  ko: "슬라이드당 최대 줄 수"
+  id: "Maksimal baris per slide"
+
+"A spreadsheet file (CSV) of the songs you showed, for your CCLI report. Each song counts once a day.":
+  en: "A spreadsheet file (CSV) of the songs you showed, for your CCLI report. Each song counts once a day."
+  fil: "Isang spreadsheet file (CSV) ng mga kantang ipinakita mo, para sa ulat mo sa CCLI. Isang beses lang bawat araw binibilang ang bawat kanta."
+  es: "Un archivo de hoja de cálculo (CSV) con las canciones que mostraste, para tu informe de CCLI. Cada canción cuenta una vez al día."
+  pt-BR: "Um arquivo de planilha (CSV) com as músicas exibidas, para seu relatório CCLI. Cada música conta uma vez por dia."
+  ko: "CCLI 보고서용으로 표시한 곡 목록을 스프레드시트 파일(CSV)로 저장합니다. 각 곡은 하루에 한 번만 집계됩니다."
+  id: "File spreadsheet (CSV) berisi lagu yang telah Anda tampilkan, untuk laporan CCLI. Setiap lagu dihitung sekali per hari."
+
+"Replaces this library with a backup, then restarts. A copy of your current library is kept.":
+  en: "Replaces this library with a backup, then restarts. A copy of your current library is kept."
+  fil: "Pinapalitan ang library na ito ng isang backup, saka magre-restart. May naitatabing kopya ng kasalukuyan mong library."
+  es: "Reemplaza esta biblioteca por un respaldo y reinicia la aplicación. Se conserva una copia de tu biblioteca actual."
+  pt-BR: "Substitui esta biblioteca por um backup e reinicia. Uma cópia da sua biblioteca atual é mantida."
+  ko: "현재 라이브러리를 백업으로 교체한 뒤 앱을 다시 시작합니다. 현재 라이브러리의 사본은 보관됩니다."
+  id: "Mengganti pustaka ini dengan cadangan, lalu memulai ulang aplikasi. Salinan pustaka Anda saat ini tetap disimpan."
+
+"Worship Badi's own folder":
+  en: "Worship Badi's own folder"
+  fil: "Sariling folder ng Worship Badi"
+  es: "Carpeta propia de Worship Badi"
+  pt-BR: "Pasta própria do Worship Badi"
+  ko: "Worship Badi 전용 폴더"
+  id: "Folder bawaan Worship Badi"
+
+"Backs up your library here once a day while Worship Badi is open. Keep the \"Worship Badi backup media\" folder with your backups.":
+  en: "Backs up your library here once a day while Worship Badi is open. Keep the \"Worship Badi backup media\" folder with your backups."
+  fil: "Nagba-back up ng library mo rito isang beses sa isang araw habang nakabukas ang Worship Badi. Panatilihin ang folder na \"Worship Badi backup media\" kasama ng mga backup mo."
+  es: "Respalda tu biblioteca aquí una vez al día mientras Worship Badi esté abierto. Conserva la carpeta \"Worship Badi backup media\" junto con tus respaldos."
+  pt-BR: "Faz backup da sua biblioteca aqui uma vez por dia enquanto o Worship Badi estiver aberto. Mantenha a pasta \"Worship Badi backup media\" junto com os backups."
+  ko: "Worship Badi가 열려 있는 동안 하루에 한 번 라이브러리를 여기에 백업합니다. \"Worship Badi backup media\" 폴더를 백업 파일과 함께 보관하세요."
+  id: "Mencadangkan pustaka Anda di sini sekali sehari saat Worship Badi terbuka. Simpan folder \"Worship Badi backup media\" bersama file cadangan Anda."
+
+"Backs up your library once a day while Worship Badi is open. Pictures and videos are not included until you choose a backup folder below.":
+  en: "Backs up your library once a day while Worship Badi is open. Pictures and videos are not included until you choose a backup folder below."
+  fil: "Nagba-back up ng library mo isang beses sa isang araw habang nakabukas ang Worship Badi. Hindi kasama ang mga larawan at video hangga't hindi ka pumipili ng backup folder sa ibaba."
+  es: "Respalda tu biblioteca una vez al día mientras Worship Badi esté abierto. Las imágenes y videos no se incluyen hasta que elijas una carpeta de respaldo abajo."
+  pt-BR: "Faz backup da sua biblioteca uma vez por dia enquanto o Worship Badi estiver aberto. Imagens e vídeos só são incluídos depois que você escolher uma pasta de backup abaixo."
+  ko: "Worship Badi가 열려 있는 동안 하루에 한 번 라이브러리를 백업합니다. 아래에서 백업 폴더를 선택하기 전에는 이미지와 동영상이 포함되지 않습니다."
+  id: "Mencadangkan pustaka Anda sekali sehari saat Worship Badi terbuka. Gambar dan video belum disertakan sampai Anda memilih folder cadangan di bawah."
+
+"Backups to keep":
+  en: "Backups to keep"
+  fil: "Bilang ng backup na itatabi"
+  es: "Respaldos por conservar"
+  pt-BR: "Backups a manter"
+  ko: "보관할 백업 수"
+  id: "Jumlah cadangan disimpan"
+
+"Older automatic backups are deleted, along with pictures and videos only they used. Your other files in the folder are never touched.":
+  en: "Older automatic backups are deleted, along with pictures and videos only they used. Your other files in the folder are never touched."
+  fil: "Ide-delete ang mas lumang awtomatikong backup, kasama ang mga larawan at video na sila lang ang gumagamit. Hindi kailanman ginagalaw ang ibang file mo sa folder."
+  es: "Los respaldos automáticos más antiguos se eliminan, junto con las imágenes y videos que solo ellos usaban. Nunca se tocan tus demás archivos de la carpeta."
+  pt-BR: "Backups automáticos mais antigos são apagados, junto com imagens e vídeos usados apenas por eles. Seus outros arquivos na pasta nunca são tocados."
+  ko: "오래된 자동 백업과 해당 백업에서만 사용하던 이미지·동영상이 삭제됩니다. 폴더 안의 다른 파일은 건드리지 않습니다."
+  id: "Cadangan otomatis yang lebih lama akan dihapus, beserta gambar dan video yang hanya digunakan oleh cadangan tersebut. File Anda lainnya di folder tidak akan disentuh."
+
+"Import new files automatically":
+  en: "Import new files automatically"
+  fil: "Awtomatikong mag-import ng mga bagong file"
+  es: "Importar archivos nuevos automáticamente"
+  pt-BR: "Importar arquivos novos automaticamente"
+  ko: "새 파일 자동으로 가져오기"
+  id: "Impor file baru secara otomatis"
+
+"New songs and Bibles are added automatically, even during a service. The screen doesn't change. Service packages (whole services saved as a file), and anything that would replace your changes, wait in the Inbox for you.":
+  en: "New songs and Bibles are added automatically, even during a service. The screen doesn't change. Service packages (whole services saved as a file), and anything that would replace your changes, wait in the Inbox for you."
+  fil: "Awtomatikong idinaragdag ang mga bagong kanta at Bibliya, kahit habang may serbisyo. Hindi nagbabago ang screen. Ang mga service package (buong serbisyong naka-save bilang file), at anumang papalitan ang mga binago mo, ay maghihintay sa Inbox para sa iyo."
+  es: "Las canciones y Biblias nuevas se añaden automáticamente, incluso durante un culto. La pantalla no cambia. Los paquetes de culto (cultos completos guardados en un archivo) y todo lo que pueda reemplazar tus cambios esperan en el Inbox."
+  pt-BR: "Músicas e Bíblias novas são adicionadas automaticamente, mesmo durante um culto. A tela não muda. Pacotes de culto (cultos completos salvos em um arquivo) e qualquer coisa que substituiria suas alterações aguardam no Inbox."
+  ko: "예배 중에도 새 곡과 성경이 자동으로 추가되며 화면은 바뀌지 않습니다. 예배 패키지(파일로 저장된 전체 예배)나 기존 수정 내용을 덮어쓸 항목은 Inbox에서 확인을 기다립니다."
+  id: "Lagu dan Alkitab baru ditambahkan otomatis, bahkan saat ibadah berlangsung. Layar tidak berubah. Paket ibadah (seluruh ibadah yang disimpan sebagai file) dan apa pun yang akan menimpa perubahan Anda akan menunggu di Inbox."
+
+"Couldn't read \"%{file}\" in your backup folder. If it isn't a backup, move it out so Worship Badi can clean up old backup files.":
+  en: "Couldn't read \"%{file}\" in your backup folder. If it isn't a backup, move it out so Worship Badi can clean up old backup files."
+  fil: "Hindi mabasa ang \"%{file}\" sa backup folder mo. Kung hindi ito backup, ilipat ito palabas para makapaglinis ang Worship Badi ng lumang backup files."
+  es: "No se pudo leer \"%{file}\" en tu carpeta de respaldo. Si no es un respaldo, muévelo fuera para que Worship Badi pueda limpiar los archivos antiguos."
+  pt-BR: "Não foi possível ler \"%{file}\" na sua pasta de backup. Se não for um backup, mova-o para fora para que o Worship Badi possa limpar os arquivos antigos."
+  ko: "백업 폴더의 \"%{file}\"을(를) 읽을 수 없습니다. 백업 파일이 아니라면 폴더 밖으로 옮겨야 Worship Badi가 오래된 백업 파일을 정리할 수 있습니다."
+  id: "Tidak dapat membaca \"%{file}\" di folder cadangan Anda. Jika bukan cadangan, pindahkan keluar agar Worship Badi dapat membersihkan file cadangan lama."
+
+"Automatic backup failed":
+  en: "Automatic backup failed"
+  fil: "Nabigo ang awtomatikong backup"
+  es: "Falló el respaldo automático"
+  pt-BR: "O backup automático falhou"
+  ko: "자동 백업 실패"
+  id: "Cadangan otomatis gagal"
+
+"Couldn't import the songs":
+  en: "Couldn't import the songs"
+  fil: "Hindi mai-import ang mga kanta"
+  es: "No se pudieron importar las canciones"
+  pt-BR: "Não foi possível importar as músicas"
+  ko: "곡을 가져올 수 없습니다"
+  id: "Tidak dapat mengimpor lagu"
+
+"1 song is already here with different lyrics":
+  en: "1 song is already here with different lyrics"
+  fil: "May 1 kanta na rito na may ibang liriko"
+  es: "1 canción ya está aquí con otra letra"
+  pt-BR: "1 música já está aqui com letra diferente"
+  ko: "가사가 다른 동일한 곡이 이미 1곡 있습니다"
+  id: "1 lagu sudah ada di sini dengan lirik berbeda"
+
+"%{count} songs are already here with different lyrics":
+  en: "%{count} songs are already here with different lyrics"
+  fil: "May %{count} kanta na rito na may ibang liriko"
+  es: "%{count} canciones ya están aquí con otra letra"
+  pt-BR: "%{count} músicas já estão aqui com letra diferente"
+  ko: "가사가 다른 동일한 곡이 이미 %{count}곡 있습니다"
+  id: "%{count} lagu sudah ada di sini dengan lirik berbeda"
+
+"Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it different lyrics. If you restore an older version, the current one moves here.":
+  en: "Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it different lyrics. If you restore an older version, the current one moves here."
+  fil: "Nananatili rito sa loob ng 30 araw ang mga kantang ide-delete o pagsasamahin mo, pati ang bersyon ng kanta bago ito bigyan ng ibang liriko ng import. Kung ire-restore mo ang mas lumang bersyon, malilipat dito ang kasalukuyan."
+  es: "Las canciones que eliminas o combinas permanecen aquí 30 días, igual que una canción antes de que una importación cambiara su letra. Si restauras una versión anterior, la actual se mueve aquí."
+  pt-BR: "As músicas que você apaga ou mescla ficam aqui por 30 dias, assim como a versão anterior de uma música cuja letra mudou em uma importação. Se você restaurar uma versão antiga, a atual vem para cá."
+  ko: "삭제하거나 병합한 곡과 가져오기로 가사가 바뀌기 전의 곡은 30일 동안 여기에 보관됩니다. 이전 버전을 복원하면 현재 버전이 여기로 이동합니다."
+  id: "Lagu yang Anda hapus atau gabungkan tetap di sini selama 30 hari, begitu juga versi lagu sebelum impor mengganti liriknya. Jika Anda memulihkan versi lama, versi saat ini akan pindah ke sini."
+
+"Worship Badi couldn't restart by itself. Quit and reopen it to finish the restore.":
+  en: "Worship Badi couldn't restart by itself. Quit and reopen it to finish the restore."
+  fil: "Hindi makapag-restart nang mag-isa ang Worship Badi. Isara at buksan ito ulit para matapos ang pag-restore."
+  es: "Worship Badi no pudo reiniciarse solo. Ciérralo y vuelve a abrirlo para terminar la restauración."
+  pt-BR: "O Worship Badi não conseguiu reiniciar sozinho. Feche e abra novamente para concluir a restauração."
+  ko: "Worship Badi가 자동으로 다시 시작되지 않았습니다. 복원을 마치려면 앱을 종료했다가 다시 여세요."
+  id: "Worship Badi tidak dapat memulai ulang sendiri. Tutup lalu buka kembali untuk menyelesaikan pemulihan."
+
+"Only days that had a service":
+  en: "Only days that had a service"
+  fil: "Mga araw lang na may serbisyo"
+  es: "Solo días con culto"
+  pt-BR: "Apenas dias com culto"
+  ko: "예배가 있었던 날만"
+  id: "Hanya hari yang ada ibadah"
+
+"Dates":
+  en: "Dates"
+  fil: "Mga petsa"
+  es: "Fechas"
+  pt-BR: "Datas"
+  ko: "기간"
+  id: "Tanggal"
+
+"Pick the song to keep. It takes the others' place in your services, and gets their usage history, arrangements and any details it is missing. The others go to Recently deleted for 30 days.":
+  en: "Pick the song to keep. It takes the others' place in your services, and gets their usage history, arrangements and any details it is missing. The others go to Recently deleted for 30 days."
+  fil: "Piliin ang kantang ititira. Papalit ito sa iba sa mga serbisyo mo, at kukunin nito ang kasaysayan ng paggamit, mga areglo at kulang na detalye. Mapupunta ang iba sa Kamakailang na-delete sa loob ng 30 araw."
+  es: "Elige la canción que quieres conservar. Ocupará el lugar de las demás en tus cultos y recibirá su historial de uso, arreglos y datos faltantes. Las demás irán a Eliminadas recientemente durante 30 días."
+  pt-BR: "Escolha a música que quer manter. Ela ocupa o lugar das outras nos seus cultos e recebe o histórico de uso, os arranjos e os detalhes que faltarem. As outras vão para Apagadas recentemente por 30 dias."
+  ko: "유지할 곡을 선택하세요. 예배 목록에서 다른 곡들을 대체하고 사용 기록, 구성 및 비어 있는 세부 정보를 가져옵니다. 나머지 곡은 최근 삭제됨에 30일 동안 보관됩니다."
+  id: "Pilih lagu yang ingin disimpan. Lagu ini menggantikan yang lain di ibadah Anda serta mengambil riwayat penggunaan, aransemen, dan detail yang belum terisi. Yang lain masuk ke Baru saja dihapus selama 30 hari."
+
+"System font":
+  en: "System font"
+  fil: "Font ng system"
+  es: "Fuente del sistema"
+  pt-BR: "Fonte do sistema"
+  ko: "시스템 글꼴"
+  id: "Font sistem"
+
+"Standard":
+  en: "Standard"
+  fil: "Karaniwan"
+  es: "Estándar"
+  pt-BR: "Padrão"
+  ko: "기본"
+  id: "Standar"
+
+"Undo all changes since you opened this theme":
+  en: "Undo all changes since you opened this theme"
+  fil: "Ibalik ang lahat ng binago mula nang buksan ang temang ito"
+  es: "Deshacer todos los cambios desde que abriste este tema"
+  pt-BR: "Desfazer todas as alterações desde que abriu este tema"
+  ko: "이 테마를 연 이후의 모든 변경 내용 되돌리기"
+  id: "Batalkan semua perubahan sejak membuka tema ini"
+
+"Long slides use smaller text so everything fits. Turn on One size per song to keep the text the same size on every slide of a song.":
+  en: "Long slides use smaller text so everything fits. Turn on One size per song to keep the text the same size on every slide of a song."
+  fil: "Lumiit ang teksto sa mahahabang slide para magkasya ang lahat. Buksan ang Isang sukat bawat kanta para pare-pareho ang laki ng teksto sa bawat slide ng kanta."
+  es: "Las diapositivas largas usan texto más pequeño para que quepa todo. Activa Un tamaño por canción para mantener el mismo tamaño de texto en todas las diapositivas de una canción."
+  pt-BR: "Slides longos usam texto menor para caber tudo. Ative Um tamanho por música para manter o mesmo tamanho de texto em todos os slides de uma música."
+  ko: "긴 슬라이드는 내용이 모두 들어가도록 글자가 작아집니다. 곡당 하나의 크기를 켜면 한 곡의 모든 슬라이드에서 글자 크기가 같게 유지됩니다."
+  id: "Slide yang panjang memakai teks lebih kecil agar muat. Aktifkan Satu ukuran per lagu agar ukuran teks sama di setiap slide dalam satu lagu."
+
+"These settings are for the second language shown under each line. To see it, choose Two languages under the preview.":
+  en: "These settings are for the second language shown under each line. To see it, choose Two languages under the preview."
+  fil: "Para ito sa pangalawang wikang nakikita sa ilalim ng bawat linya. Para makita ito, piliin ang Dalawang wika sa ilalim ng preview."
+  es: "Estos ajustes son para el segundo idioma que se muestra debajo de cada línea. Para verlo, elige Dos idiomas debajo de la vista previa."
+  pt-BR: "Estes ajustes são para o segundo idioma exibido abaixo de cada linha. Para vê-lo, escolha Dois idiomas abaixo da prévia."
+  ko: "각 줄 아래에 표시되는 두 번째 언어의 설정입니다. 미리 보려면 미리보기 아래에서 두 가지 언어를 선택하세요."
+  id: "Pengaturan ini untuk bahasa kedua yang tampil di bawah setiap baris. Untuk melihatnya, pilih Dua bahasa di bawah pratinjau."
+
+"Top and bottom margins":
+  en: "Top and bottom margins"
+  fil: "Margin sa itaas at ibaba"
+  es: "Márgenes superior e inferior"
+  pt-BR: "Margens superior e inferior"
+  ko: "위아래 여백"
+  id: "Margin atas dan bawah"
+
+"Outline width":
+  en: "Outline width"
+  fil: "Kapal ng balangkas"
+  es: "Grosor del contorno"
+  pt-BR: "Espessura do contorno"
+  ko: "외곽선 두께"
+  id: "Ketebalan garis tepi"
+
+"Transition time":
+  en: "Transition time"
+  fil: "Tagal ng transisyon"
+  es: "Duración de la transición"
+  pt-BR: "Duração da transição"
+  ko: "전환 시간"
+  id: "Waktu transisi"
+
+"Darken background":
+  en: "Darken background"
+  fil: "Padilimin ang background"
+  es: "Oscurecer fondo"
+  pt-BR: "Escurecer fundo"
+  ko: "배경 어둡게"
+  id: "Gelapkan latar belakang"
+
+"Songs without a theme":
+  en: "Songs without a theme"
+  fil: "Mga kantang walang tema"
+  es: "Canciones sin tema"
+  pt-BR: "Músicas sem tema"
+  ko: "테마가 없는 곡"
+  id: "Lagu tanpa tema"
+
+"Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade.":
+  en: "Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade."
+  fil: "Isa-isang pinalilitaw ng Pag-angat ang mga linya. Kung naka-on ang Reduce Motion sa mga setting ng computer mo, nagiging simpleng fade ang bawat istilo."
+  es: "Elevar muestra las líneas una tras otra. Si Reducir movimiento está activado en los ajustes de tu computadora, todos los estilos pasan a ser un desvanecimiento simple."
+  pt-BR: "Subir traz as linhas uma após a outra. Se Reduzir movimento estiver ativado nos ajustes do computador, todos os estilos viram um fade simples."
+  ko: "올라오기는 줄을 차례대로 나타냅니다. 컴퓨터 설정에서 동작 줄이기가 켜져 있으면 모든 효과가 단순 페이드로 바뀝니다."
+  id: "Naik memunculkan baris satu per satu. Jika Kurangi Gerakan aktif di pengaturan komputer Anda, semua gaya berubah menjadi pudar sederhana."
+
+"Rise brings in the lines one after another. If Animation effects is off in Windows settings, every style becomes a simple fade.":
+  en: "Rise brings in the lines one after another. If Animation effects is off in Windows settings, every style becomes a simple fade."
+  fil: "Isa-isang pinalilitaw ng Pag-angat ang mga linya. Kung naka-off ang Animation effects sa mga setting ng Windows, nagiging simpleng fade ang bawat istilo."
+  es: "Elevar muestra las líneas una tras otra. Si los efectos de animación están desactivados en los ajustes de Windows, todos los estilos pasan a ser un desvanecimiento simple."
+  pt-BR: "Subir traz as linhas uma após a outra. Se os efeitos de animação estiverem desativados nas configurações do Windows, todos os estilos viram um fade simples."
+  ko: "올라오기는 줄을 차례대로 나타냅니다. Windows 설정에서 애니메이션 효과가 꺼져 있으면 모든 효과가 단순 페이드로 바뀝니다."
+  id: "Naik memunculkan baris satu per satu. Jika Efek animasi dimatikan di pengaturan Windows, semua gaya berubah menjadi pudar sederhana."
+
+"Connect":
+  en: "Connect"
+  fil: "Kumonekta"
+  es: "Conectar"
+  pt-BR: "Conectar"
+  ko: "연결"
+  id: "Hubungkan"
+
+"PIN for the phone remote":
+  en: "PIN for the phone remote"
+  fil: "PIN para sa phone remote"
+  es: "PIN para el control desde teléfono"
+  pt-BR: "PIN para o controle no celular"
+  ko: "휴대폰 리모컨 PIN"
+  id: "PIN untuk remote ponsel"
+
+"Type this PIN on a phone to control the slides, or scan the code under Show how to connect. Only share it with your team. A new PIN signs out every phone used as a remote.":
+  en: "Type this PIN on a phone to control the slides, or scan the code under Show how to connect. Only share it with your team. A new PIN signs out every phone used as a remote."
+  fil: "I-type ang PIN na ito sa phone para kontrolin ang mga slide, o i-scan ang code sa Ipakita kung paano kumonekta. Ibahagi lang ito sa team mo. Kapag gumawa ng bagong PIN, magsa-sign out ang lahat ng phone na ginagamit bilang remote."
+  es: "Escribe este PIN en un teléfono para controlar las diapositivas, o escanea el código en Mostrar cómo conectar. Compártelo solo con tu equipo. Un PIN nuevo cierra la sesión de todos los teléfonos usados como control."
+  pt-BR: "Digite este PIN em um celular para controlar os slides, ou escaneie o código em Mostrar como conectar. Compartilhe apenas com sua equipe. Um novo PIN desconecta todos os celulares usados como controle."
+  ko: "슬라이드를 조작할 휴대폰에 이 PIN을 입력하거나 연결 방법 보기의 코드를 스캔하세요. 팀원에게만 공유하세요. 새 PIN을 만들면 리모컨으로 사용 중인 모든 휴대폰이 로그아웃됩니다."
+  id: "Ketik PIN ini di ponsel untuk mengontrol slide, atau pindai kode di Tampilkan cara menghubungkan. Bagikan hanya kepada tim Anda. PIN baru akan mengeluarkan semua ponsel yang digunakan sebagai remote."
+
+"In OBS, add a Browser source with this address (in vMix, a Web Browser input): %{address}. The words appear at the bottom with no background, using the \"Lower third\" theme.":
+  en: "In OBS, add a Browser source with this address (in vMix, a Web Browser input): %{address}. The words appear at the bottom with no background, using the \"Lower third\" theme."
+  fil: "Sa OBS, magdagdag ng Browser source gamit ang address na ito (sa vMix, Web Browser input): %{address}. Lalabas ang mga salita sa ibaba nang walang background, gamit ang temang \"Lower third\"."
+  es: "En OBS, añade una fuente de Navegador con esta dirección (en vMix, una entrada Web Browser): %{address}. El texto aparece abajo sin fondo, con el tema \"Lower third\"."
+  pt-BR: "No OBS, adicione uma fonte de Navegador com este endereço (no vMix, uma entrada Web Browser): %{address}. O texto aparece na parte inferior sem fundo, usando o tema \"Lower third\"."
+  ko: "OBS에서는 이 주소로 브라우저 소스를 추가하세요(vMix에서는 웹 브라우저 입력): %{address}. \"Lower third\" 테마로 배경 없이 하단에 가사가 표시됩니다."
+  id: "Di OBS, tambahkan sumber Browser dengan alamat ini (di vMix, input Web Browser): %{address}. Teks muncul di bagian bawah tanpa latar belakang, menggunakan tema \"Lower third\"."
+
+"Turn this on if you don't use a projector. When it is off, people's phones stay blank until an output is showing.":
+  en: "Turn this on if you don't use a projector. When it is off, people's phones stay blank until an output is showing."
+  fil: "Buksan ito kung hindi kayo gumagamit ng projector. Kapag naka-off ito, mananatiling blangko ang phone ng mga tao hangga't hindi nakabukas ang output."
+  es: "Activa esto si no usas proyector. Si está desactivado, los teléfonos de las personas quedan en blanco hasta que haya una salida abierta."
+  pt-BR: "Ative isto se você não usa projetor. Quando está desligado, os celulares das pessoas ficam em branco até uma saída estar visível."
+  ko: "프로젝터를 사용하지 않는 경우 이 옵션을 켜세요. 꺼 두면 출력이 표시되기 전까지 회중의 휴대폰 화면이 비어 있습니다."
+  id: "Aktifkan ini jika Anda tidak menggunakan proyektor. Saat mati, ponsel jemaat tetap kosong hingga output ditampilkan."
+
+"QR code for people's phones":
+  en: "QR code for people's phones"
+  fil: "QR code para sa phone ng mga tao"
+  es: "Código QR para los teléfonos del público"
+  pt-BR: "Código QR para os celulares do público"
+  ko: "회중 휴대폰용 QR 코드"
+  id: "Kode QR untuk ponsel jemaat"
+
+"Leave this empty unless Worship Badi says the port is already in use. If you change it, phones and screens need the new address.":
+  en: "Leave this empty unless Worship Badi says the port is already in use. If you change it, phones and screens need the new address."
+  fil: "Iwan itong blangko maliban kung sabihin ng Worship Badi na ginagamit na ang port. Kung papalitan mo ito, kakailanganin ng mga phone at screen ang bagong address."
+  es: "Déjalo vacío a menos que Worship Badi indique que el puerto ya está en uso. Si lo cambias, los teléfonos y pantallas necesitarán la nueva dirección."
+  pt-BR: "Deixe em branco, a menos que o Worship Badi informe que a porta já está em uso. Se alterar, celulares e telas precisarão do novo endereço."
+  ko: "Worship Badi에서 포트가 이미 사용 중이라고 알리지 않는 한 비워 두세요. 변경하면 휴대폰과 화면에 새 주소를 입력해야 합니다."
+  id: "Biarkan kosong kecuali Worship Badi memberi tahu bahwa port sudah digunakan. Jika diubah, ponsel dan layar perlu menggunakan alamat baru."
+
+"Enter a port number (1–65535), or leave it empty to let Worship Badi choose.":
+  en: "Enter a port number (1–65535), or leave it empty to let Worship Badi choose."
+  fil: "Maglagay ng numero ng port (1–65535), o iwan itong blangko para hayaang pumili ang Worship Badi."
+  es: "Escribe un número de puerto (1–65535) o déjalo vacío para que Worship Badi elija uno."
+  pt-BR: "Digite um número de porta (1–65535) ou deixe em branco para o Worship Badi escolher."
+  ko: "포트 번호(1–65535)를 입력하거나 비워 두어 Worship Badi가 자동으로 선택하게 하세요."
+  id: "Masukkan nomor port (1–65535), atau biarkan kosong agar Worship Badi yang memilih."

@@ -94,7 +94,7 @@ impl Render for UsageDialog {
             0 => t!("Days in the report: %{days}", days = days),
             _ => t!("Days in the report: %{days}. Left out, with no service that day: %{out}", days = days, out = left_out),
         };
-        let only = SharedString::from(t!("Only days with a service dated that day"));
+        let only = SharedString::from(t!("Only days that had a service"));
         v_flex()
             .pt_2()
             .pb_2()
@@ -105,8 +105,8 @@ impl Render for UsageDialog {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().typed(Type::Body).text_color(muted).child(t!("From and to")))
-                    .child(parts::date(&self.days, t!("From and to"), |days| days.presets(presets.into_iter().flatten().collect())).flex_1()),
+                    .child(div().typed(Type::Body).text_color(muted).child(t!("Dates")))
+                    .child(parts::date(&self.days, t!("Dates"), |days| days.presets(presets.into_iter().flatten().collect())).flex_1()),
             )
             .child(
                 v_flex()

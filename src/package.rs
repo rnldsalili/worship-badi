@@ -267,14 +267,17 @@ impl Package {
 
 pub fn read(path: &Path) -> Result<Package> {
     let tmp = TempDir::new("import")?;
+    let file_name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     // unzip refuses unsafe names, links and oversized zips; `inside` still guards every file read.
-    unzip(path, &tmp.0, MAX_UNPACKED, MAX_ENTRIES)
-        .with_context(|| format!("can't open {} as a service package", path.display()))?;
-    let not_package = || format!("{} isn't a Worship Badi service package", path.display());
+    unzip(path, &tmp.0, MAX_UNPACKED, MAX_ENTRIES).with_context(|| {
+        crate::diag::UserError(t!("Couldn't open \"%{file}\" as a service file.", file = file_name).into_owned())
+    })?;
+    let not_package = || crate::diag::UserError(t!("\"%{file}\" isn't a Worship Badi service file.", file = file_name).into_owned());
     let manifest_json = read_json(&tmp.0, MANIFEST, MAX_MANIFEST).with_context(not_package)?;
     let manifest = Manifest::deserialize(&manifest_json).with_context(not_package)?;
     let content_json = read_json(&tmp.0, CONTENT, MAX_CONTENT)?;
-    let content = Content::deserialize(&content_json).context("the package's service is damaged")?;
+    let content = Content::deserialize(&content_json)
+        .with_context(|| crate::diag::UserError(t!("This service file is damaged and couldn't be opened.").into_owned()))?;
     let newer = manifest.format > FORMAT
         || unknown_fields(&manifest_json, &manifest)
         // Its keys from an empty one: the whole service serialized again was a third copy of it.
@@ -361,20 +364,20 @@ impl Summary {
         if self.converted > 0 {
             let translations = self.missing_translations.join(", ");
             sentences.push(match self.converted {
-                1 => t!("1 passage became custom slides (not installed: %{translations}).", translations = translations),
-                n => t!("%{count} passages became custom slides (not installed: %{translations}).", count = n,
+                1 => t!("1 Bible passage was imported as plain text because %{translations} isn't installed.", translations = translations),
+                n => t!("%{count} Bible passages were imported as plain text because %{translations} isn't installed.", count = n,
                     translations = translations),
             });
         }
         if self.skipped > 0 {
             sentences.push(match self.skipped {
-                1 => t!("1 part couldn't be read."),
-                n => t!("%{count} parts couldn't be read.", count = n),
+                1 => t!("1 item in this file couldn't be read."),
+                n => t!("%{count} items in this file couldn't be read.", count = n),
             });
         }
         if self.newer {
             sentences.push(t!(
-                "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."
+                "This service was saved in a newer version of Worship Badi. Some newer items couldn't be opened — update Worship Badi to see everything."
             ));
         }
         sentences.join(" ")
@@ -1420,7 +1423,7 @@ mod tests {
         writer.add_symlink("media/hosts.jpg", "/etc/hosts", zip::write::SimpleFileOptions::default()).unwrap();
         writer.finish().unwrap();
         let e = read(&zip).err().expect("refused");
-        assert!(format!("{e:#}").contains("is a link"), "{e:#}");
+        assert!(format!("{e:#}").contains("unsafe file path"), "{e:#}");
         #[cfg(unix)]
         {
             let root = zip.with_extension("").canonicalize().unwrap();

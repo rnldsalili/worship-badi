@@ -398,14 +398,14 @@ impl Operator {
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
-        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, words")));
+        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16 or words")));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
         let service_name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Service name")));
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         // Placeholders are made once: made again in the new language. The rest is drawn with `t!` each time.
         cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
             this.song_search.update(cx, |s, cx| s.set_placeholder(t!("Search songs"), window, cx));
-            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16, words"), window, cx));
+            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16 or words"), window, cx));
             this.service_name.update(cx, |s, cx| s.set_placeholder(t!("Service name"), window, cx));
             // Service row labels and the song list's "last shown" dates are made when read, not drawn.
             this.refresh_service(window, cx);
@@ -647,7 +647,7 @@ impl Operator {
         result
             .map_err(|e| {
                 log::error!("{e:#}");
-                Notice::error(format!("{e:#}")).show(window, cx)
+                Notice::error(crate::diag::plain_error(&e, None)).show(window, cx)
             })
             .ok()
     }
@@ -1109,7 +1109,7 @@ impl Operator {
             displays.iter().position(|d| d.id() == t.id()).map(|ix| (ix, display_name(ix, t)))
         }) {
             Some((ix, full)) => (t!("Display %{n}", n = ix + 1).into(), full),
-            None if window_first => (t!("Window").into(), t!("Window, for screen capture").into_owned()),
+            None if window_first => (t!("Window").into(), t!("Window (for OBS or recording)").into_owned()),
             None => (t!("No display").into(), t!("No display").into_owned()),
         };
         let entity = cx.entity().downgrade();
@@ -1121,7 +1121,7 @@ impl Operator {
                 match by_hand {
                     true => format!(
                         "\n{}",
-                        t!("On this desktop the output opens as a window: drag it onto this display and click Fill screen.")
+                        t!("Your system opens the output as a window: drag it onto this display and click Fill screen.")
                     ),
                     false => String::new(),
                 }
@@ -1141,7 +1141,7 @@ impl Operator {
                     let target = outputs::Target::Display(d.uuid().ok().map(|u| u.to_string()));
                     pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
                 });
-                let menu = pick(menu, t!("Window, for screen capture").into_owned(), window_first, outputs::Target::Window);
+                let menu = pick(menu, t!("Window (for OBS or recording)").into_owned(), window_first, outputs::Target::Window);
                 type Act = fn(&mut Operator, &mut Window, &mut Context<Operator>);
                 let item = |label: Cow<'static, str>, act: Act| {
                     let entity = entity.clone();
@@ -1153,13 +1153,13 @@ impl Operator {
                     entity.update(cx, |this, cx| (this.words_up(cx), this.practice.is_some())).unwrap_or_default();
                 let practice = if practising { t!("End practice") } else { t!("Practice") };
                 menu.separator()
-                    .item(item(t!("Identify displays"), Self::identify_displays))
+                    .item(item(t!("Show a number on each screen"), Self::identify_displays))
                     // One press of it would take the words the audience is reading off the screen.
                     .item(item(t!("Show test pattern"), Self::show_test_pattern).disabled(words_up))
                     .separator()
                     .item(item(practice, Self::toggle_practice))
                     .separator()
-                    .item(item(t!("Outputs and looks…"), |_, _, cx| settings::open(Section::Outputs, cx)))
+                    .item(item(t!("Screen settings…"), |_, _, cx| settings::open(Section::Outputs, cx)))
             })
     }
 
@@ -1549,7 +1549,7 @@ impl Operator {
         let hints: &[(&str, &str)] = if searching {
             &[("Esc", tk!("back to the slides"))]
         } else if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black")), ("- +", tk!("add verse"))]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black")), ("- +", tk!("add verse before / after"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {
@@ -1744,7 +1744,7 @@ impl Operator {
         let media_times = self.render_media_times(&live, cx);
         let frame = Frame::of(window);
         let hint_lines = if self.output_waiting() { 2 } else { 1 };
-        let lines = if hint { hint_lines } else { 0 } + media_times.is_some() as usize;
+        let lines = if hint { hint_lines } else { 0 } + media_times.is_some() as usize + if self.went_back() { 2 } else { 0 };
         let preview = self.preview_size(lines, self.timers_shown(window, cx), window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1803,7 +1803,7 @@ impl Operator {
         } else {
             match (self.cleared, live.layers.hide_background) {
                 (true, true) => Some(t!("TEXT AND BACKGROUND CLEARED")),
-                (true, false) => Some(t!("CLEARED · Esc to show")),
+                (true, false) => Some(t!("WORDS HIDDEN · Esc to show")),
                 (false, true) => Some(t!("BACKGROUND CLEARED")),
                 (false, false) => None,
             }
@@ -1883,6 +1883,14 @@ impl Operator {
                     })
                     .child(next_shield),
             )
+            .when(self.went_back(), |d| {
+                d.child(
+                    small_line(div())
+                        .typed(Type::Small)
+                        .text_color(palette.secondary)
+                        .child(t!("Press Previous to show this slide, or Next to go back to what's on screen.")),
+                )
+            })
             // At the panel's foot: the buttons pressed most stay under the pointer whatever comes and goes above.
             .child(div().flex_1())
             .child(div().pt(px(above_transport)).child(self.render_transport(window, cx)))
@@ -1923,9 +1931,9 @@ impl Operator {
                 .min_w_0()
                 .h(px(height))
                 .rounded(parts::FULL)
-                .accessibility_label(t!("Locked · Unlock"))
+                .accessibility_label(t!("Unlock"))
                 .child(Icon::new(IconName::Lock).size_5())
-                .child(div().typed(Type::Heading).truncate().child(t!("Locked · Unlock")))
+                .child(div().typed(Type::Heading).truncate().child(t!("Unlock")))
                 .tooltip(t!("Unlock the output (%{keys})", keys = key_label("secondary-l")))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.unlocked = Some(Instant::now());
@@ -1943,7 +1951,7 @@ impl Operator {
                     .icon(Icon::new(IconName::ArrowLeft).size_5())
                     .accessibility_label(t!("Previous"))
                     .disabled(locked || empty && self.places.on_air.is_none())
-                    .tooltip(t!("Previous slide; at an item's start, the item before (← or ↑)"))
+                    .tooltip(t!("Previous slide, or the previous item if this is the first slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.prev(&PrevSlide, window, cx))),
             )
             .child(if locked { unlock() } else {
@@ -1956,7 +1964,7 @@ impl Operator {
                     .child(div().typed(Type::Heading).child(t!("Next")))
                     .child(Icon::new(IconName::ArrowRight).size_5())
                     .disabled(!self.next_does())
-                    .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
+                    .tooltip(t!("Next slide, or the next item if this is the last slide (→ or Space)"))
                     .on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
                         // The second press of a double click that unlocked, in the same place.
                         let unlocked = this.unlocked.is_some_and(|at| at.elapsed() < Duration::from_secs(1));
@@ -2349,12 +2357,12 @@ fn slide_name(slide: &SlideItem, small: bool, tally: Option<Tally>) -> SharedStr
         (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)),
     };
     let name = tally.map_or(name.clone(), |tally| format!("{name}, {}", tally.spoken()));
-    if small { format!("{name}. {}", t!("Small on the screen. Split this slide with a blank line.")).into() } else { name.into() }
+    if small { format!("{name}. {}", t!("Text will look small on screen. Add a blank line to split this slide.")).into() } else { name.into() }
 }
 
 fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
     let tip = |window: &mut Window, cx: &mut App| {
-        Tooltip::new(SharedString::from(t!("Small on the screen. Split this slide with a blank line."))).build(window, cx)
+        Tooltip::new(SharedString::from(t!("Text will look small on screen. Add a blank line to split this slide."))).build(window, cx)
     };
     div()
         .id(("small-text", ix))
@@ -2457,8 +2465,8 @@ impl Tally {
             Tally::Hidden => tk!("HIDDEN"),
             Tally::Black => tk!("BLACK"),
             Tally::Logo => tk!("LOGO"),
-            Tally::Covered => tk!("COVERED"),
-            Tally::Cleared => tk!("CLEARED"),
+            Tally::Covered => tk!("NOT SHOWN"),
+            Tally::Cleared => tk!("WORDS HIDDEN"),
             Tally::Practice => tk!("PRACTICE"),
             Tally::Cued => tk!("NEXT"),
             Tally::Ready => tk!("READY"),
@@ -2561,9 +2569,9 @@ mod tests {
         let seen = |shown, black, over, cleared| Tally::seen(false, shown, black, over, cleared).name();
         let logo = Override::Logo { under: Live::default(), was: None };
         assert_eq!(seen(true, false, None, false), "LIVE");
-        assert_eq!(seen(true, false, None, true), "CLEARED");
-        assert_eq!(seen(true, false, Some(&Override::QuickText), false), "COVERED");
-        assert_eq!(seen(true, false, Some(&Override::TestPattern), true), "COVERED");
+        assert_eq!(seen(true, false, None, true), "WORDS HIDDEN");
+        assert_eq!(seen(true, false, Some(&Override::QuickText), false), "NOT SHOWN");
+        assert_eq!(seen(true, false, Some(&Override::TestPattern), true), "NOT SHOWN");
         assert_eq!(seen(true, false, Some(&logo), true), "LOGO");
         assert_eq!(seen(true, true, Some(&logo), true), "BLACK");
         assert_eq!(seen(false, true, None, true), "HIDDEN");

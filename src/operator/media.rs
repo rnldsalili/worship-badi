@@ -132,7 +132,7 @@ pub(super) fn advances(item: &Item) -> Option<u32> {
 pub(super) fn advance_label(advance: Option<u32>) -> SharedString {
     match advance {
         Some(s) => t!("Every %{seconds} seconds, looping", seconds = s).into(),
-        None => t!("Advance by hand").into(),
+        None => t!("By hand").into(),
     }
 }
 
@@ -546,9 +546,7 @@ impl Operator {
         let Some(audio) = &mut self.bin.audio else { return false };
         if let Err(e) = audio.player.poll() {
             log::error!("can't play {}: {e:#}", audio.path.display());
-            // The reason is the system's: on Windows it says what to do (convert the file, install codecs).
-            let message = t!("Can't play \"%{name}\": %{error}", name = audio.name, error = format!("{e:#}"));
-            Notice::error(message).show(window, cx);
+            Notice::error(plain_media_error(&audio.name, &e)).show(window, cx);
             self.bin.audio = None;
             cx.notify();
             return false;
@@ -1139,8 +1137,8 @@ impl Operator {
                         .child(div().flex_1().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(t!("%{count} picked", count = count)))
                         .child(
                             parts::chip(Button::new("load-picked"), false)
-                                .label(t!("Load"))
-                                .tooltip(t!("Load the picked files as one slide show"))
+                                .label(t!("Open"))
+                                .tooltip(t!("Open the picked files as one slide show"))
                                 .on_click(cx.listener(move |this, _, window, cx| this.load_media_item(show.clone(), window, cx))),
                         )
                         .child(
@@ -1153,7 +1151,7 @@ impl Operator {
                                 })),
                         )
                         .child(
-                            parts::icon_button("clear-picked", IconName::X, t!("Clear the picked files"))
+                            parts::icon_button("clear-picked", IconName::X, t!("Unselect all"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.picked.clear();
                                     cx.notify();
@@ -1179,7 +1177,7 @@ impl Operator {
                 (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
             let (load, add) = (single.clone(), single.clone());
             let menu = menu
-                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(t!("Open")).on_click(move |_, window, cx| {
                     _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
                 }))
                 .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
@@ -1330,20 +1328,85 @@ fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
     }
 }
 
+fn plain_media_error(name: &str, e: &anyhow::Error) -> String {
+    let raw = format!("{e:#}").to_lowercase();
+    if raw.contains("file is missing") || raw.contains("no such file") {
+        t!("Can't play \"%{name}\" because the file is missing.", name = name).into_owned()
+    } else if raw.contains("copy-protected") {
+        t!("Can't play \"%{name}\" because it is copy-protected.", name = name).into_owned()
+    } else if raw.contains("no decoder") || raw.contains("gstreamer") || raw.contains("media foundation") {
+        t!(
+            "Can't play \"%{name}\". Try converting it to an MP4 video or MP3 audio file.",
+            name = name
+        )
+        .into_owned()
+    } else {
+        t!("Can't play \"%{name}\". The file may be damaged or in an unsupported format.", name = name).into_owned()
+    }
+}
+
+fn plain_probe_error(name: &str, kind: MediaKind, e: anyhow::Error) -> anyhow::Error {
+    if e.chain().any(|c| c.downcast_ref::<crate::diag::UserError>().is_some()) {
+        return e;
+    }
+    let raw = format!("{e:#}").to_lowercase();
+    let message = if raw.contains("locked with a password") {
+        t!("\"%{name}\" is locked with a password. Remove the password and try again.", name = name)
+    } else if raw.contains("has no pages") {
+        t!("\"%{name}\" has no pages.", name = name)
+    } else if raw.contains("more than the") && raw.contains("pages") {
+        t!("\"%{name}\" has too many pages to add to Media.", name = name)
+    } else if raw.contains("isn't a picture") {
+        t!("\"%{name}\" isn't a picture Worship Badi can read.", name = name)
+    } else if matches!(kind, MediaKind::Video | MediaKind::Audio)
+        && (raw.contains("no decoder") || raw.contains("gstreamer") || raw.contains("media foundation"))
+    {
+        t!(
+            "Couldn't add \"%{name}\". Try converting it to an MP4 video or MP3 audio file.",
+            name = name
+        )
+    } else {
+        t!("Couldn't add \"%{name}\". The file may be damaged or in an unsupported format.", name = name)
+    };
+    e.context(crate::diag::UserError(message.into_owned()))
+}
+
 fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media> {
-    let kind = MediaKind::of(src).ok_or_else(|| anyhow::anyhow!("{} isn't media", src.display()))?;
+    let file = src.file_name().map_or_else(|| src.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let kind = MediaKind::of(src).ok_or_else(|| {
+        crate::diag::user_error(t!("\"%{name}\" isn't a supported media file.", name = file))
+    })?;
     let path = crate::db::import_media(dir, src)?;
-    let (duration_ms, pages) = crate::media::probe(&path, kind).inspect_err(|_| _ = std::fs::remove_file(&path))?;
+    let (duration_ms, pages) = crate::media::probe(&path, kind)
+        .map_err(|e| {
+            _ = std::fs::remove_file(&path);
+            plain_probe_error(&file, kind, e)
+        })?;
     let name = src.file_stem().map_or_else(|| "Media".into(), |s| s.to_string_lossy().into_owned());
     Ok(Media { id: 0, name, path, kind, duration_ms, pages, clip: Clip::default() })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{advances, detail, same_slide, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take};
+    use super::{advances, detail, plain_media_error, plain_probe_error, same_slide, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
+
+    #[test]
+    fn media_and_probe_errors_hide_os_jargon() {
+        let mf = anyhow::anyhow!("this system has no decoder for it (media engine error 4, 0xC00D36C4)");
+        assert_eq!(plain_media_error("Intro.mov", &mf), "Can't play \"Intro.mov\". Try converting it to an MP4 video or MP3 audio file.");
+        let locked = anyhow::anyhow!("/tmp/secret.pdf is locked with a password");
+        let wrapped = plain_probe_error("secret.pdf", MediaKind::Pdf, locked);
+        assert_eq!(
+            crate::diag::plain_error(&wrapped, None),
+            "\"secret.pdf\" is locked with a password. Remove the password and try again."
+        );
+        let too_many = anyhow::anyhow!("it has 250 pages, more than the 200 the media bin takes");
+        let wrapped = plain_probe_error("big.pdf", MediaKind::Pdf, too_many);
+        assert_eq!(crate::diag::plain_error(&wrapped, None), "\"big.pdf\" has too many pages to add to Media.");
+    }
 
     #[test]
     fn a_slide_show_advances_when_due_and_loops() {

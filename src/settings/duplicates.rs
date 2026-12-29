@@ -291,8 +291,7 @@ impl Render for Panel {
             1 => t!("1 group of likely duplicates."),
             n => t!("%{count} groups of likely duplicates.", count = n),
         };
-        let help = t!("Pick the song to keep. Merging moves the others' service items, song usage and named \
-                       arrangements to it and fills its empty details from them. The others go to Recently deleted for 30 days.");
+        let help = t!("Pick the song to keep. It takes the others' place in your services, and gets their usage history, arrangements and any details it is missing. The others go to Recently deleted for 30 days.");
         v_flex()
             .gap_3()
             .child(div().typed(Type::Body).child(LiveRegion::new("groups", intro)))

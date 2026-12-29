@@ -523,8 +523,10 @@ impl Operator {
                 self.editor = None;
             } else {
                 ed.original.id = 0;
-                let message = t!("\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.",
-                    name = ed.original.title);
+                let message = t!(
+                    "\"%{name}\" was updated from an import while you were editing it. Saving will keep your version as a separate copy.",
+                    name = ed.original.title
+                );
                 Notice::warning(message).stays().show(window, cx);
             }
         }
@@ -731,9 +733,9 @@ impl Operator {
         let moved: Vec<String> =
             names.iter().filter(|(v, _)| filled.iter().any(|(_, f)| f == *v)).map(|&(_, n)| t!(n).into_owned()).collect();
         if !moved.is_empty() {
-            done.push(t!("footer to %{fields}", fields = moved.join(", ")).into_owned());
+            done.push(t!("copyright lines moved to: %{fields}", fields = moved.join(", ")).into_owned());
         } else if names.iter().any(|(v, _)| !v.is_empty()) {
-            done.push(t!("footer removed (its fields were already filled)").into_owned());
+            done.push(t!("copyright lines removed (Details already had them)").into_owned());
         }
         if done.is_empty() {
             done.push(t!("spacing tidied").into_owned());
@@ -1416,7 +1418,7 @@ impl Operator {
                 .child(
                     v_flex()
                         .gap_3()
-                        .child(pair(labeled(tk!("Arrangement"), order_picker), entry(tk!("Order of sections"), &ed.arrangement)))
+                        .child(pair(labeled(tk!("Arrangement"), order_picker), entry(tk!("Order of verses and choruses"), &ed.arrangement)))
                         .child(pair(
                             labeled(tk!("Theme"), theme_select.into_any_element()),
                             labeled(tk!("Lines per slide"), lines_select.into_any_element()),
@@ -1441,7 +1443,7 @@ impl Operator {
                         .child(entry(tk!("Alternate title"), &ed.alt_title))
                         .child(pair(
                             entry(tk!("Song book"), &ed.songbook),
-                            entry(tk!("Number"), &ed.songbook_number),
+                            entry(tk!("Number in song book"), &ed.songbook_number),
                         )),
                 )
                 .child(pair(
@@ -1459,7 +1461,7 @@ impl Operator {
             h_flex()
                 .gap_2()
                 .child(
-                    parts::switch("show-translation", t!("Translation"), ed.show_translation)
+                    parts::switch("show-translation", t!("Second language"), ed.show_translation)
                         .on_click(cx.listener(|this, on: &bool, _, cx| this.show_translation(*on, cx))),
                 )
                 .child(
@@ -1467,15 +1469,14 @@ impl Operator {
                         .id("translation-label")
                         .typed(Type::Name)
                         .on_click(cx.listener(move |this, _, _, cx| this.show_translation(!shown, cx)))
-                        .child(t!("Translation")),
+                        .child(t!("Second language")),
                 )
                 .child(
                     parts::chip(Button::new("clean-up-lyrics"), false)
                         .icon(IconName::Sparkles)
                         .label(t!("Clean up"))
                         .tooltip(t!(
-                            "Turns headings into [Section] markers, puts chord lines into the words, \
-                             moves a CCLI footer to the empty fields and tidies the spacing"
+                            "Tidies pasted lyrics: marks verses and choruses, places chords, and moves copyright lines to Details"
                         ))
                         .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
                 )

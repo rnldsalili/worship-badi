@@ -442,8 +442,7 @@ impl Operator {
             let on_display = list.iter().any(|o| o.enabled && o.target != Target::Window);
             if on_display && !crate::platform::places_windows(cx) {
                 let notice = t!(
-                    "On this desktop the app can't put the output on the projector itself. Drag the output window \
-                     onto the projector by the bar at its top, then click Fill screen."
+                    "Your system doesn't let apps move windows onto another screen automatically. Drag the output window onto the projector by its top bar, then click Fill screen."
                 );
                 Notice::info(notice).id::<ProjectorNotice>().stays().show(window, cx);
             }

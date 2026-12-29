@@ -27,7 +27,7 @@ pub fn video_plays() -> bool {
 
 pub fn video_missing() -> Option<String> {
     (!video_plays())
-        .then(|| t!("Videos and audio need GStreamer and its base plugins, which aren't installed on this system.").into())
+        .then(|| t!("This computer can't play video or audio yet. Ask whoever looks after it to install GStreamer and its base plugins.").into())
 }
 
 #[path = "linux_pdf.rs"]
@@ -36,7 +36,7 @@ pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
-    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
+    tk!("Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade.");
 pub const MAC_CONVENTIONS: bool = false;
 pub const DRAWS_WINDOW_BUTTONS: bool = false;
 

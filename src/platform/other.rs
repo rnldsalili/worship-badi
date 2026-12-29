@@ -18,7 +18,7 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
 
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
-    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
+    tk!("Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade.");
 pub const MAC_CONVENTIONS: bool = false;
 pub fn main_button_first() -> bool {
     false

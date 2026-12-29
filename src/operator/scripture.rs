@@ -617,7 +617,7 @@ impl Operator {
                 .icon(IconName::FileUp)
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
             let actions = vec![(import, t!("Import Bible…").into())];
-            let body = t!("Import a Bible file you have: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.");
+            let body = t!("Import a Bible file, such as a zip from eBible.org. Zefania, OSIS, Beblia and OpenSong files work too.");
             return v_flex().flex_1().child(super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, actions, cx));
         }
 
@@ -631,13 +631,13 @@ impl Operator {
         // A button's own label keeps its width, and the panel may be 256 pt wide.
         let name = |name: &str| div().min_w_0().truncate().child(name.to_string());
         let caret = || Icon::new(IconName::ChevronDown).xsmall().flex_none();
-        let second_name = second.map_or(t!("Second translation").into_owned(), |id| self.bible_name(id).to_string());
+        let second_name = second.map_or(t!("Add a second Bible").into_owned(), |id| self.bible_name(id).to_string());
         let second_translation = Button::new("second-translation")
             .ghost()
             .h(scaled(parts::SMALL))
             .px_2()
             .w_full()
-            .accessibility_label(format!("{}, {second_name}", t!("Second translation")))
+            .accessibility_label(format!("{}, {second_name}", t!("Add a second Bible")))
             .child(
                 h_flex()
                     .w_full()

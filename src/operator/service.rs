@@ -305,7 +305,7 @@ impl Operator {
             }
             Item::Passage { bible_id, label, .. } => match self.bibles.iter().find(|b| b.0 == *bible_id) {
                 Some((_, name)) => (label.clone(), name.clone(), true),
-                None => (label.clone(), t!("Translation deleted").into(), false),
+                None => (label.clone(), t!("Bible deleted").into(), false),
             },
             Item::Custom { title, .. } => (named(title, &t!("Custom slide")), t!("Custom slide").into(), true),
             Item::Countdown { label, minutes, until, .. } => {
@@ -315,7 +315,7 @@ impl Operator {
                 };
                 (named(label, &t!("Countdown")), detail, true)
             }
-            Item::Header { title } => (named(title, &t!("Section")), t!("Header").into(), true),
+            Item::Header { title } => (named(title, &t!("Heading")), t!("Heading").into(), true),
             Item::Media { ids, name, .. } => {
                 let (detail, available) = self.media_entry(ids);
                 (named(name, &t!("Media")), detail, available)
@@ -573,7 +573,7 @@ impl Operator {
     }
 
     fn new_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let labels = (tk!("New header"), tk!("e.g. Worship"), tk!("Add"));
+        let labels = (tk!("New heading"), tk!("e.g. Worship"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, title, window, cx| {
             named(&title)?;
             this.add_item(ServiceItem::new(Item::Header { title }), window, cx);
@@ -585,7 +585,7 @@ impl Operator {
         let Some(Item::Header { title }) = self.service.iter().find(|e| e.id == id).map(|e| e.item.clone()) else {
             return;
         };
-        let labels = (tk!("Rename header"), tk!("e.g. Worship"), tk!("Rename"));
+        let labels = (tk!("Rename heading"), tk!("e.g. Worship"), tk!("Rename"));
         self.ask_text(labels, title, move |this, title, window, cx| {
             named(&title)?;
             this.update_item(id, |it| it.item = Item::Header { title }, window, cx);
@@ -1550,7 +1550,7 @@ impl Operator {
                 let menu = menu.separator();
                 let entity = entity.clone();
                 item(item(menu, tk!("Custom slide…"), custom), tk!("Countdown…"), countdown).separator().item(
-                    PopupMenuItem::new(t!("Header…")).on_click(move |_, window, cx| {
+                    PopupMenuItem::new(t!("Heading…")).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.new_header(window, cx));
                     }),
                 )
@@ -1800,7 +1800,7 @@ impl Operator {
                 let menu = if header {
                     menu
                 } else {
-                    keyed(menu, tk!("Load"), true, Some(Box::new(LoadItem)), |this, id, window, cx| {
+                    keyed(menu, tk!("Open"), true, Some(Box::new(LoadItem)), |this, id, window, cx| {
                         if let Some(ix) = this.ix_of(Some(id)) {
                             this.load_entry(ix, window, cx);
                         }
@@ -1812,7 +1812,7 @@ impl Operator {
                 };
                 let menu = item(menu, tk!("Replace with…"), true, |this, id, window, cx| this.open_palette(palette::Picks::Replace(id), window, cx));
                 let menu = if options {
-                    item(menu, tk!("Options for this service…"), true, |this, id, window, cx| this.edit_entry(id, window, cx))
+                    item(menu, tk!("Change for this service only…"), true, |this, id, window, cx| this.edit_entry(id, window, cx))
                 } else {
                     menu
                 };
@@ -1855,7 +1855,7 @@ impl Operator {
         let other = (shared.alike[ix] && !header).then(|| e.detail.clone());
         let tag = match (tally, is_loaded, is_next) {
             (Some(tally), ..) => Some((tally.name(), tally.kind(), if tally == Tally::Live { IconName::MonitorPlay } else { IconName::EyeOff })),
-            (_, true, _) => Some((tk!("LOADED"), parts::Tag::Strong, IconName::Check)),
+            (_, true, _) => Some((tk!("OPEN"), parts::Tag::Strong, IconName::Check)),
             (.., true) => Some((tk!("UP NEXT"), parts::Tag::Quiet, IconName::ArrowRight)),
             _ => None,
         };
@@ -2035,7 +2035,7 @@ impl Operator {
 
         let own = own_theme(item_theme(&item), &prefs.themes);
         let small = self.center_w(window, cx) < f32::from(scaled_px(520., cx)).into();
-        let default_label = t!("Song default: %{theme}", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
+        let default_label = t!("Same as songs (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
@@ -2059,7 +2059,7 @@ impl Operator {
 
         let advance = ed.advance;
         let entity = cx.entity().downgrade();
-        let advance_select = parts::picker("item-advance", t!("Several slides"), media::advance_label(advance), parts::LARGE, cx)
+        let advance_select = parts::picker("item-advance", t!("Change slides"), media::advance_label(advance), parts::LARGE, cx)
             .w_full()
             .dropdown_menu(move |menu, _, _| {
                 std::iter::once(None).chain(media::ADVANCE.map(Some)).fold(menu, |menu, choice| {
@@ -2163,7 +2163,7 @@ impl Operator {
                 .child(songs::pair_of(
                     220.,
                     labeled(tk!("Theme"), "", theme_select.into_any_element()),
-                    labeled(tk!("Several slides"), "", advance_select.into_any_element()),
+                    labeled(tk!("Change slides"), "", advance_select.into_any_element()),
                 ))
                 .child(asides)
         };

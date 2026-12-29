@@ -43,7 +43,7 @@ pub fn warm_up() {
 
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
-    tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
+    tk!("Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade.");
 /// Mac key labels (⇧⌘O) and Mac words (this Mac, System Settings, Preview); off: Ctrl+Shift+O and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 /// The system's order in a dialog: Windows has *Cancel* after the main button, macOS and GNOME before it.

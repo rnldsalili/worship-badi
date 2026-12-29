@@ -36,7 +36,7 @@ pub fn pdf_slides() -> bool {
 
 pub fn pdf_missing() -> Option<String> {
     (!pdf_slides()).then(|| {
-        t!("PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system.").into()
+        t!("This computer can't show PDFs yet. Ask whoever looks after it to install Poppler (pdfinfo and pdftoppm).").into()
     })
 }
 

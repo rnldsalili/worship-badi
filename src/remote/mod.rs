@@ -35,9 +35,9 @@ pub fn bind(ports: &[u16], loopback: bool) -> Result<TcpListener, String> {
     let (port, e) = last.unwrap_or((0, std::io::ErrorKind::InvalidInput.into()));
     log::error!("can't listen on port {port}: {e}");
     Err(match e.kind() {
-        std::io::ErrorKind::AddrInUse => t!("Another program already uses port %{port}. Pick another one under Advanced, or leave it empty.", port = port),
-        std::io::ErrorKind::PermissionDenied => t!("This computer only lets administrators use port %{port}. Pick one above 1024 under Advanced, or leave it empty.", port = port),
-        _ => t!("Phones and screens can't connect: %{error}", error = e.to_string()),
+        std::io::ErrorKind::AddrInUse => t!("Another program already uses port %{port}. Under Advanced, leave Port blank or pick another number.", port = port),
+        std::io::ErrorKind::PermissionDenied => t!("Port %{port} needs administrator access. Under Advanced, leave Port blank or try a number like 4747.", port = port),
+        _ => t!("Phones and screens can't connect right now. Check your network connection, or try restarting Worship Badi."),
     }
     .into_owned())
 }

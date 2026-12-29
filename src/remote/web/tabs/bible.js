@@ -34,7 +34,7 @@
 
     var bar = nodes.bar = el('div', 'loaded-bar');
     bar.appendChild(nodes.loaded = el('span', 'loaded-name'));
-    nodes.more = el('button', 'small', t('+ verse'));
+    nodes.more = el('button', 'small', t('Add next verse'));
     nodes.more.type = 'button';
     nodes.more.setAttribute('data-shows', '');
     R.press(nodes.more, function () { R.send({ cmd: 'more_verse' }); });
@@ -252,7 +252,7 @@
     });
     box.appendChild(words);
     var actions = el('div', 'actions');
-    actions.appendChild(button('act', t('Load'), function () { use(r, 'load'); }));
+    actions.appendChild(button('act', t('Open'), function () { use(r, 'load'); }));
     actions.appendChild(button('act show', t('Show'), function () { use(r, 'show'); }, true));
     actions.appendChild(button('act', t('Add'), function () { use(r, 'add'); }));
     box.appendChild(actions);
@@ -288,7 +288,7 @@
       if (!answer.ok) return;
       remember(r);
       if (to === 'add') R.toast(t('Added to the end of "%{service}"', { service: answer.data.service }));
-      else if (to === 'load') R.toast(t('Loaded. Next shows it.'));
+      else if (to === 'load') R.toast(t('Opened. Next shows it.'));
     });
   }
 

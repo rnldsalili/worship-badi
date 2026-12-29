@@ -75,7 +75,7 @@
   var OWN_KEY = 'worship-badi-stage';
   var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
     ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')], ['song_chords', t('Whole song, chords')]];
-  var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First only')], ['second', t('Second only')]];
+  var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First language only')], ['second', t('Second language only')]];
   var own = { layout: '', language: '', chords: 0, size: 0 };
   var SIZES = 5;
   function within(most, value) { return Math.max(-most, Math.min(most, Math.round(value) || 0)); }

@@ -162,8 +162,7 @@ impl Operator {
         };
         if !crate::platform::speech_permitted() {
             let message = t!(
-                "The Sermon Listener works only in the installed Worship Badi app: macOS allows speech recognition only \
-                 for an app."
+                "Sermon Listener only works when Worship Badi is run from your Applications folder."
             );
             return Notice::warning(message).show(window, cx);
         }
@@ -270,7 +269,7 @@ impl Operator {
                          listed under System Settings → Keyboard → Dictation → Languages.",
                         language = language
                     ),
-                    error => t!("The Sermon Listener stopped: %{error}", error = error.to_string()),
+                    _ => t!("The Sermon Listener stopped. Check the microphone, then start it again."),
                 };
                 Notice::warning(message).show(window, cx);
             }
@@ -299,14 +298,10 @@ impl Operator {
         let fast = l.started.is_none_or(|t| t.elapsed() < FAST_END);
         l.fast_ends = if fast { l.fast_ends + 1 } else { 0 };
         if l.fast_ends >= MAX_FAST_ENDS {
-            let message = match &failed {
-                Some(why) => t!("The Sermon Listener stopped: %{error}", error = why),
-                None => t!("The Sermon Listener stopped: speech recognition keeps ending."),
-            };
             let why = failed.unwrap_or_else(|| "speech recognition keeps ending".into());
             log::error!("Sermon Listener stopped: {why}");
             self.stop_listening(cx);
-            return Notice::error(message).show(window, cx);
+            return Notice::error(t!("The Sermon Listener stopped. Check the microphone, then start it again.")).show(window, cx);
         }
         if !fast {
             return speech.update(cx, |speech, cx| speech.start(cx));
@@ -549,9 +544,9 @@ impl Operator {
                         .pl(px(LIST_PAD + ROW_PAD))
                         .pr(px(LIST_PAD))
                         .pt_2()
-                        .child(parts::section(t!("References heard"), cx).flex_1().min_w_0())
+                        .child(parts::section(t!("Bible verses heard"), cx).flex_1().min_w_0())
                         .child(
-                            parts::icon_button("listen-clear", IconName::Trash, t!("Clear the list"))
+                            parts::icon_button("listen-clear", IconName::Trash, t!("Empty list"))
                                 .on_click(cx.listener(|this, _, window, cx| this.clear_heard(window, cx))),
                         ),
                 )
@@ -569,7 +564,7 @@ impl Operator {
                         // Its action, Start listening, is the tab's own first button.
                         d.child(super::songs::library_empty(
                             IconName::Mic,
-                            t!("No references yet"),
+                            t!("No verses heard yet"),
                             t!("Start listening during the sermon: the Bible references the preacher says appear here, \
                                 newest first. Enter or a double click loads one, ready to show."),
                             vec![],
@@ -581,7 +576,7 @@ impl Operator {
                         let quiet = crate::look::secondary(is_sel, cx);
                         parts::list_row(v_flex().id(("heard", id)), is_sel, cx)
                             .aria_label(match quoted {
-                                true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
+                                true => SharedString::from(format!("{label}, {}", t!("Matched by words"))),
                                 false => label.clone().into(),
                             })
                             .py_2()
@@ -590,13 +585,13 @@ impl Operator {
                                 h_flex()
                                     .gap_2()
                                     .child(div().min_w_0().typed(Type::Name).truncate().child(label))
-                                    .when(quoted, |d| d.child(div().flex_none().typed(Type::Small).text_color(quiet).child(t!("Quoted"))))
+                                    .when(quoted, |d| d.child(div().flex_none().typed(Type::Small).text_color(quiet).child(t!("Matched by words"))))
                                     .child(
                                         parts::chip(Button::new(("heard-load", id)), is_sel)
                                             .ml_auto()
                                             .flex_none()
-                                            .label(t!("Load"))
-                                            .tooltip(t!("Load this passage, ready to show (Enter)"))
+                                            .label(t!("Open"))
+                                            .tooltip(t!("Open this passage here; the audience doesn't see it yet (Enter)"))
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 cx.stop_propagation();
                                                 this.load_heard(Some(id), window, cx);
