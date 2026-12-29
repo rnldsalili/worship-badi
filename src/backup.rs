@@ -2289,11 +2289,9 @@ mod tests {
     fn a_restore_that_can_not_be_staged_leaves_the_given_up_one_out() -> Result<()> {
         let dir = temp("stage-blocked");
         Swap::Cancelled.write(&dir)?;
-        // In the way as a folder held open would be.
-        fs::write(dir.join(STAGED), "held")?;
         let mut unpacked = Unpacked::default();
-        (unpacked.dir, unpacked.root) = (dir.join(UNPACKED), dir.join(UNPACKED));
-        fs::create_dir(&unpacked.dir)?;
+        // No system moves a folder into itself. (A file in the way isn't enough: Windows replaces it.)
+        (unpacked.dir, unpacked.root) = (dir.join(UNPACKED), dir.to_path_buf());
         fs::write(unpacked.root.join(DB_NAME), "new")?;
         assert!(unpacked.stage().is_err());
         assert_eq!(Swap::read(&dir), Some(Swap::Cancelled));
