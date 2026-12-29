@@ -48,7 +48,7 @@ impl log::Log for FileLog {
     fn log(&self, record: &log::Record) {
         if self.enabled(record.metadata()) {
             let message = record.args().to_string();
-            if harmless_debug_probe(record.target(), record.file(), &message) {
+            if left_a_closed_window(&message) || harmless_debug_probe(record.target(), record.file(), &message) {
                 return;
             }
             let line = format!("{} {}: {message}\n", now(), record.target());
@@ -58,6 +58,11 @@ impl log::Log for FileLog {
     }
 
     fn flush(&self) {}
+}
+
+/// Windows says that the pointer left a window right after it closed under it, and GPUI looks for that window.
+fn left_a_closed_window(message: &str) -> bool {
+    message.starts_with("handling hover status change for window ") && message.ends_with(": window not found")
 }
 
 /// Harmless graphics-layer probes GPUI/wgpu emit only in debug builds, never in release:
@@ -117,13 +122,20 @@ fn utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{harmless_debug_probe, utc};
+    use super::{harmless_debug_probe, left_a_closed_window, utc};
 
     #[test]
     fn utc_dates() {
         assert_eq!(utc(0), "1970-01-01 00:00:00 UTC");
         assert_eq!(utc(951_868_799), "2000-02-29 23:59:59 UTC");
         assert_eq!(utc(1_796_990_400), "2026-12-11 12:00:00 UTC");
+    }
+
+    #[test]
+    fn the_pointer_leaving_a_closed_window_is_no_error() {
+        assert!(left_a_closed_window("handling hover status change for window WindowId(2v3): window not found"));
+        assert!(!left_a_closed_window("handling hover status change for window WindowId(2v3): no display"));
+        assert!(!left_a_closed_window("window not found"));
     }
 
     #[test]
