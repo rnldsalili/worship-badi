@@ -657,7 +657,7 @@ fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
 }
 
 /// `<cache>/worship-badi/<folder>/<stem>-<hash>` for what is made from `file`, keyed by its path,
-/// size and modification time, so a changed file is made again. Nothing removes it when the file is deleted.
+/// size and modification time, so a changed file is made again. Only old decks are ever removed (`prune`).
 fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let meta = std::fs::metadata(file).with_context(|| format!("can't read {}", file.display()))?;
@@ -668,11 +668,33 @@ fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
 }
 
+/// A deck shown after longer than this is drawn again.
+const UNUSED: Duration = Duration::from_secs(90 * 24 * 3600);
+
+/// Deletes the decks in `folder` last opened `UNUSED` ago: one of 60 slides is tens of MB, more with photos, and nothing
+/// else removes it when its file is deleted or changed.
+fn prune(folder: &Path, now: std::time::SystemTime) {
+    for deck in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        // Written when a deck is made and each time it is opened. One cut short has only its folder's time.
+        let used = std::fs::metadata(deck.path().join("pages")).or_else(|_| deck.metadata()).and_then(|meta| meta.modified());
+        if used.is_ok_and(|used| now.duration_since(used).is_ok_and(|unused| unused > UNUSED))
+            && let Err(e) = std::fs::remove_dir_all(deck.path())
+        {
+            log::warn!("can't delete the old slides in {}: {e}", deck.path().display());
+        }
+    }
+}
+
 fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
         landed(&dir, n);
+        // Says it is in use (`prune`).
+        _ = std::fs::write(dir.join("pages"), n.to_string());
         return Ok(());
+    }
+    if let Some(folder) = dir.parent() {
+        prune(folder, std::time::SystemTime::now());
     }
     let n = render_pages(pdf, &dir, &mut |page| landed(&dir, page))?;
     // Written last: a render cut short is done again.
@@ -1167,6 +1189,29 @@ mod tests {
         }
         pdf.extend(format!("trailer\n<</Size {size}/Root 1 0 R{trailer}>>\nstartxref\n{xref}\n%%EOF\n").bytes());
         pdf
+    }
+
+    #[test]
+    fn a_deck_long_unused_is_deleted() -> anyhow::Result<()> {
+        let folder = std::env::temp_dir().join(format!("worship-badi-prune-test-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        for deck in ["old", "used", "cut short"] {
+            std::fs::create_dir_all(folder.join(deck))?;
+            std::fs::write(folder.join(deck).join("1.png"), "a page")?;
+        }
+        let now = std::time::SystemTime::now();
+        for (deck, at) in [("old", now), ("used", now + super::UNUSED)] {
+            std::fs::write(folder.join(deck).join("pages"), "1")?;
+            std::fs::File::options().write(true).open(folder.join(deck).join("pages"))?.set_modified(at)?;
+        }
+        super::prune(&folder, now + super::UNUSED / 2);
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "none is old enough yet");
+        super::prune(&folder, now + super::UNUSED + super::TRY_AGAIN);
+        let left: Vec<_> = std::fs::read_dir(&folder)?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>()?;
+        assert_eq!(left, ["used"]);
+        super::prune(&folder.join("missing"), now);
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
     }
 
     #[test]
