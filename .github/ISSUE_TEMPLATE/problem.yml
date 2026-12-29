@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Worship Badi version
-      description: The number in the name of the file you downloaded.
+      description: At the end of Settings → General. If the app doesn't start, the number is in the name of the file you downloaded.
       placeholder: "0.2.0"
     validations:
       required: true

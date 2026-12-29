@@ -5,13 +5,16 @@
   </picture>
 </h1>
 
-**Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
+**Modern slides for your church, fast and free.**
 
-It is a free, cross-platform app for **macOS, Windows and Linux**, made for volunteers: you find a song
-or a verse, press a key, and the room sees it. It never connects to the internet and needs no account.
-Built with Rust and [GPUI](https://gpui-kit.com).
+Worship Badi projects song lyrics and Bible verses from one clean window on **macOS, Windows and Linux**.
+It opens in a blink, comes packed with Sunday tools, and gives every church the full app with nothing held
+back. It never connects to the internet and needs no account. Built with Rust and
+[GPUI](https://gpui-kit.com).
 
-![The Worship Badi window during the song Amazing Grace: the tabs and the controls along the top, the service order on the left, the song's slides in the middle with verse 2 marked Live and verse 3 Next, and the live and next slides on the right.](site/public/img/operator-service-1280.f62ed6bc.webp)
+See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump to [Install](#install).
+
+![The Worship Badi window during the song Amazing Grace: the tabs and the controls along the top, the service order on the left, the song's slides in the middle with verse 2 larger, outlined and marked Live and verse 3 Next, and the live and next slides on the right.](site/public/img/window-dark-1280.f62ed6bc.webp)
 
 ## Contents
 
@@ -35,22 +38,66 @@ Built with Rust and [GPUI](https://gpui-kit.com).
 
 ## What it does
 
-- **Songs** with sections, chords for the band, a translation under each line, and a fast search.
-- **Bible** passages: type `jn 3:16` and press Enter. Import your own translations.
-- **Service** planning: put songs, passages, countdowns and custom slides in order ahead of time.
-- **Media**: pictures, videos, audio and PDFs as slides.
-- **Several screens**: the output the audience sees, a stage display for the band, extra outputs for a
-  lobby TV or a livestream (lower third, green screen).
-- **Sermon Listener**: hears the Bible references the preacher says and lists them for you.
-  It can also show live captions. Mac only.
-- **Live controls**: clear, black, logo, lock, quick text and messages for the audience.
-- **Practice**: run a service, or teach someone, while the audience's screen stays empty.
-- **Words on phones**: if you turn it on, people on your Wi-Fi can read along, and a page for OBS
-  puts the words over your stream.
-- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
-  OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
+### Why Worship Badi
 
-Worship Badi comes with no songs and no Bibles: you bring your own
+- **Free, with nothing held back:** a church of thirty gets the exact same app as a church of three
+  thousand, with no paid tier, no trial, no account, and open source code under the GNU GPL, version 3.
+- **Easy on the eyes:** the live slide is larger and outlined, the next one sits right under it, and the
+  list glides along as you press Next. Pick light or dark, one of eight window backgrounds, or your own
+  photo. The room only ever sees the slides.
+- **Fast and light:** a native Rust app that opens in under a second with 3,000 songs in the library,
+  draws the next slide in under a tenth of a second, uses under 200 MB of memory at rest, and is a
+  download of under 30 MB. The same on Mac, Windows and Linux (from our own tests, rounded up).
+- **Mac, Windows and Linux:** the same app and the same `.wbservice` service file across all three
+  systems, so you can plan on one computer and run on another.
+
+### Core features
+
+- **Songs:** write lyrics with `[Verse 1]` and `[Chorus]` to make slides. Keep chords for the band and off
+  the screen, put a translation under each line, and find any song by a phrase in its lyrics.
+- **Bible:** type `jn 3:16-18` and press Enter, or search words inside a verse. Show a second translation
+  under each verse, and import your own Bible files ([how to get a free one](#bible)).
+- **Service:** line up songs, passages, countdowns and custom slides ahead of time, or paste an order of
+  service as a list. Run *Check service* to catch missing files or screens before Sunday.
+- **Phone remote:** scan a code and run the slides from your phone's browser with nothing to install
+  (Next, Previous, Black, Clear, the service order, and song or Bible search). Works on your Wi-Fi with a
+  PIN, off until you turn it on.
+- **Sermon Listener:** hears the Bible references the preacher says out loud and lists them in the *Listen*
+  tab ready to show with one click. It can also show live captions. Mac only; speech is recognised on the
+  device, and audio and text are never saved or sent.
+
+### During the service
+
+- **Live controls:** clear text, fade to black, show your logo, lock the screen, flash a quick line, post
+  a message for the room, or run live captions on a Mac.
+- **Media:** show pictures, videos and PDFs, play audio, and start a backing track with a song.
+- **Practice mode:** run a full service, or train a new volunteer, while the room's screen stays empty.
+- **Shortcuts and Stream Deck:** search everything with `⌘K` (`Ctrl+K` on Windows and Linux), and press
+  Next from a Stream Deck with `worshipbadi://` links.
+
+### Band, room and stream
+
+- **Stage display:** show the band the live slide, the next one, chords and timers on a screen, or
+  wirelessly in the browser of any tablet or TV.
+- **Several outputs:** drive a projector, a lobby TV, and an OBS lower third or green screen at once, each
+  with its own look.
+- **Words on phones:** turn it on so people on your Wi-Fi can read along in their browser, or send clean
+  lower-third lyrics straight to OBS.
+- **Print:** run sheets, lyric sheets with chords for the band, a song index and a one-page guide for new
+  volunteers, on paper or as PDF.
+
+### Prep and switching
+
+- **Service packages:** plan at home, export one `.wbservice` file with all songs and media, and import it
+  in one step at church.
+- **Inbox folder:** watch a shared folder such as iCloud Drive, Dropbox or Syncthing so new services, songs
+  and Bibles arrive ready to import.
+- **Your old library:** import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm,
+  FreeWorship, SongSelect, OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
+- **Six languages:** switch the app's menus between English, Filipino, Spanish, Brazilian Portuguese,
+  Korean and Indonesian.
+
+Worship Badi comes with no songs and no Bibles: type your songs in, or bring your own
 ([how to import a Bible](#bible), [how to import songs](#import-songs)).
 
 ## Install
@@ -80,8 +127,8 @@ Close the warning, go to *System Settings → Privacy & Security*, scroll down a
 Anyway*. The button is there for about an hour after you tried to open the app. On macOS 14 or
 earlier, right-click the app → *Open* works too.
 
-**To update:** quit the app and replace it in *Applications* with the new one. Your library and
-logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
+**To update:** make a backup first (*Settings → Library → Back up…*), then quit the app and replace it in
+*Applications* with the new one. Your library and logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
 new version changes how the library is stored, it keeps a copy of the old one first
 ([going back](#go-back-to-an-earlier-version)).
 
@@ -100,12 +147,14 @@ blocks unsigned apps and can't make an exception for one. Use another computer, 
 looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
 for Worship Badi to run.
 
-**To update,** run the new installer over the old version. Updating or uninstalling never removes your
+**To update,** make a backup first (*Settings → Library → Back up…*), quit the app and run the new
+installer over the old version. Updating or uninstalling never removes your
 library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
 
 ### Linux
 
-There are two kinds of package, each for 64-bit PCs (x86_64) and ARM computers (arm64):
+The Linux version is new, so try it with your projector before a service. There are two kinds of
+package, each for 64-bit PCs (x86_64) and ARM computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -118,7 +167,8 @@ There are two kinds of package, each for 64-bit PCs (x86_64) and ARM computers (
   `README.txt` names the packages. Remove it with `worship-badi-uninstall`.
 
 Both add Worship Badi to your app menu and make `worshipbadi://` links and `.wbservice` files open
-it. **To update,** install the new package the same way. Removing the app never removes your
+it. **To update,** make a backup first (*Settings → Library → Back up…*), quit the app and install
+the new package the same way. Removing the app never removes your
 library, media, backups or logs in `~/.local/share/worship-badi/`.
 
 ## Your first service
@@ -273,13 +323,31 @@ pick another. When nothing matches, that is the first of the *Closest matches*.
 
 Open the *Bible* tab with ⌘2.
 
-**Import a translation.** Choose *Import Bible…* in the translation menu. It reads the
-USFX zip files of [eBible.org](https://ebible.org/Scriptures/), and Zefania, OSIS, Beblia
-(Holy-Bible-XML-Format) and OpenSong XML Bibles.
+**Import a translation.** Worship Badi comes with no Bibles and never downloads files itself. For a free
+Bible, download one in your browser from [eBible.org](https://ebible.org/Scriptures/), a separate site
+with translations in over a thousand languages:
 
-eBible.org has free Bibles in over a thousand languages. Open a translation there, read its
-licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
-window. The translation menu shows the licence line the Bible came with.
+1. **Pick a Bible** from the full list at [eBible.org](https://ebible.org/Scriptures/), or from one of
+   these quick links (each opens the Bible's own page, where its licence is):
+   - English: [World English Bible](https://ebible.org/details.php?id=engwebp),
+     [King James Version](https://ebible.org/details.php?id=eng-kjv2006)
+   - [Tagalog](https://ebible.org/details.php?id=tglulb)
+   - [Cebuano](https://ebible.org/details.php?id=cebulb)
+   - Spanish: [Reina Valera 1909](https://ebible.org/details.php?id=spaRV1909)
+   - Portuguese: [Bíblia Livre](https://ebible.org/details.php?id=porbr2018)
+   - Korean: [Korean Bible 1910](https://ebible.org/details.php?id=kor)
+   - Indonesian: [TSI](https://ebible.org/details.php?id=ind) (New Testament and part of the Old)
+2. **Download the USFX file.** On that Bible's page, find the *USFX* row in the table of formats and click
+   the file whose name ends in `_usfx.zip`. Do not open or unzip it. Read the Bible's licence on the same
+   page before showing it in church.
+3. **Import it into Worship Badi.** Open the *Bible* tab, click *Import Bible…* and pick the zip file in
+   Downloads. The first time, that is the big button in the empty Bible tab; later, choose *Import Bible…*
+   in the translation menu. If Safari already unpacked the zip, drop the folder onto the Worship Badi
+   window.
+
+If you already have a Bible file, Zefania, OSIS, Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles
+work too. The translation menu shows the licence line the Bible came with. Many modern translations belong
+to publishers and are not available as free files.
 
 **Give a Bible a short name.** Its name shows under every verse on screen, and some files come with a
 very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
@@ -1486,7 +1554,8 @@ GitHub (it needs a free account). Say:
 1. **What happened:** what you did, what you expected, and what you saw instead. A screenshot or a photo of
    the screen helps.
 2. **What you use:** your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app's version, which
-   is at the end of *Settings → General*.
+   is at the end of *Settings → General*. If the app doesn't start, the number is in the name of the file you
+   downloaded.
 3. **The logs,** if the app closed by itself or showed an error: drag `crash.log` and `errors.log` into the
    form. One of them may not exist.
 
