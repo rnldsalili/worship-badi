@@ -1298,6 +1298,20 @@ def s_pane_redraws(t: Run) -> None:
 
 
 @alone
+def s_ahead_once(t: Run) -> None:
+    """The slides to come (the one after NEXT, the first two of the item after this one) are laid out once the slide
+    shown is up, and only once: then the operator window is quiet, at an item's start, at its end and with the next one
+    loaded. In front: a covered window draws nothing by itself."""
+    app = t.start('service', front=True)
+    t.do('item/1', 'next', live_ix=0)
+    for step in ('last', 'action/operator::NextItem', 'next'):
+        before = t.do(step)
+        settled = settled_renders(app, 'preview', quiet=1.0, timeout=10)
+        drawn = counted(before, settled)
+        t.check(drawn['preview'] <= 4, f'{step}: the preview drew again and again: {drawn}')
+
+
+@alone
 def s_video_stills(t: Run) -> None:
     """A video background in the grid view: the thumbnails and NEXT show a still, so
     the centre never redraws for the video, and the LIVE preview plays: on macOS on a layer, so its pane draws only to

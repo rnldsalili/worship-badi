@@ -200,7 +200,9 @@ struct SlideItem {
 }
 
 /// A following service item's id, the item and where it reopens, and the slide it opens at with its section label.
-type NextSlideCache = Option<((i64, Item, Option<usize>), Option<(Live, SharedString)>)>;
+/// The slide a service item starts with, its section label, and those after it, as many as may be in view once it loads.
+type ItemStart = (Live, SharedString, Rc<[Live]>);
+type NextSlideCache = Option<((i64, Item, Option<usize>), Option<ItemStart>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -348,6 +350,8 @@ pub struct Operator {
     coming_in: Option<Task<()>>,
     /// The slides the preview laid out last, by text and theme: their lines and glyphs need no laying out ahead.
     preview_drew: VecDeque<(SharedString, Arc<Theme>)>,
+    /// The preview's next draw is the one that lays out `ahead`.
+    looks_ahead: bool,
     preview_scroll: ScrollHandle,
     timers_scroll: ScrollHandle,
     /// When *Unlock* in the place of Next was pressed.
@@ -577,6 +581,7 @@ impl Operator {
             preview_live: None,
             coming_in: None,
             preview_drew: VecDeque::new(),
+            looks_ahead: false,
             preview_scroll: ScrollHandle::new(),
             timers_scroll: ScrollHandle::new(),
             unlocked: None,
@@ -950,7 +955,7 @@ impl Operator {
     fn next_slide(&self, cx: &App) -> Option<(Live, SharedString)> {
         match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
-            Next::Item(ix) => self.next_first_slide(ix, cx),
+            Next::Item(ix) => self.next_first_slide(ix, cx).map(|(slide, label, _)| (slide, label)),
         }
     }
 
@@ -1648,7 +1653,13 @@ impl Operator {
 
     /// Not asked of a passage: the operator doesn't write it, and the list would measure all of a long psalm as it loads.
     fn too_small(&self, ix: usize, window: &Window, cx: &App) -> bool {
-        let Some(slide) = self.slide_live(ix).filter(|slide| !slide.prose) else { return false };
+        self.slide_live(ix).is_some_and(|slide| self.is_small(slide, window, cx))
+    }
+
+    fn is_small(&self, slide: Live, window: &Window, cx: &App) -> bool {
+        if slide.prose {
+            return false;
+        }
         let prefs = self.prefs.read(cx);
         let looks = prefs.all_looks();
         // Alone, so the icon marks the slide that makes the whole song small.
@@ -1681,30 +1692,44 @@ impl Operator {
         if old.is_some_and(|old| output::fades(&old, live) == (false, false)) {
             return;
         }
-        let length = self.longest_transition(live, cx) + BEAT;
+        self.look_ahead_in(self.longest_transition(live, cx) + BEAT, cx);
+    }
+
+    fn look_ahead_in(&mut self, length: Duration, cx: &mut Context<Self>) {
         self.coming_in = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(length).await;
             _ = this.update(cx, |this, cx| this.look_ahead(cx));
         }));
     }
 
-    /// Once the slide just shown is up: the outputs lay out what Go shows next (`output::cue`), and the preview the
-    /// slide after it, unless it has drawn that one before. Not sooner: a frame of either within a transition makes
-    /// the transition's own frames late, and one in the key's own draw makes the key slower.
+    /// Once the slide just shown is up: the outputs lay out what Go shows next (`output::cue`), and the preview draws
+    /// `ahead`. Not sooner: a frame of either within a transition makes the transition's own frames late, and one in the
+    /// key's own draw makes the key slower.
     fn look_ahead(&mut self, cx: &mut Context<Self>) {
         self.coming_in = None;
         let next = self.next_slide(cx).map(|(next, _)| next);
         self.cue_outputs(next.as_ref(), cx);
-        if self.slide_after_next().is_some_and(|after| !self.preview_has_drawn(&after)) {
+        self.looks_ahead = !self.ahead(cx).is_empty();
+        if self.looks_ahead {
             self.panes.preview.update(cx, |_, cx| cx.notify());
         }
     }
 
-    fn slide_after_next(&self) -> Option<Live> {
-        match self.next_target() {
+    /// The slides to come that the preview has yet to draw: the one after NEXT, and the first two of the item that loads
+    /// after this one.
+    fn ahead(&self, cx: &App) -> Vec<Live> {
+        let after = match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix + 1),
             Next::Item(_) => None,
-        }
+        };
+        let item = self.following_item(cx).into_iter().flat_map(|(first, _, rest)| [Some(first), rest.first().cloned()]);
+        after.into_iter().chain(item.flatten()).filter(|slide| !self.preview_has_drawn(slide)).collect()
+    }
+
+    /// Not a countdown: its words are others each second.
+    fn following_item(&self, cx: &App) -> Option<ItemStart> {
+        let ix = self.item_at(1).filter(|&ix| !matches!(self.service[ix].item, Item::Countdown { .. }))?;
+        self.next_first_slide(ix, cx)
     }
 
     fn preview_has_drawn(&self, slide: &Live) -> bool {
@@ -1737,16 +1762,24 @@ impl Operator {
         };
         let live_slide = round(&live, Motion::Preview, window, cx);
         let next_slide = round(&next, Motion::Next, window, cx);
-        // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
-        // then finds its lines shaped and its glyphs drawn.
-        let after = self.slide_after_next().filter(|a| settled && !self.preview_has_drawn(a));
-        for slide in [&live, &next].into_iter().chain(&after) {
+        // Laid out unseen once: the key that makes one NEXT, in its own frame, finds its lines shaped and its glyphs drawn.
+        let ahead = if std::mem::take(&mut self.looks_ahead) && settled { self.ahead(cx) } else { vec![] };
+        if !ahead.is_empty() && let Some((first, _, rest)) = self.following_item(cx) {
+            // Kept by `output`, so the slide list has them when that item loads.
+            for slide in [&first].into_iter().chain(rest.iter()) {
+                self.is_small(slide.clone(), window, cx);
+            }
+        }
+        for slide in [&live, &next].into_iter().chain(&ahead) {
             if !self.preview_has_drawn(slide) {
                 self.preview_drew.push_back((slide.text.clone(), slide.theme.clone()));
             }
         }
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
+        }
+        if settled && !self.ahead(cx).is_empty() {
+            self.look_ahead_in(BEAT, cx);
         }
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(frame.small(), cx);
@@ -1842,7 +1875,7 @@ impl Operator {
                             .role(Role::Image)
                             .aria_label(next_name),
                     )
-                    .children(after.map(|a| outlined(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
+                    .children(ahead.iter().map(|a| outlined(render_text(a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
                         d.child(over_preview(t!("NOTHING NEXT"), cx))
@@ -2121,6 +2154,8 @@ enum PaneKind {
 const BEAT: Duration = Duration::from_millis(100);
 /// How many slides `preview_drew` keeps: GPUI holds the last 16,384 glyphs it shaped, a hundred slides or so.
 const PREVIEW_DREW: usize = 64;
+/// How many slides after its first are measured before an item loads: about as many as the list shows.
+const MEASURED: usize = 12;
 
 struct Panes {
     toolbar: Entity<Pane>,
