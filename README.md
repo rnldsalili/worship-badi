@@ -216,9 +216,11 @@ Open the *Songs* tab with ⌘1.
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
 *Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+
 To correct a word during a service, right-click its slide → *Edit this slide* (or find it in ⌘K,
 for the live slide): the editor opens with the cursor at that slide's first line. It works for
 songs and custom slides.
+
 Anything that would close the editor with unsaved edits asks first: opening another song or passage,
 quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
 you leave the computer.
@@ -912,7 +914,7 @@ slide thumbnails. Its corner, size, margin and opacity are in *Settings → Outp
 
 #### Set up the projector
 
-The menu beside *Start projecting* also has:
+The menu beside *Start projecting* helps you set up the screens:
 
 - *Show a number on each screen*: each display shows its number, and the names of the outputs on it, for
   3 seconds. Where the app can't place windows (see [Open it](#open-it)) a notice says so
@@ -1470,7 +1472,7 @@ version 0.2.1 or earlier for this copy: those versions would put your background
 
 *Inbox folder* (off until you choose one) watches a shared folder for service packages, songs and
 Bibles. *Turn off* stops it. *Import new files automatically* (off until you turn it on) adds the songs and
-Bibles that arrive without asking. See [Inbox](#inbox).
+Bibles that arrive without asking.
 
 ### Song usage
 
@@ -1577,9 +1579,7 @@ drive it.
 Case and a trailing `/` don't matter. Spaces are written `%20`. A link the app doesn't
 understand is noted in `errors.log` and does nothing.
 
-Only the installed app registers the scheme: the `.app` from `scripts/bundle.sh`, the Windows
-installer, or a Linux package. `cargo run` does not receive clicked links, but takes one as an argument:
-`cargo run -- worshipbadi://next`.
+Your computer opens these links once Worship Badi is installed.
 
 ## Report a problem
 
@@ -1630,6 +1630,9 @@ cargo run --release
 ```
 
 - The Rust toolchain is pinned in `rust-toolchain.toml` (rustup installs it on first build).
+- Only an installed app (the `.app` from `scripts/bundle.sh`, the Windows installer or a Linux package)
+  receives clicked [`worshipbadi://` links](#command-urls). `cargo run` takes one as an argument:
+  `cargo run -- worshipbadi://next`.
 - **macOS:** the Sermon Listener needs the built app (below), since macOS gives microphone and speech
   permission only to an app bundle.
 - **Windows** needs the Visual Studio 2022 Build Tools with *Desktop development with C++*

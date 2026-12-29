@@ -403,7 +403,9 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
 <article id="write-a-song">
 <div class="head"><h3>Write and edit songs</h3><a class="hash" href="#write-a-song" aria-label="Link to Write and edit songs">#</a></div>
 <figure><picture><source srcset="../img/feature-song-editor.576f2422.avif" type="image/avif"><img src="../img/feature-song-editor.2d847a0d.webp" alt="The song editor with Amazing Grace: section names and chords typed in brackets among the words, and a preview of the slides at right." width="624" height="724" loading="lazy" decoding="async"></picture></figure>
-<p>Press <kbd><b>⌘N</b><i>Ctrl+N</i></kbd> or <em>+</em> for a new song. The editor's <em>Lyrics</em> tab holds the title, writers and lyrics; <em>Details</em> holds the rest. <kbd><b>⌘S</b><i>Ctrl+S</i></kbd> saves; if the song is on screen, the corrected words show at once. To correct a word during a service, right-click its slide → <em>Edit this slide</em> (or find it in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>, for the live slide): the editor opens with the cursor at that slide's first line. It works for songs and custom slides. Anything that would close the editor with unsaved edits asks first: opening another song or passage, quitting, closing the window. A crash, a shutdown or <em>Quit</em> in the Dock doesn't ask, so save before you leave the computer.</p>
+<p>Press <kbd><b>⌘N</b><i>Ctrl+N</i></kbd> or <em>+</em> for a new song. The editor's <em>Lyrics</em> tab holds the title, writers and lyrics; <em>Details</em> holds the rest. <kbd><b>⌘S</b><i>Ctrl+S</i></kbd> saves; if the song is on screen, the corrected words show at once.</p>
+<p>To correct a word during a service, right-click its slide → <em>Edit this slide</em> (or find it in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>, for the live slide): the editor opens with the cursor at that slide's first line. It works for songs and custom slides.</p>
+<p>Anything that would close the editor with unsaved edits asks first: opening another song or passage, quitting, closing the window. A crash, a shutdown or <em>Quit</em> in the Dock doesn't ask, so save before you leave the computer.</p>
 <pre tabindex="0"><code>[Verse 1]
 Amazing grace, how sweet the sound
 That saved a wretch like me
@@ -764,7 +766,7 @@ Was blind, but now I see
 </div>
 <div id="inbox-folder">
 <div class="head"><h4>Inbox folder</h4><a class="hash" href="#inbox-folder" aria-label="Link to Inbox folder">#</a></div>
-<p><em>Inbox folder</em> (off until you choose one) watches a shared folder for service packages, songs and Bibles. <em>Turn off</em> stops it. <em>Import new files automatically</em> (off until you turn it on) adds the songs and Bibles that arrive without asking. See <a href="#inbox">Inbox</a>.</p>
+<p><em>Inbox folder</em> (off until you choose one) watches a shared folder for service packages, songs and Bibles. <em>Turn off</em> stops it. <em>Import new files automatically</em> (off until you turn it on) adds the songs and Bibles that arrive without asking.</p>
 </div>
 </article>
 <article id="drag-and-drop">
@@ -872,7 +874,7 @@ Was blind, but now I see
 </article>
 <article id="set-up-the-projector">
 <div class="head"><h3>Set up the projector</h3><a class="hash" href="#set-up-the-projector" aria-label="Link to Set up the projector">#</a></div>
-<p>The menu beside <em>Start projecting</em> also has:</p>
+<p>The menu beside <em>Start projecting</em> helps you set up the screens:</p>
 <ul>
 <li><em>Show a number on each screen</em>: each display shows its number, and the names of the outputs on it, for 3 seconds. Where the app can't place windows (see <a href="#open-it">Open it</a>) a notice says so instead, and the display menus name each display by its size.</li>
 <li><em>Show test pattern</em>: a grid, circles, grey steps, colour bars and the safe-area edges, for lining up the projector. Esc or the next slide takes it away. It can't be picked while a slide is up.</li>
@@ -1375,7 +1377,7 @@ Was blind, but now I see
 <tr role="row"><td role="cell"><code>worshipbadi://inbox</code></td><td role="cell">check the <a href="#inbox">Inbox</a> folder now. On a Mac, <code>open -g worshipbadi://inbox</code> does it without bringing a running Worship Badi to the front; if it isn't running, it opens in front. The link never brings the app forward by itself, but a browser that opens it may</td></tr>
 </tbody></table>
 <p>Case and a trailing <code>/</code> don't matter. Spaces are written <code>%20</code>. A link the app doesn't understand is noted in <code>errors.log</code> and does nothing.</p>
-<p>Only the installed app registers the scheme: the <code>.app</code> from <code>scripts/bundle.sh</code>, the Windows installer, or a Linux package. <code>cargo run</code> does not receive clicked links, but takes one as an argument: <code>cargo run -- worshipbadi://next</code>.</p>
+<p>Your computer opens these links once Worship Badi is installed.</p>
 </article>
 </section>
 </div>

@@ -637,6 +637,18 @@ def step_clippy() -> dict:
     return s
 
 
+def website() -> tuple[str, str]:
+    """Whether the features page still says what README.md says, and the site's file names and hashes are right."""
+    if sys.version_info < (3, 11):
+        return 'skip', 'site/features.py needs Python 3.11'
+    for name in ('features.py', 'assets.py'):
+        code, out, err, _ = sh([sys.executable, '-I', str(ROOT / 'site' / name), '--check'], merge=False)
+        if code:
+            said = (err.strip() or out.strip()).splitlines()
+            return 'fail', clip(f"{said[-1] if said else name}; run python3 -I site/features.py, then site/assets.py", 240)
+    return 'pass', 'the features page matches README.md'
+
+
 def step_static() -> dict:
     start, cg, log = time.monotonic(), cargo(), []
     found, unresolved = {}, []
@@ -688,6 +700,11 @@ def step_static() -> dict:
     s['lines'].append(f'license {status.upper()} {why}')
     if status == 'fail':
         s['failures']['license'] = [why]
+    status, why = website()
+    s['gates']['website'] = status
+    s['lines'].append(f'website {status.upper()} {why}')
+    if status == 'fail':
+        s['failures']['website'] = [why]
     s['lines'].append(f"static  unsafe {src['src.unsafe']}, unwrap {src['src.unwrap']}, expect {src['src.expect']}, "
                       f"shortcut {src['src.shortcuts']}, dup crates {len(dups)}, untested files "
                       f"{src['src.untested_files']}, tests {src['tests.count']}")
