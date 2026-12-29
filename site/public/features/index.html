@@ -1,0 +1,1527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Made by site/features.py from README.md, site/features.toml and site/features.html: change those. -->
+<title>Worship Badi features: browse everything the app does</title>
+<meta name="description" content="Browse every Worship Badi feature in one searchable guide: songs, Bible, services, stage display, phone remote, streaming, backups and shortcuts.">
+<link rel="canonical" href="https://worship.tellbadi.com/features/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Worship Badi">
+<meta property="og:url" content="https://worship.tellbadi.com/features/">
+<meta property="og:title" content="Worship Badi features: browse everything the app does">
+<meta property="og:description" content="Browse every Worship Badi feature in one searchable guide: songs, Bible, services, stage display, phone remote, streaming, backups and shortcuts.">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.4aaa7d45.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Worship Badi. Modern slides for your church, fast and free, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-JRcDjqSq6TdzUuuqoqHHc0+rxbJhybKR7cU7dPQ8n6s='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw='; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#fbf9f2">
+<link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
+<link rel="preload" href="../fonts/permanent-marker-400-latin.27c672f6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/kalam-700-latin.cd0a8761.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/kalam-400-latin.8eaca793.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Permanent Marker"; font-weight: 400; font-display: swap; src: url("../fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url("../fonts/kalam-400-latin.8eaca793.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 700; font-display: swap; src: url("../fonts/kalam-700-latin.cd0a8761.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2") format("woff2"); }
+:root { --glass: #fbf9f2; --ink: #1b1b1f; --blue: #1d3fb8; --blue-press: #17338f; --red: #d7332a; --green: #197a41; --pencil: #36457c; --sheet: rgba(255, 255, 255, .88); --edge: rgba(27, 27, 31, .14); --tape: rgba(233, 217, 166, .85); --trace: rgba(243, 237, 221, .93); --gel-cyan: rgba(57, 184, 242, .34); --gel-yellow: rgba(255, 210, 63, .6); --gel-pink: rgba(255, 111, 174, .36); --marker: "Permanent Marker", "Marker Felt", cursive; --hand: "Kalam", "Bradley Hand", cursive; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --ease: cubic-bezier(.16, 1, .3, 1); --pad: clamp(1.375rem, 7.6vw, 6.875rem); --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16); --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18); }
+* { box-sizing: border-box; }
+html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
+body { position: relative; margin: 0; overflow-x: clip; background: var(--glass); color: var(--ink); font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body); }
+body::before { content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none; background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px); mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem); }
+::selection { background: #ffd23f; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
+[id] { scroll-margin-top: 2rem; }
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+.skip:focus { top: 1rem; }
+.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
+h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(1.5rem, 10.6cqi, 4.625rem); line-height: 1.08; color: var(--blue); }
+h1 .line { white-space: nowrap; }
+h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
+h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
+code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255, 210, 63, .5); color: var(--ink); padding: .1em .35em; border-radius: 3px; white-space: nowrap; }
+.sheet { position: relative; z-index: 1; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; box-shadow: var(--lift); rotate: var(--rot, 0deg); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3.375rem; padding: .75rem 1.75rem; background: var(--blue); color: #fff; font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap; border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small); cursor: pointer; transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease); }
+.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
+.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
+.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
+.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
+.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
+.btn:disabled, .btn:disabled:hover { background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4; box-shadow: none; translate: none; cursor: not-allowed; }
+.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
+.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
+.name img { display: block; height: 2.75rem; width: auto; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
+.top nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem; font: 700 1.5rem/1 var(--hand); text-decoration: none; }
+.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
+.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
+@media (max-width: 559px) {
+.top nav .more { display: none; }
+}
+@media (max-width: 479px) {
+.top nav a { font-size: 1.375rem; padding: 0 .5rem; }
+.top nav { margin-left: -.5rem; gap: 0 .2rem; }
+.name img { height: 2.3rem; }
+}
+@media (max-width: 380px) {
+.top nav a { font-size: 1.25rem; padding: 0 .35rem; }
+.top nav { margin-left: -.35rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+html { scroll-behavior: smooth; }
+}
+
+/* This page is for reading and finding: straight, tight, and typed. */
+html { scroll-behavior: auto; scroll-padding-top: 5.75rem; }
+body { font-size: 1.125rem; }
+[id] { scroll-margin-top: 0; }
+section { margin-top: 0; }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.guide code { white-space: normal; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+kbd { font: 600 .95em system-ui, "Segoe UI Symbol", sans-serif; }
+.top nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+
+.intro { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem 3rem; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
+.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
+.intro p { margin-top: .75rem; max-width: 34em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
+
+/* The search stays at the top of the window; "free" is before it gets there, where the list is still in view. */
+.finder { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-top: 1.25rem; padding: .75rem 0; }
+.finder::before { content: ""; position: absolute; inset: 0 -100vw; z-index: -1; background: var(--glass); }
+.finder.free::before, .finder.free .back { display: none; }
+.field { position: relative; flex: 1 1 14rem; max-width: 38rem; }
+.field svg { position: absolute; left: 1rem; top: 50%; width: 1.35rem; translate: 0 -50%; color: var(--blue); pointer-events: none; }
+.field input {
+  width: 100%; height: 3.25rem; margin: 0; padding: 0 1rem 0 3.1rem; appearance: none;
+  background: #fff; color: var(--ink); border: 2.5px solid var(--blue); border-radius: 10px;
+  font: 400 1.125rem/1.2 var(--body);
+}
+.field input { text-overflow: ellipsis; }
+.field input::placeholder { color: #5f6a94; opacity: 1; }
+.found { flex: 0 1 auto; margin: 0; font-weight: 700; }
+.found:empty { display: none; }
+.back { display: none; align-items: center; min-height: 3.25rem; font-weight: 700; }
+.nothing { margin: 1.5rem 0 3rem; font-size: 1.25rem; }
+
+.layout { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0 clamp(2.5rem, 5vw, 5rem); align-items: start; margin-top: 1.5rem; }
+.rail { position: sticky; top: 5.75rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; padding: 0 .5rem 1rem 0; }
+.rail ul { list-style: none; margin: 0; padding: 0; }
+.rail a { display: flex; align-items: center; min-height: 2.5rem; padding: .25rem .6rem; border-radius: 6px; line-height: 1.25; text-decoration: none; }
+.rail a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+.rail a[aria-current] { background: rgba(255, 210, 63, .6); color: var(--ink); font-weight: 700; }
+.system { margin: 0 0 1.25rem; padding: 0; border: 0; }
+.system legend { padding: 0 .6rem; font: 700 1.3125rem/1.4 var(--hand); }
+.system label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 .6rem; cursor: pointer; }
+.system input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--blue); }
+
+/* Both ways to write a key are in the page; the switch shows one, also without script. */
+kbd b, kbd i { font: inherit; }
+kbd i { display: none; }
+:root:has(#pc:checked) kbd b { display: none; }
+:root:has(#pc:checked) kbd i { display: inline; }
+small.mac { display: inline-block; padding: 0 .1em; font: 700 1.0625rem/1.2 var(--body); color: var(--green); white-space: nowrap; }
+
+.browse > h2, .group > h2 { margin-bottom: 1rem; }
+.browse section + section { margin-top: 2.25rem; }
+.browse h3 { margin-bottom: .75rem; font-size: 1.625rem; }
+:is(.browse section, .group):nth-of-type(3n + 1) > :is(h2, h3) { color: var(--red); }
+:is(.browse section, .group):nth-of-type(3n + 2) > :is(h2, h3) { color: var(--green); }
+:is(.browse section, .group):nth-of-type(3n) > :is(h2, h3) { color: var(--blue); }
+.browse ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 2.75rem; margin: 0; padding: 0; }
+.browse li { position: relative; }
+.browse li a { font-weight: 700; }
+.browse li a::after { content: ""; position: absolute; inset: -.3rem 0; }
+.browse li:hover a { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+.browse li p { font-size: 1.0625rem; line-height: 1.4; }
+
+.guide { margin-top: clamp(4rem, 7vw, 6rem); }
+.group + .group { margin-top: clamp(4rem, 7vw, 6rem); }
+.guide h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
+article { margin-top: 2.75rem; }
+article > div[id] { margin-top: 2rem; }
+.head { display: flex; align-items: baseline; gap: .35rem; margin-bottom: .75rem; }
+.head h3, .head h4 { margin: 0; }
+.head h3 { font-size: clamp(1.5rem, 1.35rem + .5vw, 1.75rem); }
+.head h4 { font: 700 1.25rem/1.3 var(--body); }
+.hash { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin: -.75rem 0; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.hash:hover { text-decoration: underline; }
+article:target > .head h3, div:target > .head h4 { background: rgba(255, 210, 63, .6); box-shadow: 0 0 0 .3rem rgba(255, 210, 63, .6); border-radius: 2px; }
+
+.guide p { max-width: 68ch; }
+.guide :is(p, ul, ol, table, pre, figure) + :is(p, ul, ol, table, pre, figure) { margin-top: 1rem; }
+.guide :is(ul, ol) { max-width: 68ch; margin-bottom: 0; padding-left: 1.5rem; }
+.guide li + li, .guide li > ul { margin-top: .45rem; }
+.guide li::marker { color: var(--blue); font-weight: 700; }
+.guide em { font-style: normal; font-weight: 600; }
+.guide table { width: 100%; max-width: 56rem; border-collapse: collapse; line-height: 1.45; }
+.guide :is(th, td) { padding: .55rem 1.25rem .55rem .75rem; text-align: left; vertical-align: top; }
+.guide td:first-child { width: 32%; }
+.guide th { font: 700 1.25rem/1.3 var(--hand); }
+.guide tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
+pre { max-width: 40rem; margin: 0; padding: 1rem 1.25rem; overflow-x: auto; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; line-height: 1.5; }
+.guide pre code { padding: 0; background: none; white-space: pre; }
+figure { margin: 0 0 1.25rem; max-width: 44rem; }
+figure img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
+::highlight(found) { background-color: #ffd23f; color: #1b1b1f; }
+
+/* Without script there is nothing to type in, and the list stays in view by itself. */
+@media (min-width: 1001px) { .finder:has(.field[hidden]) { display: none; } }
+@media (min-width: 1400px) { .browse ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1000px) {
+  .layout { display: block; }
+  .rail { position: static; max-height: none; padding: 0; overflow: visible; }
+  .rail nav ul { display: flex; flex-wrap: wrap; gap: 0 .35rem; margin: 0 -.6rem 1rem; }
+  .rail a { min-height: 2.75rem; font-weight: 700; }
+  .rail a[aria-current] { background: none; color: var(--blue); }
+  .system { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -.6rem 2rem; }
+  .system legend { float: left; width: 100%; }
+  .back { display: inline-flex; }
+}
+@media (max-width: 700px) {
+  .intro .btn { width: 100%; }
+  .finder { gap: .4rem .9rem; }
+  .field { flex-basis: 9rem; }
+  .found { order: 1; flex-basis: 100%; }
+  .browse ul { grid-template-columns: minmax(0, 1fr); }
+  /* A table's rows become short blocks: nothing scrolls sideways. */
+  .guide :is(table, tbody, tr, td) { display: block; width: auto; }
+  .guide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .guide tr { padding: .6rem .75rem; }
+  .guide td, .guide td:first-child { width: auto; padding: .1rem 0; }
+  .guide td:first-child { font-weight: 700; }
+}
+@media print {
+  .top nav, .finder, .rail, .hash, .skip, .intro .btn, footer nav, body::before { display: none !important; }
+  html { font-size: 9.5pt; }
+  body { background: none; font-size: 1.125rem; }
+  .layout { display: block; }
+  .page { padding: 0; }
+  h2, h3, .head { break-after: avoid; }
+  tr, figure, pre, .browse li { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#all">Skip to the features</a>
+<div class="page">
+
+<header class="top">
+  <a class="name" href="../"><img src="../img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
+  <nav aria-label="Page">
+    <a href="../#free">Free</a>
+    <a href="./" aria-current="page">Features</a>
+    <a href="../#bibles">Bibles</a>
+    <a class="more" href="../#privacy">Privacy</a>
+    <a href="../#install">Install</a>
+    <a class="more" href="../#help">Help</a>
+    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="intro">
+  <div>
+    <h1>Browse every feature</h1>
+    <p>Look up how anything works, see what the app includes, or search the full guide below.</p>
+  </div>
+  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+</div>
+
+<div class="finder" role="search">
+  <div class="field" id="field" hidden>
+    <label class="vh" for="q">Search features and guide</label>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21.5 21.5"/></svg>
+    <input id="q" type="search" placeholder="Try chords, OBS, countdown or backup" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/">
+  </div>
+  <a class="back" href="#all">All features</a>
+  <p class="found" id="found" role="status"></p>
+</div>
+
+<div class="layout" id="all">
+<div class="rail">
+<fieldset class="system">
+  <legend>Show keys for</legend>
+  <label><input type="radio" name="system" id="mac" checked>Mac</label>
+  <label><input type="radio" name="system" id="pc">Windows and Linux</label>
+</fieldset>
+<nav aria-label="Feature groups">
+<ul>
+<li><a href="#songs">Songs</a></li>
+<li><a href="#bible">Bible</a></li>
+<li><a href="#plan-the-service">Plan the service</a></li>
+<li><a href="#run-it-live">Run it live</a></li>
+<li><a href="#screens-and-stream">Screens and stream</a></li>
+<li><a href="#band-and-stage">Band and stage</a></li>
+<li><a href="#phones-and-tablets">Phones and tablets</a></li>
+<li><a href="#sermon-listener-and-captions">Sermon Listener and captions</a></li>
+<li><a href="#look-and-themes">Look and themes</a></li>
+<li><a href="#library">Library, import and backup</a></li>
+<li><a href="#keys-and-shortcuts">Keys and shortcuts</a></li>
+</ul>
+</nav>
+</div>
+<div>
+<p class="nothing" id="nothing" hidden>No features match that search. Try a shorter word, or press Esc to show everything again.</p>
+<div class="browse">
+<h2 class="vh">All features</h2>
+<section data-group="songs">
+<h3>Songs</h3>
+<ul>
+<li data-for="write-a-song"><a href="#write-a-song">Write and edit songs</a><p>Write lyrics with section markers, add details, and fix words live on screen.</p></li>
+<li data-for="chords"><a href="#chords">Chords</a><p>Place chords inline for the band and transpose keys up or down.</p></li>
+<li data-for="clean-up-pasted-lyrics"><a href="#clean-up-pasted-lyrics">Clean up pasted lyrics</a><p>Convert pasted headings, chord lines and CCLI footers into clean song sections.</p></li>
+<li data-for="arrangements"><a href="#arrangements">Arrangements</a><p>Save named section orders for a song without copying its lyrics.</p></li>
+<li data-for="translation"><a href="#translation">Song translations</a><p>Display a second language line by line under each sung lyric.</p></li>
+<li data-for="find-a-song"><a href="#find-a-song">Find a song</a><p>Search songs by title, writer, tag, lyrics or closest spelling match.</p></li>
+</ul>
+</section>
+<section data-group="bible">
+<h3>Bible</h3>
+<ul>
+<li data-for="bible-import-a-translation"><a href="#bible-import-a-translation">Import a translation</a><p>Download a free Bible from eBible.org and import it, or use a file you have.</p></li>
+<li data-for="bible-give-a-bible-a-short-name"><a href="#bible-give-a-bible-a-short-name">Give a Bible a short name</a><p>Shorten the name that shows under every verse on screen.</p></li>
+<li data-for="bible-look-up-a-passage"><a href="#bible-look-up-a-passage">Look up a passage</a><p>Type a reference such as jn 3:16-18, or click a book and chapter.</p></li>
+<li data-for="bible-search-the-text"><a href="#bible-search-the-text">Search the text</a><p>Find a verse by its words, even with a spelling mistake.</p></li>
+<li data-for="bible-read-on"><a href="#bible-read-on">Next and previous chapter</a><p>Load the chapter before or after the passage, ready to show.</p></li>
+<li data-for="bible-go-back-to-a-passage"><a href="#bible-go-back-to-a-passage">Go back to a passage</a><p>Reopen a passage that was on screen earlier, ready to show.</p></li>
+<li data-for="bible-show-two-translations"><a href="#bible-show-two-translations">Show two translations</a><p>Put a second translation under each verse.</p></li>
+</ul>
+</section>
+<section data-group="plan-the-service">
+<h3>Plan the service</h3>
+<ul>
+<li data-for="service"><a href="#service">Service order</a><p>Build, date, duplicate and reorder a service with songs, passages, countdowns and notices.</p></li>
+<li data-for="service-from-a-list"><a href="#service-from-a-list">Service from a list</a><p>Paste a plain text order of service to match songs and verses automatically.</p></li>
+<li data-for="sermon-notes-to-slides"><a href="#sermon-notes-to-slides">Sermon notes to slides</a><p>Drop a Word or PowerPoint file to split sermon notes into slides.</p></li>
+<li data-for="options-for-one-service"><a href="#options-for-one-service">Options for one service</a><p>Change a song's arrangement, theme, lines or translation for one service only.</p></li>
+<li data-for="timing"><a href="#timing">Service timing</a><p>Set a start time and item lengths to track whether you run on time.</p></li>
+<li data-for="check-service"><a href="#check-service">Check service</a><p>Scan screens, fonts, backups and items for missing pieces before Sunday starts.</p></li>
+<li data-for="media"><a href="#media">Media</a><p>Show pictures, videos, PDFs and audio, or trim a video's start and end.</p></li>
+<li data-for="backing-tracks"><a href="#backing-tracks">Backing tracks</a><p>Start a song's click track, pad or recording automatically on its first slide.</p></li>
+<li data-for="print"><a href="#print">Print</a><p>Print or save PDF run sheets, chorded lyric sheets, song indexes and volunteer guides.</p></li>
+<li data-for="service-packages"><a href="#service-packages">Service packages</a><p>Pack a whole service, its songs, themes and media into one <code>.wbservice</code> file.</p></li>
+<li data-for="inbox"><a href="#inbox">Inbox folder</a><p>Watch a shared folder so new services, songs and Bibles arrive ready to import.</p></li>
+<li data-for="drag-and-drop"><a href="#drag-and-drop">Drag and drop</a><p>Drop songs, Bibles, services, sermons or media onto the window to import them.</p></li>
+</ul>
+</section>
+<section data-group="run-it-live">
+<h3>Run it live</h3>
+<ul>
+<li data-for="run-the-service"><a href="#run-the-service">Run the service</a><p>Step through slides and items while keeping live edits safe during a service.</p></li>
+<li data-for="practice"><a href="#practice">Practice mode</a><p>Rehearse a service or train a volunteer while the room's screen stays empty.</p></li>
+<li data-for="output"><a href="#output">Main output</a><p>Project slides onto your display while previewing what is live and what comes next.</p></li>
+<li data-for="clear-black-logo-and-lock"><a href="#clear-black-logo-and-lock">Clear, Black, Logo and Lock</a><p>Hide text, fade to black, show your logo or lock the live output.</p></li>
+<li data-for="quick-text"><a href="#quick-text">Quick text</a><p>Type a single line and show it on screen at once without saving.</p></li>
+<li data-for="message-for-the-audience"><a href="#message-for-the-audience">Message for the audience</a><p>Display a saved or typed notice banner over any slide, static or scrolling.</p></li>
+<li data-for="hide-one-thing-at-a-time"><a href="#hide-one-thing-at-a-time">Hide one thing at a time</a><p>Toggle text, background, messages or your corner logo separately, or clear all at once.</p></li>
+<li data-for="set-up-the-projector"><a href="#set-up-the-projector">Set up the projector</a><p>Number each connected display and show a test pattern to line up projectors.</p></li>
+<li data-for="if-the-projector-disconnects"><a href="#if-the-projector-disconnects">Projector disconnect safety</a><p>Close the output safely on unplug and reopen it black when the display returns.</p></li>
+</ul>
+</section>
+<section data-group="screens-and-stream">
+<h3>Screens and stream</h3>
+<ul>
+<li data-for="more-outputs"><a href="#more-outputs">Extra outputs</a><p>Drive overflow TVs, lobby screens or capture windows, each with its own look.</p></li>
+<li data-for="streaming-and-obs"><a href="#streaming-and-obs">Streaming and OBS</a><p>Send lower-third lyrics to OBS or vMix via browser source, chroma key or transparency.</p></li>
+</ul>
+</section>
+<section data-group="band-and-stage">
+<h3>Band and stage</h3>
+<ul>
+<li data-for="stage-display"><a href="#stage-display">Stage display</a><p>Show the band the live slide, next slide, clock and timers on a screen.</p></li>
+<li data-for="layouts"><a href="#layouts">Stage layouts</a><p>Switch the stage view between lyrics, next up, big timer, chords or whole song.</p></li>
+<li data-for="one-language"><a href="#one-language">Stage language</a><p>Pick one or both languages for the stage while the room sees both.</p></li>
+<li data-for="transpose-for-the-band"><a href="#transpose-for-the-band">Transpose for the band</a><p>Shift stage chords up or down in semitones without changing the saved song.</p></li>
+<li data-for="timers"><a href="#timers">Service and sermon timers</a><p>Count service and sermon time with amber and red overtime cues on stage.</p></li>
+<li data-for="stage-message"><a href="#stage-message">Stage message</a><p>Flash a private note or preset cue to the band and preacher on stage.</p></li>
+<li data-for="wireless-stage-display"><a href="#wireless-stage-display">Wireless stage display</a><p>Open the stage in any tablet, phone or TV browser with per-player chords.</p></li>
+</ul>
+</section>
+<section data-group="phones-and-tablets">
+<h3>Phones and tablets</h3>
+<ul>
+<li data-for="phone-remote"><a href="#phone-remote">Phone remote</a><p>Run slides, service order, search, timers and stage cues from any phone browser.</p></li>
+<li data-for="words-on-peoples-phones"><a href="#words-on-peoples-phones">Words on people's phones</a><p>Let up to 400 people on your Wi-Fi read live slides in their browser.</p></li>
+</ul>
+</section>
+<section data-group="sermon-listener-and-captions">
+<h3>Sermon Listener and captions</h3>
+<ul>
+<li data-for="sermon-listener"><a href="#sermon-listener">Sermon Listener</a> <small class="mac">Mac only</small><p>Listen on your Mac for spoken or quoted Bible references and queue them.</p></li>
+<li data-for="captions"><a href="#captions">Live captions</a> <small class="mac">Mac only</small><p>Put live speech captions on screen as the preacher speaks, processed on device.</p></li>
+</ul>
+</section>
+<section data-group="look-and-themes">
+<h3>Look and themes</h3>
+<ul>
+<li data-for="slides-and-themes"><a href="#slides-and-themes">Slides and themes</a><p>Style fonts, colours, sizing and image or video backgrounds with live preview.</p></li>
+<li data-for="transitions"><a href="#transitions">Slide transitions</a><p>Animate slide changes with fade, cut, slide, zoom or line-by-line rise effects.</p></li>
+<li data-for="settings"><a href="#settings">Settings</a><p>Set appearance, six interface languages, CCLI details, outputs, phones, listener and version info.</p></li>
+<li data-for="window-background"><a href="#window-background">Window background</a><p>Choose from eight window backgrounds or your own photo, hidden from the room.</p></li>
+<li data-for="text-size"><a href="#text-size">Window text size</a><p>Scale the operator window's text and buttons smaller or larger without changing outputs.</p></li>
+</ul>
+</section>
+<section data-group="library">
+<h3>Library, import and backup</h3>
+<ul>
+<li data-for="import-songs"><a href="#import-songs">Import songs</a><p>Import songs from church apps, chord formats, PowerPoint, Word or plain text files.</p></li>
+<li data-for="find-duplicates"><a href="#find-duplicates">Find duplicates</a><p>Spot repeated songs by title or lyrics and merge their services and history.</p></li>
+<li data-for="recently-deleted"><a href="#recently-deleted">Recently deleted</a><p>Restore songs you deleted, merged or overwrote in the last 30 days.</p></li>
+<li data-for="export-songs"><a href="#export-songs">Export songs</a><p>Export every song in your library as OpenLyrics XML or ChordPro chord sheets.</p></li>
+<li data-for="back-up-and-restore"><a href="#back-up-and-restore">Back up and restore</a><p>Keep daily automatic backups and restore songs, Bibles, themes and media from zip.</p></li>
+<li data-for="go-back-to-an-earlier-version"><a href="#go-back-to-an-earlier-version">Roll back an update</a><p>Return to an earlier app version using the automatic pre-update library copy.</p></li>
+<li data-for="song-usage"><a href="#song-usage">Song usage report</a><p>Export a CCLI song usage CSV for any dates, skipping rehearsal days optionally.</p></li>
+</ul>
+</section>
+<section data-group="keys-and-shortcuts">
+<h3>Keys and shortcuts</h3>
+<ul>
+<li data-for="search-everything"><a href="#search-everything">Search everything</a><p>Press <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> to open any song, verse, service item, recent slide or action.</p></li>
+<li data-for="keys"><a href="#keys">Keyboard shortcuts</a><p>Find every key, and see which ones a presentation clicker sends.</p></li>
+<li data-for="command-urls"><a href="#command-urls">Command URLs</a><p>Trigger slides, songs, passages or inbox checks from a Stream Deck or script.</p></li>
+</ul>
+</section>
+</div>
+<div class="guide">
+<section class="group" id="songs">
+<h2>Songs</h2>
+<p>Open the <em>Songs</em> tab with <kbd><b>⌘1</b><i>Ctrl+1</i></kbd>.</p>
+<article id="write-a-song">
+<div class="head"><h3>Write and edit songs</h3><a class="hash" href="#write-a-song" aria-label="Link to Write and edit songs">#</a></div>
+<figure><picture><source srcset="../img/feature-song-editor.576f2422.avif" type="image/avif"><img src="../img/feature-song-editor.2d847a0d.webp" alt="The song editor with Amazing Grace: section names and chords typed in brackets among the words, and a preview of the slides at right." width="624" height="724" loading="lazy" decoding="async"></picture></figure>
+<p>Press <kbd><b>⌘N</b><i>Ctrl+N</i></kbd> or <em>+</em> for a new song. The editor's <em>Lyrics</em> tab holds the title, writers and lyrics; <em>Details</em> holds the rest. <kbd><b>⌘S</b><i>Ctrl+S</i></kbd> saves; if the song is on screen, the corrected words show at once. To correct a word during a service, right-click its slide → <em>Edit this slide</em> (or find it in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>, for the live slide): the editor opens with the cursor at that slide's first line. It works for songs and custom slides. Anything that would close the editor with unsaved edits asks first: opening another song or passage, quitting, closing the window. A crash, a shutdown or <em>Quit</em> in the Dock doesn't ask, so save before you leave the computer.</p>
+<pre tabindex="0"><code>[Verse 1]
+Amazing grace, how sweet the sound
+That saved a wretch like me
+
+I once was lost, but now am found
+Was blind, but now I see
+
+[Chorus]
+…</code></pre>
+<ul>
+<li><code>[Verse 1]</code>, <code>[Chorus]</code>, <code>[Bridge]</code>… start a section.</li>
+<li>A blank line starts a new slide.</li>
+<li><em>Order of verses and choruses</em>, in <em>Details</em> (for example <code>V1 C V2 C B C</code>), repeats sections. Sections left out of it are skipped.</li>
+<li>Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain" for a song nobody owns: it shows without ©.</li>
+<li><em>Theme</em> picks the song's look. <em>Song default</em> follows the theme set for all songs. The preview beside the editor shows each slide in that theme.</li>
+</ul>
+<p>In <em>Details</em> a song can also keep:</p>
+<ul>
+<li>its key and tempo (BPM)</li>
+<li>tags (comma-separated)</li>
+<li>song book and number</li>
+<li>an alternate title</li>
+<li>notes for you (never shown on the output)</li>
+<li>its own <em>Lines per slide</em> (<em>Default</em> follows Settings)</li>
+<li>a <a href="#backing-tracks">backing track</a></li>
+</ul>
+</article>
+<article id="chords">
+<div class="head"><h3>Chords</h3><a class="hash" href="#chords" aria-label="Link to Chords">#</a></div>
+<p>Chords are for the band. The audience never sees them.</p>
+<ul>
+<li>Write a chord before the syllable it is played on: <code>[G]Amazing [G7]grace, how [C]sweet the [G]sound</code>. It can go mid-word: <code>glo[D]ry</code>.</li>
+<li>A line of only chords (<code>[G] [C] [D]</code>) is a chord line. It is never shown to the audience, and <em>Lines per slide</em> counts only sung lines.</li>
+<li>A bracket alone on its line (<code>[Chorus]</code>, even <code>[C]</code>) still starts a section.</li>
+<li><em>Transpose</em> − / + beside <em>Key</em> moves every chord a semitone, and the key with them. Chords are spelled with flats in F, B♭, E♭, A♭, D♭, G♭ and their minors. Save to keep the change.</li>
+</ul>
+</article>
+<article id="clean-up-pasted-lyrics">
+<div class="head"><h3>Clean up pasted lyrics</h3><a class="hash" href="#clean-up-pasted-lyrics" aria-label="Link to Clean up pasted lyrics">#</a></div>
+<p><em>Clean up</em> above the lyrics tidies text you pasted from somewhere else:</p>
+<ul>
+<li>Headings like <code>VERSE 1:</code> or <code>Pre-Chorus</code> become <code>[Verse 1]</code> markers.</li>
+<li>Chords written on their own line above the words move inline (<code>[G]Amazing [C]grace</code>).</li>
+<li>A CCLI or © footer at the end fills the empty writers, copyright and CCLI fields.</li>
+<li>Extra blank lines and spaces go.</li>
+</ul>
+<p>A note says what changed. <em>Revert</em> (or <kbd><b>⌘Z</b><i>Ctrl+Z</i></kbd> in the lyrics) undoes it.</p>
+</article>
+<article id="arrangements">
+<div class="head"><h3>Arrangements</h3><a class="hash" href="#arrangements" aria-label="Link to Arrangements">#</a></div>
+<figure><picture><source srcset="../img/feature-arrangements.ae48e04a.avif" type="image/avif"><img src="../img/feature-arrangements.99a283e5.webp" alt="The details of Amazing Grace: an arrangement called &quot;Ends with verse 1&quot; with the order V1 V2 V3 V4 V5 V1, and the theme, key, tempo and tags." width="624" height="724" loading="lazy" decoding="async"></picture></figure>
+<p>A song can have named arrangements ("Short", "Christmas") beside its default one.</p>
+<ul>
+<li>Pick one in <em>Arrangement</em>, next to <em>Order of verses and choruses</em>, to edit it. Add, rename or delete one there too.</li>
+<li><em>New arrangement…</em> starts from the one you are editing.</li>
+<li>Loading a song from <em>Songs</em> always plays its default arrangement. A song in a service can play a named one (<a href="#options-for-one-service">Options for one service</a>).</li>
+</ul>
+</article>
+<article id="translation">
+<div class="head"><h3>Song translations</h3><a class="hash" href="#translation" aria-label="Link to Song translations">#</a></div>
+<p>The <em>Second language</em> switch above the lyrics opens a second box for the song in another language. Use the same section markers in it.</p>
+<ul>
+<li>Each translated line shows under the matching lyric line of that section, smaller and in italics (the theme's <em>Translation</em> settings).</li>
+<li><em>Lines per slide</em> counts a line and its translation as one.</li>
+<li>A section the translation lacks shows alone.</li>
+<li>Loading a song from <em>Songs</em> shows its translation. A song in a service can hide it (right-click → <em>Change for this service only…</em>).</li>
+</ul>
+</article>
+<article id="find-a-song">
+<div class="head"><h3>Find a song</h3><a class="hash" href="#find-a-song" aria-label="Link to Find a song">#</a></div>
+<figure><picture><source srcset="../img/panel-songs.3036255b.avif" type="image/avif"><img src="../img/panel-songs.aa237a63.webp" alt="Searching the songs for “grace” lists Amazing Grace, Come, Thou Fount, and All Hail the Power of Jesus’ Name, found by a line of its words." width="300" height="260" loading="lazy" decoding="async"></picture></figure>
+<p>Type in the search box and press Enter to load the first song found, or move with ↑/↓ first to pick another. When nothing matches, that is the first of the <em>Closest matches</em>.</p>
+<ul>
+<li>Every word you type matches the start of a word in the title, alternate title, writers, tags, song book number, lyrics or translation. Case and accents are ignored. Title matches come first.</li>
+<li>When only the lyrics match, the song shows the matching line, and choosing it loads the song with that slide ready. So type the line the band is singing, and press Enter.</li>
+<li>When nothing matches, the list shows the <em>Closest matches</em>: a small spelling mistake (<code>amazng grace</code>) or one wrong word (<code>a wretch like you</code>) still finds the song.</li>
+<li>Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to read its first lines. Songs with the same title and writers show their first line, to tell them apart.</li>
+<li>Click a tag above the list to see only songs with it. Click <em>All</em> to see every song again.</li>
+<li>Opening a search box with its key or tab (<kbd><b>⌘1</b><i>Ctrl+1</i></kbd>, <kbd><b>⌘2</b><i>Ctrl+2</i></kbd>, <kbd><b>⌘F</b><i>Ctrl+F</i></kbd>) selects the old text, so you just type the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The <em>Bible</em> and <em>Media</em> boxes work the same way.</li>
+<li>Right-click a song, or click the <em>⋯</em> at its end, to add it to the service, edit it or delete it. The <em>⋯</em> shows on the row under the pointer and on the selected one, in every list whose rows have a menu. <em>Undo</em> brings a deleted song back, and so does <a href="#recently-deleted">Recently deleted</a> for 30 days.</li>
+<li>To give many songs one theme, see <a href="#slides-and-themes">Slides and themes</a>.</li>
+</ul>
+</article>
+</section>
+<section class="group" id="bible">
+<h2>Bible</h2>
+<p>Open the <em>Bible</em> tab with <kbd><b>⌘2</b><i>Ctrl+2</i></kbd>.</p>
+<article id="bible-import-a-translation">
+<div class="head"><h3>Import a translation</h3><a class="hash" href="#bible-import-a-translation" aria-label="Link to Import a translation">#</a></div>
+<p>Worship Badi comes with no Bibles and never downloads files itself. For a free Bible, download one in your browser from <a href="https://ebible.org/Scriptures/">eBible.org</a>, a separate site with translations in over a thousand languages:</p>
+<ol>
+<li><strong>Pick a Bible</strong> from the full list at <a href="https://ebible.org/Scriptures/">eBible.org</a>, or from one of these quick links (each opens the Bible's own page, where its licence is):<ul>
+<li>English: <a href="https://ebible.org/details.php?id=engwebp">World English Bible</a>, <a href="https://ebible.org/details.php?id=eng-kjv2006">King James Version</a></li>
+<li><a href="https://ebible.org/details.php?id=tglulb">Tagalog</a></li>
+<li><a href="https://ebible.org/details.php?id=cebulb">Cebuano</a></li>
+<li>Spanish: <a href="https://ebible.org/details.php?id=spaRV1909">Reina Valera 1909</a></li>
+<li>Portuguese: <a href="https://ebible.org/details.php?id=porbr2018">Bíblia Livre</a></li>
+<li>Korean: <a href="https://ebible.org/details.php?id=kor">Korean Bible 1910</a></li>
+<li>Indonesian: <a href="https://ebible.org/details.php?id=indayt">Alkitab Yang Terbuka</a></li>
+</ul></li>
+<li><strong>Download the USFX file.</strong> On that Bible's page, find the <em>USFX</em> row in the table of formats and click the file whose name ends in <code>_usfx.zip</code>. Do not open or unzip it. Read the Bible's licence on the same page before showing it in church.</li>
+<li><strong>Import it into Worship Badi.</strong> Open the <em>Bible</em> tab, click <em>Import Bible…</em> and pick the zip file in Downloads. The first time, that is the big button in the empty Bible tab; later, choose <em>Import Bible…</em> in the translation menu. If Safari already unpacked the zip, drop the folder onto the Worship Badi window.</li>
+</ol>
+<p>If you already have a Bible file, Zefania, OSIS, Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles work too. The translation menu shows the licence line the Bible came with. Many modern translations belong to publishers and are not available as free files.</p>
+</article>
+<article id="bible-give-a-bible-a-short-name">
+<div class="head"><h3>Give a Bible a short name</h3><a class="hash" href="#bible-give-a-bible-a-short-name" aria-label="Link to Give a Bible a short name">#</a></div>
+<p>Its name shows under every verse on screen, and some files come with a very long one. Pick the translation, choose <em>Rename…</em> in the same menu and type a short name such as <code>ESV</code>. Passages already in your services keep working. <em>Delete</em> in that menu removes the translation you picked, after a question.</p>
+</article>
+<article id="bible-look-up-a-passage">
+<div class="head"><h3>Look up a passage</h3><a class="hash" href="#bible-look-up-a-passage" aria-label="Link to Look up a passage">#</a></div>
+<figure><picture><source srcset="../img/panel-bible.37cfab87.avif" type="image/avif"><img src="../img/panel-bible.bc730b55.webp" alt="The Bible tab with jn 3:16-18 typed: the app has understood John 3:16–18 and shows its first words, over the chapters of John." width="300" height="260" loading="lazy" decoding="async"></picture></figure>
+<p>Type a reference and press Enter, or click a book and chapter.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">You type</th><th role="columnheader" scope="col">It finds</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><code>John 3:16</code></td><td role="cell">one verse</td></tr>
+<tr role="row"><td role="cell"><code>jn 3:16-18</code></td><td role="cell">verses 16 to 18</td></tr>
+<tr role="row"><td role="cell"><code>ps 23</code></td><td role="cell">Psalm 23</td></tr>
+<tr role="row"><td role="cell"><code>1 cor 13:4-</code></td><td role="cell">verse 4 to the end of the chapter</td></tr>
+<tr role="row"><td role="cell"><code>jn 3:16,18</code></td><td role="cell">verse 16, then verse 18</td></tr>
+<tr role="row"><td role="cell"><code>jn 3:16-18, 20-22</code></td><td role="cell">verses 16 to 18, then 20 to 22</td></tr>
+<tr role="row"><td role="cell"><code>jn 3:36-4:2</code></td><td role="cell">from 3:36 to 4:2</td></tr>
+<tr role="row"><td role="cell"><code>jn 3:16; 4:2</code></td><td role="cell">3:16, then 4:2</td></tr>
+</tbody></table>
+<p>The usual short names of the books work, the Korean ones too: <code>요 3:16</code>, <code>고전 13:4</code>.</p>
+<p>The line under the box names everything that will load and shows its first words, or says that the translation has no such verse. <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> shows them too. In a list, each part starts a new slide and <em>Next</em> goes straight from one to the next. Give the verses in Bible order. <code>3:16a</code> shows the whole of verse 16.</p>
+<p>A misspelled book (<code>Jhon 3:16</code>, <code>Phillipians 4:13</code>) loads nothing. The tab asks <em>Did you mean</em> and names the passage. Press Enter once more or click it to load it. <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> shows it under the same words, and there too the first Enter only asks for a second one.</p>
+<p>Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.</p>
+<p>The whole chapter loads as slides, with the verse you asked for ready. A verse range shares slides where it fits.</p>
+</article>
+<article id="bible-search-the-text">
+<div class="head"><h3>Search the text</h3><a class="hash" href="#bible-search-the-text" aria-label="Link to Search the text">#</a></div>
+<p>Anything that isn't a reference searches the text. Every word matches the start of a word, case and accents are ignored, and verses with the exact phrase come first. When no verse has the words, a misspelled one (<code>the lord is my shephard</code>) is taken for the nearest word this translation has, and <em>Closest matches for</em> names the words that were used. The list stops at 200 verses: add a word to find fewer. <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> and the phone search the same way. In <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>, press Enter twice or click to load one.</p>
+</article>
+<article id="bible-read-on">
+<div class="head"><h3>Next and previous chapter</h3><a class="hash" href="#bible-read-on" aria-label="Link to Next and previous chapter">#</a></div>
+<p><em>Previous chapter</em> and <em>Next chapter</em> above the slides load the chapter before or after the passage. Nothing shows until you press <em>Next</em>.</p>
+</article>
+<article id="bible-go-back-to-a-passage">
+<div class="head"><h3>Go back to a passage</h3><a class="hash" href="#bible-go-back-to-a-passage" aria-label="Link to Go back to a passage">#</a></div>
+<p>The clock beside the search box lists the passages that were on screen earlier. Pick one to load it as it was, ready to show.</p>
+</article>
+<article id="bible-show-two-translations">
+<div class="head"><h3>Show two translations</h3><a class="hash" href="#bible-show-two-translations" aria-label="Link to Show two translations">#</a></div>
+<figure><picture><source srcset="../img/feature-bible-second.530fc2c9.avif" type="image/avif"><img src="../img/feature-bible-second.a96bcf65.webp" alt="Psalm 23:1–2 on the screen in English, with the Spanish text in italics under each verse." width="704" height="396" loading="lazy" decoding="async"></picture></figure>
+<p>With two or more translations installed, <em>Add a second Bible</em> under the translation menu shows another one under each verse; <em>None</em> there takes it away. The reference names both. It applies to what you look up next, and to the loaded passage from its next slide. A passage added to the service keeps it.</p>
+</article>
+</section>
+<section class="group" id="plan-the-service">
+<h2>Plan the service</h2>
+<article id="service">
+<div class="head"><h3>Service order</h3><a class="hash" href="#service" aria-label="Link to Service order">#</a></div>
+<figure><picture><source srcset="../img/panel-service.9fb919ff.avif" type="image/avif"><img src="../img/panel-service.cc151784.webp" alt="An order of service with planned times: a countdown at 10:45, then the hymns Holy, Holy, Holy and Amazing Grace, which is marked live." width="300" height="260" loading="lazy" decoding="async"></picture></figure>
+<p>Open the <em>Service</em> tab with <kbd><b>⌘3</b><i>Ctrl+3</i></kbd>. Here you plan a service order ahead of time.</p>
+<div id="create-and-manage-services">
+<div class="head"><h4>Create and manage services</h4><a class="hash" href="#create-and-manage-services" aria-label="Link to Create and manage services">#</a></div>
+<p>The service's name is its title, and opens the menu with all your services. The <em>⋯</em> beside it has what you do with the open one: <em>Rename…</em> (Enter keeps the name, Esc goes back) and the rest below. <em>Undo</em> in the notice brings a deleted service back whole.</p>
+<p>These two menus:</p>
+<ul>
+<li>list services by date: coming up first (nearest first), then past ones, then undated</li>
+<li>open another service</li>
+<li>start a new one (<em>New service</em>, named and dated today)</li>
+<li>make a new one from your order of service (<em>New service from a list…</em>, <a href="#service-from-a-list">below</a>)</li>
+<li>bring one in or save one as a file (<em>Import service…</em> and <em>Export service…</em>, <a href="#service-packages">Service packages</a>)</li>
+<li>copy this one, to reuse last week's order (<em>Duplicate service</em>: the copy is for the next same weekday, and a name that was only the date becomes the new date)</li>
+<li>set its date (<em>Set date…</em>) and start time (<em>Set start time…</em>, or click the planned times under the name)</li>
+<li>check it (<em>Check service…</em>, <a href="#check-service">below</a>)</li>
+<li>print it (<em>Print…</em>, <a href="#print">Print</a>)</li>
+<li>delete it (<em>Delete service</em>)</li>
+</ul>
+<p>The open service is remembered. If its date has passed when you start the app and another service is coming up, that one opens instead, and a notice says so.</p>
+</div>
+<div id="add-items">
+<div class="head"><h4>Add items</h4><a class="hash" href="#add-items" aria-label="Link to Add items">#</a></div>
+<ul>
+<li><strong>From Songs or Bible:</strong> press <em>Add to service</em> at the end of a song's row, or right-click a song, a verse in the search results, or a chapter. The item goes after the selected item.</li>
+<li><strong>What is loaded now:</strong> press <em>Add to service</em> in the slide header.</li>
+<li><strong>With <em>+</em> in the Service tab:</strong> <em>Song…</em> and <em>Bible passage…</em> open a search: pick one and it is added. <em>Media…</em> does the same with your media files. Or add one of these:</li>
+</ul>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Item</th><th role="columnheader" scope="col">What it is</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">Custom slide</td><td role="cell">A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. With several slides, <em>Change slides</em> is <em>By hand</em>, or moves them on every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else.</td></tr>
+<tr role="row"><td role="cell">Countdown</td><td role="cell">A text beside the clock, and either <em>For</em> a number of minutes or <em>Until</em> a time of day. It starts when you show it and stops at 0:00. A time that has already passed shows 0:00.</td></tr>
+<tr role="row"><td role="cell">Heading</td><td role="cell">A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it.</td></tr>
+</tbody></table>
+<p>A notice says where the new item went.</p>
+<p>Any item can carry a <strong>note</strong> for you (right-click → <em>Note…</em>, or in the custom slide and countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note is under the slide header; when <em>Next</em> is about to load the next item, that item's note is beside <em>Next</em>. Hover a long one to read the rest. Notes never reach the output or the stage display.</p>
+<p>The band can have a note too: right-click → <em>Change for this service only…</em> → <em>Note for the band</em> ("Capo 2, bridge twice"); a custom slide and a countdown have it in their editor. The stage display shows it on one line under the header while the item is on screen, or while it is loaded before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.</p>
+</div>
+<div id="reorder-edit-and-remove">
+<div class="head"><h4>Reorder, edit and remove</h4><a class="hash" href="#reorder-edit-and-remove" aria-label="Link to Reorder, edit and remove">#</a></div>
+<ul>
+<li>Drag items to reorder them, or press <kbd><b>⌥↑</b><i>Alt+↑</i></kbd>/<kbd><b>⌥↓</b><i>Alt+↓</i></kbd>.</li>
+<li>The right-click menu (or <em>⋯</em>) also has <em>Open</em>, <em>Edit</em>, <em>Move to top</em>, <em>Move up</em>, <em>Move down</em> and <em>Move to bottom</em>.</li>
+<li><em>Edit</em> above the slides changes the loaded song, custom slide or countdown.</li>
+<li>Right-click → <em>Replace with…</em> puts another song or Bible passage in its place, with the same note and length (the band's note and the stage layout go with the old one). It works on headings too, such as a song that a pasted list didn't find. Nothing is loaded, and what is on screen stays.</li>
+<li><em>Remove from service</em> (or Backspace) takes the item out. <em>Undo</em> is in the notice.</li>
+<li><kbd><b>⌘Z</b><i>Ctrl+Z</i></kbd> puts back the item removed last, press again for the one before. It doesn't undo moves or edits. An item goes back to the service it came from, also when another one is open.</li>
+</ul>
+</div>
+</article>
+<article id="service-from-a-list">
+<div class="head"><h3>Service from a list</h3><a class="hash" href="#service-from-a-list" aria-label="Link to Service from a list">#</a></div>
+<p>Someone sends you the order of service? Choose <em>New service from a list…</em> in the menu on the name (or in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>), paste it, one item on each line, and press <em>Create</em>.</p>
+<ul>
+<li>Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers, times and bullets in front don't matter.</li>
+<li>A line that only comes close, such as a misspelled title, gets the nearest song and a note with the line as you pasted it. Check those.</li>
+<li>Everything else ("Welcome", "Sermon", a song you don't have) becomes a heading, with the note "Not found in the library". Right-click it → <em>Replace with…</em> to put a song there.</li>
+</ul>
+<p>Nothing is loaded or shown. Passages use the Bible chosen in the <em>Bible</em> tab.</p>
+</article>
+<article id="sermon-notes-to-slides">
+<div class="head"><h3>Sermon notes to slides</h3><a class="hash" href="#sermon-notes-to-slides" aria-label="Link to Sermon notes to slides">#</a></div>
+<p>Drop the preacher's Word or PowerPoint file on the window and choose <em>Sermon</em>. Its words open as a new custom slide, split so that no slide is too long to read. Change what you like, then <em>Save</em>.</p>
+<ul>
+<li>Bible passages in the notes are listed in a notice: <em>Add to service</em> puts them after the sermon.</li>
+<li><em>Split into slides</em> above the text does the same to notes you pasted. <kbd><b>⌘Z</b><i>Ctrl+Z</i></kbd> undoes it.</li>
+<li>Only the words are read. To show slides as they look, save them as PDF and drop the PDF.</li>
+</ul>
+</article>
+<article id="options-for-one-service">
+<div class="head"><h3>Options for one service</h3><a class="hash" href="#options-for-one-service" aria-label="Link to Options for one service">#</a></div>
+<p>A song in the service can differ from the song in your library, for this service only. It can play one of its named arrangements, in another theme, with other lines per slide, or without its translation.</p>
+<ul>
+<li>Right-click it → <em>Change for this service only…</em> for all of them, with a preview.</li>
+<li><em>Arrangement</em> is in that menu itself too.</li>
+</ul>
+<p>Rest the pointer on its row to see what was changed. The song itself, and loading it from <em>Songs</em>, stay as they were. If the song later loses that arrangement, the item plays the default one and <em>Check service…</em> says so.</p>
+</article>
+<article id="timing">
+<div class="head"><h3>Service timing</h3><a class="hash" href="#timing" aria-label="Link to Service timing">#</a></div>
+<p>Give items a planned length (right-click → <em>Length…</em>) and give the service a start time. Then:</p>
+<ul>
+<li>Each row shows when it should start, and each heading when its first item does. What is on screen has its LIVE tag there instead, and a loaded item, or one with a problem, has the time beside that where its title leaves room. Rest the pointer on a row to see when it starts and how long it takes.</li>
+<li>The line under the title shows the planned start, end and total, with AM and PM where your computer writes them.</li>
+<li>Headings take as long as their items. An item without a length counts as taking none.</li>
+<li>Once the service has started (an item loaded at or after its start time, on its day), that line says whether you are on time, behind or ahead. It compares when you loaded the last item with when it was planned.</li>
+</ul>
+</article>
+<article id="check-service">
+<div class="head"><h3>Check service</h3><a class="hash" href="#check-service" aria-label="Link to Check service">#</a></div>
+<figure><picture><source srcset="../img/feature-check-service.7d7bd5d7.avif" type="image/avif"><img src="../img/feature-check-service.c6978e11.webp" alt="A check of the service before it starts, warning that no backup has been made yet and that four songs have no CCLI number or copyright line." width="479" height="246" loading="lazy" decoding="async"></picture></figure>
+<p><em>Check service…</em> lists what would go wrong, before it does: first the screens and the computer, then the items. Most lines have a button that leads there: the item or its editor, <em>Start projecting</em>, or the page in Settings.</p>
+<p>Screens and computer:</p>
+<ul>
+<li>an output without its projector or screen, or every output off</li>
+<li>a hidden output</li>
+<li>a stage display that isn't connected</li>
+<li>fonts that aren't on this computer (another font would show)</li>
+<li>no backup in the last 14 days</li>
+</ul>
+<p>Problems in the service:</p>
+<ul>
+<li>deleted songs</li>
+<li>deleted translations (also a passage's second translation)</li>
+<li>arrangements with problems, such as a section that is left out</li>
+<li>arrangements a song no longer has</li>
+<li>missing background files</li>
+<li>media files deleted from <em>Media</em>, or missing, and missing backing tracks</li>
+<li>empty custom slides without an image or video</li>
+<li><em>Until</em> countdowns already past on the service day</li>
+</ul>
+<p>Warnings:</p>
+<ul>
+<li>songs without a CCLI number or copyright</li>
+<li>items without a length when others have one</li>
+</ul>
+</article>
+<article id="media">
+<div class="head"><h3>Media</h3><a class="hash" href="#media" aria-label="Link to Media">#</a></div>
+<figure><picture><source srcset="../img/feature-media.2200bb45.avif" type="image/avif"><img src="../img/feature-media.62217103.webp" alt="The Media tab with pictures, a video, an audio file and a PDF, each with a small preview or icon." width="288" height="464" loading="lazy" decoding="async"></picture></figure>
+<p>The <em>Media</em> tab is the fifth tab. It holds pictures, videos, audio and PDFs.</p>
+<ul>
+<li><strong>Add files</strong> with <em>+</em> or by dropping them on the window. They are copied into the library. Pictures can be JPEG, PNG or GIF (on a Mac HEIC too), videos MP4, MOV or M4V, audio MP3, M4A, AAC, WAV or AIFF. A PDF locked with a password can't be added: remove the password first.</li>
+<li><strong>Find files</strong> by name. Each one shows a thumbnail and its length or page count.</li>
+<li><strong>Load</strong> one with a click (first slide ready). <kbd><b>⌘</b><i>Ctrl</i></kbd>-click several and <em>Open</em> or <em>Add to service</em> them as one slide show.</li>
+<li><strong>Right-click</strong> for <em>Open</em>, <em>Add to service</em>, <em>Rename…</em> and <em>Delete…</em>. A file that a theme, song or service still uses is kept, and the notice says where.</li>
+<li><strong>Play part of a video:</strong> right-click it and choose <em>Start and end…</em> (below).</li>
+</ul>
+<p>How each kind plays:</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">File</th><th role="columnheader" scope="col">On the output</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">Picture</td><td role="cell">One slide.</td></tr>
+<tr role="row"><td role="cell">PDF</td><td role="cell">One slide per page.</td></tr>
+<tr role="row"><td role="cell">Video</td><td role="cell">One slide that plays full screen. Its sound plays on the output only. <em>Black</em> silences it. While it plays, set its volume next to the time left under the live preview.</td></tr>
+<tr role="row"><td role="cell">Audio</td><td role="cell">Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume at the bottom of the library panel. It plays on until you stop it.</td></tr>
+</tbody></table>
+<p>The app remembers the volume of each video and audio file, so it plays the same next time. A video used as a theme's background never makes a sound.</p>
+<p><em>Start and end…</em> plays only part of a video. Type times like <code>0:12</code> and <code>1:05</code>, or leave one empty for the video's own beginning or end. The output never shows what is before the start or after the end, the time left counts that part only, and the file's row says which part plays (<em>0:12–1:05 of 3:20</em>). A video that is on the screen while you change its times plays on as it was: the new ones count from the next time you show it. A theme's background plays the whole video.</p>
+<p>The menu in the slide header sets:</p>
+<ul>
+<li><em>Fit, with black bars</em> (the default) or <em>Fill the screen</em></li>
+<li>how a slide show moves on: <em>By hand</em>, or by itself every 5 to 30 seconds, looping until you show something else</li>
+<li><em>Play again at the end</em>, for video and audio</li>
+</ul>
+<p>The time left, or the time to the next slide, shows under the live preview and on the stage display, which shows the file's name instead of words.</p>
+</article>
+<article id="backing-tracks">
+<div class="head"><h3>Backing tracks</h3><a class="hash" href="#backing-tracks" aria-label="Link to Backing tracks">#</a></div>
+<p>A song can start its own music: a click track, pads or a full recording.</p>
+<ol>
+<li>Add the audio file in the <em>Media</em> tab.</li>
+<li>Edit the song, open <em>Details</em> and pick the file under <em>Backing track</em>.</li>
+</ol>
+<p>The track starts when you show the song's first slide, not when you load it. It plays on through the other slides, <em>Black</em>, <em>Clear</em> and the next song, until it ends, you press stop in the audio panel, or a song with another track goes on screen. Jumping to a verse or loading the same song again doesn't start it over.</p>
+</article>
+<article id="print">
+<div class="head"><h3>Print</h3><a class="hash" href="#print" aria-label="Link to Print">#</a></div>
+<figure><picture><source srcset="../img/feature-print.bed7dd38.avif" type="image/avif"><img src="../img/feature-print.00dadad7.webp" alt="The Print dialog: order of service, lyric sheets, this song, song index or one-page guide, with paper, margins and text size." width="497" height="413" loading="lazy" decoding="async"></picture></figure>
+<p>Press <kbd><b>⌘P</b><i>Ctrl+P</i></kbd>, or choose <em>Print…</em> in the <em>⋯</em> beside the service's name. You can print:</p>
+<ul>
+<li><strong><em>Order of service</em></strong>: the open service's name and date, its items with their numbers, planned times and lengths, headings as dividers, each song's writers, key, tempo and arrangement, the passage, countdown or custom slide, and your notes in italics.</li>
+<li><strong><em>Lyric sheets for this service</em></strong>: every song in it.</li>
+<li><strong><em>This song</em></strong>: the song loaded or being edited. Lyrics follow the song's arrangement, with its copyright and CCLI line.</li>
+<li><strong><em>Song index</em></strong>: every song in your library by title, with its author and key.</li>
+<li><strong><em>One-page guide</em></strong> for a new volunteer: the keys that matter, and what to do when the screen is wrong.</li>
+</ul>
+<p>Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well from a music stand), one or two columns for lyrics and the index, and <em>Each song on a new page</em> for lyric sheets. Your choices are remembered. The guide picks the largest text that fits its page.</p>
+<p>For the band, tick <em>Chords above the words</em> with lyric sheets or this song. Each chord prints in bold above the syllable it is played on, chord lines print too, and the key stands under the title. Chords print in the song's own key: <em>Transpose for the band</em> moves them on the stage only.</p>
+<p><em>Open in Preview</em> (<em>Open in PDF viewer</em> on Windows and Linux) opens the PDF there, where you print it. <em>Save PDF…</em> saves it.</p>
+</article>
+<article id="service-packages">
+<div class="head"><h3>Service packages</h3><a class="hash" href="#service-packages" aria-label="Link to Service packages">#</a></div>
+<p>A service package is one <code>.wbservice</code> file with everything a service needs. Plan at home, send the file, and the operator gets it all.</p>
+<p><strong>Export:</strong> <em>Export service…</em> in the <em>⋯</em> beside the service's name saves the open service, named after the service and its date. The file holds its songs, themes, background pictures and videos, media files, the songs' backing tracks, and the text of its Bible passages.</p>
+<p><strong>Import:</strong> double-click the file, choose <em>Import service…</em> (also in an empty Service tab), or drop the file on the window. It is added as a new service with its date and opened. Nothing goes on screen. A notice says what was added. Opening the same file again adds the service again.</p>
+<ul>
+<li>Songs already in the library (same title and lyrics) are reused. If one is there with other words, you are asked first, as when you <a href="#import-songs">import songs</a>. One without a backing track gets the one in the package.</li>
+<li>A theme that looks the same is reused. One with the same name but another look comes in as <code>&lt;name&gt; (imported)</code>.</li>
+<li>A passage whose translation isn't installed becomes a custom slide with its verses. Translations are matched by name, so give a Bible the same name on every computer.</li>
+<li>A file from a newer version imports what this version understands, and the notice says so.</li>
+</ul>
+</article>
+<article id="inbox">
+<div class="head"><h3>Inbox folder</h3><a class="hash" href="#inbox" aria-label="Link to Inbox folder">#</a></div>
+<figure><picture><source srcset="../img/feature-inbox.fcea70a0.avif" type="image/avif"><img src="../img/feature-inbox.d3fe7922.webp" alt="The Inbox menu with two new song files, It Is Well and Blessed Assurance, and a command to check the folder." width="206" height="97" loading="lazy" decoding="async"></picture></figure>
+<p>The inbox watches a shared folder, so services, songs and Bibles sent to you show up in the app.</p>
+<ol>
+<li>Choose a folder in <em>Settings → Library → Inbox folder</em>. Use one shared with iCloud Drive, Dropbox or Syncthing.</li>
+<li>New service packages, song files and Bibles in it appear in the <em>Inbox</em> menu in the toolbar, with a count. Files in folders inside it are not looked at.</li>
+<li>Choose <em>Import</em> or <em>Don't import</em> for each one. It is not offered again.</li>
+</ol>
+<p>The folder is checked at launch, every 2 minutes, with <em>Check the Inbox folder</em> and with the link <a href="#command-urls"><code>worshipbadi://inbox</code></a>. Worship Badi never deletes, moves or changes anything in that folder. If the folder is missing you get one warning and the app carries on.</p>
+<div id="import-new-files-automatically">
+<div class="head"><h4>Import new files automatically</h4><a class="hash" href="#import-new-files-automatically" aria-label="Link to Import new files automatically">#</a></div>
+<p>Turn on <em>Settings → Library → Import new files automatically</em>, and songs and Bibles that arrive from then on are added without a click. A short notice names them. It is safe during a service: no question opens, your tab, search and typing stay as they are, and nothing on the screen changes.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">What arrives</th><th role="columnheader" scope="col">What happens</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">A new song</td><td role="cell">It is added.</td></tr>
+<tr role="row"><td role="cell">The file of a song the Inbox brought before, with corrected words, title or details</td><td role="cell">Yours is updated, as with <a href="#import-songs"><em>Use the new words</em></a>: it stays in its services, and words on the screen wait for the next slide. While the song is open in the editor, the file waits until you close that.</td></tr>
+<tr role="row"><td role="cell">Other words for a song you wrote or changed here, or an update that needs you to check its arrangement, translation or chords</td><td role="cell">It waits in the <em>Inbox</em> menu.</td></tr>
+<tr role="row"><td role="cell">Another file with other words for the same song, such as a sync app's "conflicted copy"</td><td role="cell">It waits in the <em>Inbox</em> menu, unless Worship Badi, since it was started, saw the song's first file leave the folder. A folder that is missing, empty or still syncing doesn't count.</td></tr>
+<tr role="row"><td role="cell">A correction that would make a song the same as another one you have</td><td role="cell">It waits in the <em>Inbox</em> menu.</td></tr>
+<tr role="row"><td role="cell">A song you have with the same words, where only capitals or details such as the copyright differ</td><td role="cell">Nothing happens: yours stays as it is, and the file isn't offered. If the Inbox brought the song and you didn't change those here, it is updated.</td></tr>
+<tr role="row"><td role="cell">A Bible with a new name</td><td role="cell">It is added. The translation you use stays, unless you had none.</td></tr>
+<tr role="row"><td role="cell">A Bible with the name of one you have</td><td role="cell">It waits in the <em>Inbox</em> menu, because importing it replaces yours. If both are the same, nothing happens.</td></tr>
+<tr role="row"><td role="cell">Service packages, Word and PowerPoint files</td><td role="cell">They always wait in the <em>Inbox</em> menu.</td></tr>
+</tbody></table>
+<p>A file is added about a second after Worship Badi first sees it, which without the link or <em>Check the Inbox folder</em> can take up to 2 minutes. Plain text, ChordPro and other files that don't show whether they are complete take 10 seconds, in case the rest is still being written.</p>
+<p>Files already waiting when you turn it on, or when you choose another folder, stay in the menu. A file that can't be read is tried three times, then waits there too. A song or Bible you delete doesn't come back unless its file is sent again.</p>
+<p>A corrected title renames the song when the file keeps its name, or when the old file leaves the folder as the new one arrives while Worship Badi is running. Otherwise the file is added as another song.</p>
+</div>
+<div id="inbox-folder">
+<div class="head"><h4>Inbox folder</h4><a class="hash" href="#inbox-folder" aria-label="Link to Inbox folder">#</a></div>
+<p><em>Inbox folder</em> (off until you choose one) watches a shared folder for service packages, songs and Bibles. <em>Turn off</em> stops it. <em>Import new files automatically</em> (off until you turn it on) adds the songs and Bibles that arrive without asking. See <a href="#inbox">Inbox</a>.</p>
+</div>
+</article>
+<article id="drag-and-drop">
+<div class="head"><h3>Drag and drop</h3><a class="hash" href="#drag-and-drop" aria-label="Link to Drag and drop">#</a></div>
+<p>Drop files from Finder, File Explorer or your file manager onto the window to import them.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">You drop</th><th role="columnheader" scope="col">What happens</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">Song files, song folders, other apps' song libraries</td><td role="cell">The same import as <em>Settings → Library</em>. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed.</td></tr>
+<tr role="row"><td role="cell">One Word <code>.docx</code> or PowerPoint <code>.pptx</code> file</td><td role="cell">Asks what it is: a <a href="#sermon-notes-to-slides">sermon</a> or a song. Several at once, or a folder, are imported as songs.</td></tr>
+<tr role="row"><td role="cell">PowerPoint <code>.ppt</code>, Keynote <code>.key</code>, OpenDocument <code>.odp</code></td><td role="cell">Left alone. Save them as PDF and drop the PDF.</td></tr>
+<tr role="row"><td role="cell">A Bible file or an eBible.org zip</td><td role="cell">Imported like <em>Import Bible…</em> in the translation menu.</td></tr>
+<tr role="row"><td role="cell">A <code>.wbservice</code> file</td><td role="cell">Imported like <em>Import service…</em>.</td></tr>
+<tr role="row"><td role="cell">Pictures, videos, audio, PDFs</td><td role="cell">Added to <em>Media</em>.</td></tr>
+<tr role="row"><td role="cell">Anything else</td><td role="cell">Left alone, with a notice naming it.</td></tr>
+</tbody></table>
+</article>
+</section>
+<section class="group" id="run-it-live">
+<h2>Run it live</h2>
+<article id="run-the-service">
+<div class="head"><h3>Run the service</h3><a class="hash" href="#run-the-service" aria-label="Link to Run the service">#</a></div>
+<figure><picture><source srcset="../img/feature-grid.4b4d646a.avif" type="image/avif"><img src="../img/feature-grid.90ba188f.webp" alt="The Worship Badi window with the five verses of Amazing Grace as a grid of slide pictures, verse 2 marked live and verse 3 marked next." width="704" height="462" loading="lazy" decoding="async"></picture></figure>
+<ul>
+<li>Click an item to select it. Double-click it or press Enter to load it with its first slide ready.</li>
+<li><code>]</code> and <code>[</code> load the next and previous item, counted from the last one you loaded from the service, even if you loaded a song from <em>Songs</em> in between.</li>
+<li><em>Next</em> on the last slide of an item loads the following item, so one more press shows it. Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.</li>
+<li><em>Previous</em> works the same way backwards: on the first slide of an item, or on a picture or video, it loads the item before with its last slide <strong>READY</strong>. Press <em>Previous</em> again to show it, or <em>Next</em> to return to what is on screen.</li>
+<li>Pressed <em>Next</em> once too often, or opened something else by mistake? <em>Previous</em> goes back to the item and slide on screen. The screen doesn't change.</li>
+<li><em>R</em> goes back to what was on screen before this: item 3 after a verse that was asked for, say. It is loaded with the slide it was left at ready, and nothing shows until you press <em>Next</em>. Press <em>R</em> again to return. <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> lists the last twelve under <em>Recent</em>.</li>
+<li>A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last, or from the start if that was its last one. A song always starts at the top. Hiding the output forgets this, so a rehearsal doesn't change where the service starts.</li>
+<li>If the app closes while the output is open, the next launch that day says where you were, for example "You were at Amazing Grace, slide 2." <em>Resume</em> there or in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> opens that service and item with the slide ready. Nothing shows until you press <em>Next</em>. The offer goes once you show a slide.</li>
+<li>On an item's last slide, the <em>Next</em> preview already shows where the following item opens.</li>
+<li>A passage keeps its own translation; the Bible tab keeps yours.</li>
+</ul>
+<p>What the list tells you:</p>
+<ul>
+<li>Items already done are dimmed. The slide header shows "Item 3 of 9".</li>
+<li>An item is marked <em>LIVE</em> while on screen, <em>OPEN</em> when loaded, and <em>UP NEXT</em> for what <code>]</code> loads when you have loaded something else.</li>
+<li>A deleted song or translation shows as unavailable. A restored song shows again.</li>
+</ul>
+<p>Editing during a service is safe. Saving never changes what the next press shows while a slide is on screen. Corrected words of the song or custom slide on screen go up as soon as you save (with the output locked, when you unlock it), and the same slide stays up, even when you add or remove others. A new item is only selected, and another song isn't loaded. A countdown keeps running when you load it again; the timer button in the slide header restarts a <em>For</em> countdown.</p>
+</article>
+<article id="practice">
+<div class="head"><h3>Practice mode</h3><a class="hash" href="#practice" aria-label="Link to Practice mode">#</a></div>
+<figure><picture><source srcset="../img/feature-practice.e1ad68c6.avif" type="image/avif"><img src="../img/feature-practice.cd256c77.webp" alt="Practice mode: a bar says the audience sees nothing while the operator steps through the verses of Amazing Grace." width="704" height="478" loading="lazy" decoding="async"></picture></figure>
+<p><em>Practice</em> in the menu beside <em>Start projecting</em> (or in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>) lets you try a service, or teach someone, with nothing on the audience's screen. If the output is on, the app asks first, then closes it.</p>
+<ul>
+<li>Everything works as in a service: the slides, the previews, the stage display and the phones. A bar across the top says <em>PRACTICE · The audience sees nothing</em> the whole time, and the stage display and the phones say it is practice too. The <a href="#words-on-peoples-phones">words on people's phones</a> and for a video stream stay empty.</li>
+<li>Songs you show don't count in <em>Song usage</em>, and <em>Shown</em> dates stay as they were.</li>
+<li><em>End practice</em> on the bar ends it and keeps the output hidden. <em>Start projecting</em> (<kbd><b>⇧⌘O</b><i>Ctrl+Shift+O</i></kbd>) ends it and opens the output, empty. What you practised never appears there.</li>
+<li>Ending it clears what you loaded and showed, messages, the corner logo, the lock, and timers you started. <em>Black</em>, countdowns, timers and <em>Transpose for the band</em> are as before. If you were in the middle of a service, <em>Resume</em> takes you back to your place.</li>
+<li>Changes you make to songs and to the service are real and stay.</li>
+<li>Background music you play can still be heard from this computer. Videos are silent.</li>
+</ul>
+</article>
+<article id="output">
+<div class="head"><h3>Main output</h3><a class="hash" href="#output" aria-label="Link to Main output">#</a></div>
+<figure><picture><source srcset="../img/output.37a8c993.avif" type="image/avif"><img src="../img/output.f338ffff.webp" alt="What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk." width="640" height="360" loading="lazy" decoding="async"></picture></figure>
+<p>The output is what the audience sees.</p>
+<div id="open-it">
+<div class="head"><h4>Open it</h4><a class="hash" href="#open-it" aria-label="Link to Open it">#</a></div>
+<p>Pick the display in the menu beside <em>Start projecting</em>, then press <kbd><b>⇧⌘O</b><i>Ctrl+Shift+O</i></kbd>. A borderless window covers that display. On your own screen it opens as a normal window. With more than one output (<a href="#more-outputs">More outputs</a>), <kbd><b>⇧⌘O</b><i>Ctrl+Shift+O</i></kbd> and <em>Start projecting</em> show or hide all of them together.</p>
+<p>On some Linux desktops (GNOME, and any X11 session) the app can't put a window on a display itself, and says so when you show the output. The output then opens as a window with a bar across its top naming the display it is for: drag it there by the bar, then click <em>Fill screen</em> (or double-click it, or press F11). Esc, F11 or a double-click in it makes it a window again. Your keys keep driving the slides. Hiding and showing the output opens the windows afresh, so during a service use <em>Black</em> or <em>Clear</em> instead. The stage display works the same way.</p>
+<p>The right-hand pane shows what is live and what is next. Its heading says what the audience sees: <em>On the screen</em> with a red dot, or <em>Not projecting</em>, <em>Words hidden</em>, <em>Black</em>, <em>Logo</em>, <em>Practice</em> and so on. Beside it is where you are ("2 of 4"). The slide's row and its item in the service say <em>LIVE</em> only while the audience really sees the words; otherwise they say why not, such as <em>WORDS HIDDEN</em> or <em>HIDDEN</em>. Under the previews are <em>Previous</em> and <em>Next</em> buttons that work like the arrow keys. They stay in the same place whatever is loaded.</p>
+</div>
+</article>
+<article id="clear-black-logo-and-lock">
+<div class="head"><h3>Clear, Black, Logo and Lock</h3><a class="hash" href="#clear-black-logo-and-lock" aria-label="Link to Clear, Black, Logo and Lock">#</a></div>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Button</th><th role="columnheader" scope="col">Key</th><th role="columnheader" scope="col">What it does</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>Clear</em></td><td role="cell"><kbd>Esc</kbd></td><td role="cell">Hides the text and keeps the background. With nothing on screen it does nothing.</td></tr>
+<tr role="row"><td role="cell"><em>Black</em></td><td role="cell"><kbd>.</kbd> or <kbd><b>⇧⌘B</b><i>Ctrl+Shift+B</i></kbd></td><td role="cell">Fades everything to black. It stays black while you move between slides, until you press it again.</td></tr>
+<tr role="row"><td role="cell"><em>Logo</em></td><td role="cell"><kbd>L</kbd></td><td role="cell">Shows your church's logo. Press L again, or show any slide, to hide it. Your place in the song and the slide that is ready are kept.</td></tr>
+<tr role="row"><td role="cell"><em>Lock</em></td><td role="cell"><kbd><b>⌘L</b><i>Ctrl+L</i></kbd></td><td role="cell">Locks the output. Until you unlock it, nothing but <em>Black</em> changes what the audience sees. You can still load, search and edit. <em>Next</em> then reads <em>Unlock</em>: press it to unlock.</td></tr>
+</tbody></table>
+<p>These four buttons keep their place. While one is on, it is filled. Press it again to turn it off. In a narrow window more of the buttons at the top show only their icons; hover for their names.</p>
+<p>To set the logo, pick a theme with the logo as its background in <em>Settings → Outputs → Logo screen</em>.</p>
+</article>
+<article id="quick-text">
+<div class="head"><h3>Quick text</h3><a class="hash" href="#quick-text" aria-label="Link to Quick text">#</a></div>
+<p><kbd><b>⌘T</b><i>Ctrl+T</i></kbd>, or <em>Text instead of the slide…</em> in the menu beside <em>Clear</em>, opens <em>Quick text</em>. Type a line and press Enter to show it at once in the default song theme (Esc cancels). It isn't saved, and the next slide or Esc takes it away.</p>
+</article>
+<article id="message-for-the-audience">
+<div class="head"><h3>Message for the audience</h3><a class="hash" href="#message-for-the-audience" aria-label="Link to Message for the audience">#</a></div>
+<figure><picture><source srcset="../img/feature-message.e921501f.avif" type="image/avif"><img src="../img/feature-message.58feb245.webp" alt="Writing a message for the audience, &quot;The car with licence plate AB 123 has its lights on&quot;, with two saved messages below." width="480" height="412" loading="lazy" decoding="async"></picture></figure>
+<p><kbd><b>⌘J</b><i>Ctrl+J</i></kbd>, or <em>Message over the slide…</em> in the menu beside <em>Clear</em>, opens <em>Message for the audience</em>, for notices such as "Parent of child 42 please come to the nursery".</p>
+<ol>
+<li>Type a message or pick a saved one; two examples come with the app. A <code>{}</code> in it asks for the <em>Number or name</em> to fill in (the child's number).</li>
+<li><em>Show</em> puts it in a band across the bottom (or top) of the output, over whatever is on screen.</li>
+<li>It stays up while you change slides or items, until you hide it (the <em>Message</em> pill in the toolbar, or <kbd><b>⌘J</b><i>Ctrl+J</i></kbd> → <em>Hide message</em>), or after the minutes you set in <em>Hide after</em>.</li>
+</ol>
+<p>In the same dialog you can save messages (saving under a name you already used updates that one) and delete them. <em>How messages look</em> opens the position, text size, <em>Scrolling text</em> and <em>Hide after</em> (minutes; 0 keeps the message up). With <em>Scrolling text</em> the message moves across, and <em>Scrolling speed</em> is <em>Slow</em>, <em>Normal</em> or <em>Fast</em>; it stands still with Reduce Motion.</p>
+<p><em>Black</em> covers the message. The stage display tells the musicians <em>On screen: …</em>.</p>
+</article>
+<article id="hide-one-thing-at-a-time">
+<div class="head"><h3>Hide one thing at a time</h3><a class="hash" href="#hide-one-thing-at-a-time" aria-label="Link to Hide one thing at a time">#</a></div>
+<figure><picture><source srcset="../img/feature-clear-menu.1b2963a6.avif" type="image/avif"><img src="../img/feature-clear-menu.272f5642.webp" alt="The Clear menu: clear the text, the background or everything, or show a text, a message, a corner logo or captions." width="221" height="286" loading="lazy" decoding="async"></picture></figure>
+<p>The menu beside <em>Clear</em> hides more than the words, and shows a <a href="#quick-text">quick text</a>, a <a href="#message-for-the-audience">message</a>, the corner logo or, on a Mac, <a href="#captions">captions</a>:</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Item</th><th role="columnheader" scope="col">Does</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>Clear text</em> (Esc)</td><td role="cell">Hides the words. Esc again brings them back.</td></tr>
+<tr role="row"><td role="cell"><em>Clear background</em></td><td role="cell">Puts black behind the text. Press again to bring the background back. Showing the logo turns it off.</td></tr>
+<tr role="row"><td role="cell"><em>Hide audience message</em></td><td role="cell">Hides the message for the audience.</td></tr>
+<tr role="row"><td role="cell"><em>Corner logo</em></td><td role="cell">Shows or hides your corner image, chosen in <em>Settings → Outputs → Corner logo</em>.</td></tr>
+<tr role="row"><td role="cell"><em>Clear all</em> (<kbd><b>⇧Esc</b><i>Shift+Esc</i></kbd>)</td><td role="cell">Text, background, message, corner logo and captions at once. <em>Black</em> stays as it is. Esc then brings the text back.</td></tr>
+</tbody></table>
+<p>The corner logo stays up while you change slides. It never shows on the stage display or in the slide thumbnails. Its corner, size, margin and opacity are in <em>Settings → Outputs</em> too.</p>
+</article>
+<article id="set-up-the-projector">
+<div class="head"><h3>Set up the projector</h3><a class="hash" href="#set-up-the-projector" aria-label="Link to Set up the projector">#</a></div>
+<p>The menu beside <em>Start projecting</em> also has:</p>
+<ul>
+<li><em>Show a number on each screen</em>: each display shows its number, and the names of the outputs on it, for 3 seconds. Where the app can't place windows (see <a href="#open-it">Open it</a>) a notice says so instead, and the display menus name each display by its size.</li>
+<li><em>Show test pattern</em>: a grid, circles, grey steps, colour bars and the safe-area edges, for lining up the projector. Esc or the next slide takes it away. It can't be picked while a slide is up.</li>
+<li><em>Window (for OBS or recording)</em>: the output as an ordinary window (<a href="#streaming-and-obs">Streaming and OBS</a>).</li>
+<li><em>Practice</em>: try a service with nothing on the audience's screen (<a href="#practice">Practice</a>).</li>
+<li><em>Screen settings…</em>: opens <em>Settings → Outputs</em>.</li>
+</ul>
+</article>
+<article id="if-the-projector-disconnects">
+<div class="head"><h3>Projector disconnect safety</h3><a class="hash" href="#if-the-projector-disconnects" aria-label="Link to Projector disconnect safety">#</a></div>
+<p>A loose cable or a power cycle is handled for you:</p>
+<ol>
+<li>The output window closes at once, so it never lands on your own screen, and <em>Black</em> turns on.</li>
+<li>The heading of the right-hand pane says <em>Projector disconnected</em>. Your place in the song or passage is kept.</li>
+<li>When the same display comes back (or, if you never picked one, any display other than yours), the output reopens on it, still black.</li>
+<li>Press <code>.</code> or <em>Black</em> when you want the audience to see it.</li>
+</ol>
+<p>Where you place the output yourself (<a href="#open-it">Open it</a>), it comes back as a window, still black: drag it onto the projector and click <em>Fill screen</em> again. On X11 the app isn't told about a projector unplugged, so none of this happens there.</p>
+<p>Picking another display meanwhile opens the output there. A change of resolution, or waking the computer, refits the output to its display. Any other output whose display disconnects closes and comes back when that display does, without turning anything black.</p>
+</article>
+</section>
+<section class="group" id="screens-and-stream">
+<h2>Screens and stream</h2>
+<article id="more-outputs">
+<div class="head"><h3>Extra outputs</h3><a class="hash" href="#more-outputs" aria-label="Link to Extra outputs">#</a></div>
+<figure><picture><source srcset="../img/feature-outputs.1862af3b.avif" type="image/avif"><img src="../img/feature-outputs.ca3576a0.webp" alt="The Outputs settings with a main screen and a livestream, each with its own place and look." width="704" height="251" loading="lazy" decoding="async"></picture></figure>
+<p>Add an output for an overflow room, a lobby TV or a livestream in <em>Settings → Outputs</em>. Each output has:</p>
+<ul>
+<li>a name</li>
+<li>an on/off switch</li>
+<li>where it shows: a display, <em>Any free display</em>, or <em>Window (for OBS or recording)</em> (an ordinary window whose picture stays 16:9 as you resize it)</li>
+<li>a <em>look</em></li>
+</ul>
+<p>The first output is the one the menu beside <em>Start projecting</em> sets, and the only one that turns black when its projector disconnects. A video's sound plays from the first output that is on and on a display; the others stay silent. A new output is off until you turn it on. <em>Remove</em> asks first if the output is showing, and <em>Undo</em> brings it back.</p>
+<div id="looks">
+<div class="head"><h4>Looks</h4><a class="hash" href="#looks" aria-label="Link to Looks">#</a></div>
+<p>Open <em>Looks for streaming and extra screens</em> at the end of <em>Settings → Outputs</em>. A look decides how an output draws what is live:</p>
+<ul>
+<li>in the slide's own theme or another one</li>
+<li>with <em>The theme's own</em> background, black, a <em>Plain colour</em> for a chroma key (green, blue or magenta) or transparent (window outputs only)</li>
+<li>with or without the text, media, message, corner logo (<em>Overlay</em> there) and captions</li>
+</ul>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Built-in look</th><th role="columnheader" scope="col">Shows</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>Full</em> (the default)</td><td role="cell">Everything.</td></tr>
+<tr role="row"><td role="cell"><em>Lower third on green</em></td><td role="cell">The words in the <em>Lower third</em> theme on green, with captions.</td></tr>
+<tr role="row"><td role="cell"><em>Text only</em></td><td role="cell">The words on black.</td></tr>
+</tbody></table>
+<p><em>New look</em> copies any look for you to change, rename or delete. It also sets:</p>
+<ul>
+<li><em>Bible passages</em>: another theme for passages on that output</li>
+<li><em>Most lines per slide</em>: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as they are.</li>
+</ul>
+<p>Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every output. On a plain-colour or transparent look, Black takes the words away and leaves the key colour, so the camera picture stays clean.</p>
+</div>
+</article>
+<article id="streaming-and-obs">
+<div class="head"><h3>Streaming and OBS</h3><a class="hash" href="#streaming-and-obs" aria-label="Link to Streaming and OBS">#</a></div>
+<figure><picture><source srcset="../img/feature-lower-third.112bb20c.avif" type="image/avif"><img src="../img/feature-lower-third.fbe80e27.webp" alt="Two lines of Amazing Grace low on the screen, over a picture of dark hills." width="704" height="396" loading="lazy" decoding="async"></picture></figure>
+<p>There are two ways to put lyrics over your camera picture. The first needs no window and no chroma key, and is ready for OBS, vMix or any mixer that can show a web page:</p>
+<ol>
+<li>In <em>Settings → Phones and screens</em>, turn on <em>Let phones and screens connect</em>.</li>
+<li>Beside <em>Words for a video stream</em>, click <em>Copy</em>.</li>
+<li>In OBS, add a <em>Browser</em> source, paste the address, and set its size to your video's (for example 1920 × 1080). Put it above your camera source. In vMix, add a <em>Web Browser</em> input.</li>
+</ol>
+<p>The words come with nothing behind them, at the bottom of the picture, in the <em>Lower third</em> theme: edit that theme in <em>Settings → Themes</em> to change their look. Black, Clear and the logo take them away, and pictures, videos and messages for the audience never show there. If the connection breaks, the words go away after a few seconds instead of staying up over the sermon. On another computer, use the second address shown. If OBS was open before Worship Badi, use the source's <em>Refresh</em> button once.</p>
+<p>The other way captures an output's window:</p>
+<ol>
+<li>In <em>Settings → Outputs</em>, add an output with <em>Window (for OBS or recording)</em> and a look such as <em>Lower third on green</em>.</li>
+<li>Turn on the outputs (<kbd><b>⇧⌘O</b><i>Ctrl+Shift+O</i></kbd>).</li>
+<li>In OBS, add a <em>Window Capture</em> source (on a Mac, <em>macOS Screen Capture</em> works too) and pick the Worship Badi window with the output's name.</li>
+<li>Add a <em>Chroma Key</em> filter to it, with the key colour type set to the look's colour (Green by default).</li>
+<li>Put it above your camera source.</li>
+</ol>
+<p>With a <em>Transparent</em> look you can skip the filter: the window's empty areas are see-through to the capture. If OBS shows them black instead, use a look with a <em>Plain colour</em>.</p>
+<p>Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the window from your computer.</p>
+</article>
+</section>
+<section class="group" id="band-and-stage">
+<h2>Band and stage</h2>
+<article id="stage-display">
+<div class="head"><h3>Stage display</h3><a class="hash" href="#stage-display" aria-label="Link to Stage display">#</a></div>
+<p>The stage display (<kbd><b>⇧⌘M</b><i>Ctrl+Shift+M</i></kbd>) is a plain black screen for the band and singers. Nothing it does changes what the audience sees.</p>
+<p>It shows:</p>
+<ul>
+<li>the slide on screen now, in large white type, with its song and section (for example <em>Verse 2</em>)</li>
+<li>the slide coming next (what the <em>NEXT</em> preview shows), dimmed below it</li>
+<li>the next service item, with its planned length</li>
+<li>the time of day</li>
+<li>a running countdown's time left</li>
+<li>the loaded item's time left, when it has a planned length (amber in its last minute, red with the overtime past it)</li>
+</ul>
+<p>When you clear the text or go black, the band still sees the words, marked <em>CLEARED</em> or <em>BLACK</em>. Under the logo or the test pattern it keeps the words too, marked <em>LOGO</em> or <em>TEST PATTERN</em>. A message for the audience reads <em>On screen: …</em>.</p>
+<div id="choose-its-display">
+<div class="head"><h4>Choose its display</h4><a class="hash" href="#choose-its-display" aria-label="Link to Choose its display">#</a></div>
+<ul>
+<li>Pick its display with the <em>Stage</em> menu in the toolbar, or <em>Off</em>. The display that shows the output is listed but can't be picked.</li>
+<li>On another display the stage covers the whole screen. On your own screen it opens as a normal window, and closing that window turns it off.</li>
+<li><kbd><b>⇧⌘M</b><i>Ctrl+Shift+M</i></kbd> turns it off, or on. It turns on on a display that is neither yours nor the output's, or on yours if there is no such display.</li>
+<li>The choice is remembered: it comes back on its display at the next launch.</li>
+<li>If its display disconnects, the stage closes at once and reopens when the display comes back. It also steps aside, with a notice, if the output moves onto its display.</li>
+</ul>
+</div>
+</article>
+<article id="layouts">
+<div class="head"><h3>Stage layouts</h3><a class="hash" href="#layouts" aria-label="Link to Stage layouts">#</a></div>
+<figure><picture><source srcset="../img/feature-stage.1493d696.avif" type="image/avif"><img src="../img/feature-stage.77d9c876.webp" alt="The stage display for musicians: verses 2 and 3 of Amazing Grace with chords above the words, the next item, the time left and the clock." width="704" height="445" loading="lazy" decoding="async"></picture></figure>
+<p><em>Stage → Layout</em>. The choice is remembered. Only <em>Chords</em> and <em>Whole song, chords</em> show chords.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Layout</th><th role="columnheader" scope="col">Shows</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>Lyrics</em></td><td role="cell">Everything listed above.</td></tr>
+<tr role="row"><td role="cell"><em>Lyrics, large</em></td><td role="cell">Only the slide on screen, as large as it fits.</td></tr>
+<tr role="row"><td role="cell"><em>Next up</em></td><td role="cell">The slide now and the next one at the same size, for singers.</td></tr>
+<tr role="row"><td role="cell"><em>Timer</em></td><td role="cell">A huge clock and the timers, for the pulpit.</td></tr>
+<tr role="row"><td role="cell"><em>Chords</em></td><td role="cell">The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in <em>Lyrics</em>.</td></tr>
+<tr role="row"><td role="cell"><em>Whole song</em></td><td role="cell">Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. If a slide is too tall, the stage display sets the whole song smaller to show all of it; on a tablet, scroll or pick a smaller <em>Text size</em>. Countdowns, pictures and videos look as in <em>Lyrics</em>.</td></tr>
+<tr role="row"><td role="cell"><em>Whole song, chords</em></td><td role="cell">The same for the band: every slide with its chords as in <em>Chords</em>, and the lines of only chords too. Slides without chords look as in <em>Whole song</em>.</td></tr>
+</tbody></table>
+<p>An item can have a layout of its own, such as <em>Timer</em> for the sermon: right-click it in the service → <em>Change for this service only…</em> → <em>Stage layout</em>, or open the editor of a custom slide or countdown. The stage has it while that item is on screen, then goes back to the one chosen in the menu (<em>As chosen in the Stage menu</em>). A tablet that chose its own layout (<a href="#wireless-stage-display">This screen</a>) keeps that.</p>
+</article>
+<article id="one-language">
+<div class="head"><h3>Stage language</h3><a class="hash" href="#one-language" aria-label="Link to Stage language">#</a></div>
+<p>For songs and passages in two languages, <em>Stage → Language</em> picks what the stage shows: <em>Both</em>, <em>First language only</em> or <em>Second language only</em>. The audience still sees both. A slide without the language you picked shows what it has, and in the layouts with chords a slide that has them is always in the original words.</p>
+</article>
+<article id="transpose-for-the-band">
+<div class="head"><h3>Transpose for the band</h3><a class="hash" href="#transpose-for-the-band" aria-label="Link to Transpose for the band">#</a></div>
+<p><em>Stage → Transpose for the band</em>: <em>Down a semitone</em>, <em>Up a semitone</em> and <em>Reset</em> move the chords on the stage only (<em>Chords</em> and <em>Whole song, chords</em>), for a capo or a singer's key. The header shows, for example, <em>Transpose +2</em>. The song itself doesn't change, and the transpose starts at none at each launch.</p>
+</article>
+<article id="timers">
+<div class="head"><h3>Service and sermon timers</h3><a class="hash" href="#timers" aria-label="Link to Service and sermon timers">#</a></div>
+<p>The <em>Stage</em> menu has a <em>Service timer</em> and a <em>Sermon timer</em>. Both count up (12:34, then 1:02:03 past an hour). Start, pause and reset them there.</p>
+<ul>
+<li><kbd><b>⇧⌘T</b><i>Ctrl+Shift+T</i></kbd> starts or pauses the sermon timer. So does clicking it at the bottom right of the window.</li>
+<li>Pick the <em>Sermon length</em> under <em>Stage → Sermon timer</em>, 10 to 60 minutes (30 unless you change it). The window shows the time and the length, <em>12:34 / 30:00</em>, in the same colours as the stage. On the stage the sermon timer turns amber in the last 5 minutes and red past the length, then shows the overtime (+3:12).</li>
+<li>Running timers show beside the stage's clock. The window has the time of day and the sermon timer at the bottom right, and the service timer between them while it runs.</li>
+<li>Timers start from zero at each launch.</li>
+</ul>
+</article>
+<article id="stage-message">
+<div class="head"><h3>Stage message</h3><a class="hash" href="#stage-message" aria-label="Link to Stage message">#</a></div>
+<p><em>Stage → Stage message…</em>: type a message, or click a preset (<em>Repeat chorus</em>, <em>One more time</em>, <em>Wrap up</em>, <em>5 minutes</em>, <em>2 minutes</em>) to send it at once. It shows large in an amber banner on the stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it there or with <em>Stage → Clear stage message</em>. The audience never sees it.</p>
+</article>
+<article id="wireless-stage-display">
+<div class="head"><h3>Wireless stage display</h3><a class="hash" href="#wireless-stage-display" aria-label="Link to Wireless stage display">#</a></div>
+<p>A TV, tablet or phone can show the stage display in its web browser, with no cable and nothing to install. It shows the same layout, slides, timers and message as the stage display.</p>
+<ol>
+<li>Open <em>Connect a phone or screen</em> from <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> (on a Mac, also the app menu) and click <em>Turn on</em>. Or turn on <em>Let phones and screens connect</em> in <em>Settings → Phones and screens</em>, then click <em>Show how to connect…</em>.</li>
+<li>On the device, scan the code with its camera, or type the address shown (for example <code>192.168.1.20</code>) into its browser and choose <em>Stage display</em>. On a Mac, <code>name.local</code> works too and keeps working when the address changes.</li>
+<li>The device must be on the same Wi-Fi as this computer. The dialog counts the screens connected.</li>
+</ol>
+<ul>
+<li>The first time, the computer may ask whether Worship Badi may accept incoming connections: allow it, or screens can't connect.</li>
+<li>On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Use its <em>Full screen</em> button where the browser has one.</li>
+<li><em>This screen</em>, the button in its corner, changes that device only and is remembered there. Pick its own <em>Layout</em> (the guitarist reads <em>Chords</em> while the singers read <em>Lyrics</em>), its own <em>Language</em>, and <em>My chords</em>: steps up or down for that player alone, on top of <em>Transpose for the band</em>. Steps down also read as a capo: <em>−2 · Capo 2</em> means put the capo on fret 2 and play the chords shown. On a TV, use the remote's arrows, OK and Back.</li>
+<li>In <em>Whole song</em>, with or without chords, a player can scroll ahead; the next slide brings the page back. <em>This screen</em> then also has a <em>Text size</em>.</li>
+<li>If the computer goes to sleep or the app quits, the screen shows <em>Reconnecting…</em> and catches up by itself when the app is back.</li>
+<li>It is off until you turn it on, and nothing goes to the internet: the app only answers the devices on your network. While it is on, the port is under <em>Settings → Phones and screens → Advanced</em>; leave it empty unless another program needs the same one.</li>
+</ul>
+</article>
+</section>
+<section class="group" id="phones-and-tablets">
+<h2>Phones and tablets</h2>
+<article id="phone-remote">
+<div class="head"><h3>Phone remote</h3><a class="hash" href="#phone-remote" aria-label="Link to Phone remote">#</a></div>
+<figure><picture><source srcset="../img/phone-remote.1c7ddd7b.avif" type="image/avif"><img src="../img/phone-remote.a513596c.webp" alt="The remote on a phone: verse 2 of Amazing Grace marked live, buttons for Black, Clear and Logo, and large Previous and Next buttons." width="390" height="600" loading="lazy" decoding="async"></picture></figure>
+<p>A phone can run the slides from anywhere in the room: a volunteer at the back, the worship leader on stage. It uses the phone's web browser; there is nothing to install.</p>
+<ol>
+<li>Open <em>Connect a phone or screen</em> from <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> and click <em>Turn on</em>.</li>
+<li>Scan the <strong>Phone remote</strong> code with the phone's camera and open the link. That's all: the phone is signed in and remembers it, also after the computer restarts.</li>
+<li>Without the code, open the address shown with <code>/remote</code> after it (for example <code>192.168.1.20/remote</code>) and type the six-digit PIN from <em>Settings → Phones and screens</em>.</li>
+</ol>
+<ul>
+<li><strong>Live</strong> shows what is on screen and what comes next, with <em>Black</em>, <em>Clear</em> and <em>Logo</em>. Tap a slide to show it, or <em>First slide</em> and <em>Last slide</em> to jump. While the audience doesn't see it, its row says why as on the computer (<em>HIDDEN</em>, <em>BLACK</em>, <em>WORDS HIDDEN</em>…), and a bar says when the output is hidden. The big <em>Next</em> and <em>Previous</em> at the bottom work from every tab.</li>
+<li><strong>Service</strong> lists the service, marked as on the computer: <em>LIVE</em> is on screen (or its row says why it isn't seen), <em>OPEN</em> is ready. Tap an item to load it, or use <em>Previous item</em> and <em>Next item</em> (nothing shows until <em>Next</em>). <em>Change order</em> gives arrows to move items and × to remove one; <em>Undo</em> brings it back. The computer shows what a phone changed.</li>
+<li><strong>Bible</strong> finds a passage: type a reference such as <code>jn 3:16</code>, <code>ps 23</code> or <code>1 cor 13:4-</code> (no colon needed: <code>jn 3 16</code> works too; so do lists such as <code>jn 3:16,18</code>), or words such as <code>the lord is my shepherd</code>. Or tap <em>Books</em>, then a book, a chapter and a verse. Each result has three buttons: <em>Open</em> gets it ready on the computer (the next <em>Next</em> shows it), <em>Show</em> puts it on screen at once, and <em>Add</em> puts it at the end of the service. While a passage is up, <em>Add next verse</em> adds it to the screen and <em>All verses</em> opens its verses on the Live tab. The translation's name at the top switches the translation, on the computer too.</li>
+<li>Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a preacher can line up the sermon's verses beforehand without changing anything on the computer.</li>
+<li><strong>Songs</strong> searches the song library (an empty search lists the songs) and shows the matching lyric line, or the closest songs when none matches. Tap a song for <em>Open</em>, <em>Show</em> (its first slide on screen) and <em>Add</em> (to the end of the service); after <em>Open</em> or <em>Show</em> the Live tab opens, so you can tap straight to the chorus.</li>
+<li><strong>Tools</strong> has the sermon and service timers (<em>Start</em>, <em>Pause</em>, and a small <em>Reset</em> under the time); they are the same timers as the computer's <em>Stage</em> menu, so the stage display follows. <em>Stage message</em> sends a short note only the band and preacher see: type it and tap <em>Send</em>, or tap a ready-made one such as <em>Wrap up</em>; <em>Clear</em> takes it down. <em>On the screen</em> turns the corner logo (<em>Overlay</em> there) and, on a Mac, captions on and off. <em>Themes</em> picks which theme the loaded service item uses (a song item, custom slide or countdown, only in this service), and the theme for songs and for Bible passages.</li>
+<li>The phone can choose among the themes you already have, but it can't change how a theme looks, edit songs (a song's own theme included) or change any other setting. When you lock the output (<kbd><b>⌘L</b><i>Ctrl+L</i></kbd>) everything the audience would see greys out and does nothing, the theme pickers too; timers and stage messages still work. If a song or slide has unsaved edits, loading something else makes the computer ask about them first, and the phone says so. <em>Next</em> never asks.</li>
+<li>The phone must be on the same Wi-Fi as the computer. If it says <em>Can't reach the computer</em>, check that first.</li>
+<li><em>New PIN…</em> in <em>Settings → Phones and screens</em> signs every phone out; they then scan the new code or type the new PIN. Five wrong PINs make a phone wait a minute; a phone that was already signed in then reconnects by itself.</li>
+<li>The code's link holds the PIN. The phone takes it out of the address bar, but its browser's history may still keep the link: <em>New PIN…</em> makes an old link useless.</li>
+<li>To keep it on the home screen, use the browser's <em>Add to Home Screen</em>. On an iPhone, the home screen app asks for the PIN once more, the first time.</li>
+</ul>
+</article>
+<article id="words-on-peoples-phones">
+<div class="head"><h3>Words on people's phones</h3><a class="hash" href="#words-on-peoples-phones" aria-label="Link to Words on people&#x27;s phones">#</a></div>
+<figure><picture><source srcset="../img/feature-phone-words.fa269517.avif" type="image/avif"><img src="../img/feature-phone-words.e67e44e9.webp" alt="The words of Amazing Grace on a phone in large white letters on black, with buttons for text size, light colours and captions." width="390" height="600" loading="lazy" decoding="async"></picture></figure>
+<p>People in the room can read the words on their own phone or tablet, in its web browser: useful for someone who can't see the screen, or who reads better in larger type.</p>
+<ol>
+<li>In <em>Settings → Phones and screens</em>, turn on <em>Let phones and screens connect</em>, then <em>Show the words on people's phones</em>. It is off until you turn it on.</li>
+<li><em>Show how to connect…</em> now has a third code, <strong>People's phones</strong>, and the address under it (for example <code>192.168.1.20/words</code>) to tell people. To show the code on the big screen like any picture, click <em>Add to Media</em> beside <em>QR code for people's phones</em>. Add it again if the computer's address changes.</li>
+</ol>
+<ul>
+<li>The page shows the live slide with its copyright line, the Bible reference, and messages for the audience. It never shows the next slide, stage messages, timers or notes. During a picture or video it only says that one is on the screen.</li>
+<li><strong>It follows the output:</strong> while the output is hidden, black, cleared or in <a href="#practice"><em>Practice</em></a>, the phones show nothing. A church without a projector turns on <em>Also while the output is hidden</em> under the switch.</li>
+<li>Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.</li>
+<li>Up to 400 phones can read along. There is no PIN: <strong>anyone on your Wi-Fi can open the page.</strong> They can only read; they can't change anything.</li>
+<li><strong>Check your licence first.</strong> A licence to project songs may not cover showing them on people's phones: ask your licence provider.</li>
+<li>Many guest Wi-Fi networks keep phones from reaching other devices. If the page doesn't open, that is usually why.</li>
+</ul>
+</article>
+</section>
+<section class="group" id="sermon-listener-and-captions">
+<h2>Sermon Listener and captions</h2>
+<article id="sermon-listener">
+<div class="head"><h3>Sermon Listener <small class="mac">Mac only</small></h3><a class="hash" href="#sermon-listener" aria-label="Link to Sermon Listener">#</a></div>
+<p>The Sermon Listener hears the Bible references the preacher says and lists them for you. It needs a Mac: on Windows and Linux the app hides it, and <a href="#captions">Captions</a> too.</p>
+<p><strong>Turn it on</strong> with <kbd>⇧⌘L</kbd> (it works while typing too), or <em>Start listening</em> in the <em>Listen</em> tab. While it is on, a microphone shows in the toolbar, and its tooltip names the language. Press <kbd>⇧⌘L</kbd> or click it to stop. It is off at every launch and never starts by itself.</p>
+<p><strong>What you see.</strong> References such as "John three sixteen", "Romans 8:28" or "First Corinthians thirteen four through seven" appear in the <em>Listen</em> tab, newest first, with the verse text from the Bible tab's translation and the words heard around it.</p>
+<p><strong>Load one</strong> with Enter (the selected row, else the newest), a double click, or <em>Open</em>. The passage loads with the verse ready; nothing reaches the screen until you press <em>Next</em>.</p>
+<p><strong>Verses without the book.</strong> After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3" and "the next verse" are listed in full, in the same book (in English). Before any reference is heard, they go on from the passage you have loaded.</p>
+<p><strong>Verses quoted without a reference.</strong> When the preacher says about eight words of a verse ("for God so loved the world, that he…"), the verse is listed too, marked <em>Matched by words</em>. It is found in the Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.</p>
+<p>The same reference heard again within two minutes stays one row. The list keeps the newest 100. <em>Empty list</em>, the bin above it, empties it; <em>Undo</em> or <kbd>⌘Z</kbd> brings the references back.</p>
+<div id="microphone-language-and-privacy">
+<div class="head"><h4>Microphone, language and privacy</h4><a class="hash" href="#microphone-language-and-privacy" aria-label="Link to Microphone, language and privacy">#</a></div>
+<ul>
+<li>Speech is recognized on this Mac only. Audio never leaves it, and neither audio nor text is recorded.</li>
+<li>The first time, macOS asks to allow the microphone and speech recognition. If you said no, allow them in <em>System Settings → Privacy &amp; Security</em>.</li>
+<li>Pick the language in <em>Settings → Listener and captions</em>. The list shows the dictation languages installed under <em>System Settings → Keyboard → Dictation</em> that work offline (English variants on most Macs).</li>
+<li>A language without an offline model is refused, never sent to a server.</li>
+<li>Pick the microphone there too: <em>System default</em>, or one that is connected, such as a USB mixer. It is used from the next start. If it isn't connected then, the app says so and uses the system's default.</li>
+<li>While listening, the bars at the top of the <em>Listen</em> tab show how loud the microphone is. If they stay flat while someone speaks, check the microphone.</li>
+</ul>
+</div>
+</article>
+<article id="captions">
+<div class="head"><h3>Live captions <small class="mac">Mac only</small></h3><a class="hash" href="#captions" aria-label="Link to Live captions">#</a></div>
+<p>Captions (Mac only) show what the preacher says, as they say it. The last lines appear on the output and in the <em>LIVE</em> preview, with older words scrolling off the top. Chinese and Japanese, which have no spaces, break into lines between characters.</p>
+<p><strong>Turn them on</strong> with <kbd>⇧⌘C</kbd>, the <em>Captions</em> switch in the <em>Listen</em> tab, <kbd>⌘K</kbd>, or <code>worshipbadi://captions</code> (the key works while typing too). They are off at every launch.</p>
+<ul>
+<li>Turning captions on starts listening if needed. Stopping listening takes them down.</li>
+<li>They stay up across slides.</li>
+<li><em>Black</em> covers them, and the test pattern hides them.</li>
+<li><kbd>⇧Esc</kbd> (<em>Clear all</em>) takes them down; listening goes on.</li>
+<li>The output lock applies to turning them on and off.</li>
+<li>With a message for the audience on the same edge, they sit just above (or below) it.</li>
+</ul>
+<p>Captions are made by the Mac's speech recognizer, so they can be wrong. Like the listener, nothing is recorded.</p>
+<p><em>Settings → Listener and captions → Captions</em> sets the lines (1–3), top or bottom, text size and background, and whether the stage display shows them too (off unless you turn it on).</p>
+</article>
+</section>
+<section class="group" id="look-and-themes">
+<h2>Look and themes</h2>
+<article id="slides-and-themes">
+<div class="head"><h3>Slides and themes</h3><a class="hash" href="#slides-and-themes" aria-label="Link to Slides and themes">#</a></div>
+<figure><picture><source srcset="../img/theme-editor-1280.f93144e7.avif" type="image/avif"><img src="../img/theme-editor-1280.eff48d86.webp" alt="The theme editor: a large preview of Amazing Grace over hills at dusk, and beside it the included background pictures to choose from and a slider that darkens them." width="640" height="406" loading="lazy" decoding="async"></picture></figure>
+<p><strong>Slides.</strong> The toggle in the slide header switches between a text list and thumbnails, each slide drawn as it will look on the output. Click a slide to show it.</p>
+<p>Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.</p>
+<p><strong>Themes.</strong> The theme menu in the slide header changes the look of what is loaded, the live slide included. What it sets depends on what is loaded:</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Loaded</th><th role="columnheader" scope="col">The menu sets</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">A song, custom slide or countdown</td><td role="cell">its own theme, or <em>Song default</em> for the one set for all songs</td></tr>
+<tr role="row"><td role="cell">A Bible passage</td><td role="cell">the theme every passage uses</td></tr>
+<tr role="row"><td role="cell">A song whose service item has its own theme</td><td role="cell">that item's theme</td></tr>
+</tbody></table>
+<p><em>Edit themes…</em> opens the theme editor. <em>Settings → Themes</em> shows every theme: click one to change it, and <em>‹ Themes</em> to go back. <em>New theme</em> there starts one from <em>Standard</em>, the default look, or from <em>Easy to read</em>: large bold white text on dark blue, from the left, with no italics or shadow.</p>
+<p>The buttons beside a theme's name rename, duplicate or delete it, and <em>Revert</em> undoes every change since you opened it. The last theme can't be deleted. The editor has five tabs:</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Tab</th><th role="columnheader" scope="col">Sets</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>Text</em></td><td role="cell">The font, bold, italic, ALL CAPS, colour, largest size and line spacing, and the size, colour and italics of a translation under the words.</td></tr>
+<tr role="row"><td role="cell"><em>Layout</em></td><td role="cell">Where the words sit on the screen, and the margins.</td></tr>
+<tr role="row"><td role="cell"><em>Effects</em></td><td role="cell">A shadow or an outline to lift the words off the background, and the <a href="#transitions">transition</a>.</td></tr>
+<tr role="row"><td role="cell"><em>Bible</em></td><td role="cell">Where a passage's reference sits, its alignment, colour and size.</td></tr>
+<tr role="row"><td role="cell"><em>Background</em></td><td role="cell">A colour, picture or video behind the words.</td></tr>
+</tbody></table>
+<p><em>Song</em>, <em>Bible</em> and <em>Two languages</em> under the preview choose what it shows.</p>
+<p><em>Use for songs…</em> there gives the theme to <em>All songs</em>, to those <em>With a tag</em>, or to <em>Songs without a theme</em> of their own, new ones too. A theme chosen for a song in a service stays. <em>Use for Bible</em> gives it to every passage. While a slide with the theme is on the screen, a line there says so: changes show straight away. Deleting a theme says which one takes its place, and <em>Undo</em> brings it back to everything that used it.</p>
+<p><strong>Background.</strong> In a theme's <em>Background</em> tab, choose a plain <em>Colour</em>, an <em>Image</em> or a <em>Video</em>. <em>Image</em> shows the eight pictures that come with Worship Badi, and <em>Add…</em> for a picture of your own. The theme stays as it is until you pick one. <em>Darken background</em> makes the picture or video darker behind the words. A picture can be JPEG, PNG or GIF (on a Mac HEIC too), a video MP4, MOV or M4V.</p>
+<p><strong>Text size.</strong> <em>Largest size</em> (<em>Settings → Themes → Text</em>) is a limit: text shrinks below it when a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits. Turn on <em>One size per song</em> to keep the text from changing size between slides: they all take the smallest size any of them needs. To make a slide's text larger, break its longest line in two.</p>
+</article>
+<article id="transitions">
+<div class="head"><h3>Slide transitions</h3><a class="hash" href="#transitions" aria-label="Link to Slide transitions">#</a></div>
+<p>Each theme sets how its slides come in (<em>Settings → Themes → Effects → Transition</em>): Fade, Cut, Slide, Zoom, or Rise, line by line. <em>Preview</em> plays it. <em>Transition time</em> sets how long it takes; at its lowest it is a hard cut. With Reduce Motion on (in Windows, <em>Animation effects</em> off), every style crossfades.</p>
+</article>
+<article id="settings">
+<div class="head"><h3>Settings</h3><a class="hash" href="#settings" aria-label="Link to Settings">#</a></div>
+<p>Open Settings with <kbd><b>⌘,</b><i>Ctrl+,</i></kbd> or the gear. Changes show on the output straight away.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Page</th><th role="columnheader" scope="col">Holds</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><em>General</em></td><td role="cell">Light or dark appearance, <a href="#window-background">the window's background</a>, <a href="#text-size">text size</a>, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234").</td></tr>
+<tr role="row"><td role="cell"><em>Themes</em></td><td role="cell">The theme editor.</td></tr>
+<tr role="row"><td role="cell"><em>Outputs</em></td><td role="cell">Outputs and looks, the logo screen, the corner logo's image, corner, size, margin and opacity.</td></tr>
+<tr role="row"><td role="cell"><em>Library</em></td><td role="cell">The library's files and backups, the song usage report.</td></tr>
+<tr role="row"><td role="cell"><em>Phones and screens</em></td><td role="cell">Letting phones and screens connect (<a href="#wireless-stage-display">Wireless stage display</a>, <a href="#phone-remote">Phone remote</a>), the PIN for the phone remote, <a href="#streaming-and-obs">the words for a video stream</a> and <a href="#words-on-peoples-phones">on people's phones</a>, and the port.</td></tr>
+<tr role="row"><td role="cell"><em>Listener and captions</em></td><td role="cell">The Sermon Listener's language and microphone, and how captions look (Mac only).</td></tr>
+</tbody></table>
+<p>The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or Bahasa Indonesia. The translations are machine-made, so wording may be rough.</p>
+<div id="about">
+<div class="head"><h4>About</h4><a class="hash" href="#about" aria-label="Link to About">#</a></div>
+<p>At the end of <em>Settings → General</em>: the version, <em>Licences…</em> for whose work is in the app and on what terms, the list of <a href="#keys">keys</a>, and the folder with the <a href="https://github.com/rnldsalili/worship-badi#privacy-and-diagnostics">logs</a>.</p>
+</div>
+</article>
+<article id="window-background">
+<div class="head"><h3>Window background</h3><a class="hash" href="#window-background" aria-label="Link to Window background">#</a></div>
+<figure><picture><source srcset="../img/feature-background.c33f82d8.avif" type="image/avif"><img src="../img/feature-background.9b7b4b49.webp" alt="Eight backgrounds for the app&#x27;s windows, Indigo, Dusk, Mist, Sea, Night, Rose, Ember and Graphite, and a button to add your own." width="704" height="289" loading="lazy" decoding="async"></picture></figure>
+<p><em>Settings → General</em> also sets what is behind Worship Badi's own windows. The audience never sees it.</p>
+<ul>
+<li><em>Window background</em>: pick one of eight, or <em>Add…</em> for a picture of your own. Worship Badi keeps a small copy in your library, so it is in your backups and your file is not touched. The × on it removes it.</li>
+<li><em>Tone</em>: <em>Soft</em>, <em>Muted</em> or <em>Neutral</em>, from the most colour to the least.</li>
+<li><em>Blur</em>: how soft the picture is. The words stay readable at any setting.</li>
+</ul>
+<p>While the system is set to a contrast theme (Windows), or to <em>Increase contrast</em> or <em>Reduce transparency</em> (Mac), the panels are solid, with clear edges and no picture.</p>
+</article>
+<article id="text-size">
+<div class="head"><h3>Window text size</h3><a class="hash" href="#text-size" aria-label="Link to Window text size">#</a></div>
+<p><em>Settings → General → Text size</em> sets how large the words, buttons and lists in Worship Badi's own windows are, at once: <em>Small</em> is an eighth smaller than <em>Normal</em> and shows more at a time, <em>Large</em> is a quarter larger. What the audience, the stage display and the phones show and what you print stay the same. Until you choose one, a Windows or Linux computer set to larger text starts with <em>Large</em>, and one set to smaller text with <em>Small</em>.</p>
+<p>In a small window some buttons show only their icon, more of them with <em>Large</em>; point at one to read what it does. A larger window brings the words back.</p>
+</article>
+</section>
+<section class="group" id="library">
+<h2>Library, import and backup</h2>
+<p>Everything here is in <em>Settings → Library</em>.</p>
+<article id="import-songs">
+<div class="head"><h3>Import songs</h3><a class="hash" href="#import-songs" aria-label="Link to Import songs">#</a></div>
+<p><em>Import…</em> adds songs from one or many files, or from every song file directly inside a folder you pick. <em>Import songs…</em> in an empty song list does the same.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Format</th><th role="columnheader" scope="col">What comes in</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">Plain text</td><td role="cell">The first line is the title. Lines like <code>Verse 1</code>, <code>Chorus</code> or <code>Bridge:</code> start sections. Chord sheets with chords above the words get them inline.</td></tr>
+<tr role="row"><td role="cell">CCLI SongSelect lyrics <code>.txt</code></td><td role="cell">Song number, writers and copyright come from the footer.</td></tr>
+<tr role="row"><td role="cell">CCLI SongSelect <code>.usr</code></td><td role="cell">The same, plus key and themes (as tags).</td></tr>
+<tr role="row"><td role="cell">OpenLyrics <code>.xml</code></td><td role="cell">With its verse order and chords. Verses in a second language become the song's translation.</td></tr>
+<tr role="row"><td role="cell">ChordPro (<code>.cho</code>, <code>.chordpro</code>, <code>.chopro</code>, <code>.pro</code>)</td><td role="cell">Chords are kept, tabs are dropped. <code>{transpose}</code> moves the chords and the key; <code>{capo}</code> goes in the notes.</td></tr>
+<tr role="row"><td role="cell">OnSong <code>.onsong</code></td><td role="cell">With its key, tempo, CCLI number and section labels. The capo goes in the notes.</td></tr>
+</tbody></table>
+<p>OpenSong song files are read too.</p>
+<p>It also reads other presentation apps' songs, with their title, writers, copyright, CCLI number and, where the app keeps one, the section order:</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">App</th><th role="columnheader" scope="col">What to pick</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">OpenLP</td><td role="cell">The library, <code>songs.sqlite</code>. Chords are kept.</td></tr>
+<tr role="row"><td role="cell">EasyWorship 6 or 7</td><td role="cell"><code>Songs.db</code>. <code>SongWords.db</code> must be in the same folder. Section labels are kept in any language.</td></tr>
+<tr role="row"><td role="cell">ProPresenter 6 and 7</td><td role="cell"><code>.pro6</code> and <code>.pro</code> presentations.</td></tr>
+<tr role="row"><td role="cell">FreeShow</td><td role="cell"><code>.show</code> files.</td></tr>
+<tr role="row"><td role="cell">VideoPsalm</td><td role="cell">Songbooks, <code>.json</code> or <code>.vpc</code>: every song in them, with its songbook and number.</td></tr>
+<tr role="row"><td role="cell">FreeWorship</td><td role="cell">The song files in <code>%AppData%\FreeWorship\Data\Songs</code>, and its King James and American Standard Bibles. Its services and paid Bibles can't be imported.</td></tr>
+<tr role="row"><td role="cell">PowerPoint <code>.pptx</code></td><td role="cell">One song per file, a slide per slide. The file name is the title.</td></tr>
+<tr role="row"><td role="cell">Word <code>.docx</code></td><td role="cell">One song per file, read like a text file.</td></tr>
+</tbody></table>
+<p>Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's slides as they look, save it as PDF and add the PDF to <a href="#media">Media</a>.</p>
+<p>A song whose title and lyrics are already in the library is skipped. Files that can't be read are listed afterwards, each with the reason.</p>
+<p>When a song with the same title is already there with other words, such as a corrected verse, you are asked once for all of them. "(Live)" in the title makes it another song.</p>
+<ul>
+<li><em>Use the new words</em> changes the words, and the details the file brings. The song stays in its services and keeps your theme, lines per slide, backing track, tags, notes and named arrangements. If the new words have no chords, the chords you added go with the old words. The question names those songs, and the ones whose arrangement or translation to check afterwards.</li>
+<li><em>Keep mine</em> changes nothing. Esc does the same, but a file from the <a href="#inbox">Inbox</a> then stays there, to ask again later.</li>
+<li><em>Keep both</em> adds the new ones as songs of their own.</li>
+</ul>
+<p>Words on the screen never change by themselves: the new ones show from the next slide you go to. The old words wait in <a href="#recently-deleted">Recently deleted</a> for 30 days. If you were editing the song, saving your edits adds them as a second song.</p>
+</article>
+<article id="find-duplicates">
+<div class="head"><h3>Find duplicates</h3><a class="hash" href="#find-duplicates" aria-label="Link to Find duplicates">#</a></div>
+<p><em>Find duplicates → Find…</em> lists songs that are probably one song imported twice, most likely first. Two songs match when they have:</p>
+<ul>
+<li>the same title or alternate title, ignoring case, accents, punctuation, a leading "The" and a bracketed "(Live)", or</li>
+<li>the same opening lines and mostly the same lyrics.</li>
+</ul>
+<p>Each song is shown with its writers, key, first line, how often it was shown and the services using it.</p>
+<ol>
+<li>Pick the song to keep.</li>
+<li><em>Compare lyrics</em> shows them side by side.</li>
+<li><em>Merge…</em> shows what will happen before you confirm. The others' service items, song usage and named arrangements move to the kept song, its empty details are filled from them, and they go to <a href="#recently-deleted">Recently deleted</a> for 30 days.</li>
+</ol>
+<p><em>Not duplicates</em> hides the group for good, until another song joins it.</p>
+</article>
+<article id="recently-deleted">
+<div class="head"><h3>Recently deleted</h3><a class="hash" href="#recently-deleted" aria-label="Link to Recently deleted">#</a></div>
+<p>Songs you delete or merge stay here for 30 days. The list is there while it holds something. <em>Restore</em> puts one back as it was, in the services it was in too. A merged song comes back on its own: its service items and usage stay with the song you kept. Older ones are gone for good the next time the app starts.</p>
+<p>A song an <a href="#import-songs">import</a> gave new words is listed too, <em>as it was before</em> that day. <em>Restore</em> puts the old words back, and the newer ones take their place in the list.</p>
+</article>
+<article id="export-songs">
+<div class="head"><h3>Export songs</h3><a class="hash" href="#export-songs" aria-label="Link to Export songs">#</a></div>
+<p><em>Export songs</em> saves every song in a folder you pick, for other software or as a readable copy.</p>
+<ul>
+<li><em>OpenLyrics…</em> writes <code>.xml</code> files. Importing them brings back the title, alternate title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, default arrangement, lyrics, chords and translation.</li>
+<li><em>ChordPro…</em> writes <code>.cho</code> chord sheets for the band's apps: title, writers, key, tempo, copyright, CCLI number, sections and chords. It does not write the arrangement.</li>
+</ul>
+</article>
+<article id="back-up-and-restore">
+<div class="head"><h3>Back up and restore</h3><a class="hash" href="#back-up-and-restore" aria-label="Link to Back up and restore">#</a></div>
+<figure><picture><source srcset="../img/feature-library-backup.213dd3fd.avif" type="image/avif"><img src="../img/feature-library-backup.e74fef40.webp" alt="The backup settings: a daily automatic backup, its folder, how many to keep, and buttons to back up and to restore." width="704" height="375" loading="lazy" decoding="async"></picture></figure>
+<ul>
+<li><em>Back up…</em> saves songs, Bibles, themes, settings and backgrounds in one <code>.zip</code> file.</li>
+<li><em>Restore…</em> checks a backup, then replaces the library with it and restarts, which closes the output and loses unsaved edits: the question before it says so. The library it replaces is kept in a <code>before-restore-…</code> folder next to <code>library.db</code>. Backups from a newer version of Worship Badi are refused. Theme backgrounds come back too, even on another computer. If the backup holds no media files, the ones you have now stay in place.</li>
+<li><em>Automatic backups</em> (on until you turn it off) saves a backup once a day, when the app starts or while it stays open. Files are named <code>Worship Badi backup &lt;date time&gt;.zip</code>; <em>Show</em> opens their folder. <em>Backups to keep</em> (1 to 100, 10 by default) deletes older automatic backups there; nothing else in the folder is touched.<ul>
+<li>Until you choose a folder, backups stay on this computer, in the <code>backups</code> folder next to the library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files. A notice reminds you of this once.</li>
+<li><em>Choose…</em> picks another folder. An external or cloud-synced one still has your backups if the computer fails. Backgrounds and media files are then backed up too: copied once into a <code>Worship Badi backup media</code> folder beside the backups, which they all share, so a big video is stored once, not once a day. Media files no backup there uses any more are deleted (one you renamed or copied to keep counts).</li>
+<li>Restore an automatic backup from that folder, with the media folder beside it. If some media files are missing or damaged there, the restore names them before you confirm and brings back everything else.</li>
+<li>If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.</li>
+<li>Automatic backups made by earlier versions hold their media themselves and still restore.</li>
+</ul></li>
+</ul>
+</article>
+<article id="go-back-to-an-earlier-version">
+<div class="head"><h3>Roll back an update</h3><a class="hash" href="#go-back-to-an-earlier-version" aria-label="Link to Roll back an update">#</a></div>
+<p>Some new versions change how the library is stored, and an earlier version can't use the changed library. Before such a change Worship Badi copies your library into the <code>backups</code> folder next to <code>library.db</code> (<a href="https://github.com/rnldsalili/worship-badi#privacy-and-diagnostics">where that is</a>), as <code>Worship Badi before update &lt;date time&gt;.zip</code>. It keeps the newest 3. The copy holds songs, Bibles, themes, services and settings; pictures, videos and sounds stay in the <code>media</code> folder, which an update doesn't change. If the copy can't be made (a full disk, say), the reason goes to <code>errors.log</code> and the update goes on without it.</p>
+<p>To go back:</p>
+<ol>
+<li>Quit Worship Badi and install the earlier version, but don't open it yet.</li>
+<li>Open the folder that holds <code>library.db</code>. On a Mac: in the Finder, <em>Go → Go to Folder…</em>, then <code>~/Library/Application Support/worship-badi</code>.</li>
+<li>Make a folder named <code>newer</code> there and move <code>library.db</code> into it, so you can still return to it. Move <code>library.db-wal</code> and <code>library.db-shm</code> with it if they are there.</li>
+<li>In <code>backups</code>, unzip the newest <code>Worship Badi before update</code> file and move the <code>library.db</code> inside it next to the <code>media</code> folder. Leave the <code>media</code> folder as it is.</li>
+<li>Open Worship Badi.</li>
+</ol>
+<p>Songs and services added since the update are only in the library in <code>newer</code>. Don't use <em>Restore…</em> in version 0.2.1 or earlier for this copy: those versions would put your backgrounds aside.</p>
+</article>
+<article id="song-usage">
+<div class="head"><h3>Song usage report</h3><a class="hash" href="#song-usage" aria-label="Link to Song usage report">#</a></div>
+<p>Each song shown on the output is noted once per day. <em>Export…</em> beside <em>Settings → Library → Song usage report</em> saves a CSV file for your CCLI report:</p>
+<ul>
+<li>Pick the days, from and to. It starts with this year; <em>Last year</em> is one click.</li>
+<li><em>Export…</em> saves one row per song: title, author, CCLI song number, copyright, the number of days it was shown, and the first and last of them.</li>
+<li><em>Only days that had a service</em> leaves out rehearsals. Date your services for it (<em>Set date…</em>). The dialog says how many days it leaves out.</li>
+<li><em>Export day by day…</em> saves every song and day on record, whatever the dates.</li>
+</ul>
+</article>
+</section>
+<section class="group" id="keys-and-shortcuts">
+<h2>Keys and shortcuts</h2>
+<article id="search-everything">
+<div class="head"><h3>Search everything</h3><a class="hash" href="#search-everything" aria-label="Link to Search everything">#</a></div>
+<figure><picture><source srcset="../img/feature-search.771716e1.avif" type="image/avif"><img src="../img/feature-search.d31670cc.webp" alt="Searching everything for &quot;grace&quot; finds three songs, one of them by a line of its words, and an item in the service." width="635" height="357" loading="lazy" decoding="async"></picture></figure>
+<p>Press <kbd><b>⌘K</b><i>Ctrl+K</i></kbd> (it works while typing too) for one search over everything:</p>
+<ul>
+<li>songs</li>
+<li>Bible passages</li>
+<li>the open service's items</li>
+<li>actions, each with its key: Black, clear text, logo, text instead of the slide, output lock, test pattern, a number on each screen, output, practice, stage display, sermon timer, Sermon Listener, captions, next/previous service item, edit this slide, resume where you stopped, new song, new service from a list, print, Settings, the tabs, connect a phone or screen, message over the slide, hide audience message, corner logo, clear background, clear all, keyboard shortcuts</li>
+</ul>
+<p>Before you type, it starts with <em>Recent</em>: what was on screen earlier, newest first.</p>
+<p>Type a title, a reference (<code>jn 3:16</code>) or words from a verse. ↑/↓ and Enter load it with its first slide ready (a song found by its lyrics: the slide with the matching line), so nothing reaches the screen until you press <em>Next</em>. Esc clears what you typed, then closes the search. On the <em>Service</em> and <em>Listen</em> tabs, <kbd><b>⌘F</b><i>Ctrl+F</i></kbd> opens it too, and so does <em>Search</em> at the foot of the <em>Service</em> tab.</p>
+</article>
+<article id="keys">
+<div class="head"><h3>Keyboard shortcuts</h3><a class="hash" href="#keys" aria-label="Link to Keyboard shortcuts">#</a></div>
+<figure><picture><source srcset="../img/feature-shortcuts.cf3d96ec.avif" type="image/avif"><img src="../img/feature-shortcuts.634652a7.webp" alt="The keyboard shortcuts found for &quot;slide&quot;, such as the arrow keys and Space for the next slide and 1 to 9 for a verse." width="560" height="594" loading="lazy" decoding="async"></picture></figure>
+<p><kbd><b>⌘/</b><i>Ctrl+/</i></kbd>, <em>Show…</em> at the end of <em>Settings → General</em> or, on a Mac, <em>Help → Keyboard Shortcuts</em> lists every key in the app, grouped, with a search field. On a Mac the menu bar has the live controls too, under <em>Live</em>.</p>
+<ul>
+<li>PgUp and PgDn, which presentation clickers send, move the slides in every window of the app, whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box. A clicker button that sends another key, such as <code>.</code> or F5, can't do that.</li>
+<li>The arrows, Enter and Esc go where the focus is. In the service list or the slides, reached with Tab, ↑ and ↓ select a row and Enter opens or shows it. Esc closes a menu, dialog or search box first, and only then clears the screen.</li>
+<li>Keys with <kbd><b>⌘</b><i>Ctrl</i></kbd> work while you type in a field of the main window. All other keys are text while you type, and belong to the dialog while one is open.</li>
+<li>On Windows and Linux every <kbd>⌘</kbd> key is Ctrl and <kbd>⌥</kbd> is Alt (<kbd>⇧⌘O</kbd> is Ctrl+Shift+O), and the app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for features that system lacks, such as the Sermon Listener, are absent.</li>
+</ul>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Key</th><th role="columnheader" scope="col">Action</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><kbd>→</kbd> <kbd>↓</kbd> <kbd>Space</kbd> · <kbd>PgDn</kbd></td><td role="cell">next slide; on the last slide of a service item, load the next item</td></tr>
+<tr role="row"><td role="cell"><kbd>←</kbd> <kbd>↑</kbd> · <kbd>PgUp</kbd></td><td role="cell">previous slide; on the first slide of a service item, load the item before with its last slide ready; before the loaded item has shown one, back to the item on screen</td></tr>
+<tr role="row"><td role="cell"><kbd>Home</kbd> / <kbd>End</kbd></td><td role="cell">first / last slide</td></tr>
+<tr role="row"><td role="cell"><kbd>Esc</kbd></td><td role="cell">clear the text, press again to bring it back; in a search box, first back to the slides</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⇧Esc</b><i>Shift+Esc</i></kbd></td><td role="cell">clear all: text, background, message, corner logo and captions (Black stays)</td></tr>
+<tr role="row"><td role="cell"><kbd>.</kbd> · <kbd><b>⇧⌘B</b><i>Ctrl+Shift+B</i></kbd></td><td role="cell">fade to black, background included; press again to bring it back. <kbd><b>⇧⌘B</b><i>Ctrl+Shift+B</i></kbd> also works while you type, in a dialog and in Settings</td></tr>
+<tr role="row"><td role="cell"><kbd>L</kbd></td><td role="cell">show the logo, press again to hide it</td></tr>
+<tr role="row"><td role="cell"><kbd>C</kbd> <kbd>B</kbd> <kbd>P</kbd> <kbd>T</kbd> <kbd>I</kbd> <kbd>E</kbd></td><td role="cell">next chorus, bridge, pre-chorus, tag, intro, ending</td></tr>
+<tr role="row"><td role="cell"><kbd>1–9</kbd></td><td role="cell">the verse with that number</td></tr>
+<tr role="row"><td role="cell"><kbd>+</kbd></td><td role="cell">add the next verse to the passage on screen</td></tr>
+<tr role="row"><td role="cell"><kbd>-</kbd></td><td role="cell">add the verse before to the passage on screen</td></tr>
+<tr role="row"><td role="cell"><kbd>R</kbd></td><td role="cell">back to what was on screen before, with its slide ready; again to return</td></tr>
+<tr role="row"><td role="cell"><kbd>]</kbd> / <kbd>[</kbd> · <kbd><b>⌘→</b><i>Ctrl+→</i></kbd> / <kbd><b>⌘←</b><i>Ctrl+←</i></kbd></td><td role="cell">next / previous service item, with its first slide ready</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌥↑</b><i>Alt+↑</i></kbd> / <kbd><b>⌥↓</b><i>Alt+↓</i></kbd></td><td role="cell">move the selected service item up / down</td></tr>
+<tr role="row"><td role="cell"><kbd>Enter</kbd></td><td role="cell">Service tab: load the selected item, first slide ready</td></tr>
+<tr role="row"><td role="cell"><kbd>Enter</kbd></td><td role="cell">Listen tab: load the selected (else newest) reference, verse ready</td></tr>
+<tr role="row"><td role="cell"><kbd>Backspace</kbd> / <kbd>Delete</kbd></td><td role="cell">Service tab: remove the selected item (Undo in the notice)</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘Z</b><i>Ctrl+Z</i></kbd></td><td role="cell">put back the service item or service removed last</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⇧⌘O</b><i>Ctrl+Shift+O</i></kbd></td><td role="cell">show or hide the output (every one that is on); in practice, end it and show the output empty</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⇧⌘M</b><i>Ctrl+Shift+M</i></kbd></td><td role="cell">show or hide the stage display</td></tr>
+<tr role="row"><td role="cell"><kbd>F11</kbd> · <kbd>Esc</kbd></td><td role="cell">in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘K</b><i>Ctrl+K</i></kbd></td><td role="cell">search everything: songs, Bible, service items and actions</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⇧⌘T</b><i>Ctrl+Shift+T</i></kbd></td><td role="cell">start or pause the sermon timer</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘T</b><i>Ctrl+T</i></kbd></td><td role="cell">quick text: show a line typed now</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘L</b><i>Ctrl+L</i></kbd></td><td role="cell">lock or unlock the output</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘J</b><i>Ctrl+J</i></kbd></td><td role="cell">message for the audience</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘P</b><i>Ctrl+P</i></kbd></td><td role="cell">print the order of service or lyric sheets, or save them as a PDF</td></tr>
+<tr role="row"><td role="cell"><kbd>⇧⌘L</kbd> <small class="mac">Mac only</small></td><td role="cell">start or stop the Sermon Listener</td></tr>
+<tr role="row"><td role="cell"><kbd>⇧⌘C</kbd> <small class="mac">Mac only</small></td><td role="cell">show or hide captions</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘F</b><i>Ctrl+F</i></kbd></td><td role="cell">jump to the tab's search box; on the Service and Listen tabs, search everything</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘1</b><i>Ctrl+1</i></kbd> <kbd><b>⌘2</b><i>Ctrl+2</i></kbd> <kbd><b>⌘3</b><i>Ctrl+3</i></kbd> <kbd><b>⌘4</b><i>Ctrl+4</i></kbd> <kbd><b>⌘5</b><i>Ctrl+5</i></kbd></td><td role="cell">Songs, Bible, Service, Listen, Media (without the Sermon Listener, <kbd><b>⌘4</b><i>Ctrl+4</i></kbd> is Media)</td></tr>
+<tr role="row"><td role="cell"><kbd>←</kbd> <kbd>→</kbd> · <kbd>Home</kbd> / <kbd>End</kbd></td><td role="cell">on the tabs: go to another tab</td></tr>
+<tr role="row"><td role="cell"><kbd>↑</kbd> / <kbd>↓</kbd></td><td role="cell">in the service list or the slides: select another</td></tr>
+<tr role="row"><td role="cell"><kbd>Enter</kbd></td><td role="cell">in the slides: show the selected one</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⇧F10</b><i>Shift+F10</i></kbd> · <kbd>Menu key</kbd></td><td role="cell">the menu of the selected row or the live slide (the first one while none is live), as a right click opens it</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘N</b><i>Ctrl+N</i></kbd> / <kbd><b>⌘S</b><i>Ctrl+S</i></kbd></td><td role="cell">new song / save the song</td></tr>
+<tr role="row"><td role="cell"><kbd>Esc</kbd></td><td role="cell">in an editor: close it; asks first if something changed</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘,</b><i>Ctrl+,</i></kbd></td><td role="cell">Settings; <kbd><b>⌘W</b><i>Ctrl+W</i></kbd> closes it</td></tr>
+<tr role="row"><td role="cell"><kbd><b>⌘/</b><i>Ctrl+/</i></kbd></td><td role="cell">keyboard shortcuts</td></tr>
+<tr role="row"><td role="cell"><kbd>⌘M</kbd> <small class="mac">Mac only</small> · <kbd>⌃⌘F</kbd> <small class="mac">Mac only</small></td><td role="cell">minimize the window · fill the screen with it (Mac)</td></tr>
+<tr role="row"><td role="cell"><kbd>⌘H</kbd> <small class="mac">Mac only</small> · <kbd>⌥⌘H</kbd> <small class="mac">Mac only</small></td><td role="cell">hide the app · hide the others (Mac); the output and the stage display stay on their screens</td></tr>
+<tr role="row"><td role="cell"><kbd>⌘Q</kbd> <small class="mac">Mac only</small></td><td role="cell">quit (Mac); asks first while an output is open or an edit isn't saved</td></tr>
+</tbody></table>
+</article>
+<article id="command-urls">
+<div class="head"><h3>Command URLs</h3><a class="hash" href="#command-urls" aria-label="Link to Command URLs">#</a></div>
+<p>The app answers <code>worshipbadi://</code> links, so a Stream Deck, a script or a macOS Shortcut can drive it.</p>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">From</th><th role="columnheader" scope="col">How</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell">Stream Deck</td><td role="cell">A <em>Website</em> action with the URL. Untick <em>GET request in background</em> if your version shows it.</td></tr>
+<tr role="row"><td role="cell">Shortcuts (Mac)</td><td role="cell">An <em>Open URLs</em> action.</td></tr>
+<tr role="row"><td role="cell">Terminal</td><td role="cell">Mac: <code>open worshipbadi://next</code>. Windows: <code>start worshipbadi://next</code>. Linux: <code>xdg-open worshipbadi://next</code>.</td></tr>
+</tbody></table>
+<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">URL</th><th role="columnheader" scope="col">Does</th></tr></thead><tbody role="rowgroup">
+<tr role="row"><td role="cell"><code>worshipbadi://next</code>, <code>previous</code>, <code>first</code>, <code>last</code></td><td role="cell">slide controls, like → ← Home End</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://clear</code>, <code>black</code></td><td role="cell">clear the text / fade to black, again to bring it back</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://output</code>, <code>stage</code></td><td role="cell">show or hide the output (ends practice) / the stage display</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://logo</code>, <code>lock</code></td><td role="cell">show or hide the logo / lock or unlock the output, like L and <kbd><b>⌘L</b><i>Ctrl+L</i></kbd></td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://message/hide</code></td><td role="cell">hide the message for the audience</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://overlay</code></td><td role="cell">show or hide the corner logo</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://clearall</code></td><td role="cell">clear text, background, message, corner logo and captions, like <kbd><b>⇧Esc</b><i>Shift+Esc</i></kbd></td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://captions</code></td><td role="cell">show or hide captions, like <kbd>⇧⌘C</kbd> <small class="mac">Mac only</small></td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://item/next</code>, <code>item/previous</code></td><td role="cell">load the next / previous service item, ready to show</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://item/3</code></td><td role="cell">load service item 3, ready to show</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://song/Amazing%20Grace</code></td><td role="cell">load a song by title (or by its number in the library), ready to show</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://bible/John%203:16</code></td><td role="cell">load a passage in the Bible tab's translation, ready to show</td></tr>
+<tr role="row"><td role="cell"><code>worshipbadi://inbox</code></td><td role="cell">check the <a href="#inbox">Inbox</a> folder now. On a Mac, <code>open -g worshipbadi://inbox</code> does it without bringing a running Worship Badi to the front; if it isn't running, it opens in front. The link never brings the app forward by itself, but a browser that opens it may</td></tr>
+</tbody></table>
+<p>Case and a trailing <code>/</code> don't matter. Spaces are written <code>%20</code>. A link the app doesn't understand is noted in <code>errors.log</code> and does nothing.</p>
+<p>Only the installed app registers the scheme: the <code>.app</code> from <code>scripts/bundle.sh</code>, the Windows installer, or a Linux package. <code>cargo run</code> does not receive clicked links, but takes one as an argument: <code>cargo run -- worshipbadi://next</code>.</p>
+</article>
+</section>
+</div>
+</div>
+</div>
+</main>
+
+<footer>
+  <p class="sign">Made for the volunteer at the back of the room.</p>
+  <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
+  <nav aria-label="More">
+    <a href="./" aria-current="page">All features</a>
+    <a href="../#privacy">Privacy</a>
+    <a href="../#help">Help</a>
+    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+  </nav>
+</footer>
+
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const q = $('q'), found = $('found');
+const bar = document.querySelector('.finder'), nothing = $('nothing');
+$('field').hidden = false; // the search needs this script
+
+// Phones have no such keys: an iPhone starts on Mac like the guide, anything else on Windows and Linux.
+$(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'mac' : 'pc').checked = true;
+
+const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[‘’]/g, "'");
+const features = [...document.querySelectorAll('article')].map((article) => {
+  const entry = document.querySelector(`[data-for="${article.id}"]`);
+  const nodes = [entry, article].flatMap((el) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), all = [];
+    while (walk.nextNode()) if (walk.currentNode.data.trim() && !walk.currentNode.parentElement.closest('.hash')) all.push(walk.currentNode);
+    return all;
+  });
+  return { article, entry, nodes, text: plain(nodes.map((n) => n.data).join(' ')) };
+});
+const groups = [...document.querySelectorAll('.group')].map((group) => ({
+  group, list: document.querySelector(`[data-group="${group.id}"]`), link: document.querySelector(`.rail a[href="#${group.id}"]`),
+}));
+const SMALL = new Set('a an and are at can do does for how i in is it my of on or our the this to we what with you'.split(' '));
+
+// Every word must start a word of the feature, as in the app's own search.
+function patterns() {
+  let words = plain(q.value).split(/\s+/).map((w) => w.replace(/^["'(]+|["'?!,;)]+$/g, '')).filter(Boolean);
+  const telling = words.filter((w) => !SMALL.has(w));
+  if (telling.length) words = telling;
+  return words.map((w) => new RegExp('(^|[^\\p{L}\\p{N}])(' + w.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&') + ')', 'gu'));
+}
+
+function mark(tests) {
+  if (!window.Highlight) return;
+  const ranges = [];
+  for (const f of features) {
+    if (!tests.length || f.article.hidden) continue;
+    for (const node of f.nodes) {
+      const text = plain(node.data);
+      if (text.length !== node.data.length) continue; // an accent moved the letters
+      for (const test of tests) for (const m of text.matchAll(test)) {
+        const range = new Range();
+        range.setStart(node, m.index + m[1].length);
+        range.setEnd(node, m.index + m[0].length);
+        ranges.push(range);
+      }
+    }
+  }
+  CSS.highlights.set('found', new Highlight(...ranges));
+}
+
+function search() {
+  const tests = patterns(), on = tests.length > 0;
+  let n = 0;
+  for (const f of features) {
+    const hit = tests.every((t) => f.text.search(t) >= 0);
+    f.article.hidden = f.entry.hidden = !hit;
+    n += hit;
+  }
+  for (const g of groups) {
+    g.group.hidden = g.list.hidden = g.link.parentElement.hidden = !g.group.querySelector('article:not([hidden])');
+  }
+  nothing.hidden = n > 0;
+  found.textContent = !on ? '' : n ? `${n} ${n === 1 ? 'feature' : 'features'} found` : 'Nothing found';
+  mark(tests);
+}
+
+// Showing everything again keeps what is being read where it is.
+function clear() {
+  const under = bar.getBoundingClientRect().bottom;
+  const reading = features.find((f) => !f.article.hidden && f.article.getBoundingClientRect().bottom > under)?.article;
+  const top = reading?.getBoundingClientRect().top;
+  q.value = '';
+  search();
+  if (reading && top < under + 40) scrollBy(0, reading.getBoundingClientRect().top - top);
+}
+
+q.addEventListener('input', () => {
+  if (!q.value.trim()) return clear();
+  search();
+  const start = $('all').getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+  if (start < 0) scrollBy(0, start);
+});
+addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== q) {
+    e.preventDefault();
+    q.focus();
+    q.select();
+  } else if (e.key === 'Escape' && q.value) {
+    e.preventDefault();
+    clear();
+  }
+});
+
+// A link to something the search has hidden shows everything first.
+function reveal(hash) {
+  const target = hash.length > 1 && $(decodeURIComponent(hash.slice(1)));
+  if (target && target.closest('[hidden]')) { clear(); return target; }
+}
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a) return;
+  reveal(a.hash);
+  if (!a.classList.contains('hash')) return;
+  try {
+    await navigator.clipboard.writeText(a.href);
+    a.textContent = found.textContent = 'Link copied';
+    setTimeout(() => {
+      a.textContent = '#';
+      if (found.textContent === 'Link copied') q.value ? search() : (found.textContent = '');
+    }, 2000);
+  } catch { /* the address bar has the link */ }
+});
+addEventListener('hashchange', () => reveal(location.hash)?.scrollIntoView());
+
+// The list of groups shows which one is being read.
+let due = false;
+function where() {
+  due = false;
+  bar.classList.toggle('free', bar.getBoundingClientRect().top > 0);
+  const line = bar.getBoundingClientRect().bottom + 60;
+  const at = groups.filter((g) => !g.group.hidden && g.group.getBoundingClientRect().top < line).pop();
+  for (const g of groups) g === at ? g.link.setAttribute('aria-current', 'true') : g.link.removeAttribute('aria-current');
+}
+addEventListener('scroll', () => { if (!due) { due = true; requestAnimationFrame(where); } }, { passive: true });
+where();
+if (q.value) search(); // the browser kept the words over a reload
+</script>
+</body>
+</html>

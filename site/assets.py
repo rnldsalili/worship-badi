@@ -1,7 +1,7 @@
-"""Keeps the landing page's cache rules true.
+"""Keeps the website's cache rules true.
 
     python3 -I site/assets.py            names every file in public/fonts/ and public/img/ after its content
-                                         and refreshes the CSP hashes of index.html's inline style and script
+                                         and refreshes the CSP hashes of each page's inline style and script
     python3 -I site/assets.py --fonts    first subsets site/fonts/*.woff2 into public/fonts/ (macOS: Core Text
                                          reads WOFF2; needs Homebrew's harfbuzz and brotli)
     python3 -I site/assets.py --avif     first makes the AVIF of each screenshot again from its WebP, which stays
@@ -22,6 +22,8 @@ REFERRERS = [PAGE, SITE / 'banner.html', SITE.parent / 'README.md']
 # index.html holds: new page text in another script or with accents needs `--fonts` again.
 KEEP = {*range(0x20, 0x7f), 0xa0, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2026}
 HASHED = re.compile(r'^(?P<stem>.+?)(?:\.[0-9a-f]{8})?(?P<ext>\.[a-z0-9]+)$')
+# Their names, their CSP and the characters of the fonts are kept true for every page.
+PAGES = [PAGE, PUBLIC / 'features' / 'index.html']
 
 
 def digest(data: bytes) -> str:
@@ -130,8 +132,8 @@ def woff2(ttf: bytes) -> bytes:
     return (header + directory + packed).ljust(length, b'\0')
 
 
-def subset_fonts(page: str) -> None:
-    text = html.unescape(re.sub(r'<[^>]+>', ' ', page))
+def subset_fonts(pages: str) -> None:
+    text = html.unescape(re.sub(r'<[^>]+>', ' ', pages))
     keep = KEEP | {ord(c) for c in text if ord(c) > 0x7e}
     unicodes = ','.join(f'{c:x}' for c in sorted(keep))
     for src in sorted((SITE / 'fonts').glob('*.woff2')):
@@ -162,7 +164,7 @@ def make_avifs() -> None:
         old.unlink()
     for src in sorted((PUBLIC / 'img').glob('*.webp')):
         stem = HASHED.match(src.name)['stem']
-        if stem.startswith(('window-', 'theme-', 'output', 'panel-', 'phone-')):
+        if stem.startswith(('window-', 'theme-', 'output', 'panel-', 'phone-', 'feature-')):
             subprocess.run(['ffmpeg', '-v', 'error', '-i', str(src), '-c:v', 'libsvtav1', '-preset', '4', '-crf', '32',
                             '-svtav1-params', 'lp=1:avif=1', '-pix_fmt', 'yuv420p10le', '-frames:v', '1',
                             str(src.with_name(f'{stem}.avif'))],
@@ -174,12 +176,14 @@ def main() -> int:
     if '--avif' in sys.argv and not check:
         make_avifs()
     if fonts and not check:
-        subset_fonts(PAGE.read_text(encoding='utf-8'))
-    texts = {f: f.read_text(encoding='utf-8') for f in REFERRERS}
+        subset_fonts(''.join(p.read_text(encoding='utf-8') for p in PAGES))
+    texts = {f: f.read_text(encoding='utf-8') for f in {*PAGES, *REFERRERS}}
     stale = name_files(texts, check)
-    texts[PAGE] = csp(texts[PAGE])
-    if texts[PAGE] != PAGE.read_text(encoding='utf-8') and not stale:
-        stale.append('index.html: the CSP hashes')
+    renamed = bool(stale)
+    for page in PAGES:
+        texts[page] = csp(texts[page])
+        if texts[page] != page.read_text(encoding='utf-8') and not renamed:
+            stale.append(f'{page.relative_to(PUBLIC)}: the CSP hashes')
     for s in stale:
         print(('stale: ' if check else 'updated: ') + s)
     if check:

@@ -1,0 +1,138 @@
+# What README.md's guide cannot say about itself, for site/features.py: the groups of the features page, their order,
+# and each feature's one line. `heading` is the README heading; `name` replaces it on the page; `with` prints more
+# headings inside the feature; `intro` puts a heading's own text under the group's name; `mac` marks a Mac-only feature.
+# `picture = "feature-x"` shows public/img/feature-x.<hash>.webp (and its .avif), with `alt` unless the landing page shows
+# the same picture, and `caption` if it helps.
+
+title = "Worship Badi features: browse everything the app does"
+description = "Browse every Worship Badi feature in one searchable guide: songs, Bible, services, stage display, phone remote, streaming, backups and shortcuts."
+h1 = "Browse every feature"
+lede = "Look up how anything works, see what the app includes, or search the full guide below."
+search = "Search features and guide"
+placeholder = "Try chords, OBS, countdown or backup"
+nothing = "No features match that search. Try a shorter word, or press Esc to show everything again."
+
+# Sections whose paragraphs that open with a bold sentence ("**Look up a passage.** …") are features of their own.
+split = ["Bible"]
+# Keys Windows and Linux don't have: never rewritten to Ctrl, and marked "Mac only".
+mac_keys = ["⇧⌘L", "⇧⌘C", "⌘M", "⌃⌘F", "⌘H", "⌥⌘H", "⌘Q"]
+
+[[group]]
+name = "Songs"
+intro = "Songs"
+features = [
+  { heading = "Write a song", name = "Write and edit songs", line = "Write lyrics with section markers, add details, and fix words live on screen.", picture = "feature-song-editor", alt = "The song editor with Amazing Grace: section names and chords typed in brackets among the words, and a preview of the slides at right." },
+  { heading = "Chords", line = "Place chords inline for the band and transpose keys up or down." },
+  { heading = "Clean up pasted lyrics", line = "Convert pasted headings, chord lines and CCLI footers into clean song sections." },
+  { heading = "Arrangements", line = "Save named section orders for a song without copying its lyrics.", picture = "feature-arrangements", alt = "The details of Amazing Grace: an arrangement called \"Ends with verse 1\" with the order V1 V2 V3 V4 V5 V1, and the theme, key, tempo and tags." },
+  { heading = "Translation", name = "Song translations", line = "Display a second language line by line under each sung lyric." },
+  { heading = "Find a song", line = "Search songs by title, writer, tag, lyrics or closest spelling match.", picture = "panel-songs" },
+]
+
+[[group]]
+name = "Bible"
+intro = "Bible"
+features = [
+  { heading = "Import a translation", line = "Download a free Bible from eBible.org and import it, or use a file you have." },
+  { heading = "Give a Bible a short name", line = "Shorten the name that shows under every verse on screen." },
+  { heading = "Look up a passage", line = "Type a reference such as jn 3:16-18, or click a book and chapter.", picture = "panel-bible" },
+  { heading = "Search the text", line = "Find a verse by its words, even with a spelling mistake." },
+  { heading = "Read on", name = "Next and previous chapter", line = "Load the chapter before or after the passage, ready to show." },
+  { heading = "Go back to a passage", line = "Reopen a passage that was on screen earlier, ready to show." },
+  { heading = "Show two translations", line = "Put a second translation under each verse.", picture = "feature-bible-second", alt = "Psalm 23:1–2 on the screen in English, with the Spanish text in italics under each verse." },
+]
+
+[[group]]
+name = "Plan the service"
+features = [
+  { heading = "Service", name = "Service order", line = "Build, date, duplicate and reorder a service with songs, passages, countdowns and notices.", picture = "panel-service", with = ["Create and manage services", "Add items", "Reorder, edit and remove"] },
+  { heading = "Service from a list", line = "Paste a plain text order of service to match songs and verses automatically." },
+  { heading = "Sermon notes to slides", line = "Drop a Word or PowerPoint file to split sermon notes into slides." },
+  { heading = "Options for one service", line = "Change a song's arrangement, theme, lines or translation for one service only." },
+  { heading = "Timing", name = "Service timing", line = "Set a start time and item lengths to track whether you run on time." },
+  { heading = "Check service", line = "Scan screens, fonts, backups and items for missing pieces before Sunday starts.", picture = "feature-check-service", alt = "A check of the service before it starts, warning that no backup has been made yet and that four songs have no CCLI number or copyright line." },
+  { heading = "Media", line = "Show pictures, videos, PDFs and audio, or trim a video's start and end.", picture = "feature-media", alt = "The Media tab with pictures, a video, an audio file and a PDF, each with a small preview or icon." },
+  { heading = "Backing tracks", line = "Start a song's click track, pad or recording automatically on its first slide." },
+  { heading = "Print", line = "Print or save PDF run sheets, chorded lyric sheets, song indexes and volunteer guides.", picture = "feature-print", alt = "The Print dialog: order of service, lyric sheets, this song, song index or one-page guide, with paper, margins and text size." },
+  { heading = "Service packages", line = "Pack a whole service, its songs, themes and media into one `.wbservice` file." },
+  { heading = "Inbox", name = "Inbox folder", line = "Watch a shared folder so new services, songs and Bibles arrive ready to import.", with = ["Import new files automatically", "Inbox folder"], picture = "feature-inbox", alt = "The Inbox menu with two new song files, It Is Well and Blessed Assurance, and a command to check the folder." },
+  { heading = "Drag and drop", line = "Drop songs, Bibles, services, sermons or media onto the window to import them." },
+]
+
+[[group]]
+name = "Run it live"
+features = [
+  { heading = "Run the service", line = "Step through slides and items while keeping live edits safe during a service.", picture = "feature-grid", alt = "The Worship Badi window with the five verses of Amazing Grace as a grid of slide pictures, verse 2 marked live and verse 3 marked next." },
+  { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room's screen stays empty.", picture = "feature-practice", alt = "Practice mode: a bar says the audience sees nothing while the operator steps through the verses of Amazing Grace." },
+  { heading = "Output", name = "Main output", line = "Project slides onto your display while previewing what is live and what comes next.", with = ["Open it"], picture = "output" },
+  { heading = "Clear, Black, Logo and Lock", line = "Hide text, fade to black, show your logo or lock the live output." },
+  { heading = "Quick text", line = "Type a single line and show it on screen at once without saving." },
+  { heading = "Message for the audience", line = "Display a saved or typed notice banner over any slide, static or scrolling.", picture = "feature-message", alt = "Writing a message for the audience, \"The car with licence plate AB 123 has its lights on\", with two saved messages below." },
+  { heading = "Hide one thing at a time", line = "Toggle text, background, messages or your corner logo separately, or clear all at once.", picture = "feature-clear-menu", alt = "The Clear menu: clear the text, the background or everything, or show a text, a message, a corner logo or captions." },
+  { heading = "Set up the projector", line = "Number each connected display and show a test pattern to line up projectors." },
+  { heading = "If the projector disconnects", name = "Projector disconnect safety", line = "Close the output safely on unplug and reopen it black when the display returns." },
+]
+
+[[group]]
+name = "Screens and stream"
+features = [
+  { heading = "More outputs", name = "Extra outputs", line = "Drive overflow TVs, lobby screens or capture windows, each with its own look.", with = ["Looks"], picture = "feature-outputs", alt = "The Outputs settings with a main screen and a livestream, each with its own place and look." },
+  { heading = "Streaming and OBS", line = "Send lower-third lyrics to OBS or vMix via browser source, chroma key or transparency.", picture = "feature-lower-third", alt = "Two lines of Amazing Grace low on the screen, over a picture of dark hills." },
+]
+
+[[group]]
+name = "Band and stage"
+features = [
+  { heading = "Stage display", line = "Show the band the live slide, next slide, clock and timers on a screen.", with = ["Choose its display"] },
+  { heading = "Layouts", name = "Stage layouts", line = "Switch the stage view between lyrics, next up, big timer, chords or whole song.", picture = "feature-stage", alt = "The stage display for musicians: verses 2 and 3 of Amazing Grace with chords above the words, the next item, the time left and the clock." },
+  { heading = "One language", name = "Stage language", line = "Pick one or both languages for the stage while the room sees both." },
+  { heading = "Transpose for the band", line = "Shift stage chords up or down in semitones without changing the saved song." },
+  { heading = "Timers", name = "Service and sermon timers", line = "Count service and sermon time with amber and red overtime cues on stage." },
+  { heading = "Stage message", line = "Flash a private note or preset cue to the band and preacher on stage." },
+  { heading = "Wireless stage display", line = "Open the stage in any tablet, phone or TV browser with per-player chords." },
+]
+
+[[group]]
+name = "Phones and tablets"
+features = [
+  { heading = "Phone remote", line = "Run slides, service order, search, timers and stage cues from any phone browser.", picture = "phone-remote" },
+  { heading = "Words on people's phones", line = "Let up to 400 people on your Wi-Fi read live slides in their browser.", picture = "feature-phone-words", alt = "The words of Amazing Grace on a phone in large white letters on black, with buttons for text size, light colours and captions." },
+]
+
+[[group]]
+name = "Sermon Listener and captions"
+features = [
+  { heading = "Sermon Listener", mac = true, line = "Listen on your Mac for spoken or quoted Bible references and queue them.", with = ["Microphone, language and privacy"] },
+  { heading = "Captions", name = "Live captions", mac = true, line = "Put live speech captions on screen as the preacher speaks, processed on device." },
+]
+
+[[group]]
+name = "Look and themes"
+features = [
+  { heading = "Slides and themes", line = "Style fonts, colours, sizing and image or video backgrounds with live preview.", picture = "theme-editor-1280" },
+  { heading = "Transitions", name = "Slide transitions", line = "Animate slide changes with fade, cut, slide, zoom or line-by-line rise effects." },
+  { heading = "Settings", line = "Set appearance, six interface languages, CCLI details, outputs, phones, listener and version info.", with = ["About"] },
+  { heading = "Window background", line = "Choose from eight window backgrounds or your own photo, hidden from the room.", picture = "feature-background", alt = "Eight backgrounds for the app's windows, Indigo, Dusk, Mist, Sea, Night, Rose, Ember and Graphite, and a button to add your own." },
+  { heading = "Text size", name = "Window text size", line = "Scale the operator window's text and buttons smaller or larger without changing outputs." },
+]
+
+[[group]]
+name = "Library, import and backup"
+intro = "Library"
+features = [
+  { heading = "Import songs", line = "Import songs from church apps, chord formats, PowerPoint, Word or plain text files." },
+  { heading = "Find duplicates", line = "Spot repeated songs by title or lyrics and merge their services and history." },
+  { heading = "Recently deleted", line = "Restore songs you deleted, merged or overwrote in the last 30 days." },
+  { heading = "Export songs", line = "Export every song in your library as OpenLyrics XML or ChordPro chord sheets." },
+  { heading = "Back up and restore", line = "Keep daily automatic backups and restore songs, Bibles, themes and media from zip.", picture = "feature-library-backup", alt = "The backup settings: a daily automatic backup, its folder, how many to keep, and buttons to back up and to restore." },
+  { heading = "Go back to an earlier version", name = "Roll back an update", line = "Return to an earlier app version using the automatic pre-update library copy." },
+  { heading = "Song usage", name = "Song usage report", line = "Export a CCLI song usage CSV for any dates, skipping rehearsal days optionally." },
+]
+
+[[group]]
+name = "Keys and shortcuts"
+features = [
+  { heading = "Search everything", line = "Press ⌘K to open any song, verse, service item, recent slide or action.", picture = "feature-search", alt = "Searching everything for \"grace\" finds three songs, one of them by a line of its words, and an item in the service." },
+  { heading = "Keys", name = "Keyboard shortcuts", line = "Find every key, and see which ones a presentation clicker sends.", picture = "feature-shortcuts", alt = "The keyboard shortcuts found for \"slide\", such as the arrow keys and Space for the next slide and 1 to 9 for a verse." },
+  { heading = "Command URLs", line = "Trigger slides, songs, passages or inbox checks from a Stream Deck or script." },
+]

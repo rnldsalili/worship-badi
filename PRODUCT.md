@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-delegated: static HTML and CSS in `site/`, no build step, hosted as Cloudflare static assets. One page needs no framework; move to a site generator when a second kind of page (user guide, changelog, translations) appears. This covers the website only. The app itself is Rust on GPUI ([AGENTS.md](AGENTS.md)).
+delegated: static HTML and CSS in `site/`, hosted as Cloudflare static assets. Two pages: the landing page, written by hand, and the features page, made from the README's user guide by a small Python script with no dependencies. They need no framework or site generator. This covers the website only. The app itself is Rust on GPUI ([AGENTS.md](AGENTS.md)).
 
 ## Users
 

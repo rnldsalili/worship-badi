@@ -75,10 +75,12 @@ The commands above work unchanged. Debian/Ubuntu names first, then Arch.
 
 ## Landing page
 
-`site/` is one HTML file with inline CSS and script, and fonts and images in `site/public/`. No build step, and the Rust gates don't cover it.
+`site/public/` holds two pages, each one HTML file with inline CSS and script, and their fonts and images. The landing page, `index.html`, is written by hand; the features page is made by a script. The Rust gates don't cover them.
 
-- **Files carry their content hash in their name**, because `site/public/_headers` caches `fonts/` and `img/` for a year. After changing a font, an image or the inline CSS or script, run `python3 -I site/assets.py`: it renames the files, rewrites their references in `index.html`, `banner.html` and `README.md`, and refreshes the CSP hashes (without them `default-src 'self'` blocks the inline code). `--check` reports what is stale and changes nothing.
-- **Fonts are subsets.** `site/fonts/` keeps the full files (not deployed); `python3 -I site/assets.py --fonts` (macOS, Homebrew's `harfbuzz` and `brotli`) cuts them to the characters the page uses. New page text with a new non-ASCII character needs `--fonts` again.
+- **The features page is made from `README.md`:** its *User guide*, *Keys* and *Command URLs*, grouped by `site/features.toml` (which also has each feature's one line and picture), inside `site/features.html`, with the landing page's header, footer and shared style. Never edit `site/public/features/index.html`. After changing any of those, run `python3 -I site/features.py`; `--check` exits 1 when the page is stale. A new guide heading must be named in `features.toml`, and Markdown the script can't read stops it with a message.
+
+- **Files carry their content hash in their name**, because `site/public/_headers` caches `fonts/` and `img/` for a year. After changing a font, an image or the inline CSS or script, run `python3 -I site/assets.py`: it renames the files, rewrites their references in both pages, `banner.html` and `README.md`, and refreshes the CSP hashes (without them `default-src 'self'` blocks the inline code). `--check` reports what is stale and changes nothing.
+- **Fonts are subsets.** `site/fonts/` keeps the full files (not deployed); `python3 -I site/assets.py --fonts` (macOS, Homebrew's `harfbuzz` and `brotli`) cuts them to the characters the two pages use. New page or guide text with a new non-ASCII character needs `--fonts` again. Arrows, ⌘ ⌥ ⇧ and Korean aren't in the full files: they come from the reader's system.
 - **No third-party requests:** fonts and images are self-hosted; no analytics, embeds or CDN links.
 - Screenshots come from the real app on a scratch library with public-domain content only.
 - The link preview `site/public/img/social-banner.<hash>.png` (1200×630) is a picture of `site/banner.html`, which is not deployed. After changing it, or the window picture in it, run this from the repository root, then `site/assets.py` again. The `og:*` tags need absolute URLs.

@@ -139,7 +139,7 @@ components:
 
 # Design System: Worship Badi website
 
-> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `index.html` (its inline style and script were `style.css` and `app.js`). The link preview is drawn in `site/banner.html` with the same look.
+> **Scope.** This file records the landing page in `site/public/`, and under *Features page* what differs there, and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `index.html` (its inline style and script were `style.css` and `app.js`). The link preview is drawn in `site/banner.html` with the same look.
 
 ## Overview
 
@@ -326,6 +326,17 @@ The Bible and install steps are numbered in marker at 5.25rem: red, green, blue.
 
 ### Links, focus and selection
 Inline links are blue with a 2px underline at 0.2em offset. Nav links are in the hand at 1.5rem with no underline until hover, when a 3px red underline appears. The focus ring is 3px solid red at 3px offset everywhere (10px on the hymn sheet). Selection is yellow with ink text. The skip link is a blue chip that drops in from the top on focus.
+
+## Features page
+
+`site/public/features/` takes the landing page's tokens, header, footer, buttons and links (`site/features.py` copies those rules). It is for reading and finding, so it is calmer:
+- **Straight:** nothing is tilted and there are no gels or tape. The only acetate is the lyrics example.
+- **Type:** the `h1` is clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem). Group headings are marker in red, green and blue in turn, feature headings marker in ink at 1.5 to 1.75rem, sub-headings bold body type at 1.25rem. Text is 1.125rem on a 68ch measure. Names of buttons and menus are semibold, not italic.
+- **Search:** a white field with a 2.5px blue border that stays at the top of the window. Words found are highlighted in yellow.
+- **Side list:** 14.5rem, in view beside the text; the group being read lies on yellow gel. At 1000px and below it is a row of links above the list, and *All features* beside the search leads back.
+- **Tables:** no lines; every other row has ink at 4.5% behind it. At 700px and below each row is a block.
+- **Keys:** `kbd` is the system typeface at 600, so ⌘ ⌥ ⇧ look right. *Mac only* is green bold type.
+- **Screenshots:** flat, at the size they have in the app, 44rem wide at most, with 6px corners and no shadow, because menus and dialogs keep their own round corners.
 
 ## Do's and Don'ts
 
