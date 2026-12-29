@@ -5872,6 +5872,47 @@ def s_damaged_library(t: Run) -> None:
     t.do(f'restore/{zips()[0]}', allow_bad=True, bad=1, dialog=False)
 
 
+def s_restore_failed(t: Run) -> None:
+    """A restore that can't be put in place leaves the library as it was and is given up: the app says so and opens, also
+    at the next start. An emptied library with backups beside it is offered a restore, not taken for a new one."""
+    app = t.start('songs')
+    t.do('auto_backup')
+    zips = lambda: list((app.dir / 'backups').glob('*.zip'))
+    t.eventually(zips, 'no backup was written')
+    app.stop()
+    t.step = 'start with a restore that fails'
+    staged = app.dir / 'restore-staged'
+    staged.mkdir()
+    (staged / 'library.db').write_text('never opened', encoding='utf-8')
+    t.expected_log = ["can't restore the backup", "can't delete", "can't open the library"]
+    # Nothing can be moved out of it: Windows moves no open file, the others nothing out of a read-only folder.
+    staged.chmod(0o555)
+    try:
+        with open(staged / 'library.db', 'rb'):
+            app.launch(timeout=30)
+            t.expect(songs=3, startup_restore=None)
+            app.stop()
+    finally:
+        staged.chmod(0o755)
+    t.step = 'start again'
+    app.launch()
+    t.expect(songs=3, startup_restore=None)
+    t.check(not staged.exists() and not list(app.dir.glob('before-restore-*')), f'left over: {list(app.dir.iterdir())}')
+    app.stop()
+    t.step = 'start on an emptied library'
+    app.library.write_bytes(b'')
+    app.launch()
+    t.expect(startup_restore=True)
+    t.check(app.library.stat().st_size == 0, 'the emptied library was opened')
+    t.do(f'restore/{zips()[0]}', wait={'dialog': True})
+    app.follow_restart(*DO_IT)
+    t.expect(startup_restore=None, songs=3)
+    t.step = 'stop'
+    t.check(not app.stop()['killed'], 'the restarted app would not quit')
+    app.launch()
+    t.expect(songs=3)
+
+
 def s_damage_noticed(t: Run) -> None:
     """A library that opens but is damaged is still backed up, and no older backup is deleted for it; the backup, itself
     damaged, restores from Settings."""

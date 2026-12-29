@@ -111,11 +111,15 @@ fn main() -> anyhow::Result<()> {
     platform::warm_up();
     // A restore chosen in Settings goes in now, while nothing has the library open: an earlier open could
     // leave a -wal file that corrupts the restored database.
-    let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
-        log::error!("can't restore the backup, keeping the current library: {e:#}");
-        None
-    });
-    let opened = backup::open_library(&path, restored.is_some())
+    let (library, restore_failed) = match backup::apply_staged(&path) {
+        Ok(aside) => (backup::open_library(&path, aside.is_some()), false),
+        Err(e) if e.is::<backup::HalfRestored>() => (Err(e), false),
+        Err(e) => {
+            log::error!("can't restore the backup, keeping the current library: {e:#}");
+            (backup::open_library(&path, false), true)
+        }
+    };
+    let opened = library
         .and_then(|db| Ok((library::Prefs::load(&db)?, look::FirstPicture::read(&db), db)));
     let app = gpui_kit::application().with_assets(AppAssets);
     let (prefs, picture, db) = match opened {
@@ -127,7 +131,7 @@ fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
-            app.run(move |cx| show_startup_error(&e, &path, url_rx, qa, cx));
+            app.run(move |cx| show_startup_error(&e, restore_failed, &path, url_rx, qa, cx));
             return Ok(());
         }
     };
@@ -190,6 +194,9 @@ fn main() -> anyhow::Result<()> {
                 Ok((window, operator)) => (window, operator.downgrade()),
                 Err(e) => return log::error!("{e:#}"),
             };
+            if restore_failed {
+                _ = window.update(cx, |_, window, cx| look::notice::Notice::error(restore_failed_text()).stays().show(window, cx));
+            }
             while let Some(urls) = url_rx.next().await {
                 _ = window.update(cx, |_, window, cx| {
                     // Another launch asking for the window (Windows and Linux, `platform::claim_instance`).
@@ -223,6 +230,7 @@ fn bind_quit(cx: &mut App) {
 /// Without it the app would end with the reason only in the log.
 fn show_startup_error(
     e: &anyhow::Error,
+    restore_failed: bool,
     path: &std::path::Path,
     mut urls: futures::channel::mpsc::UnboundedReceiver<Vec<String>>,
     qa: Option<qa::Qa>,
@@ -238,6 +246,12 @@ fn show_startup_error(
             t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.").into_owned(),
             None,
         )
+    } else if let Some(half) = e.downcast_ref::<backup::HalfRestored>() {
+        (
+            t!("A restore stopped halfway, but nothing was deleted. Restart the computer, then open Worship Badi again to finish it. Until then your library's files are in %{folder} and %{aside}.",
+                folder = path.parent().unwrap_or(path).display(), aside = half.aside.display()).into_owned(),
+            Some(format!("{e:#}")),
+        )
     } else {
         let folder = path.parent().unwrap_or(path).display();
         (
@@ -249,6 +263,7 @@ fn show_startup_error(
             Some(t!("Library folder: %{folder}\nDetails: %{error}", folder = folder, error = format!("{e:#}")).into_owned()),
         )
     };
+    let summary = if restore_failed { format!("{}\n\n{summary}", restore_failed_text()) } else { summary };
     let summary = match backups {
         Some(backups) => format!("{summary}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
         None => summary,
@@ -297,6 +312,10 @@ fn show_startup_error(
     if front {
         cx.activate(true);
     }
+}
+
+fn restore_failed_text() -> String {
+    t!("The restore didn't work, so your library is as it was before. The backup file is still there: you can try again.").into_owned()
 }
 
 struct StartupError {

@@ -17,6 +17,7 @@ const DB_NAME: &str = "library.db";
 const TOP: &str = "Worship Badi backup";
 const STAGED: &str = "restore-staged";
 const UNPACKED: &str = "restore-unpacked";
+const SWAP: &str = "restore-swap.json";
 /// Far beyond a church's media bin, short of what a forged zip could claim.
 const MAX_BACKUP_BYTES: u64 = 1 << 40;
 const MAX_BACKUP_ENTRIES: usize = 200_000;
@@ -246,7 +247,7 @@ fn emptied(library: &Path) -> bool {
 /// in use, out of reach or on a full disk.
 pub fn restore_helps(e: &anyhow::Error) -> bool {
     use rusqlite::{ErrorCode::*, ffi};
-    if e.chain().any(|cause| cause.is::<crate::db::NewerLibrary>() || cause.is::<std::io::Error>()) {
+    if e.is::<HalfRestored>() || e.chain().any(|cause| cause.is::<crate::db::NewerLibrary>() || cause.is::<std::io::Error>()) {
         return false;
     }
     let Some(e) = e.chain().find_map(|cause| cause.downcast_ref::<rusqlite::Error>()?.sqlite_error()) else { return true };
@@ -928,8 +929,13 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
 impl Unpacked {
     pub fn stage(self) -> Result<()> {
         let staged = self.dir.with_file_name(STAGED);
+        let db = self.root.join(DB_NAME);
+        // On the disk before it can replace a library: a power cut would leave an empty file in its place.
+        File::options().write(true).open(&db).and_then(|f| f.sync_all()).with_context(|| format!("can't write {}", db.display()))?;
         _ = std::fs::remove_dir_all(&staged);
-        std::fs::rename(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))
+        // Of the restore before: it would keep this one out.
+        Swap::forget(self.dir.parent().unwrap_or(Path::new(""))).context("can't forget the last restore")?;
+        rename_patiently(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))
     }
 }
 
@@ -964,9 +970,82 @@ fn check(path: &Path, max_version: i32) -> Result<(i64, bool)> {
     Ok((songs, damaged))
 }
 
-/// Before the library at `db` is opened. A backup of the database alone brings no media folder, and the current one
-/// stays: both libraries use it. A failed move puts back everything moved so far.
+/// How far a swap came, beside the library. Written before the first move, so a start after a kill can go on.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+enum Swap {
+    /// The folder the current library goes to, by name, and whether the backup brings a media folder.
+    Moving { aside: String, media: bool },
+    /// It failed and everything went back: what is staged must never go in later, over newer work.
+    Cancelled,
+}
+
+impl Swap {
+    fn read(dir: &Path) -> Option<Swap> {
+        serde_json::from_slice(&std::fs::read(dir.join(SWAP)).ok()?).ok()
+    }
+
+    fn write(&self, dir: &Path) -> Result<()> {
+        let partial = dir.join(format!("{SWAP}.partial"));
+        let mut file = File::create(&partial)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&partial, dir.join(SWAP)).context("can't note how far the restore is")
+    }
+
+    fn forget(dir: &Path) -> std::io::Result<()> {
+        match std::fs::remove_file(dir.join(SWAP)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A swap failed and couldn't be taken back: the library is in pieces, and nothing may open or create one.
+#[derive(Debug)]
+pub struct HalfRestored {
+    pub aside: PathBuf,
+}
+
+impl std::fmt::Display for HalfRestored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a restore stopped halfway, with the library's files in {}", self.aside.display())
+    }
+}
+
+/// A few tries: on Windows a virus scanner may hold a file for a moment.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    for wait in [100, 200, 400, 800] {
+        match std::fs::rename(from, to) {
+            Err(_) => std::thread::sleep(Duration::from_millis(wait)),
+            Ok(()) => return Ok(()),
+        }
+    }
+    std::fs::rename(from, to)
+}
+
+type Rename<'a> = &'a mut dyn FnMut(&Path, &Path) -> std::io::Result<()>;
+
+/// Before the library at `db` is opened: puts a staged backup in its place, and says where the library it replaced is.
+/// An error of `HalfRestored`: the library must not be opened. Any other: the library is as it was, and the staged copy
+/// is given up.
 pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
+    swap_in(db, &mut rename_patiently)
+}
+
+/// A link to a drive that is away counts too.
+fn there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+fn library_files(db: &Path) -> Result<[String; 4]> {
+    let name = db.file_name().context("the library path has no file name")?.to_string_lossy();
+    Ok(["", "-wal", "-shm", "-journal"].map(|end| format!("{name}{end}")))
+}
+
+/// The staged library.db goes in last: while it is staged the swap isn't done, a library in place is the old one, and a
+/// media folder in place is the old one unless the staged one has gone. So whatever moved before a kill, going on is right.
+fn swap_in(db: &Path, rename: Rename) -> Result<Option<PathBuf>> {
     let dir = db.parent().unwrap_or(Path::new(""));
     // Left by restores that were never confirmed.
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -977,35 +1056,108 @@ pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
         }
     }
     let staged = dir.join(STAGED);
-    if !staged.join(DB_NAME).is_file() {
+    let begun = Swap::read(dir);
+    if begun == Some(Swap::Cancelled) {
+        discard(dir);
         return Ok(None);
     }
-    let name = db.file_name().context("the library path has no file name")?.to_string_lossy();
-    let aside = new_dir(dir, &format!("before-restore-{}", local_time("%Y-%m-%d %H.%M.%S")))?;
-    let mut moves: Vec<(PathBuf, PathBuf)> = [name.to_string(), format!("{name}-wal"), format!("{name}-shm"), format!("{name}-journal")]
-        .into_iter()
-        .chain(staged.join("media").is_dir().then(|| "media".into()))
-        .map(|n| (dir.join(&n), aside.join(&n)))
-        .collect();
-    moves.push((staged.join(DB_NAME), db.to_path_buf()));
-    moves.push((staged.join("media"), dir.join("media")));
-    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
-    // Existence is checked as each move comes up: the old media folder must be gone first.
-    for (from, to) in moves.into_iter().filter(|(from, _)| from.exists()) {
-        if let Err(e) = std::fs::rename(&from, &to) {
-            for (back_to, now_at) in done.iter().rev() {
-                if let Err(e) = std::fs::rename(now_at, back_to) {
-                    log::error!("restore: can't move {} back to {}: {e}", now_at.display(), back_to.display());
-                }
-            }
-            // Only removed if empty, i.e. everything went back.
-            _ = std::fs::remove_dir(&aside);
-            return Err(e).with_context(|| format!("can't move {} to {}", from.display(), to.display()));
+    if !staged.join(DB_NAME).is_file() {
+        let Some(Swap::Moving { aside, media }) = begun else { return Ok(None) };
+        let aside = dir.join(aside);
+        // Killed after the last move. Without a library in place the staged one was taken away by hand.
+        if there(db) {
+            discard(dir);
+            return Ok(Some(aside));
         }
-        done.push((from, to));
+        return Err(take_back(db, &aside, media, rename, anyhow::anyhow!("the staged backup is gone")));
     }
-    _ = std::fs::remove_dir_all(&staged);
+    let files = library_files(db)?;
+    let (aside, media) = match begun {
+        // A name in both places: someone put a file back by hand. The next folder is for that one.
+        Some(Swap::Moving { aside, media })
+            if !files.iter().any(|name| there(&dir.join(name)) && there(&dir.join(&aside).join(name)))
+                && !(there(&staged.join("media")) && there(&dir.join("media")) && there(&dir.join(&aside).join("media"))) =>
+        {
+            (aside, media)
+        }
+        _ => {
+            let name = format!("before-restore-{}", local_time("%Y-%m-%d %H.%M.%S"));
+            let mut names = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") });
+            let aside = names.find(|name| !there(&dir.join(name))).unwrap_or(name.clone());
+            let media = staged.join("media").is_dir();
+            if let Err(e) = (Swap::Moving { aside: aside.clone(), media }).write(dir) {
+                discard(dir);
+                return Err(e);
+            }
+            (aside, media)
+        }
+    };
+    let aside = dir.join(aside);
+    let mut moves = vec![];
+    if there(&staged.join("media")) {
+        moves.push((dir.join("media"), aside.join("media")));
+        moves.push((staged.join("media"), dir.join("media")));
+    }
+    moves.extend(files.iter().map(|name| (dir.join(name), aside.join(name))));
+    moves.push((staged.join(DB_NAME), db.to_path_buf()));
+    let moved = std::fs::create_dir_all(&aside).with_context(|| format!("can't create {}", aside.display())).and_then(|()| {
+        for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
+            rename(from, to).with_context(|| format!("can't move {} to {}", from.display(), to.display()))?;
+        }
+        Ok(())
+    });
+    if let Err(e) = moved {
+        return Err(take_back(db, &aside, media, rename, e));
+    }
+    discard(dir);
     Ok(Some(aside))
+}
+
+/// Everything a swap moved, whichever run did, goes back. The error to give for `why` it failed.
+fn take_back(db: &Path, aside: &Path, media: bool, rename: Rename, why: anyhow::Error) -> anyhow::Error {
+    let dir = db.parent().unwrap_or(Path::new(""));
+    let staged = dir.join(STAGED);
+    let mut back = || -> Result<()> {
+        let mut moves = vec![];
+        if media && !there(&staged.join("media")) && there(&dir.join("media")) {
+            std::fs::create_dir_all(&staged)?;
+            moves.push((dir.join("media"), staged.join("media")));
+        }
+        moves.extend(library_files(db)?.into_iter().chain(["media".into()]).map(|name| (aside.join(&name), dir.join(&name))));
+        for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
+            anyhow::ensure!(!there(to), "{} is in the way", to.display());
+            rename(from, to).with_context(|| format!("can't move {} back to {}", from.display(), to.display()))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = back() {
+        log::error!("restore: {e:#}");
+        return why.context(HalfRestored { aside: aside.to_path_buf() });
+    }
+    // Only if it is empty.
+    _ = std::fs::remove_dir(aside);
+    discard(dir);
+    why
+}
+
+/// Of a swap that is over, done or taken back. The staged copy may be held open: then the note keeps it out until a
+/// later start can delete it.
+fn discard(dir: &Path) {
+    let staged = dir.join(STAGED);
+    if there(&staged.join(DB_NAME))
+        && let Err(e) = Swap::Cancelled.write(dir)
+    {
+        log::error!("restore: can't note that it is given up: {e:#}");
+    }
+    match std::fs::remove_dir_all(&staged) {
+        Err(e) if e.kind() != ErrorKind::NotFound => log::error!("restore: can't delete {}: {e}", staged.display()),
+        _ => {}
+    }
+    if !there(&staged.join(DB_NAME))
+        && let Err(e) = Swap::forget(dir)
+    {
+        log::error!("restore: can't delete {SWAP}: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -1975,15 +2127,122 @@ mod tests {
         // A read-only staging folder: the old library moves aside, then the new one can't move in.
         fs::set_permissions(dir.join(STAGED), fs::Permissions::from_mode(0o555))?;
         let result = apply_staged(&dir.join("library.db"));
+        // What couldn't be deleted then stays out, and goes at the next start.
+        assert!(result.is_err_and(|e| !e.is::<HalfRestored>()) && dir.join("restore-staged/library.db").exists());
         fs::set_permissions(dir.join(STAGED), fs::Permissions::from_mode(0o755))?;
-        assert!(result.is_err());
+        assert_eq!(apply_staged(&dir.join("library.db"))?, None);
+        assert!(!dir.join(STAGED).exists() && !dir.join(SWAP).exists());
         assert_eq!(fs::read_to_string(dir.join("library.db"))?, "old");
         assert_eq!(fs::read_to_string(dir.join("library.db-wal"))?, "old wal");
         assert_eq!(fs::read_to_string(dir.join("media/old.jpg"))?, "old");
-        assert_eq!(fs::read_to_string(dir.join("restore-staged/library.db"))?, "new");
         let leftovers: Vec<_> = fs::read_dir(&*dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("before-restore")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
         Ok(())
+    }
+
+    /// Every file of the library and of what was put aside, without the staged copy.
+    fn swapped_files(dir: &Path) -> Vec<(String, String)> {
+        let mut files: Vec<_> = tree(dir)
+            .into_iter()
+            .filter_map(|(name, bytes)| Some((name, String::from_utf8(bytes?).unwrap())))
+            .map(|(name, text)| match name.split_once('/') {
+                Some((aside, rest)) if aside.starts_with("before-restore-") => (format!("aside/{rest}"), text),
+                _ => (name, text),
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn old_files(under: &str) -> Vec<(String, String)> {
+        [("library.db", "old"), ("library.db-wal", "old wal"), ("media/old.jpg", "old")]
+            .map(|(name, text)| (format!("{under}{name}"), text.to_owned()))
+            .to_vec()
+    }
+
+    fn new_files() -> Vec<(String, String)> {
+        let mut files = old_files("aside/");
+        files.extend([("library.db", "new"), ("media/new.jpg", "new")].map(|(name, text)| (name.to_owned(), text.to_owned())));
+        files.sort();
+        files
+    }
+
+    /// The renames of a swap up to `kill`, after which the app is gone; those in `fail` don't work.
+    fn swap_until(db: &Path, fail: std::ops::Range<usize>, kill: usize) -> Option<Result<Option<PathBuf>>> {
+        let mut n = 0;
+        let mut step = |from: &Path, to: &Path| {
+            if n == kill {
+                std::panic::resume_unwind(Box::new("killed"));
+            }
+            n += 1;
+            if fail.contains(&(n - 1)) { Err(std::io::Error::other("held")) } else { fs::rename(from, to) }
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| swap_in(db, &mut step))).ok()
+    }
+
+    /// library.db, its -wal and the media folder go aside; the new media folder and library.db come in.
+    const MOVES: usize = 5;
+
+    #[test]
+    fn a_swap_goes_on_after_a_kill_at_any_move() {
+        for first in 0..MOVES {
+            for second in 0..=MOVES {
+                let dir = library_with_staged_restore(&format!("kill-{first}-{second}"));
+                let db = dir.join("library.db");
+                assert!(swap_until(&db, 0..0, first).is_none(), "killed");
+                let done = swap_until(&db, 0..0, second);
+                assert_eq!(done.is_none(), first + second < MOVES);
+                let aside = done.unwrap_or_else(|| apply_staged(&db)).unwrap().expect("swapped");
+                assert_eq!(swapped_files(&dir), new_files(), "killed after {first}, then after {second}");
+                assert!(aside.join("library.db").is_file());
+                assert_eq!(apply_staged(&db).unwrap(), None);
+            }
+        }
+        // Killed after the last move, before the tidying: the last changes to the library since stay.
+        let dir = library_with_staged_restore("kill-tidying");
+        let db = dir.join("library.db");
+        let aside = apply_staged(&db).unwrap().unwrap();
+        let name = aside.file_name().unwrap().to_string_lossy().into_owned();
+        Swap::Moving { aside: name, media: true }.write(&dir).unwrap();
+        fs::create_dir(dir.join(STAGED)).unwrap();
+        assert_eq!(apply_staged(&db).unwrap(), Some(aside));
+        assert_eq!(swapped_files(&dir), new_files());
+    }
+
+    #[test]
+    fn a_failed_swap_is_taken_back_and_given_up() {
+        for fail in 0..MOVES {
+            let dir = library_with_staged_restore(&format!("fail-{fail}"));
+            let db = dir.join("library.db");
+            let error = swap_until(&db, fail..fail + 1, usize::MAX).unwrap().unwrap_err();
+            assert!(!error.is::<HalfRestored>(), "{error:#}");
+            assert_eq!(swapped_files(&dir), old_files(""), "move {fail}");
+            fs::write(&db, "written since").unwrap();
+            assert_eq!(apply_staged(&db).unwrap(), None);
+            assert_eq!(fs::read_to_string(&db).unwrap(), "written since");
+        }
+    }
+
+    #[test]
+    fn a_swap_that_can_not_be_taken_back_keeps_everything_and_ends_later() {
+        for fail in 1..MOVES {
+            // The way back fails at its first move, or later.
+            for back in 0..fail {
+                let dir = library_with_staged_restore(&format!("stuck-{fail}-{back}"));
+                let db = dir.join("library.db");
+                let mut n = 0;
+                let error = swap_in(&db, &mut |from, to| {
+                    n += 1;
+                    if n == fail + 1 || n >= fail + 2 + back { Err(std::io::Error::other("held")) } else { fs::rename(from, to) }
+                });
+                let error = error.unwrap_err();
+                assert!(error.is::<HalfRestored>() && !restore_helps(&error), "{error:#}");
+                let kept = tree(&dir).iter().filter(|(name, bytes)| name != SWAP && bytes.is_some()).count();
+                assert_eq!(kept, 5, "nothing is lost");
+                apply_staged(&db).unwrap().expect("swapped");
+                assert_eq!(swapped_files(&dir), new_files(), "stuck at {fail}, back at {back}");
+            }
+        }
     }
 
     #[test]

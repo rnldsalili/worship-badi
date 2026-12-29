@@ -291,6 +291,22 @@ _version: 2
   ko: "컴퓨터를 다시 시작한 뒤 다시 시도하세요. 그래도 열리지 않으면 아래 내용을 도와주는 분께 공유해 주세요."
   id: "Mulai ulang komputer dan coba lagi. Jika masih tidak bisa dibuka, bagikan detail di bawah ini kepada orang yang membantu Anda."
 
+"A restore stopped halfway, but nothing was deleted. Restart the computer, then open Worship Badi again to finish it. Until then your library's files are in %{folder} and %{aside}.":
+  en: "A restore stopped halfway, but nothing was deleted. Restart the computer, then open Worship Badi again to finish it. Until then your library's files are in %{folder} and %{aside}."
+  fil: "Huminto sa kalagitnaan ang isang pag-restore, pero walang na-delete. I-restart ang computer, saka buksan ulit ang Worship Badi para matapos ito. Hanggang doon, nasa %{folder} at %{aside} ang mga file ng iyong library."
+  es: "Una restauración se detuvo a medias, pero no se eliminó nada. Reinicia la computadora y vuelve a abrir Worship Badi para terminarla. Hasta entonces, los archivos de tu biblioteca están en %{folder} y %{aside}."
+  pt-BR: "Uma restauração parou no meio, mas nada foi apagado. Reinicie o computador e abra o Worship Badi de novo para concluí-la. Até lá, os arquivos da sua biblioteca estão em %{folder} e %{aside}."
+  ko: "복원이 도중에 멈췄지만 삭제된 것은 없습니다. 컴퓨터를 다시 시작한 뒤 Worship Badi를 다시 열어 복원을 마치세요. 그때까지 라이브러리 파일은 %{folder} 및 %{aside}에 있습니다."
+  id: "Pemulihan berhenti di tengah jalan, tetapi tidak ada yang dihapus. Mulai ulang komputer, lalu buka Worship Badi lagi untuk menyelesaikannya. Sampai saat itu, file pustaka Anda ada di %{folder} dan %{aside}."
+
+"The restore didn't work, so your library is as it was before. The backup file is still there: you can try again.":
+  en: "The restore didn't work, so your library is as it was before. The backup file is still there: you can try again."
+  fil: "Hindi gumana ang pag-restore, kaya ganoon pa rin ang iyong library gaya ng dati. Naroon pa ang backup file: puwede mong subukan ulit."
+  es: "No se pudo restaurar, así que tu biblioteca está como antes. El archivo de la copia sigue ahí: puedes intentarlo de nuevo."
+  pt-BR: "Não foi possível restaurar, então sua biblioteca está como antes. O arquivo de backup continua lá: você pode tentar de novo."
+  ko: "복원하지 못해 라이브러리는 이전 그대로입니다. 백업 파일은 그대로 있으니 다시 시도할 수 있습니다."
+  id: "Pemulihan tidak berhasil, jadi pustaka Anda tetap seperti sebelumnya. File cadangannya masih ada: Anda dapat mencoba lagi."
+
 "Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you.":
   en: "Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you."
   fil: "I-restart ang computer at subukan ulit. Kung ayaw pa rin nitong bumukas, mag-restore ng backup, o ibahagi ang mga detalye sa ibaba sa tumutulong sa iyo."
