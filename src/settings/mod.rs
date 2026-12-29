@@ -349,10 +349,10 @@ fn set_chrome(appearance: Appearance, cx: &mut App) {
     });
 }
 
-pub fn init_look(cx: &mut App) {
+pub fn init_look(picture: look::FirstPicture, cx: &mut App) {
     let appearance = Appearance::load(cx);
     set_chrome(appearance, cx);
-    look::init(is_dark(appearance, cx), cx);
+    look::init(is_dark(appearance, cx), picture, cx);
 }
 
 fn apply_appearance(cx: &mut App) {

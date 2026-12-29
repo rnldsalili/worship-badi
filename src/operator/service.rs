@@ -992,7 +992,7 @@ impl Operator {
 
     /// `first_slide` of service item `ix`, kept until `refresh_service` or `restyle` clears it (the list, songs,
     /// translations or prefs changed): it reads the database, and `up_next` runs on every redraw.
-    pub(super) fn next_first_slide(&self, ix: usize, cx: &App) -> Option<(Live, SharedString)> {
+    pub(super) fn next_first_slide(&self, ix: usize, cx: &App) -> Option<ItemStart> {
         let entry = &self.service[ix];
         // A countdown's time left changes every second, and it reads nothing.
         if matches!(entry.item, Item::Countdown { .. }) {
@@ -1010,9 +1010,9 @@ impl Operator {
         slide
     }
 
-    /// The slide `load_item` would cue for `entry`, and its section label, without
+    /// The slide `load_item` would cue for `entry`, its section label, and those after it, without
     /// loading it. None when there is nothing to show; a failed read is reported on loading.
-    pub(super) fn first_slide(&self, entry: &Entry, cx: &App) -> Option<(Live, SharedString)> {
+    fn first_slide(&self, entry: &Entry, cx: &App) -> Option<ItemStart> {
         let prefs = self.prefs.read(cx);
         let (built, ix) = match &entry.item {
             Item::Song { song_id, .. } => {
@@ -1038,7 +1038,7 @@ impl Operator {
                 let media = shown.into_iter().nth(ix)?;
                 let theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
                 let media = (!matches!(media.source, crate::media::Source::Audio(_))).then_some(media);
-                return Some((Live { theme, media, ..Live::default() }, "".into()));
+                return Some((Live { theme, media, ..Live::default() }, "".into(), Rc::default()));
             }
             Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
@@ -1046,7 +1046,8 @@ impl Operator {
         if let Some(&end) = self.countdowns.get(&entry.id) {
             live.text = clock(end).into();
         }
-        Some((live, built.slides[ix].label.clone()))
+        let after = (ix + 1..).map_while(|ix| built.live(ix)).take(MEASURED).collect();
+        Some((live, built.slides[ix].label.clone(), after))
     }
 
     /// Whether the loaded service item has nothing left for Next to show. A passage ends with
@@ -1164,7 +1165,7 @@ impl Operator {
                     });
                     // `Live` redraws the live preview; the loaded countdown's slides tick too.
                     if this.countdown() == Some(end) {
-                        this.redraw([Some(&this.panes.center)], cx);
+                        this.redraw([Some(&this.panes.slides)], cx);
                     }
                     on_air && Instant::now() < end
                 });
@@ -2024,12 +2025,11 @@ impl Operator {
 
         let card = size(px(PREVIEW_W), px(PREVIEW_W / self.output_aspect(cx)));
         let slide_theme = theme::pick(&prefs.themes, &[item_theme(&item), prefs.song_theme]);
-        let renders: Vec<Div> = slides
+        let cards: Vec<_> = slides
             .iter()
             .map(|s| {
                 let theme = slide_theme.clone();
-                let live = Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() };
-                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
+                (SharedString::default(), Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() })
             })
             .collect();
 
@@ -2168,8 +2168,7 @@ impl Operator {
                 .child(asides)
         };
 
-        let preview = renders.into_iter().map(|render| (SharedString::default(), render));
-        let preview = preview_column("item-preview", card, preview, &[], cx);
+        let preview = preview_column("item-preview", card, cards, &[], cx);
         let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
         let body = editor_body("item-body", narrow.get(), small, &ed.view, form, Some(preview));
         let header = editor_header(heading, None, small, None, error.is_none(), cx);

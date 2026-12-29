@@ -1,7 +1,12 @@
 use gpui_kit::Rgba;
 use gpui_kit::component::Theme as UiTheme;
+use gpui_kit::component::input::CursorBlink;
 use gpui_kit::*;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+/// The caret of a field nobody types in stays lit after this.
+const BLINKS_FOR: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
@@ -387,6 +392,8 @@ impl Palette {
         theme.font_family = super::FONT.into();
         theme.radius = px(super::parts::RADIUS);
         theme.radius_lg = px(16.);
+        // The search field keeps the focus for a whole service, and each blink draws the library again.
+        theme.cursor_blink = CursorBlink::default().with_idle_timeout(BLINKS_FOR);
         // Its own background would be a flat block behind each text editor.
         Arc::make_mut(&mut theme.highlight_theme).style.editor_background = None;
 

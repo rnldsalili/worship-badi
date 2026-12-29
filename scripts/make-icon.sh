@@ -17,6 +17,22 @@ if command -v sips >/dev/null && command -v iconutil >/dev/null; then
     sips -z $((size * 2)) $((size * 2)) icon.png --out "$set_dir/icon_${size}x${size}@2x.png" >/dev/null
   done
   iconutil -c icns -o AppIcon.icns "$set_dir"
+  # iconutil packs its PNGs loosely, whatever it is given: the same pixels take 40% less.
+  if command -v magick >/dev/null; then
+    python3 -I - AppIcon.icns <<'PY'
+import struct, subprocess, sys
+PACK = ['magick', 'png:-', '-strip', '-define', 'png:compression-level=9', '-define', 'png:compression-filter=0',
+        '-define', 'png:compression-strategy=1', '-define', 'png:exclude-chunks=date,time', 'PNG32:-']
+icns, out, at = open(sys.argv[1], 'rb').read(), b'', 8
+while at < len(icns):
+    kind, size = struct.unpack('>4sI', icns[at:at + 8])
+    data, at = icns[at + 8:at + size], at + size
+    if data.startswith(b'\x89PNG'):
+        data = min(data, subprocess.run(PACK, input=data, stdout=subprocess.PIPE, check=True).stdout, key=len)
+    out += struct.pack('>4sI', kind, len(data) + 8) + data
+open(sys.argv[1], 'wb').write(b'icns' + struct.pack('>I', len(out) + 8) + out)
+PY
+  fi
   rm -rf "$(dirname "$set_dir")"
   echo "Wrote assets/icon/AppIcon.icns"
 else

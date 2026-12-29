@@ -493,7 +493,8 @@ fn import_into(
     words: Words,
 ) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
-    let mut keys = db.song_keys()?;
+    let titles = content.songs.iter().filter_map(|raw| raw.get("title").and_then(Value::as_str));
+    let mut keys = db.song_keys(titles)?;
     let mut summary = Summary { missing_translations: vec![], songs_changed: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;

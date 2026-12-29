@@ -5,6 +5,7 @@ use crate::db::{Clip, Media};
 use crate::look::double_click::repeated;
 use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
 use crate::video::Player;
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -84,7 +85,12 @@ impl Bin {
 
     pub(super) fn new(window: &mut Window, cx: &mut Context<Operator>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search media")));
-        cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.redraw([Some(&this.panes.library)], cx);
+            }
+        })
+        .detach();
         // The placeholder is made once: made again in the new language.
         cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
             this.bin.search.update(cx, |s, cx| s.set_placeholder(t!("Search media"), window, cx));
@@ -409,21 +415,23 @@ impl Operator {
             self.bin.slideshow = None;
             return cx.notify();
         }
-        if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
-            (show.at, show.due) = (at, due);
-            let row = show.rows[at];
-            let mut live = show.slides[at].clone();
-            live.media = live.media.map(own_take);
-            start_video(&live, cx);
-            show.slides[at] = live.clone();
-            self.live.update(cx, |l, cx| {
-                *l = Live { black: l.black, layers: l.layers.clone(), ..live };
-                cx.notify();
-            });
-            // Also while another item is loaded.
-            self.note_shown(row, cx);
-            self.slide_moved(row);
-        }
+        let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) else {
+            // The time left under LIVE; the stage display and the phones' feed tick on their own.
+            return self.redraw([Some(&self.panes.preview)], cx);
+        };
+        (show.at, show.due) = (at, due);
+        let row = show.rows[at];
+        let mut live = show.slides[at].clone();
+        live.media = live.media.map(own_take);
+        start_video(&live, cx);
+        show.slides[at] = live.clone();
+        self.live.update(cx, |l, cx| {
+            *l = Live { black: l.black, layers: l.layers.clone(), ..live };
+            cx.notify();
+        });
+        // Also while another item is loaded.
+        self.note_shown(row, cx);
+        self.slide_moved(row);
         cx.notify();
     }
 

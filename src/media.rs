@@ -1,11 +1,14 @@
 use anyhow::{Context as _, Result, bail};
-use image::ImageDecoder as _;
+use image::codecs::{jpeg::JpegDecoder, png::{PngDecoder, PngEncoder}, tiff::TiffDecoder, webp::WebPDecoder};
+use image::{ImageFormat, metadata::Orientation};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{BufWriter, Cursor, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use crate::output::Motion;
@@ -231,13 +234,12 @@ struct BadPicture {
     views: Vec<EntityId>,
 }
 
-/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
-/// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
-/// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
-/// the copies on air (`on_air`), which are never dropped.
-const PICTURE_BUDGET: usize = 128 << 20;
+/// Decoded pictures that no output shows or has next (`kept_pictures`) stay up to this many bytes, the copy drawn longest
+/// ago dropped first. CPU bytes only: each window that draws a copy also holds it in its GPU atlas until it is dropped.
+const PICTURE_BUDGET: usize = 64 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
-const PICTURE_STEP: u32 = 256;
+/// 1920 and 3840 are multiples of it.
+const PICTURE_STEP: u32 = 128;
 /// How soon a file that couldn't be shown is tried again, by the next view that draws it: it may be back.
 const TRY_AGAIN: Duration = Duration::from_secs(3);
 
@@ -286,6 +288,10 @@ struct Picture {
     loading: Option<u32>,
     views: Vec<EntityId>,
     failed: Failure,
+}
+
+fn bytes(image: &RenderImage) -> usize {
+    image.as_bytes(0).map_or(0, <[u8]>::len)
 }
 
 fn longest(image: &RenderImage) -> u32 {
@@ -516,14 +522,16 @@ fn evict_pictures(cx: &mut App) {
 impl Pictures {
     fn evict(&mut self, budget: usize, kept: &HashSet<PathBuf>) -> Vec<Arc<RenderImage>> {
         let mut dropped = vec![];
-        while self.bytes > budget {
+        let on_air = self.files.iter().filter(|(path, _)| kept.contains(*path)).flat_map(|(_, picture)| &picture.copies);
+        let on_air: usize = on_air.map(|(image, _)| bytes(image)).sum();
+        while self.bytes > budget + on_air {
             let copies = self.files.iter().filter(|(path, _)| !kept.contains(*path));
             let oldest = copies.flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
             let Some((_, path, ix)) = oldest else { break };
             let path = path.clone();
             let Some(picture) = self.files.get_mut(&path) else { break };
             let (image, _) = picture.copies.remove(ix);
-            self.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+            self.bytes -= bytes(&image);
             dropped.push(image);
         }
         dropped
@@ -532,12 +540,7 @@ impl Pictures {
 
 /// Blocks: run it off the main thread.
 fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::RgbaImage, (u32, u32))> {
-    let picture = open_upright(path)?;
-    let size = (picture.width(), picture.height());
-    let own = size.0.max(size.1);
-    let side = stepped(needed(size, px, cover), own);
-    let picture = if side < own { picture.thumbnail(side, side) } else { picture };
-    let mut pixels = picture.into_rgba8();
+    let (mut pixels, size) = open_upright(path, |size| stepped(needed(size, px, cover), size.0.max(size.1)))?;
     // GPUI draws BGRA, as its own decoder makes it.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
@@ -545,17 +548,69 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
     Ok((pixels, size))
 }
 
-/// Turned as its EXIF orientation says, as GPUI turns an `img`.
-pub fn open_upright(path: &Path) -> Result<image::DynamicImage> {
-    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    if reader.format().is_none() {
-        return Ok(crate::platform::read_picture(path)?.into());
+/// Turned as its EXIF orientation says, as GPUI turns an `img`, with its longest side at most what `side` gives for its
+/// own size (upright), which comes with it. Blocks: run it off the main thread.
+pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result<(image::RgbaImage, (u32, u32))> {
+    use Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
+    let bytes = std::fs::read(path)?;
+    let Ok(format) = image::guess_format(&bytes) else {
+        let size = crate::platform::picture_size(path).unwrap_or_default();
+        let side = side(size);
+        let picture = crate::platform::read_picture(path, (side < size.0.max(size.1)).then_some(side))?;
+        return Ok((picture, size));
+    };
+    // Not `ImageReader` or `load_from_memory_with_format`: the app would hold a second copy of every decoder `image` has.
+    let (own, turned, whole) = match format {
+        ImageFormat::Jpeg => header(JpegDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::Png => header(PngDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::WebP => header(WebPDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::Tiff => header(TiffDecoder::new(Cursor::new(&bytes))?)?,
+        _ => {
+            let picture = image::load_from_memory(&bytes)?;
+            ((picture.width(), picture.height()), Orientation::NoTransforms, Some(picture))
+        }
+    };
+    let size = if matches!(turned, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH) { (own.1, own.0) } else { own };
+    let side = side(size);
+    let smaller = side < own.0.max(own.1);
+    if smaller
+        && format == ImageFormat::Jpeg
+        && let Some(picture) = crate::platform::small_jpeg(path, side)
+        && same_shape(picture.dimensions(), size)
+    {
+        return Ok((picture, size));
     }
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let mut picture = image::DynamicImage::from_decoder(decoder)?;
-    picture.apply_orientation(orientation);
-    Ok(picture)
+    let mut picture = match whole {
+        Some(picture) => picture,
+        None => image::load_from_memory(&bytes)?,
+    };
+    if smaller {
+        picture = picture.thumbnail(side, side);
+    }
+    picture.apply_orientation(turned);
+    Ok((picture.into_rgba8(), size))
+}
+
+/// ImageIO stretches a picture whose dots per inch differ across and down; `image` draws its pixels as they are.
+fn same_shape(small: (u32, u32), whole: (u32, u32)) -> bool {
+    let scale = small.0.max(small.1) as f32 / whole.0.max(whole.1) as f32;
+    (small.0 as f32 - whole.0 as f32 * scale).abs() <= 1. && (small.1 as f32 - whole.1 as f32 * scale).abs() <= 1.
+}
+
+type Header = ((u32, u32), Orientation, Option<image::DynamicImage>);
+
+fn header(mut decoder: impl image::ImageDecoder) -> Result<Header> {
+    Ok((decoder.dimensions(), decoder.orientation()?, None))
+}
+
+/// Not `save` or `save_with_format`, which bring an encoder for every format `image` has.
+pub fn write_png<P>(picture: &image::ImageBuffer<P, Vec<u8>>, png: &Path) -> Result<()>
+where
+    P: image::PixelWithColorType<Subpixel = u8>,
+{
+    let mut file = BufWriter::new(File::create(png)?);
+    picture.write_with_encoder(PngEncoder::new(&mut file))?;
+    Ok(file.flush()?)
 }
 
 const FULL: (f32, f32) = (1920., 1080.);
@@ -643,7 +698,7 @@ fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
 }
 
 /// `<cache>/worship-badi/<folder>/<stem>-<hash>` for what is made from `file`, keyed by its path,
-/// size and modification time, so a changed file is made again. Nothing removes it when the file is deleted.
+/// size and modification time, so a changed file is made again. Only old decks are ever removed (`prune`).
 fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let meta = std::fs::metadata(file).with_context(|| format!("can't read {}", file.display()))?;
@@ -654,11 +709,40 @@ fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
 }
 
+/// A deck shown after longer than this is drawn again.
+const UNUSED: Duration = Duration::from_secs(90 * 24 * 3600);
+
+/// Deletes the decks in `folder` last opened `UNUSED` ago: one of 60 slides is tens of MB, more with photos, and nothing
+/// else removes it when its file is deleted or changed.
+fn prune(folder: &Path, now: std::time::SystemTime, in_use: &HashSet<PathBuf>) {
+    let decks = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    for deck in decks.filter(|deck| !in_use.contains(&deck.path())) {
+        // Written when a deck is made and each time it is opened. One cut short has only its folder's time.
+        let used = std::fs::metadata(deck.path().join("pages")).or_else(|_| deck.metadata()).and_then(|meta| meta.modified());
+        if used.is_ok_and(|used| now.duration_since(used).is_ok_and(|unused| unused > UNUSED))
+            && let Err(e) = std::fs::remove_dir_all(deck.path())
+        {
+            log::warn!("can't delete the old slides in {}: {e}", deck.path().display());
+        }
+    }
+}
+
+/// The decks opened since launch, kept whatever the clock said then. Locked while `prune` deletes, so none is opened
+/// meanwhile.
+static OPENED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
 fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
+    let opened = || OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+    opened().insert(dir.clone());
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
         landed(&dir, n);
+        // Says it is in use (`prune`).
+        _ = std::fs::write(dir.join("pages"), n.to_string());
         return Ok(());
+    }
+    if let Some(folder) = dir.parent() {
+        prune(folder, std::time::SystemTime::now(), &opened());
     }
     let n = render_pages(pdf, &dir, &mut |page| landed(&dir, page))?;
     // Written last: a render cut short is done again.
@@ -666,15 +750,44 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     Ok(())
 }
 
+/// Saved on a few threads while the next page is drawn, as making a PNG takes longer than drawing most pages; they land
+/// in order all the same.
 fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
-    crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
-        std::fs::create_dir_all(dir)?;
-        let page = image::DynamicImage::from(page);
-        page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
-        page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
-        landed(number);
-        Ok(())
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let most = cores.saturating_sub(1).clamp(1, SAVERS);
+    std::thread::scope(|scope| {
+        let mut saving: VecDeque<(u32, std::thread::ScopedJoinHandle<Result<()>>)> = VecDeque::new();
+        let mut last = 0;
+        let mut land = |(number, saved): (u32, std::thread::ScopedJoinHandle<Result<()>>)| -> Result<()> {
+            saved.join().map_err(|_| anyhow::anyhow!("saving page {number} failed"))??;
+            // None lands past one that failed: every page up to the last that landed is taken to be there.
+            if number == last + 1 {
+                last = number;
+                landed(number);
+            }
+            Ok(())
+        };
+        let count = crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
+            while saving.len() >= most || saving.front().is_some_and(|(_, saved)| saved.is_finished()) {
+                saving.pop_front().map_or(Ok(()), &mut land)?;
+            }
+            saving.push_back((number, scope.spawn(move || save_page(page, dir, number))));
+            Ok(())
+        });
+        // Those drawn before a page that failed still land.
+        saving.into_iter().try_for_each(land)?;
+        count
     })
+}
+
+/// Each holds a page, 8 MB.
+const SAVERS: usize = 4;
+
+fn save_page(page: image::RgbaImage, dir: &Path, number: u32) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    write_png(&page, &page_file(dir, number, false))?;
+    let page = image::DynamicImage::from(page).thumbnail(THUMB.0 as u32, THUMB.1 as u32);
+    write_png(&page.into_rgba8(), &page_file(dir, number, true))
 }
 
 /// The media list's thumbnails fit this (px): twice its 80×45 frame, so sharp on a Retina screen.
@@ -749,7 +862,7 @@ fn drop_picture(path: &Path, cx: &mut App) {
     let pictures = cx.default_global::<Pictures>();
     let Some(picture) = pictures.files.remove(path) else { return };
     for (image, _) in picture.copies {
-        cx.global_mut::<Pictures>().bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+        cx.global_mut::<Pictures>().bytes -= bytes(&image);
         cx.drop_image(image, None);
     }
     picture.views.into_iter().for_each(|view| cx.notify(view));
@@ -818,7 +931,9 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
 }
 
 fn small(path: &Path) -> Result<image::RgbaImage> {
-    Ok(open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8())
+    let (wide, tall) = IMAGE_THUMB;
+    let side = |(w, h): (u32, u32)| if w * tall >= h * wide { wide } else { tall * w.max(h) / h.max(1) };
+    Ok(open_upright(path, |size| side(size).min(size.0.max(size.1)))?.0)
 }
 
 #[cfg(test)]
@@ -853,7 +968,7 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
     }
     // Renamed into place once whole, so one cut short is made again.
     let partial = png.with_extension("partial");
-    thumb.save_with_format(&partial, image::ImageFormat::Png)?;
+    write_png(thumb, &partial)?;
     Ok(std::fs::rename(&partial, png)?)
 }
 
@@ -884,13 +999,13 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
+    fn a_copy_is_as_long_as_its_box_needs_in_128_px_steps() {
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
         assert_eq!(needed((4032, 3024), (3840., 2160.), false), 2880);
         assert_eq!(needed((3024, 4032), (640., 360.), false), 360);
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
-        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
+        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 1920, 128));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
     }
 
@@ -919,7 +1034,8 @@ mod tests {
             pictures.bytes += image.as_bytes(0).unwrap().len();
             pictures.files.entry(name.into()).or_default().copies.push((image, used));
         }
-        let budget = pictures.bytes - 1;
+        // What is on air doesn't count: three copies of 1 MB, room for two.
+        let budget = 2 << 20;
         let dropped = pictures.evict(budget, &HashSet::from([PathBuf::from("a.jpg")]));
         assert_eq!(dropped.iter().map(|image| longest(image)).collect::<Vec<_>>(), [1024]);
         assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
@@ -986,11 +1102,34 @@ mod tests {
         let red = dir.join("red.png");
         image::RgbaImage::from_pixel(1000, 500, image::Rgba([255, 0, 0, 255])).save(&red)?;
         let (pixels, size) = scaled_picture(&red, (100., 100.), false)?;
-        assert_eq!((pixels.dimensions(), size), ((256, 128), (1000, 500)));
+        assert_eq!((pixels.dimensions(), size), ((128, 64), (1000, 500)));
         assert_eq!(pixels.get_pixel(10, 10).0, [0, 0, 255, 255]);
         assert_eq!(scaled_picture(&red, (3840., 2160.), true)?.0.dimensions(), (1000, 500));
         std::fs::write(dir.join("not.png"), "not a picture")?;
         assert!(scaled_picture(&dir.join("not.png"), (100., 100.), false).is_err());
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    /// A photo's own colour profile is not applied, whatever size it is decoded at.
+    #[test]
+    fn a_photo_decoded_small_keeps_the_colour_values_of_its_file() -> anyhow::Result<()> {
+        use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
+        let dir = std::env::temp_dir().join(format!("worship-badi-profile-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let photo = image::RgbImage::from_pixel(1200, 600, image::Rgb([220, 60, 40]));
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 95);
+        // A Mac's; elsewhere the photo has none.
+        if let Ok(profile) = std::fs::read("/System/Library/ColorSync/Profiles/Display P3.icc") {
+            encoder.set_icc_profile(profile)?;
+        }
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("photo.jpg"), jpeg)?;
+        let (pixels, size) = scaled_picture(&dir.join("photo.jpg"), (500., 500.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((512, 256), (1200, 600)));
+        let bgr = pixels.get_pixel(100, 100).0;
+        assert!(bgr.iter().zip([40u8, 60, 220, 255]).all(|(is, was)| is.abs_diff(was) <= 3), "{bgr:?}");
         std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
@@ -1052,17 +1191,44 @@ mod tests {
     }
 
     #[test]
+    fn a_small_copy_keeps_the_shape_and_the_turn_of_its_file() -> anyhow::Result<()> {
+        use image::codecs::{jpeg::{JpegEncoder, PixelDensity, PixelDensityUnit}, webp::WebPEncoder};
+        use image::ImageEncoder;
+        let dir = std::env::temp_dir().join(format!("worship-badi-shape-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let photo = image::RgbImage::from_pixel(1200, 600, image::Rgb([220, 60, 40]));
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new(&mut jpeg);
+        encoder.set_pixel_density(PixelDensity { density: (300, 72), unit: PixelDensityUnit::Inches });
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("dpi.jpg"), jpeg)?;
+        assert_eq!(scaled_picture(&dir.join("dpi.jpg"), (500., 500.), false)?.0.dimensions(), (512, 256));
+        let mut webp = vec![];
+        let mut encoder = WebPEncoder::new_lossless(&mut webp);
+        encoder.set_exif_metadata(QUARTER_TURN.to_vec())?;
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("turned.webp"), webp)?;
+        let (pixels, size) = scaled_picture(&dir.join("turned.webp"), (500., 500.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((256, 512), (600, 1200)));
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    /// EXIF orientation 6: turned a quarter clockwise.
+    const QUARTER_TURN: &[u8] =
+        b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+
+    #[test]
     fn image_thumbnails_are_small_and_upright() -> anyhow::Result<()> {
         use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
         let dir = std::env::temp_dir().join(format!("worship-badi-thumb-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
-        // 400 x 200, the left half black; EXIF says turn it a quarter clockwise (orientation 6).
+        // 400 x 200, the left half black.
         let photo = image::RgbImage::from_fn(400, 200, |x, _| image::Rgb(if x < 200 { [0; 3] } else { [255; 3] }));
-        let exif = b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
         let mut jpeg = vec![];
         let mut encoder = JpegEncoder::new(&mut jpeg);
-        encoder.set_exif_metadata(exif.to_vec())?;
+        encoder.set_exif_metadata(QUARTER_TURN.to_vec())?;
         encoder.write_image(&photo, 400, 200, image::ExtendedColorType::Rgb8)?;
         std::fs::write(dir.join("photo.jpg"), jpeg)?;
         let png = dir.join("photo-thumb.png");
@@ -1131,6 +1297,32 @@ mod tests {
     }
 
     #[test]
+    fn a_deck_long_unused_is_deleted() -> anyhow::Result<()> {
+        let folder = std::env::temp_dir().join(format!("worship-badi-prune-test-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        for deck in ["old", "used", "cut short"] {
+            std::fs::create_dir_all(folder.join(deck))?;
+            std::fs::write(folder.join(deck).join("1.png"), "a page")?;
+        }
+        let now = std::time::SystemTime::now();
+        for (deck, at) in [("old", now), ("used", now + super::UNUSED)] {
+            std::fs::write(folder.join(deck).join("pages"), "1")?;
+            std::fs::File::options().write(true).open(folder.join(deck).join("pages"))?.set_modified(at)?;
+        }
+        super::prune(&folder, now + super::UNUSED / 2, &HashSet::new());
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "none is old enough yet");
+        let later = now + super::UNUSED + super::TRY_AGAIN;
+        super::prune(&folder, later, &["old", "cut short"].map(|deck| folder.join(deck)).into());
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "those opened since launch stay");
+        super::prune(&folder, later, &HashSet::new());
+        let left: Vec<_> = std::fs::read_dir(&folder)?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>()?;
+        assert_eq!(left, ["used"]);
+        super::prune(&folder.join("missing"), now, &HashSet::new());
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    #[test]
     fn pdf_pages_render_to_png() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("worship-badi-pdf-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
@@ -1167,6 +1359,10 @@ mod tests {
         assert_eq!(both.get_pixel(500, 540).0, [0, 0, 0, 255], "right quarter black");
         assert_eq!(both.get_pixel(360, 540).0, [255, 255, 255, 255], "the rest white paper");
         assert_eq!(image::open(out.join("4-thumb.png"))?.to_rgba8().dimensions(), (135, 270));
+        let (broken, mut landed) = (dir.join("broken"), vec![]);
+        std::fs::create_dir_all(broken.join("2.png"))?;
+        assert!(render_pages(&pdf, &broken, &mut |page| landed.push(page)).is_err(), "page 2 can't be saved");
+        assert_eq!(landed, [1], "none lands past it");
         let locked = dir.join("locked.pdf");
         std::fs::write(&locked, locked_pdf())?;
         let refused = render_pages(&locked, &dir.join("locked"), none).expect_err("a locked PDF renders");

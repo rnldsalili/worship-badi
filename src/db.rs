@@ -62,18 +62,32 @@ fn tag_list(tags: &str) -> impl Iterator<Item = &str> {
     tags.split(',').map(str::trim).filter(|t| !t.is_empty())
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SongHead {
+/// What a list row shows of a song.
+#[derive(Debug, Default, PartialEq)]
+pub struct SongRow {
     pub id: i64,
     pub title: String,
     pub author: String,
     pub key: String,
     pub tags: String,
+}
+
+/// Shares its row with every other answer that has the song.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongHead {
+    pub row: Arc<SongRow>,
     /// The lyrics matched, not the title, writers, tags or number: the list shows the line.
     pub in_lyrics: bool,
 }
 
-impl SongHead {
+impl std::ops::Deref for SongHead {
+    type Target = SongRow;
+    fn deref(&self) -> &SongRow {
+        &self.row
+    }
+}
+
+impl SongRow {
     pub fn tag_list(&self) -> impl Iterator<Item = &str> {
         tag_list(&self.tags)
     }
@@ -318,8 +332,13 @@ pub struct Db {
     conn: rusqlite::Connection,
     media: PathBuf,
     song_writes: std::cell::Cell<u64>,
-    verse_words: std::cell::RefCell<Option<Arc<VerseWords>>>,
+    song_rows: std::cell::RefCell<Option<Arc<SongRows>>>,
+    song_words: SongWords,
+    verse_words: std::cell::RefCell<Option<Arc<WordList>>>,
 }
+
+/// Every word of the songs, for a search that found nothing: connections to one library may share them.
+pub type SongWords = Arc<std::sync::Mutex<Option<Arc<WordList>>>>;
 
 /// 1, plus one per migration.
 pub const SCHEMA_VERSION: i32 = 3;
@@ -445,7 +464,7 @@ PRAGMA user_version = 1;
 /// - Only rows of songs that exist: a leftover row would sit under the next new song's id, and `index_song` does not
 ///   delete before indexing a new song.
 /// - `VERSE_ROWID` and `VERSE_INDEXED` are spelled out, as a released migration never changes.
-/// - `songs_by_title` holds what a list row shows (`HEAD_COLUMNS`): a blank search neither sorts nor reads a song's row.
+/// - `songs_by_title` holds what a list row shows (`ROW_COLUMNS`): a blank search neither sorts nor reads a song's row.
 const MIGRATE_V2: &str = "
 ALTER TABLE songs_fts RENAME TO songs_fts_v1;
 CREATE VIRTUAL TABLE songs_fts USING fts5(
@@ -555,14 +574,17 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
     songs.alt_title, songs.notes, songs.max_lines, songs.translation, songs.track_id";
 
-const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
+const ROW_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
 
-/// Named, or SQLite reads the songs themselves, lyrics and all.
-const SONG_TAGS: &str = "SELECT id, tags FROM songs INDEXED BY songs_by_title WHERE tags != ''";
-
-fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
-    let in_lyrics = r.get::<_, i64>(5)? > 2;
-    Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
+/// The rows of all songs, so a search asks the index only which songs match: reading a row beside its song's lyrics for
+/// each match, and sorting them, costs far more than the match itself.
+struct SongRows {
+    /// `Db::song_state` when they were read.
+    state: (i64, u64),
+    /// By title (NOCASE), then id.
+    rows: Vec<Arc<SongRow>>,
+    /// Each song's id and its place in `rows`, by id.
+    places: Vec<(i64, u32)>,
 }
 
 const MAX_CLOSE_SONGS: usize = 30;
@@ -572,17 +594,22 @@ const MAX_NEAR_WORDS: usize = 20;
 /// Each is compared with every word of the Bibles.
 const MAX_MISSPELLED: usize = 3;
 
-/// Every word of the Bibles in the library, and how many verses have it, for a search that found nothing. Reading them
-/// takes tens of milliseconds, going through them well under one.
-struct VerseWords {
-    /// `verse_index_stamp` when they were read.
+/// Every word of a search index, and how many of its rows have it, for a search that found nothing. Reading them takes
+/// tens of milliseconds in a big library, going through them about one.
+pub struct WordList {
+    /// `Db::index_stamp` when they were read.
     stamp: Vec<u8>,
     /// One after the other, each with its end in it.
     text: String,
     words: Vec<(u32, u32)>,
 }
 
-impl VerseWords {
+impl WordList {
+    fn iter(&self) -> impl Iterator<Item = (&str, u32)> {
+        let mut start = 0;
+        self.words.iter().map(move |&(end, rows)| (&self.text[std::mem::replace(&mut start, end as usize)..end as usize], rows))
+    }
+
     /// The words `typed` may be a misspelling of, likeliest first: the fewest edits, then the same first letter, then
     /// the word more verses have.
     fn near(&self, word: &str) -> Vec<&str> {
@@ -590,10 +617,8 @@ impl VerseWords {
         if !typed.may_be_misspelled() {
             return vec![];
         }
-        let (mut near, mut start) = (vec![], 0);
-        for &(end, verses) in &self.words {
-            let known = &self.text[start..end as usize];
-            start = end as usize;
+        let mut near = vec![];
+        for (known, verses) in self.iter() {
             if let Some((edits, longer)) = typed.distance(known) {
                 let other_start = known.chars().next() != word.chars().next();
                 near.push(((edits, other_start, std::cmp::Reverse(verses), longer), known));
@@ -748,16 +773,12 @@ fn note_bible_id(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-fn row_limit(limit: usize) -> i64 {
-    i64::try_from(limit).unwrap_or(i64::MAX)
-}
-
 fn one_spaced(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn like_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+fn starts_with_nocase(text: &str, start: &str) -> bool {
+    text.as_bytes().get(..start.len()).is_some_and(|text| text.eq_ignore_ascii_case(start.as_bytes()))
 }
 
 /// Each word finds every word it begins.
@@ -870,7 +891,8 @@ impl Db {
         name_words(&conn)?;
         conn.pragma_update(None, "query_only", true)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
-        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
+        Ok(Db { conn, media, song_writes: Default::default(), song_rows: Default::default(),
+            song_words: Default::default(), verse_words: Default::default() })
     }
 
     #[cfg(test)]
@@ -887,7 +909,8 @@ impl Db {
         create_v1(&conn)?;
         migrate(&conn, &MIGRATIONS[..version as usize - 1])?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
-        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
+        Ok(Db { conn, media, song_writes: Default::default(), song_rows: Default::default(),
+            song_words: Default::default(), verse_words: Default::default() })
     }
 
     /// In the first release's columns: `save_song` and `add_songs` write this version's.
@@ -948,7 +971,8 @@ impl Db {
             migrate(&conn, &MIGRATIONS)?;
         }
         name_words(&conn)?;
-        Ok(Db { conn, media, song_writes: Default::default(), verse_words: Default::default() })
+        Ok(Db { conn, media, song_writes: Default::default(), song_rows: Default::default(),
+            song_words: Default::default(), verse_words: Default::default() })
     }
 
     /// Moves when songs change, from any window: the operator then reads its song list again. A write that rolls back (a
@@ -958,7 +982,8 @@ impl Db {
     }
 
     /// Counts a song write, also one made through another connection (an import on another thread). A method that
-    /// changes songs without `save_song` or `delete_song` must call it, or the operator's song list misses the change.
+    /// changes songs without `save_song` or `delete_song` must call it, or the operator's song list
+    /// misses the change and searches and tags on this connection stay as they were.
     pub fn wrote_songs(&self) {
         self.song_writes.set(self.song_writes.get() + 1);
     }
@@ -973,15 +998,41 @@ impl Db {
         Ok(heads.iter().filter_map(|h| songs.remove(&h.id)).collect())
     }
 
-    /// Only what a list row shows: the narrow rows sort in memory where whole songs cost about ten times more.
+    /// Changes when the songs may have: with every commit of another connection, and `wrote_songs` of this one.
+    fn song_state(&self) -> Result<(i64, u64)> {
+        let mut stmt = self.conn.prepare_cached("PRAGMA data_version")?;
+        Ok((stmt.query_row([], |r| r.get(0))?, self.song_writes.get()))
+    }
+
+    fn song_rows(&self) -> Result<Arc<SongRows>> {
+        // Before the rows: a write in between makes them old, and the next search reads them again.
+        let state = self.song_state()?;
+        if let Some(songs) = self.song_rows.borrow().as_ref().filter(|songs| songs.state == state) {
+            return Ok(songs.clone());
+        }
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {ROW_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id"))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Arc::new(SongRow { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)? }))
+        })?;
+        let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut places: Vec<(i64, u32)> = rows.iter().zip(0..).map(|(row, place)| (row.id, place)).collect();
+        places.sort_unstable();
+        let songs = Arc::new(SongRows { state, rows, places });
+        // Not what a transaction may still take back.
+        if self.conn.is_autocommit() {
+            self.song_rows.replace(Some(songs.clone()));
+        }
+        Ok(songs)
+    }
+
+    /// Only what a list row shows: whole songs cost about ten times more.
     pub fn search_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {HEAD_COLUMNS}, 0 FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
-            let mut stmt = self.conn.prepare_cached(&sql)?;
-            return Ok(stmt.query_map([row_limit(limit)], song_head)?.collect::<rusqlite::Result<_>>()?);
+            let songs = self.song_rows()?;
+            return Ok(songs.rows.iter().take(limit).map(|row| SongHead { row: row.clone(), in_lyrics: false }).collect());
         };
         let typed = one_spaced(query);
         // Looked for in every field: the rows left when it counts have it in the lyrics or not at all, and it is
@@ -990,26 +1041,39 @@ impl Db {
         self.ranked_song_heads(&words, &typed, phrase, limit)
     }
 
-    /// `words` is an FTS5 query, `typed` the query as typed, `phrase` the FTS5 query for its words in a row.
+    /// `words` is an FTS5 query, `typed` the query as typed, `phrase` the FTS5 query for its words in a row. In bands,
+    /// each by title: the title starts with what was typed, has its words, another field has them, the phrase is in the
+    /// lyrics, then the rest. Each band's songs are among those that `words` finds, so with enough of them the wider
+    /// ones are not asked for.
     fn ranked_song_heads(&self, words: &str, typed: &str, phrase: Option<String>, limit: usize) -> Result<Vec<SongHead>> {
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {HEAD_COLUMNS}, CASE
-                 WHEN songs.title LIKE ?2 ESCAPE '\\' THEN 0
-                 WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
-                 WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
-                 WHEN ?5 IS NOT NULL AND songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?5) THEN 3
-                 ELSE 4
-             END AS rank
-             FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
-             WHERE songs_fts MATCH ?1
-             ORDER BY rank, songs.title COLLATE NOCASE, songs.id
-             LIMIT ?6"
-        ))?;
-        let starts = format!("{}%", like_escape(typed));
+        let songs = self.song_rows()?;
+        let mut stmt = self.conn.prepare_cached("SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?1 ORDER BY rowid")?;
+        // (Band, place) of those found, and whether the song at a place is.
+        let (mut found, mut taken) = (Vec::<(u8, u32)>::new(), vec![false; songs.rows.len()]);
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields, phrase, row_limit(limit)], song_head)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        for (band, matching) in [(1, Some(title)), (2, Some(fields)), (3, phrase), (4, Some(words.to_string()))] {
+            let Some(matching) = matching else { continue };
+            // Both by id, so one walk through `places` meets them all.
+            let mut places = songs.places.iter().peekable();
+            let mut rows = stmt.query([matching])?;
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                while places.next_if(|p| p.0 < id).is_some() {}
+                // None: added since the rows were read.
+                let Some(&(_, place)) = places.next_if(|p| p.0 == id) else { continue };
+                if !std::mem::replace(&mut taken[place as usize], true) {
+                    let starts = band == 1 && starts_with_nocase(&songs.rows[place as usize].title, typed);
+                    found.push((if starts { 0 } else { band }, place));
+                }
+            }
+            if found.len() >= limit {
+                break;
+            }
+        }
+        found.sort_unstable();
+        let head = |(band, place): (u8, u32)| SongHead { row: songs.rows[place as usize].clone(), in_lyrics: band > 2 };
+        Ok(found.into_iter().take(limit).map(head).collect())
     }
 
     /// True when nothing matched and these are the closest songs.
@@ -1023,7 +1087,7 @@ impl Db {
         Ok((close, any))
     }
 
-    /// Reads every word of the library: only for a search that found nothing.
+    /// Goes through every word of the library: only for a search that found nothing.
     pub fn close_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
         let mut typed = crate::find::words(query);
         typed.truncate(MAX_CLOSE_WORDS);
@@ -1048,10 +1112,7 @@ impl Db {
             return Ok(vec![]);
         }
         if unknown.len() > hopeless {
-            let mut stmt = self.conn.prepare_cached("SELECT term FROM temp.song_words")?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                let word = row.get_ref(0)?.as_str()?;
+            for (word, _) in self.song_words()?.iter() {
                 for (_, typed, near) in &mut unknown {
                     if let Some(distance) = typed.distance(word) {
                         near.push((distance, format!("\"{word}\"")));
@@ -1147,14 +1208,10 @@ impl Db {
 
     /// `song_tags`, with the ids of the songs that have each.
     pub fn songs_by_tag(&self) -> Result<Vec<(String, Vec<i64>)>> {
-        let mut stmt = self.conn.prepare(SONG_TAGS)?;
-        let mut rows: Vec<(i64, String)> =
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        rows.sort_unstable_by_key(|row| row.0);
+        let songs = self.song_rows()?;
         let (mut tags, mut at) = (Vec::<(String, Vec<i64>)>::new(), std::collections::HashMap::new());
-        for (id, tagged) in rows {
-            let song = Song { tags: tagged, ..Song::default() };
-            for tag in song.tag_list() {
+        for &(id, place) in &songs.places {
+            for tag in songs.rows[place as usize].tag_list() {
                 let at = *at.entry(tag.to_lowercase()).or_insert(tags.len());
                 if at == tags.len() {
                     tags.push((tag.to_string(), vec![]));
@@ -1489,14 +1546,16 @@ impl Db {
     pub fn sort_songs<'a>(&self, songs: &'a [Song]) -> Result<(Vec<&'a Song>, Vec<OtherWords>)> {
         let keys: Vec<(String, String)> = songs.iter().map(|s| song_key(&s.title, &s.lyrics)).collect();
         let brought: std::collections::HashSet<&(String, String)> = keys.iter().collect();
+        let titles: std::collections::HashSet<&str> = keys.iter().map(|key| key.0.as_str()).collect();
         let mut here = crate::duplicates::Here::new(songs);
         let mut seen = std::collections::HashSet::new();
         let mut stmt = self.conn.prepare("SELECT id, title, ccli, lyrics FROM songs ORDER BY id")?;
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             let (title, lyrics) = (r.get_ref(1)?.as_str()?, r.get_ref(3)?.as_str()?);
-            let key = song_key(title, lyrics);
-            match brought.get(&key) {
+            // The lyrics only of those: a big library's are tens of megabytes.
+            let key = titles.contains(title_key(title).as_str()).then(|| song_key(title, lyrics));
+            match key.and_then(|key| brought.get(&key)) {
                 Some(&key) => _ = seen.insert(key),
                 None => here.add(r.get(0)?, title, r.get_ref(2)?.as_str()?, lyrics),
             }
@@ -1531,7 +1590,7 @@ impl Db {
         }
         let tx = write_tx(&self.conn)?;
         // The library may have changed while the question was open.
-        let mut keys = self.song_keys()?;
+        let mut keys = self.song_keys(songs.iter().map(|o| o.song.title.as_str()))?;
         let (mut added, mut changed) = (0, vec![]);
         for OtherWords { id, song, .. } in songs {
             let key = song_key(&song.title, &song.lyrics);
@@ -1832,21 +1891,22 @@ impl Db {
         Ok(found)
     }
 
-    /// Changes with every write to the index, whichever connection makes it: FTS5's structure record, which counts its
-    /// segments and what was written to them.
-    fn verse_index_stamp(&self) -> Result<Vec<u8>> {
-        let mut stmt = self.conn.prepare_cached("SELECT block FROM verses_fts_data WHERE id = 10")?;
+    /// Changes with every write of a word to the index, whichever connection makes it: FTS5's structure record, which
+    /// counts its segments and what was written to them.
+    fn index_stamp(&self, index: &str) -> Result<Vec<u8>> {
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT block FROM {index}_fts_data WHERE id = 10"))?;
         Ok(stmt.query_row([], |r| r.get(0))?)
     }
 
-    fn verse_words(&self) -> Result<Arc<VerseWords>> {
+    /// `words` when they are the index's as it is now.
+    fn read_words(&self, words: Option<&Arc<WordList>>, index: &str, list: &str) -> Result<Arc<WordList>> {
         // Before the words: a write in between makes them old, never wrong.
-        let stamp = self.verse_index_stamp()?;
-        if let Some(words) = self.verse_words.borrow().as_ref().filter(|words| words.stamp == stamp) {
+        let stamp = self.index_stamp(index)?;
+        if let Some(words) = words.filter(|words| words.stamp == stamp) {
             return Ok(words.clone());
         }
         let (mut text, mut words) = (String::new(), vec![]);
-        let mut stmt = self.conn.prepare_cached("SELECT term, doc FROM temp.verse_words")?;
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT term, doc FROM temp.{list}"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             text.push_str(row.get_ref(0)?.as_str()?);
@@ -1854,9 +1914,32 @@ impl Db {
         }
         text.shrink_to_fit();
         words.shrink_to_fit();
-        let words = Arc::new(VerseWords { stamp, text, words });
+        Ok(Arc::new(WordList { stamp, text, words }))
+    }
+
+    fn verse_words(&self) -> Result<Arc<WordList>> {
+        let words = self.read_words(self.verse_words.borrow().as_ref(), "verses", "verse_words")?;
         self.verse_words.replace(Some(words.clone()));
         Ok(words)
+    }
+
+    /// Ready for the next search that finds nothing. It holds the lock while it reads: a search meanwhile waits for these
+    /// words rather than reading them too.
+    pub fn song_words(&self) -> Result<Arc<WordList>> {
+        let mut kept = self.song_words.lock().unwrap_or_else(|e| e.into_inner());
+        let words = self.read_words(kept.as_ref(), "songs", "song_words")?;
+        if self.conn.is_autocommit() {
+            *kept = Some(words.clone());
+        }
+        Ok(words)
+    }
+
+    pub fn shared_song_words(&self) -> SongWords {
+        self.song_words.clone()
+    }
+
+    pub fn share_song_words(&mut self, words: SongWords) {
+        self.song_words = words;
     }
 
     /// The bytes the words take once read anew.
@@ -2270,8 +2353,16 @@ pub struct MergeReport {
     pub removed: Vec<String>,
 }
 
+/// Whether the stored JSON `data` may hold the number `id`: looking for its digits is far quicker than parsing.
+fn may_name(data: &str, id: i64) -> bool {
+    data.contains(&id.to_string())
+}
+
 /// Every other byte unchanged; None when the row is not a song item for one of `from`.
 fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
+    if !from.iter().any(|&id| may_name(data, id)) {
+        return None;
+    }
     let value: serde_json::Value = serde_json::from_str(data).ok()?;
     let id = value.get("song_id")?.as_i64()?;
     if value.get("kind")?.as_str()? != "song" || !from.contains(&id) {
@@ -2310,13 +2401,21 @@ fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
 }
 
 pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
-    (title.trim().to_lowercase(), lyrics.trim().to_lowercase())
+    (title_key(title), lyrics.trim().to_lowercase())
+}
+
+fn title_key(title: &str) -> String {
+    title.trim().to_lowercase()
 }
 
 impl Db {
-    /// Of songs with one key, the one a `search_songs("")` list has last, as package import always took; read unsorted,
-    /// comparing titles as NOCASE does.
-    pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
+    /// The songs with one of `titles`. Of songs with one key, the one a `search_songs("")` list has last;
+    /// read unsorted, comparing titles as NOCASE does.
+    pub fn song_keys<'a>(
+        &self,
+        titles: impl IntoIterator<Item = &'a str>,
+    ) -> Result<std::collections::HashMap<(String, String), i64>> {
+        let titles: std::collections::HashSet<String> = titles.into_iter().map(title_key).collect();
         // NOCASE: bytes with ASCII letters folded, so "Élan" sorts before "élan".
         let nocase = |t: &str| t.bytes().map(|b| b.to_ascii_lowercase()).collect::<Vec<u8>>();
         let mut keys: std::collections::HashMap<(String, String), (Vec<u8>, i64)> = std::collections::HashMap::new();
@@ -2325,6 +2424,9 @@ impl Db {
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             let title = r.get_ref(1)?.as_str()?;
+            if !titles.contains(&title_key(title)) {
+                continue;
+            }
             let (key, sort) = (song_key(title, r.get_ref(2)?.as_str()?), nocase(title));
             if keys.get(&key).is_none_or(|kept| kept.0 <= sort) {
                 keys.insert(key, (sort, r.get(0)?));
@@ -2556,10 +2658,13 @@ impl Db {
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for row in rows {
             let (service, data) = row?;
-            let holds = matches!(serde_json::from_str::<ServiceItem>(&data),
+            let holds = may_name(&data, id) && matches!(serde_json::from_str::<ServiceItem>(&data),
                 Ok(ServiceItem { item: Item::Media { ids, .. }, .. }) if ids.contains(&id));
+            if !holds {
+                continue;
+            }
             let name = t!("service \"%{name}\"", name = service).into_owned();
-            if holds && !users.contains(&name) {
+            if !users.contains(&name) {
                 users.push(name);
             }
         }
@@ -3134,7 +3239,7 @@ mod tests {
         db.save_song(&grace)?;
 
         let row = db.delete_song(grace.id)?.unwrap();
-        assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.song_keys()?.is_empty());
+        assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.all_songs()?.is_empty());
         assert!(db.search_songs("")?.is_empty() && db.search_songs("sweet")?.is_empty());
         let today: i64 = db.conn.query_row("SELECT unixepoch(date('now', 'localtime'))", [], |r| r.get(0))?;
         let (title, author) = ("Amazing Grace".into(), "Newton".into());
@@ -3426,10 +3531,12 @@ mod tests {
         let before = sorted()?;
         tune(&db.conn)?;
         assert_eq!(sorted()?, before);
-        let keys = db.song_keys()?;
+        let fillers: Vec<String> = (0..3000).map(|n| format!("Filler {n}")).collect();
+        let keys = db.song_keys(fillers.iter().map(String::as_str).chain(["OCEANS ", "élan"]))?;
         assert_eq!(keys.len(), 3002);
         assert_ne!(before[&song_key("élan", "vite")], newest);
         assert_eq!(keys, before);
+        assert_eq!(db.song_keys(["Oceans"])?.len(), 1);
         Ok(())
     }
 
@@ -4375,7 +4482,7 @@ mod tests {
             Song { author: "Morning Great".into(), ..song("Zeta", "great morning") },
         ])?;
         let found = |query: &str| -> Result<Vec<(String, bool)>> {
-            Ok(db.search_song_heads(query, 9)?.into_iter().map(|h| (h.title, h.in_lyrics)).collect())
+            Ok(db.search_song_heads(query, 9)?.into_iter().map(|h| (h.title.clone(), h.in_lyrics)).collect())
         };
         let titles = [("Great Morning", false), ("Zeta", false), ("Beta", true), ("Alpha", true)];
         assert_eq!(found(" great  morn")?, titles.map(|(t, l)| (t.to_string(), l)));
@@ -4480,7 +4587,7 @@ mod tests {
         // Another connection, as an import's, a phone's and the background search's are.
         let other = Db::open(&dir.join("library.db"))?;
         assert!(db.verse_words()?.words.is_empty());
-        let kept = || db.verse_words.borrow().as_ref().is_some_and(|words| words.stamp == db.verse_index_stamp().unwrap());
+        let kept = || db.verse_words.borrow().as_ref().is_some_and(|words| words.stamp == db.index_stamp("verses").unwrap());
         let english = other.import_bible(&psalm("English", &["The good shepherd"]))?;
         assert!(!kept(), "added");
         let close = |bible: i64, query: &str| -> Result<Option<String>> {
@@ -4582,15 +4689,39 @@ mod tests {
         Ok(())
     }
 
-    /// The blank search reads `songs_by_title` alone: a column added to `HEAD_COLUMNS` and not to the index (a new
+    #[test]
+    fn a_search_sees_every_write_to_the_songs() -> Result<()> {
+        let dir = crate::package::TempDir::new("song-rows")?;
+        let (db, other) = (Db::open(&dir.join("library.db"))?, Db::open(&dir.join("library.db"))?);
+        let found = |query: &str| -> Result<Vec<String>> {
+            Ok(db.search_song_heads(query, 9)?.into_iter().map(|h| h.title.clone()).collect())
+        };
+        let id = db.save_song(&song("Alpha", "morning"))?;
+        assert_eq!((found("")?, found("morn")?), (vec!["Alpha".into()], vec!["Alpha".into()]));
+        db.save_song(&Song { id, ..song("Beta", "evening") })?;
+        assert_eq!((found("")?, found("morn")?, found("even")?), (vec!["Beta".into()], vec![], vec!["Beta".into()]));
+        other.save_song(&Song { tags: "New".into(), ..song("Gamma", "sunrise") })?;
+        assert_eq!((found("")?, found("sunr")?), (vec!["Beta".into(), "Gamma".into()], vec!["Gamma".into()]));
+        assert_eq!(db.song_tags()?, ["New"]);
+        assert_eq!(db.close_song_heads("sunrsie", 9)?.len(), 1);
+        other.save_song(&song("Delta", "twilight"))?;
+        assert_eq!(db.close_song_heads("twilgiht", 9)?[0].title, "Delta");
+        let undone: Result<()> = db.in_transaction(|| {
+            db.delete_song(id)?;
+            assert_eq!(found("")?, ["Delta", "Gamma"]);
+            bail!("undone")
+        });
+        assert!(undone.is_err());
+        assert_eq!(found("")?, ["Beta", "Delta", "Gamma"]);
+        Ok(())
+    }
+
+    /// They come from `songs_by_title` alone: a column added to `ROW_COLUMNS` and not to the index (a new
     /// migration) brings back the sort and the read of every song's row.
     #[test]
-    fn the_blank_song_search_and_the_tags_read_only_the_title_index() -> Result<()> {
+    fn the_song_rows_are_read_from_the_title_index() -> Result<()> {
         let db = Db::open_in_memory()?;
-        let sql = format!("EXPLAIN QUERY PLAN SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT 9");
-        let plan: Vec<String> = db.conn.prepare(&sql)?.query_map([], |r| r.get(3))?.collect::<rusqlite::Result<_>>()?;
-        assert_eq!(plan, ["SCAN songs USING COVERING INDEX songs_by_title"]);
-        let sql = format!("EXPLAIN QUERY PLAN {SONG_TAGS}");
+        let sql = format!("EXPLAIN QUERY PLAN SELECT {ROW_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id");
         let plan: Vec<String> = db.conn.prepare(&sql)?.query_map([], |r| r.get(3))?.collect::<rusqlite::Result<_>>()?;
         assert_eq!(plan, ["SCAN songs USING COVERING INDEX songs_by_title"]);
         Ok(())

@@ -279,10 +279,13 @@ impl Operator {
             done(self, found, cx);
             return None;
         };
-        let reader = self.reader.clone();
+        let (reader, words) = (self.reader.clone(), self.db.shared_song_words());
         let found = cx.background_spawn(async move {
             let reader = reader.get_or_init(|| {
-                let reader = Db::open_read_only(&file);
+                let reader = Db::open_read_only(&file).map(|mut reader| {
+                    reader.share_song_words(words);
+                    reader
+                });
                 reader.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok().map(std::sync::Mutex::new)
             });
             match reader {
@@ -1219,7 +1222,7 @@ impl Operator {
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
         let footer: SharedString = copyright_line(&song, &prefs.ccli_licence).into();
-        let renders: Vec<Div> = slides
+        let cards: Vec<_> = slides
             .iter()
             .enumerate()
             .map(|(ix, s)| {
@@ -1231,7 +1234,7 @@ impl Operator {
                     theme: slide_theme.clone(),
                     ..Live::default()
                 };
-                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
+                (s.label.clone(), live)
             })
             .collect();
 
@@ -1480,8 +1483,7 @@ impl Operator {
         let tabs = h_flex().flex_wrap().justify_between().gap_2().child(tabs).children(tools);
         let form = v_flex().gap_4().child(tabs).child(body);
 
-        let slides = slides.iter().map(|s| s.label.clone()).zip(renders).collect::<Vec<_>>();
-        let preview = preview_column("editor-preview", card, slides.into_iter(), &problems, cx);
+        let preview = preview_column("editor-preview", card, cards, &problems, cx);
 
         let width = ed.width.clone();
         let measure = canvas(
@@ -1707,11 +1709,11 @@ pub(super) fn editor_body(
     .gap(px(EDITOR_GAP))
 }
 
-/// Beside an editor's form: every slide as it will show, under its section's name.
+/// Beside an editor's form: every slide as it will show, under its section's name. Only those in view are built.
 pub(super) fn preview_column(
     id: &'static str,
     card: Size<Pixels>,
-    slides: impl ExactSizeIterator<Item = (SharedString, Div)>,
+    slides: Vec<(SharedString, Live)>,
     problems: &[String],
     cx: &App,
 ) -> Stateful<Div> {
@@ -1736,11 +1738,23 @@ pub(super) fn preview_column(
                 .child(Icon::new(IconName::CircleAlert).xsmall().flex_none().mt_0p5())
                 .child(div().flex_1().min_w_0().child(problem.clone()))
         }))
-        .children(slides.map(|(label, slide)| {
+        .children(slides.into_iter().map(|(label, live)| {
+            let slide = canvas(
+                move |bounds, window, cx| {
+                    let seen = window.content_mask().bounds.intersects(&bounds);
+                    let mut slide = seen.then(|| {
+                        let slide = render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx);
+                        div().w(card.width).h(card.height).child(slide).into_any_element()
+                    })?;
+                    slide.prepaint_as_root(bounds.origin, card.into(), window, cx);
+                    Some(slide)
+                },
+                |_, slide, window, cx| slide.into_iter().for_each(|mut slide| slide.paint(window, cx)),
+            );
             v_flex()
                 .gap_2()
                 .when(!label.is_empty(), |d| d.child(div().typed(Type::Label).child(label)))
-                .child(div().w(card.width).h(card.height).flex_none().child(slide))
+                .child(slide.w(card.width).h(card.height).flex_none())
         }))
 }
 
@@ -1830,13 +1844,12 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Item, ShownToday, Song, SongHead, alike, copyright_line, slide_with, song_slides};
-    use crate::db::Db;
+    use crate::db::{Db, SongRow};
 
     #[test]
     fn songs_of_one_title_and_writer_are_alike() {
-        let head = |id, title: &str, author: &str| SongHead {
-            id, title: title.into(), author: author.into(), key: String::new(), tags: String::new(), in_lyrics: false,
-        };
+        let row = |id, title: &str, author: &str| SongRow { id, title: title.into(), author: author.into(), ..SongRow::default() };
+        let head = |id, title: &str, author: &str| SongHead { row: row(id, title, author).into(), in_lyrics: false };
         let songs = [head(1, "Grace", ""), head(2, "Grace", "Newton"), head(3, "Grace", ""), head(4, "Joy", "")];
         assert_eq!(alike(&songs), [1, 3]);
         assert!(alike(&songs[..2]).is_empty());

@@ -45,8 +45,9 @@ MAINTAINER=${DEB_MAINTAINER:-"$HOLDER <rnldsalili@users.noreply.github.com>"}
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 
 case $(uname -m) in
-  x86_64) DEB_ARCH=amd64; TAR_ARCH=x86_64 ;;
-  aarch64 | arm64) DEB_ARCH=arm64; TAR_ARCH=arm64 ;;
+  # xz's own ARM64 filter needs xz 5.4 to unpack, and Ubuntu 22.04 has 5.2.
+  x86_64) DEB_ARCH=amd64; TAR_ARCH=x86_64; XZ=(--x86 --lzma2=preset=9e) ;;
+  aarch64 | arm64) DEB_ARCH=arm64; TAR_ARCH=arm64; XZ=(--lzma2=preset=9e,lc=2,lp=2) ;;
   *) die "no package for $(uname -m): the releases are x86_64 and arm64" ;;
 esac
 
@@ -191,7 +192,7 @@ chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 stamp "$root"
 mkdir -p "$OUT"
 rm -f "$DEB"
-dpkg-deb --root-owner-group -Zxz --build "$root" "$DEB" >/dev/null
+dpkg-deb --root-owner-group -Zxz -z9 -Sextreme --build "$root" "$DEB" >/dev/null
 
 step "Assembling $TAR"
 dir="$stage/tar/$TAR_NAME"
@@ -207,7 +208,7 @@ stamp "$stage/tar"
 rm -f "$TAR"
 # One thread: with more, xz cuts the file into blocks, and the same binary could give other bytes.
 tar -C "$stage/tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-  --format=gnu -cf - "$TAR_NAME" | xz -9 -T1 >"$TAR"
+  --format=gnu -cf - "$TAR_NAME" | xz "${XZ[@]}" -T1 >"$TAR"
 
 mb() { awk -v b="$(stat -c %s "$1")" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
 cat <<EOF

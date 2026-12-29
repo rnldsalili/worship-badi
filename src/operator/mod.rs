@@ -199,8 +199,10 @@ struct SlideItem {
     chords: SharedString,
 }
 
-/// A following service item's id, the item and where it reopens, and the slide it opens at with its section label.
-type NextSlideCache = Option<((i64, Item, Option<usize>), Option<(Live, SharedString)>)>;
+/// The slide a service item starts with, its section label, and those after it, as many as may be in view once it loads.
+type ItemStart = (Live, SharedString, Rc<[Live]>);
+/// A following service item's id, the item and where it reopens, and how it starts.
+type NextSlideCache = Option<((i64, Item, Option<usize>), Option<ItemStart>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -314,6 +316,8 @@ pub struct Operator {
     cue: Option<usize>,
     cleared: bool,
     slide_pane: slides::Slides,
+    /// Where the center pane left room for the slides, if it shows them.
+    slides_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     thumbnails: bool,
     scroll_target: Option<usize>,
     palette: Option<palette::Palette>,
@@ -346,6 +350,8 @@ pub struct Operator {
     coming_in: Option<Task<()>>,
     /// The slides the preview laid out last, by text and theme: their lines and glyphs need no laying out ahead.
     preview_drew: VecDeque<(SharedString, Arc<Theme>)>,
+    /// The preview's next draw is the one that lays out `ahead`.
+    looks_ahead: bool,
     preview_scroll: ScrollHandle,
     timers_scroll: ScrollHandle,
     /// When *Unlock* in the place of Next was pressed.
@@ -463,8 +469,10 @@ impl Operator {
             toolbar: pane(PaneKind::Toolbar),
             library: pane(PaneKind::Library),
             center: pane(PaneKind::Center),
+            slides: pane(PaneKind::Slides),
             preview: pane(PaneKind::Preview),
             timers: pane(PaneKind::Timers),
+            palette: pane(PaneKind::Palette),
         };
 
         let mut this = Self {
@@ -549,6 +557,7 @@ impl Operator {
             cue: None,
             cleared: false,
             slide_pane: Default::default(),
+            slides_at: Default::default(),
             thumbnails,
             scroll_target: None,
             palette: None,
@@ -573,6 +582,7 @@ impl Operator {
             preview_live: None,
             coming_in: None,
             preview_drew: VecDeque::new(),
+            looks_ahead: false,
             preview_scroll: ScrollHandle::new(),
             timers_scroll: ScrollHandle::new(),
             unlocked: None,
@@ -852,7 +862,17 @@ impl Operator {
         let panes = &self.panes;
         let toolbar = was.3 || (was.0, was.1) != (self.cleared, self.over.is_some());
         let library = was.2 != self.live_item || was.0 || was.3;
-        self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
+        // Its header has a button only while the countdown hasn't started.
+        let center = countdown.is_some();
+        self.redraw(
+            [
+                Some(&panes.slides),
+                center.then_some(&panes.center),
+                toolbar.then_some(&panes.toolbar),
+                library.then_some(&panes.library),
+            ],
+            cx,
+        );
     }
 
     /// Redraws only these panes, for a change the others don't show (a plain `cx.notify()` redraws them all, and
@@ -936,7 +956,7 @@ impl Operator {
     fn next_slide(&self, cx: &App) -> Option<(Live, SharedString)> {
         match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
-            Next::Item(ix) => self.next_first_slide(ix, cx),
+            Next::Item(ix) => self.next_first_slide(ix, cx).map(|(slide, label, _)| (slide, label)),
         }
     }
 
@@ -1291,6 +1311,7 @@ impl Operator {
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.slides_at.set(None);
         if self.editing() {
             let editor = match self.editor {
                 Some(_) => self.render_editor(window, cx).into_any_element(),
@@ -1520,39 +1541,8 @@ impl Operator {
                 ))
                 .into_any_element()
         } else {
-            let slides = self.render_slides(cx);
-            let this = cx.entity().downgrade();
-            // One menu for them all, so a slide costs no more to draw.
-            let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
-                match this.update(cx, |this, _| this.menu_slide.take()) {
-                    Ok(Some(ix)) => slides::slide_menu(menu, this.clone(), ix, cx),
-                    _ => menu,
-                }
-            };
-            v_flex()
-                .id("slides")
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .role(Role::List)
-                .aria_label(t!("Slides"))
-                .track_focus(&self.slides_focus)
-                .key_context(KeyContext::parse("Rows SlideRows").unwrap())
-                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cue(1, cx)))
-                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cue(-1, cx)))
-                .on_action(cx.listener(|this, _: &ShowSelected, window, cx| {
-                    if !this.locked_out(window, cx) {
-                        this.show_unless_up(this.cue.or(this.live_ix).unwrap_or(0), cx);
-                    }
-                }))
-                .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus, cx);
-                    window.prevent_default();
-                }))
-                .child(slides)
-                .children(frame::rows_ring(&self.slides_focus, window, cx))
-                .context_menu(menu)
-                .into_any_element()
+            let at = self.slides_at.clone();
+            canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).flex_1().min_h_0().into_any_element()
         };
 
         let searching = self.searching(window, cx);
@@ -1664,7 +1654,13 @@ impl Operator {
 
     /// Not asked of a passage: the operator doesn't write it, and the list would measure all of a long psalm as it loads.
     fn too_small(&self, ix: usize, window: &Window, cx: &App) -> bool {
-        let Some(slide) = self.slide_live(ix).filter(|slide| !slide.prose) else { return false };
+        self.slide_live(ix).is_some_and(|slide| self.is_small(slide, window, cx))
+    }
+
+    fn is_small(&self, slide: Live, window: &Window, cx: &App) -> bool {
+        if slide.prose {
+            return false;
+        }
         let prefs = self.prefs.read(cx);
         let looks = prefs.all_looks();
         // Alone, so the icon marks the slide that makes the whole song small.
@@ -1697,30 +1693,44 @@ impl Operator {
         if old.is_some_and(|old| output::fades(&old, live) == (false, false)) {
             return;
         }
-        let length = self.longest_transition(live, cx) + BEAT;
+        self.look_ahead_in(self.longest_transition(live, cx) + BEAT, cx);
+    }
+
+    fn look_ahead_in(&mut self, length: Duration, cx: &mut Context<Self>) {
         self.coming_in = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(length).await;
             _ = this.update(cx, |this, cx| this.look_ahead(cx));
         }));
     }
 
-    /// Once the slide just shown is up: the outputs lay out what Go shows next (`output::cue`), and the preview the
-    /// slide after it, unless it has drawn that one before. Not sooner: a frame of either within a transition makes
-    /// the transition's own frames late, and one in the key's own draw makes the key slower.
+    /// Once the slide just shown is up: the outputs lay out what Go shows next (`output::cue`), and the preview draws
+    /// `ahead`. Not sooner: a frame of either within a transition makes the transition's own frames late, and one in the
+    /// key's own draw makes the key slower.
     fn look_ahead(&mut self, cx: &mut Context<Self>) {
         self.coming_in = None;
         let next = self.next_slide(cx).map(|(next, _)| next);
         self.cue_outputs(next.as_ref(), cx);
-        if self.slide_after_next().is_some_and(|after| !self.preview_has_drawn(&after)) {
+        self.looks_ahead = !self.ahead(cx).is_empty();
+        if self.looks_ahead {
             self.panes.preview.update(cx, |_, cx| cx.notify());
         }
     }
 
-    fn slide_after_next(&self) -> Option<Live> {
-        match self.next_target() {
+    /// The slides to come that the preview has yet to draw: the one after NEXT, and the first two of the item that loads
+    /// after this one.
+    fn ahead(&self, cx: &App) -> Vec<Live> {
+        let after = match self.next_target() {
             Next::Slide(ix) => self.slide_live(ix + 1),
             Next::Item(_) => None,
-        }
+        };
+        let item = self.following_item(cx).into_iter().flat_map(|(first, _, rest)| [Some(first), rest.first().cloned()]);
+        after.into_iter().chain(item.flatten()).filter(|slide| !self.preview_has_drawn(slide)).collect()
+    }
+
+    /// Not a countdown: its words are others each second.
+    fn following_item(&self, cx: &App) -> Option<ItemStart> {
+        let ix = self.item_at(1).filter(|&ix| !matches!(self.service[ix].item, Item::Countdown { .. }))?;
+        self.next_first_slide(ix, cx)
     }
 
     fn preview_has_drawn(&self, slide: &Live) -> bool {
@@ -1753,16 +1763,24 @@ impl Operator {
         };
         let live_slide = round(&live, Motion::Preview, window, cx);
         let next_slide = round(&next, Motion::Next, window, cx);
-        // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
-        // then finds its lines shaped and its glyphs drawn.
-        let after = self.slide_after_next().filter(|a| settled && !self.preview_has_drawn(a));
-        for slide in [&live, &next].into_iter().chain(&after) {
+        // Laid out unseen once: the key that makes one NEXT, in its own frame, finds its lines shaped and its glyphs drawn.
+        let ahead = if std::mem::take(&mut self.looks_ahead) && settled { self.ahead(cx) } else { vec![] };
+        if !ahead.is_empty() && let Some((first, _, rest)) = self.following_item(cx) {
+            // Kept by `output`, so the slide list has them when that item loads.
+            for slide in [&first].into_iter().chain(rest.iter()) {
+                self.is_small(slide.clone(), window, cx);
+            }
+        }
+        for slide in [&live, &next].into_iter().chain(&ahead) {
             if !self.preview_has_drawn(slide) {
                 self.preview_drew.push_back((slide.text.clone(), slide.theme.clone()));
             }
         }
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
+        }
+        if settled && !self.ahead(cx).is_empty() {
+            self.look_ahead_in(BEAT, cx);
         }
         let (live_shield, next_shield) = (self.shield(cx), self.shield(cx));
         let status = self.render_status(frame.small(), cx);
@@ -1858,7 +1876,7 @@ impl Operator {
                             .role(Role::Image)
                             .aria_label(next_name),
                     )
-                    .children(after.map(|a| outlined(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
+                    .children(ahead.iter().map(|a| outlined(render_text(a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
                         d.child(over_preview(t!("NOTHING NEXT"), cx))
@@ -2087,7 +2105,8 @@ impl Render for Operator {
                                         )),
                                 )
                                 .child(resizable_panel().child(
-                                    div().size_full().pl(px(PANES_GAP)).pr(px(center_right(frame))).child(cached_pane(&self.panes.center, window)),
+                                    div().size_full().pl(px(PANES_GAP)).pr(px(center_right(frame))).child(cached_pane(&self.panes.center, window))
+                                        .child(self.slides_in_place()),
                                 )),
                         ),
                     )
@@ -2117,7 +2136,7 @@ impl Render for Operator {
             .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
             }))
-            .children(self.render_palette(window, cx))
+            .child(self.panes.palette.clone())
     }
 }
 
@@ -2126,8 +2145,11 @@ enum PaneKind {
     Toolbar,
     Library,
     Center,
+    Slides,
     Preview,
     Timers,
+    /// ⌘K, over the others: nothing while it is closed.
+    Palette,
 }
 
 /// Past a transition's length before anything is laid out ahead (`Operator::look_ahead`): an output starts its
@@ -2135,19 +2157,23 @@ enum PaneKind {
 const BEAT: Duration = Duration::from_millis(100);
 /// How many slides `preview_drew` keeps: GPUI holds the last 16,384 glyphs it shaped, a hundred slides or so.
 const PREVIEW_DREW: usize = 64;
+/// How many slides after its first are measured before an item loads: about as many as the list shows.
+const MEASURED: usize = 12;
 
 struct Panes {
     toolbar: Entity<Pane>,
     library: Entity<Pane>,
     center: Entity<Pane>,
+    slides: Entity<Pane>,
     preview: Entity<Pane>,
     timers: Entity<Pane>,
+    palette: Entity<Pane>,
 }
 
 /// A part of the operator window in a view of its own, drawn by the operator's render function for
 /// it. A playing video or a ticker redraws the view that drew it: the preview, not the operator.
-/// Every pane is drawn `cached_pane`, reused until the operator or the prefs notify, the live slide changes
-/// what it shows (`shown_of_live`), `Operator::redraw` names it, the window refreshes or its bounds change,
+/// Every pane but the palette is drawn `cached_pane`, reused until the operator or the prefs notify, the live slide
+/// changes what it shows (`shown_of_live`), `Operator::redraw` names it, the window refreshes or its bounds change,
 /// so a state a pane shows must reach it through one of those when it changes.
 struct Pane {
     kind: PaneKind,
@@ -2178,8 +2204,8 @@ fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
             overlay: live.layers.overlay.is_some(),
             captions: live.layers.captions.is_some(),
         }),
-        PaneKind::Center => Some(LiveShown { black: live.black, ..LiveShown::default() }),
-        PaneKind::Preview | PaneKind::Timers => None,
+        PaneKind::Slides => Some(LiveShown { black: live.black, ..LiveShown::default() }),
+        PaneKind::Center | PaneKind::Preview | PaneKind::Timers | PaneKind::Palette => None,
     }
 }
 
@@ -2209,7 +2235,7 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.kind;
-        crate::qa::render(["toolbar", "library", "center", "preview", "timers"][kind as usize], cx);
+        crate::qa::render(["toolbar", "library", "center", "slides", "preview", "timers", "palette"][kind as usize], cx);
         let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
         // Each pane sits in a box laid out like the one it filled before it had a view: the title
         // bar's row, a resizable panel.
@@ -2217,12 +2243,17 @@ impl Render for Pane {
             PaneKind::Toolbar => h_flex().size_full().child(this.render_toolbar(window, cx)).into_any_element(),
             PaneKind::Library => div().flex().size_full().child(this.render_library(window, cx)).into_any_element(),
             PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
+            PaneKind::Slides => this.render_slides(window, cx).into_any_element(),
             // The audio panel is past the end of a small window.
             PaneKind::Preview => {
                 let pane = div().id("preview-pane").size_full().overflow_y_scroll().track_scroll(&this.preview_scroll);
                 pane.child(this.render_preview(window, cx)).into_any_element()
             }
             PaneKind::Timers => this.render_timers(window, cx),
+            PaneKind::Palette => match this.render_palette(window, cx) {
+                Some(palette) => palette.into_any_element(),
+                None => div().absolute().into_any_element(),
+            },
         })
     }
 }
@@ -2586,7 +2617,7 @@ mod tests {
             assert!(shown(&slide) != shown(&words("a")));
         }
         // The slides' tags follow Black only; the preview shows all of it, so it redraws for every change.
-        let center = |live: &Live| shown_of_live(PaneKind::Center, live);
+        let center = |live: &Live| shown_of_live(PaneKind::Slides, live);
         assert!(center(&slide) != center(&Live { black: true, ..slide.clone() }));
         assert!(center(&slide) == center(&words("a")));
         assert!(shown_of_live(PaneKind::Preview, &slide).is_none());

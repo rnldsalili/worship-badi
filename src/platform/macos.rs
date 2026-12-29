@@ -5,8 +5,8 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument,
-    CGPDFPage, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGColorSpaceModel, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox,
+    CGPDFDocument, CGPDFPage, kCGColorSpaceSRGB,
 };
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{
@@ -15,6 +15,8 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::ffi::c_void;
 use std::path::Path;
 use std::time::Duration;
 
@@ -29,6 +31,14 @@ pub const UI_FONT_FAMILY: &str = ".SF NS";
 #[cfg(test)]
 pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
+}
+
+/// The connection to the window server and the graphics devices, asked for while the system answers GPUI's first question,
+/// the keyboard layout: 30 ms on the main thread, the only one that may ask it. macOS keeps both for the process.
+pub fn warm_up() {
+    std::thread::spawn(|| _ = objc2_core_graphics::CGMainDisplayID());
+    // As GPUI asks: the system's default device would switch a Mac with two GPUs to the fast one.
+    std::thread::spawn(|| _ = objc2_metal::MTLCopyAllDevices());
 }
 
 /// Under *Transition*, naming the system's own setting for less movement.
@@ -172,6 +182,66 @@ pub fn local_host_name() -> Option<String> {
         (out.status.success() && plain).then_some(name)
     })
     .clone()
+}
+
+/// Maps large buffers (decoded pictures, mostly) straight from the system, so freeing one gives its memory back at once.
+/// macOS's own allocator keeps freed ones as the app's until the whole Mac runs short, and has no call that returns them.
+struct LargeBuffers;
+
+#[global_allocator]
+static ALLOCATOR: LargeBuffers = LargeBuffers;
+
+const LARGE: usize = 1 << 20;
+/// The smallest page of any Mac: a mapping starts on one.
+const PAGE: usize = 4096;
+
+fn mapped(layout: Layout) -> bool {
+    layout.size() >= LARGE && layout.align() <= PAGE
+}
+
+unsafe extern "C" {
+    fn mmap(at: *mut c_void, len: usize, access: i32, flags: i32, file: i32, offset: i64) -> *mut c_void;
+    fn munmap(at: *mut c_void, len: usize) -> i32;
+}
+
+// SAFETY: `dealloc` gets the layout of its `alloc`, so both choose the same way; a mapping is `size` bytes, zeroed, and
+// aligned to a page. `realloc` copies the smaller of the two sizes whenever either side is a mapping.
+unsafe impl GlobalAlloc for LargeBuffers {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !mapped(layout) {
+            return unsafe { System.alloc(layout) };
+        }
+        // <sys/mman.h>: PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MAP_FAILED.
+        let at = unsafe { mmap(std::ptr::null_mut(), layout.size(), 0x1 | 0x2, 0x2 | 0x1000, -1, 0) };
+        if at.addr() == usize::MAX { std::ptr::null_mut() } else { at.cast() }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if mapped(layout) { unsafe { self.alloc(layout) } } else { unsafe { System.alloc_zeroed(layout) } }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        if mapped(layout) {
+            unsafe { munmap(at.cast(), layout.size()) };
+        } else {
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if !mapped(layout) && size < LARGE {
+            return unsafe { System.realloc(at, layout, size) };
+        }
+        let Ok(new) = Layout::from_size_align(size, layout.align()) else { return std::ptr::null_mut() };
+        let to = unsafe { self.alloc(new) };
+        if !to.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(at, to, layout.size().min(size));
+                self.dealloc(at, layout);
+            }
+        }
+        to
+    }
 }
 
 /// Apps started from Finder get 256 files and sockets, too few for the local-network server's phones; 1,024 is the
@@ -506,44 +576,92 @@ fn open_pdf(path: &Path) -> Result<CFRetained<CGPDFDocument>> {
 unsafe extern "C" {
     fn CGImageSourceCreateWithURL(url: &CFURL, options: *const std::ffi::c_void) -> *mut CFType;
     fn CGImageSourceCreateThumbnailAtIndex(source: &CFType, index: usize, options: *const std::ffi::c_void) -> *mut CGImage;
+    fn CGImageSourceCopyPropertiesAtIndex(source: &CFType, index: usize, options: *const std::ffi::c_void) -> *mut std::ffi::c_void;
     static kCGImageSourceCreateThumbnailFromImageAlways: &'static CFString;
     static kCGImageSourceCreateThumbnailWithTransform: &'static CFString;
+    static kCGImageSourceThumbnailMaxPixelSize: &'static CFString;
 }
 
-/// Blocks while it decodes.
-pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
-    use objc2_foundation::{NSDictionary, NSNumber};
-    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
-    let yes = NSNumber::new_bool(true);
-    // SAFETY: the keys are immutable static CFStrings, toll-free bridged to NSString; a source and
-    // image ImageIO creates are returned retained (the Create rule), so CFRetained releases them.
-    let image = unsafe {
-        let keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform]
-            .map(|key| &*(key as *const CFString).cast::<NSString>());
-        // A "thumbnail" with no size limit is the whole picture, turned upright.
-        let options = NSDictionary::from_slices(&keys, &[&*yes, &*yes]);
-        let options = Retained::as_ptr(&options).cast();
-        let source = std::ptr::NonNull::new(CGImageSourceCreateWithURL(&url, std::ptr::null()))
-            .with_context(|| format!("can't open {}", path.display()))?;
-        let source = CFRetained::from_raw(source);
-        let image = std::ptr::NonNull::new(CGImageSourceCreateThumbnailAtIndex(&source, 0, options))
-            .with_context(|| format!("{} isn't a picture macOS can read", path.display()))?;
-        CFRetained::from_raw(image)
-    };
-    let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
-    bitmap(w, h, |cg| CGContext::draw_image(Some(cg), CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)), Some(&image)))
-}
-
-fn bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
-    let mut pixels = vec![0u8; w * h * 4];
+/// Upright, its longest side at most `side` px (None: whole). Blocks while it decodes.
+pub fn read_picture(path: &Path, side: Option<u32>) -> Result<image::RgbaImage> {
+    let source = source(path)?;
+    let image = upright(&source, side).with_context(|| format!("{} isn't a picture macOS can read", path.display()))?;
     // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    draw_image(&image, space.as_deref())
+}
+
+/// A JPEG upright, its longest side at most `side` px, decoded at about that size: a photo takes a fraction of the time and
+/// memory of decoding it whole. Its colour values as the file has them, as `image` gives them. None: not one of
+/// ordinary colours, or macOS can't read it. Blocks while it decodes.
+pub fn small_jpeg(path: &Path, side: u32) -> Option<image::RgbaImage> {
+    let source = source(path).ok()?;
+    // Asked of the file: ImageIO gives the small copy of a CMYK one in RGB, in other colours than `image` makes.
+    let model = properties(&source)?.objectForKey(ns_string!("ColorModel"))?.downcast::<NSString>().ok()?;
+    if !model.isEqualToString(ns_string!("RGB")) {
+        return None;
+    }
+    let image = upright(&source, Some(side))?;
+    let space = CGImage::color_space(Some(&image)).filter(|space| CGColorSpace::model(Some(space)) == CGColorSpaceModel::RGB)?;
+    draw_image(&image, Some(&space)).ok()
+}
+
+/// Upright, in px. Reads the file's header only.
+pub fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    let properties = properties(&*source(path).ok()?)?;
+    let number = |key| Some(properties.objectForKey(key)?.downcast::<objc2_foundation::NSNumber>().ok()?.as_u32());
+    let (w, h) = (number(ns_string!("PixelWidth"))?, number(ns_string!("PixelHeight"))?);
+    // EXIF orientations 5 to 8 are turned a quarter.
+    Some(if number(ns_string!("Orientation")).is_some_and(|o| o >= 5) { (h, w) } else { (w, h) })
+}
+
+fn properties(source: &CFType) -> Option<Retained<objc2_foundation::NSDictionary<NSString, objc2::runtime::AnyObject>>> {
+    // SAFETY: the source is valid; the properties are returned retained (the Create rule), a CFDictionary with string
+    // keys, toll-free bridged to NSDictionary.
+    unsafe { Retained::from_raw(CGImageSourceCopyPropertiesAtIndex(source, 0, std::ptr::null()).cast()) }
+}
+
+fn source(path: &Path) -> Result<CFRetained<CFType>> {
+    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
+    // SAFETY: a valid URL and no options; what ImageIO creates is returned retained (the Create rule).
+    let source = unsafe { std::ptr::NonNull::new(CGImageSourceCreateWithURL(&url, std::ptr::null())).map(|s| CFRetained::from_raw(s)) };
+    source.with_context(|| format!("can't open {}", path.display()))
+}
+
+fn upright(source: &CFType, side: Option<u32>) -> Option<CFRetained<CGImage>> {
+    use objc2_foundation::{NSDictionary, NSNumber};
+    let yes = NSNumber::new_bool(true);
+    // A "thumbnail" with no size limit is the whole picture.
+    let (side, given) = (NSNumber::new_u32(side.unwrap_or(0)), if side.is_some() { 3 } else { 2 });
+    // SAFETY: the keys are immutable static CFStrings, toll-free bridged to NSString; what ImageIO creates is returned
+    // retained (the Create rule).
+    unsafe {
+        let keys = [
+            kCGImageSourceCreateThumbnailFromImageAlways,
+            kCGImageSourceCreateThumbnailWithTransform,
+            kCGImageSourceThumbnailMaxPixelSize,
+        ]
+        .map(|key| &*(key as *const CFString).cast::<NSString>());
+        let options = NSDictionary::from_slices(&keys[..given], &[&*yes, &*yes, &*side][..given]);
+        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, Retained::as_ptr(&options).cast());
+        std::ptr::NonNull::new(image).map(|image| CFRetained::from_raw(image))
+    }
+}
+
+fn draw_image(image: &CGImage, space: Option<&CGColorSpace>) -> Result<image::RgbaImage> {
+    let (w, h) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    let all = CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64));
+    bitmap(w, h, space, |cg| CGContext::draw_image(Some(cg), all, Some(image)))
+}
+
+fn bitmap(w: usize, h: usize, space: Option<&CGColorSpace>, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
+    let mut pixels = vec![0u8; w * h * 4];
     // RGBA bytes in memory, as `image` wants them; premultiplied, which is plain for what is opaque.
     let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
     {
         // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
         // of this block.
-        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
+        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space, info) }
             .context("can't make a bitmap to draw in")?;
         draw(&cg);
     }
@@ -559,7 +677,9 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     }
     let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
     let (w, h) = ((pw * scale).round().max(1.) as usize, (ph * scale).round().max(1.) as usize);
-    bitmap(w, h, |cg| {
+    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    bitmap(w, h, space.as_deref(), |cg| {
         let cg = Some(cg);
         CGContext::set_rgb_fill_color(cg, 1., 1., 1., 1.);
         CGContext::fill_rect(cg, CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)));
@@ -584,6 +704,39 @@ mod tests {
         };
         f.setLocale(Some(&locale));
         f
+    }
+
+    /// Bytes of this process's own memory, as Activity Monitor counts them.
+    fn footprint() -> u64 {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, info: *mut u64) -> i32;
+        }
+        let mut info = [0u64; 20];
+        // SAFETY: RUSAGE_INFO_V2 (2) fills 160 bytes, `info`'s size.
+        assert_eq!(unsafe { proc_pid_rusage(std::process::id() as i32, 2, info.as_mut_ptr()) }, 0);
+        info[9]
+    }
+
+    #[test]
+    fn a_freed_large_buffer_goes_back_to_the_system() {
+        let before = footprint();
+        let buffers: Vec<Vec<u8>> = (1..=4).map(|fill| vec![fill; 64 << 20]).collect();
+        assert!(footprint() > before + (200 << 20));
+        drop(buffers);
+        assert!(footprint() < before + (100 << 20));
+    }
+
+    #[test]
+    fn a_buffer_keeps_its_bytes_as_it_grows_and_shrinks_past_the_mapped_size() {
+        let mut buffer: Vec<u8> = (0..super::LARGE - 10).map(|i| i as u8).collect();
+        let whole = |buffer: &[u8]| buffer.iter().enumerate().all(|(i, byte)| *byte == i as u8);
+        for size in [super::LARGE + 1, 3 * super::LARGE + 7, super::LARGE, 100] {
+            (buffer.len()..size).for_each(|i| buffer.push(i as u8));
+            buffer.truncate(size);
+            buffer.shrink_to_fit();
+            assert!(whole(&buffer), "{size}");
+        }
+        assert!(vec![0u8; 5 * super::LARGE].iter().all(|byte| *byte == 0));
     }
 
     #[test]

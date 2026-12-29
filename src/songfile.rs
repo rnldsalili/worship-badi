@@ -422,6 +422,9 @@ fn is_song_line(line: &str) -> bool {
 /// their licence too, counts only with `bare` (`bare_is_song`).
 fn ccli_number(line: &str, bare: bool) -> Option<String> {
     let line = line.trim();
+    if !may_name_ccli(line) {
+        return None;
+    }
     let lower = line.to_lowercase();
     let licence = LICENCE.iter().filter_map(|w| lower.find(w)).min().unwrap_or(lower.len());
     let (before, after) = lower[..licence].split_once("ccli")?;
@@ -438,7 +441,19 @@ fn bare_is_song(lines: &[&str]) -> bool {
     lines.iter().any(|l| is_licence_line(l.trim()) || l.contains("ccli.com")) && !lines.iter().any(|l| ccli_number(l, false).is_some())
 }
 
+fn starts_ignoring_case(line: &str, start: &str) -> bool {
+    line.as_bytes().get(..start.len()).is_some_and(|l| l.eq_ignore_ascii_case(start.as_bytes()))
+}
+
+/// False only when `line` has no "CCLI" in any case: asked of every line of a song before it is copied in lower case.
+fn may_name_ccli(line: &str) -> bool {
+    !line.is_ascii() || line.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"ccli"))
+}
+
 fn is_licence_line(line: &str) -> bool {
+    if !may_name_ccli(line) && !starts_ignoring_case(line, "for use solely") {
+        return false;
+    }
     let l = line.to_lowercase();
     l.starts_with("for use solely") || (l.contains("ccli") && LICENCE.iter().any(|w| l.contains(w)))
 }
@@ -475,12 +490,16 @@ fn heading(line: &str) -> Option<String> {
         return Some(inner.trim().to_string());
     }
     let t = t.strip_suffix(':').unwrap_or(t).trim_end();
+    // Before the rest: most lines are lyrics, longer than any heading.
+    if t.len() > 24 {
+        return None;
+    }
     // "Chorus (x2)"
     let times = |n: &str| n.trim_matches(['x', 'X', '×', ')']).parse::<u8>().is_ok();
     let words = t.split_once(" (").filter(|(_, n)| times(n)).map_or(t, |(words, _)| words);
     let words = words.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
     let key: String = words.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).map(fold).collect();
-    (t.len() <= 24 && HEADINGS.contains(&key.as_str())).then(|| t.to_string())
+    HEADINGS.contains(&key.as_str()).then(|| t.to_string())
 }
 
 /// Chord lines above the words move inline only when there are at least two: one could be a lyric that looks like one.

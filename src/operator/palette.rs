@@ -220,6 +220,10 @@ impl Operator {
             targets: vec![],
         });
         self.choose_no_action(window, cx);
+        // A misspelled search needs them on this thread: read before it, off this thread.
+        let words = |db: &crate::db::Db| db.song_words().map(drop);
+        let read = self.search_library(false, words, |_, read, _| _ = read.inspect_err(|e| log::error!("{e:#}")), cx);
+        read.into_iter().for_each(Task::detach);
         cx.notify();
     }
 
@@ -295,7 +299,7 @@ impl Operator {
             p.guessed = guessed;
             p.passages = passages;
         }
-        cx.notify();
+        self.redraw([Some(&self.panes.palette)], cx);
         self.palette_close_search = None;
         if close && query.chars().count() >= MIN_VERSE_QUERY {
             self.find_palette_close_verses(query.to_string(), cx);
@@ -321,8 +325,8 @@ impl Operator {
             if let Some(p) = &mut this.palette {
                 p.passages = passages;
                 p.guessed = Some((Guess::Words(meant.into()), Asked::now()));
-                cx.notify();
             }
+            this.redraw([Some(&this.panes.palette)], cx);
         }, cx);
     }
 
@@ -333,7 +337,7 @@ impl Operator {
         if !matches!(target, Some(Target::Guess(_))) {
             return false;
         }
-        cx.notify();
+        self.panes.palette.update(cx, |_, cx| cx.notify());
         // None: the row is still drawn, but another text is typed.
         !p.guessed.as_mut().is_some_and(|(_, asked)| asked.second_enter())
     }

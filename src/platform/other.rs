@@ -176,8 +176,16 @@ pub fn render_pdf(_path: &Path, _fits: &[(f32, f32)], _save: &mut dyn FnMut(u32,
     bail!("PDF pages can't be drawn on this system")
 }
 
-pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+pub fn read_picture(path: &Path, _side: Option<u32>) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
+}
+
+pub fn small_jpeg(_path: &Path, _side: u32) -> Option<image::RgbaImage> {
+    None
+}
+
+pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
+    None
 }
 
 #[cfg(test)]

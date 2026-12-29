@@ -106,20 +106,22 @@ fn main() -> anyhow::Result<()> {
     if !urls.is_empty() {
         _ = url_tx.unbounded_send(urls);
     }
+    platform::warm_up();
     // A restore chosen in Settings goes in now, while nothing has the library open: an earlier open could
     // leave a -wal file that corrupts the restored database.
     let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
         None
     });
-    let opened = backup::open_library(&path, restored.is_some()).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
+    let opened = backup::open_library(&path, restored.is_some())
+        .and_then(|db| Ok((library::Prefs::load(&db)?, look::FirstPicture::read(&db), db)));
     let app = gpui_kit::application().with_assets(AppAssets);
-    let (prefs, db) = match opened {
-        Ok((prefs, db)) => {
+    let (prefs, picture, db) = match opened {
+        Ok((prefs, picture, db)) => {
             if let Err(e) = db.purge_deleted_songs() {
                 log::error!("can't forget old deleted songs: {e:#}");
             }
-            (prefs, std::rc::Rc::new(db))
+            (prefs, picture, std::rc::Rc::new(db))
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
@@ -129,10 +131,10 @@ fn main() -> anyhow::Result<()> {
     };
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        look::init_kit(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
-        settings::init_look(cx);
+        settings::init_look(picture, cx);
         settings::apply_text_size(cx);
         look::double_click::init(cx);
         operator::bind_keys(cx);

@@ -110,7 +110,7 @@ impl Operator {
                 self.suggestion.take_if(|suggestion| suggestion.typed != text);
                 self.found_nothing.take_if(|typed| *typed != text);
                 self.refresh_hint(cx);
-                cx.notify();
+                self.redraw([Some(&self.panes.library)], cx);
             }
             _ => {}
         }
@@ -347,7 +347,7 @@ impl Operator {
         self.hits_for = found_for;
         self.hit_rows.reset(self.verse_hits.len());
         self.browse_book = None;
-        cx.notify();
+        self.redraw([Some(&self.panes.library)], cx);
     }
 
     /// Off this thread: the words of the Bibles may have to be read first.
@@ -366,7 +366,7 @@ impl Operator {
                 None => {
                     this.found_nothing = Some(this.reference.read(cx).value());
                     this.refresh_hint(cx);
-                    cx.notify();
+                    this.redraw([Some(&this.panes.library)], cx);
                 }
             }
         }, cx);

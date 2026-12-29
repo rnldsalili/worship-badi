@@ -521,6 +521,8 @@ pub(crate) struct Player {
     bus: *mut c_void,
     /// The appsink, which `playbin` holds.
     sink: *mut c_void,
+    /// The size frames are scaled to before `playbin` converts them, which `playbin` holds; null without one.
+    size: *mut c_void,
     /// What the streaming threads hand over.
     shared: Arc<Shared>,
     /// Plays again from the start at the end.
@@ -596,6 +598,7 @@ impl Player {
                 playbin,
                 bus: (gst.element_get_bus)(playbin),
                 sink: null_mut(),
+                size: null_mut(),
                 shared: shared.clone(),
                 repeat,
                 muted: true,
@@ -633,12 +636,22 @@ impl Player {
             let flags = PLAY_FLAG_VIDEO | PLAY_FLAG_SOFT_VOLUME | PLAY_FLAG_DEINTERLACE | if sound { PLAY_FLAG_AUDIO } else { 0 };
             (gst.object_set)(playbin, c"flags".as_ptr(), flags, null::<c_char>());
             (gst.object_set)(playbin, c"video-sink".as_ptr(), sink, null::<c_char>());
-            // A phone's upright video is stored on its side: this turns the frames as the file says and passes others
-            // through. It is in the good plugins; without it such a video shows as it is stored.
-            let turn = (gst.element_factory_make)(c"videoflip".as_ptr(), null());
-            if !turn.is_null() {
-                (gst.object_set)(turn, c"video-direction".as_ptr(), VIDEO_ORIENTATION_AUTO, null::<c_char>());
-                (gst.object_set)(playbin, c"video-filter".as_ptr(), turn, null::<c_char>());
+            // A phone's upright video is stored on its side: videoflip turns the frames as the file says and passes
+            // others through. It is in the good plugins; without it such a video shows as it is stored.
+            for filter in [c"videoflip video-direction=auto ! videoscale ! capsfilter name=size", c"videoscale ! capsfilter name=size"] {
+                let mut error = null_mut();
+                let filter = (gst.parse_bin_from_description)(filter.as_ptr(), 1, &mut error);
+                if error.is_null() && !filter.is_null() {
+                    (gst.object_set)(playbin, c"video-filter".as_ptr(), filter, null::<c_char>());
+                    player.size = (gst.bin_get_by_name)(filter, c"size".as_ptr());
+                    break;
+                }
+                if !error.is_null() {
+                    log::debug!("video: {}", take_error(gst, error));
+                }
+                if !filter.is_null() {
+                    (gst.object_unref)((gst.object_ref_sink)(filter));
+                }
             }
             (gst.object_set)(playbin, c"mute".as_ptr(), 1 as c_int, null::<c_char>());
             (gst.object_set)(playbin, c"uri".as_ptr(), uri.as_ptr(), null::<c_char>());
@@ -879,6 +892,11 @@ impl Player {
         let size = (Some(size) != self.native).then_some(size);
         if size != self.scaled {
             self.scaled = size;
+            if !self.size.is_null() {
+                // Scaled as decoded, then converted: a 4K file at 1080p takes a fifth of the time of both in one step.
+                let caps = size.map_or("video/x-raw".into(), |(width, height)| format!("video/x-raw,width={width},height={height}"));
+                self.set(self.size, CString::new(caps).unwrap_or_default());
+            }
             self.set_caps(size);
             // SAFETY: plain GStreamer calls on the live appsink; the event is handed over. Upstream (playbin's
             // converter and scaler) asks for the new caps before its next frame.
@@ -887,11 +905,15 @@ impl Player {
     }
 
     fn set_caps(&self, size: Option<(u32, u32)>) {
-        let caps = caps(size);
+        self.set(self.sink, caps(size));
+    }
+
+    /// The `caps` of the appsink or of `size`.
+    fn set(&self, element: *mut c_void, caps: CString) {
         // SAFETY: `caps` is a GstCaps property; the caps made here are released after it took its own reference.
         unsafe {
             let caps = (self.gst.caps_from_string)(caps.as_ptr());
-            (self.gst.object_set)(self.sink, c"caps".as_ptr(), caps, null::<c_char>());
+            (self.gst.object_set)(element, c"caps".as_ptr(), caps, null::<c_char>());
             (self.gst.mini_object_unref)(caps);
         }
     }
@@ -929,6 +951,9 @@ impl Drop for Player {
             (self.gst.element_set_state)(self.playbin, STATE_NULL);
             if !self.bus.is_null() {
                 (self.gst.object_unref)(self.bus);
+            }
+            if !self.size.is_null() {
+                (self.gst.object_unref)(self.size);
             }
             (self.gst.object_unref)(self.playbin);
         }
@@ -1218,8 +1243,6 @@ const SEEK_SEGMENT: c_int = 1 << 3;
 const SEEK_TYPE_SET: c_int = 1;
 const BUS_PASS: c_int = 1;
 const MAP_READ: c_int = 1;
-/// `GstVideoOrientationMethod`: as the file's orientation tag says.
-const VIDEO_ORIENTATION_AUTO: c_int = 8;
 const FLOW_OK: c_int = 0;
 const MESSAGE_EOS: c_uint = 1 << 0;
 const MESSAGE_ERROR: c_uint = 1 << 1;
@@ -1304,6 +1327,8 @@ pub(crate) struct Gst {
     object_get_name: unsafe extern "C" fn(Ptr) -> *mut c_char,
     mini_object_unref: unsafe extern "C" fn(Ptr),
     element_factory_make: unsafe extern "C" fn(*const c_char, *const c_char) -> Ptr,
+    parse_bin_from_description: unsafe extern "C" fn(*const c_char, c_int, *mut *mut GError) -> Ptr,
+    bin_get_by_name: unsafe extern "C" fn(Ptr, *const c_char) -> Ptr,
     element_get_factory: unsafe extern "C" fn(Ptr) -> Ptr,
     element_set_state: unsafe extern "C" fn(Ptr, c_int) -> c_int,
     element_get_bus: unsafe extern "C" fn(Ptr) -> Ptr,
@@ -1390,6 +1415,8 @@ impl Gst {
                 object_get_name: find(gstreamer, c"gst_object_get_name")?,
                 mini_object_unref: find(gstreamer, c"gst_mini_object_unref")?,
                 element_factory_make: find(gstreamer, c"gst_element_factory_make")?,
+                parse_bin_from_description: find(gstreamer, c"gst_parse_bin_from_description")?,
+                bin_get_by_name: find(gstreamer, c"gst_bin_get_by_name")?,
                 element_get_factory: find(gstreamer, c"gst_element_get_factory")?,
                 element_set_state: find(gstreamer, c"gst_element_set_state")?,
                 element_get_bus: find(gstreamer, c"gst_element_get_bus")?,
@@ -1596,6 +1623,7 @@ mod tests {
         let frame = |p: &Player| p.frame.as_ref().and_then(|f| f.size(p.gst));
         until(&mut player, "a first frame", &|p| p.native.is_some());
         assert_eq!(player.native, Some((320, 180)));
+        assert!(!player.size.is_null(), "frames are scaled before they are converted");
         assert!(WAKE.1.try_recv().is_ok(), "a frame wakes the ticker");
         player.scale_to((160, 90));
         until(&mut player, "frames at 160×90", &|p| frame(p) == Some((160, 90)));

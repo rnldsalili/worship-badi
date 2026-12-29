@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target')  # as qa.py: an absolute CARGO_TARGET_DIR replaces ROOT
 HOME = TARGET / 'qa' / 'app'
 # Fields that change on their own (frames drawn) or with every line: left out of a diff.
-NOISE = ('seq', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
+NOISE = ('seq', 'line_ms', 'draws_ms', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
          'renders', 'key_operator_ms', 'key_render_ms', 'key_present_ms')
 # Window titles, which `shot` picks by. The driver starts the app in English (`ui_language`).
 TITLES = {'operator': 'Worship Badi', 'settings': 'Settings', 'stage': 'Stage display', 'output': 'QA Output'}
@@ -1273,8 +1273,8 @@ def s_black_clear(t: Run) -> None:
 def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
-    output layer redraws the toolbar, not the centre. In front: a covered window draws no slide change to its end."""
-    app = t.start('songs', front=True)
+    output layer redraws the toolbar, not the centre; the seconds to a slide loop's next slide the preview. In front: a covered window draws no slide change to its end."""
+    app = t.start('songs,bible', front=True)
     # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
     settled_renders(app)
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
@@ -1282,7 +1282,11 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('key/right', live_ix=2)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] == 0 and drawn['library'] == 0, f'Next redrew the toolbar or the library: {drawn}')
-    t.check(drawn['center'] > 0 and drawn['preview'] > 0, f'Next left the centre or the preview: {drawn}')
+    t.check(drawn['slides'] > 0 and drawn['preview'] > 0, f'Next left the slides or the preview: {drawn}')
+    # Each frame of the motion is the slides' alone, not of the centre's title, buttons and key hints around them.
+    before, after = after, t.do('key/right', wait={'slides_moving': False})
+    drawn = counted(before, after)
+    t.check(drawn['slides'] > 1 and drawn['center'] == 0, f'a slide change drew more of the centre than the slides: {drawn}')
     before, after = after, t.do('type/.', black=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['library'] > 0, f'Black left the toolbar or the library: {drawn}')
@@ -1290,7 +1294,40 @@ def s_pane_redraws(t: Run) -> None:
     before = t.do('type/.', black=False, wait={'slides_moving': False})
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
-    t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    t.check(drawn['toolbar'] > 0 and drawn['center'] + drawn['slides'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    # Typing redraws what shows the text: the library for a tab's search, no pane under ⌘K (where the caret of the
+    # field left behind may still draw the library).
+    for where, open_it in (('Bible', 'key/secondary-2'), ('Media', 'key/secondary-5'), ('⌘K', 'key/secondary-k')):
+        t.do(open_it, 'type/j')
+        before = settled_renders(app, 'center')
+        t.do('type/o')
+        drawn = counted(before, settled_renders(app, 'center'))
+        others = [drawn[pane] for pane in ('toolbar', 'center', 'slides', 'preview')]
+        t.check(others == [0, 0, 0, 0], f'a letter in {where} redrew more than it changed: {drawn}')
+        t.check(drawn['library'] > 0 or where == '⌘K', f'a letter in {where} left the library: {drawn}')
+    # Slides that advance by themselves count down under LIVE: each second is the preview's alone.
+    import_service(t, 'Loop', [{**custom('Notices', 'One\n\nTwo'), 'advance': 60}])
+    t.do('item/1', 'next', text='One')
+    time.sleep(1.0)
+    before = settled_renders(t.app, 'center')
+    time.sleep(2.5)
+    drawn = counted(before, t.app.state())
+    t.check(drawn['preview'] >= 2, f'the time to the next slide stands still: {drawn}')
+    t.check(drawn['center'] + drawn['slides'] + drawn['toolbar'] == 0, f'each second to the next slide redrew more than the preview: {drawn}')
+
+
+@alone
+def s_ahead_once(t: Run) -> None:
+    """The slides to come (the one after NEXT, the first two of the item after this one) are laid out once the slide
+    shown is up, and only once: then the operator window is quiet, at an item's start, at its end and with the next one
+    loaded. In front: a covered window draws nothing by itself."""
+    app = t.start('service', front=True)
+    t.do('item/1', 'next', live_ix=0)
+    for step in ('last', 'action/operator::NextItem', 'next'):
+        before = t.do(step)
+        settled = settled_renders(app, 'preview', quiet=1.0, timeout=10)
+        drawn = counted(before, settled)
+        t.check(drawn['preview'] <= 4, f'{step}: the preview drew again and again: {drawn}')
 
 
 @alone
@@ -1306,11 +1343,11 @@ def s_video_stills(t: Run) -> None:
     # The still is made off the main thread, in over 2 s on a slow PC, with the centre quiet meanwhile: wait for its
     # file, then for the centre to draw it (once as it lands, once more as its picture is decoded).
     app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
-    before = settled_renders(app, 'center', quiet=1.0, timeout=10)
+    before = settled_renders(app, 'slides', quiet=1.0, timeout=10)
     time.sleep(2.0)
     drawn = counted(before, app.state())
     # One redraw of the whole window now and then is none of the video's: it would make about 30.
-    t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
+    t.check(drawn['slides'] <= 1, f'the grid redrew for the video: {drawn}')
     if sys.platform == 'darwin':
         t.check(1 <= drawn['preview'] <= 6, f'the LIVE preview is not drawn about once a second (2 in 2 s): {drawn}')
     else:
@@ -1807,7 +1844,7 @@ def s_theme_pictures(t: Run) -> None:
     t.do('theme_background/rose', wait={'theme_picture_chosen': 'rose'}, theme_pictures=presets)
     # Leaving a choice open ends with *Revert*.
     t.do('theme_background/colour', 'theme_background/image', theme_picture_chosen=None)
-    t.do('click/left/829/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
+    t.do('click/left/829/28' if sys.platform == 'darwin' else 'click/left/698/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
     # The live theme's picture is gone: the included one of that name brings it back.
     app.stop()
     edit_song_theme(app, background={'Image': 'dusk.jpg'})
@@ -4212,6 +4249,18 @@ def s_slide_double_click(t: Run) -> None:
 
 
 @alone
+def s_thumbnail_hover(t: Run) -> None:
+    """The thumbnail under the pointer lights its outline as the pointer comes, and only the slides are drawn for it."""
+    app = long_songs(t, 'grid')
+    t.do('resize/1280/800', 'song/Long Song', 'next', wait={'slides_moving': False})
+    for to, on in (('450/600', 'onto a thumbnail'), ('450/90', 'off it')):
+        before = settled_renders(app, 'slides')
+        t.do(f'move/{to}')
+        drawn = counted(before, settled_renders(app, 'slides'))
+        t.check(drawn['slides'] > 0 and drawn['center'] == 0, f'the pointer moved {on}: {drawn}')
+
+
+@alone
 def s_slide_key_repeat(t: Run) -> None:
     """With an arrow key held (a press each 33 ms, and each 90) the frame stays with the live slide: from the third
     press on no draw of the list or grid has it two slides behind, or a part of the live row out of view."""
@@ -6383,9 +6432,9 @@ def s_nowhere_to_go(t: Run) -> None:
     t.start('logo,service', front=True)
     before = t.do('song/Amazing Grace', 'last', live_ix=2, text=VERSE[2], wait={'slides_moving': False, 'slide_frame': 2})
     after = t.do('next', live_ix=2, text=VERSE[2])
-    t.check(counted(before, after)['center'] == 0, 'Next at the end showed the slide again')
+    t.check(counted(before, after)['slides'] == 0, 'Next at the end showed the slide again')
     before = t.do('first', live_ix=0, wait={'slides_moving': False, 'slide_frame': 0})
-    t.check(counted(before, t.do('previous', live_ix=0))['center'] == 0, 'Previous at the start showed the slide again')
+    t.check(counted(before, t.do('previous', live_ix=0))['slides'] == 0, 'Previous at the start showed the slide again')
     t.do('logo', logo=True, text='')
     t.do('previous', logo=False, live_ix=0, text=VERSE[0])
     t.do('clear', 'item/2', item=2, cleared=True, live_ix=None, text='')
@@ -6804,7 +6853,7 @@ IDLE_CPU_LIMIT = 5.0
 IDLE_DRAW_LIMIT = 3
 VIDEO_S, TIMER_S = 10.0, 3.0
 # The views `renders` counts (src/qa.rs), and the output's draws.
-VIEWS = ('operator', 'toolbar', 'library', 'center', 'preview', 'timers', 'stage', 'output', 'remote_feed')
+VIEWS = ('operator', 'toolbar', 'library', 'center', 'slides', 'preview', 'timers', 'stage', 'output', 'remote_feed')
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -7107,8 +7156,8 @@ def suite_app(release: bool = True) -> dict:
             renders = counted(before, app.state())
             notes.append(f'video background, grid view: {use} renders {renders}')
             metrics['app_grid_video_cpu_pct'] = [use['cpu_pct'], 'pct']
-            for view in ('center', 'preview'):
-                metrics[f'app_grid_video_{view}_renders_per_s'] = [round(renders[view] / use['seconds'], 1), 'per_s']
+            for part, view in (('center', 'slides'), ('preview', 'preview')):
+                metrics[f'app_grid_video_{part}_renders_per_s'] = [round(renders[view] / use['seconds'], 1), 'per_s']
             ended(app, 'the grid video launch')
         shutil.rmtree(dir, ignore_errors=True)
     except QaError as e:
