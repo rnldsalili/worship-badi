@@ -231,13 +231,12 @@ struct BadPicture {
     views: Vec<EntityId>,
 }
 
-/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
-/// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
-/// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
-/// the copies on air (`on_air`), which are never dropped.
-const PICTURE_BUDGET: usize = 128 << 20;
+/// Decoded pictures that no output shows or has next (`kept_pictures`) stay up to this many bytes, the copy drawn longest
+/// ago dropped first. CPU bytes only: each window that draws a copy also holds it in its GPU atlas until it is dropped.
+const PICTURE_BUDGET: usize = 64 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
-const PICTURE_STEP: u32 = 256;
+/// 1920 and 3840 are multiples of it.
+const PICTURE_STEP: u32 = 128;
 /// How soon a file that couldn't be shown is tried again, by the next view that draws it: it may be back.
 const TRY_AGAIN: Duration = Duration::from_secs(3);
 
@@ -286,6 +285,10 @@ struct Picture {
     loading: Option<u32>,
     views: Vec<EntityId>,
     failed: Failure,
+}
+
+fn bytes(image: &RenderImage) -> usize {
+    image.as_bytes(0).map_or(0, <[u8]>::len)
 }
 
 fn longest(image: &RenderImage) -> u32 {
@@ -516,14 +519,16 @@ fn evict_pictures(cx: &mut App) {
 impl Pictures {
     fn evict(&mut self, budget: usize, kept: &HashSet<PathBuf>) -> Vec<Arc<RenderImage>> {
         let mut dropped = vec![];
-        while self.bytes > budget {
+        let on_air = self.files.iter().filter(|(path, _)| kept.contains(*path)).flat_map(|(_, picture)| &picture.copies);
+        let on_air: usize = on_air.map(|(image, _)| bytes(image)).sum();
+        while self.bytes > budget + on_air {
             let copies = self.files.iter().filter(|(path, _)| !kept.contains(*path));
             let oldest = copies.flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
             let Some((_, path, ix)) = oldest else { break };
             let path = path.clone();
             let Some(picture) = self.files.get_mut(&path) else { break };
             let (image, _) = picture.copies.remove(ix);
-            self.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+            self.bytes -= bytes(&image);
             dropped.push(image);
         }
         dropped
@@ -749,7 +754,7 @@ fn drop_picture(path: &Path, cx: &mut App) {
     let pictures = cx.default_global::<Pictures>();
     let Some(picture) = pictures.files.remove(path) else { return };
     for (image, _) in picture.copies {
-        cx.global_mut::<Pictures>().bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+        cx.global_mut::<Pictures>().bytes -= bytes(&image);
         cx.drop_image(image, None);
     }
     picture.views.into_iter().for_each(|view| cx.notify(view));
@@ -884,13 +889,13 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
+    fn a_copy_is_as_long_as_its_box_needs_in_128_px_steps() {
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
         assert_eq!(needed((4032, 3024), (3840., 2160.), false), 2880);
         assert_eq!(needed((3024, 4032), (640., 360.), false), 360);
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
-        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
+        assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 1920, 128));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
     }
 
@@ -919,7 +924,8 @@ mod tests {
             pictures.bytes += image.as_bytes(0).unwrap().len();
             pictures.files.entry(name.into()).or_default().copies.push((image, used));
         }
-        let budget = pictures.bytes - 1;
+        // What is on air doesn't count: three copies of 1 MB, room for two.
+        let budget = 2 << 20;
         let dropped = pictures.evict(budget, &HashSet::from([PathBuf::from("a.jpg")]));
         assert_eq!(dropped.iter().map(|image| longest(image)).collect::<Vec<_>>(), [1024]);
         assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
@@ -986,7 +992,7 @@ mod tests {
         let red = dir.join("red.png");
         image::RgbaImage::from_pixel(1000, 500, image::Rgba([255, 0, 0, 255])).save(&red)?;
         let (pixels, size) = scaled_picture(&red, (100., 100.), false)?;
-        assert_eq!((pixels.dimensions(), size), ((256, 128), (1000, 500)));
+        assert_eq!((pixels.dimensions(), size), ((128, 64), (1000, 500)));
         assert_eq!(pixels.get_pixel(10, 10).0, [0, 0, 255, 255]);
         assert_eq!(scaled_picture(&red, (3840., 2160.), true)?.0.dimensions(), (1000, 500));
         std::fs::write(dir.join("not.png"), "not a picture")?;
