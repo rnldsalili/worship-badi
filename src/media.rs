@@ -1,9 +1,12 @@
 use anyhow::{Context as _, Result, bail};
-use image::ImageDecoder as _;
+use image::codecs::{jpeg::JpegDecoder, png::{PngDecoder, PngEncoder}};
+use image::{ImageFormat, metadata::Orientation};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{BufWriter, Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -548,33 +551,57 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
 /// Turned as its EXIF orientation says, as GPUI turns an `img`, with its longest side at most what `side` gives for its
 /// own size (upright), which comes with it. Blocks: run it off the main thread.
 pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result<(image::RgbaImage, (u32, u32))> {
-    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
-    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    let format = reader.format();
-    if format.is_none() {
+    use Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
+    let bytes = std::fs::read(path)?;
+    let Ok(format) = image::guess_format(&bytes) else {
         let size = crate::platform::picture_size(path).unwrap_or_default();
         let side = side(size);
         let picture = crate::platform::read_picture(path, (side < size.0.max(size.1)).then_some(side))?;
         return Ok((picture, size));
-    }
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let (w, h) = decoder.dimensions();
-    let size = if matches!(orientation, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH) { (h, w) } else { (w, h) };
+    };
+    // Not `ImageReader` or `load_from_memory_with_format`: the app would hold a second copy of every decoder `image` has.
+    let (own, turned, whole) = match format {
+        ImageFormat::Jpeg => header(JpegDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::Png => header(PngDecoder::new(Cursor::new(&bytes))?)?,
+        _ => {
+            let picture = image::load_from_memory(&bytes)?;
+            ((picture.width(), picture.height()), Orientation::NoTransforms, Some(picture))
+        }
+    };
+    let size = if matches!(turned, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH) { (own.1, own.0) } else { own };
     let side = side(size);
-    let smaller = side < w.max(h);
+    let smaller = side < own.0.max(own.1);
     if smaller
-        && format == Some(image::ImageFormat::Jpeg)
+        && format == ImageFormat::Jpeg
         && let Some(picture) = crate::platform::small_jpeg(path, side)
     {
         return Ok((picture, size));
     }
-    let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    let mut picture = match whole {
+        Some(picture) => picture,
+        None => image::load_from_memory(&bytes)?,
+    };
     if smaller {
         picture = picture.thumbnail(side, side);
     }
-    picture.apply_orientation(orientation);
+    picture.apply_orientation(turned);
     Ok((picture.into_rgba8(), size))
+}
+
+type Header = ((u32, u32), Orientation, Option<image::DynamicImage>);
+
+fn header(mut decoder: impl image::ImageDecoder) -> Result<Header> {
+    Ok((decoder.dimensions(), decoder.orientation()?, None))
+}
+
+/// Not `save` or `save_with_format`, which bring an encoder for every format `image` has.
+pub fn write_png<P>(picture: &image::ImageBuffer<P, Vec<u8>>, png: &Path) -> Result<()>
+where
+    P: image::PixelWithColorType<Subpixel = u8>,
+{
+    let mut file = BufWriter::new(File::create(png)?);
+    picture.write_with_encoder(PngEncoder::new(&mut file))?;
+    Ok(file.flush()?)
 }
 
 const FULL: (f32, f32) = (1920., 1080.);
@@ -737,10 +764,9 @@ const SAVERS: usize = 4;
 
 fn save_page(page: image::RgbaImage, dir: &Path, number: u32) -> Result<()> {
     std::fs::create_dir_all(dir)?;
-    let page = image::DynamicImage::from(page);
-    page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
-    page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
-    Ok(())
+    write_png(&page, &page_file(dir, number, false))?;
+    let page = image::DynamicImage::from(page).thumbnail(THUMB.0 as u32, THUMB.1 as u32);
+    write_png(&page.into_rgba8(), &page_file(dir, number, true))
 }
 
 /// The media list's thumbnails fit this (px): twice its 80×45 frame, so sharp on a Retina screen.
@@ -921,7 +947,7 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
     }
     // Renamed into place once whole, so one cut short is made again.
     let partial = png.with_extension("partial");
-    thumb.save_with_format(&partial, image::ImageFormat::Png)?;
+    write_png(thumb, &partial)?;
     Ok(std::fs::rename(&partial, png)?)
 }
 

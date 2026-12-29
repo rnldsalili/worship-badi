@@ -63,7 +63,7 @@ fn add_code(address: &str, window: &mut Window, cx: &mut App) {
     let added = || -> anyhow::Result<()> {
         let tmp = crate::package::TempDir::new("code")?;
         let file = tmp.join(format!("{}.png", t!("Words on phones")));
-        code_picture(address)?.save(&file)?;
+        crate::media::write_png(&code_picture(address)?, &file)?;
         let path = crate::db::import_media(&db.media_dir(), &file)?;
         let name = t!("Words on phones").into_owned();
         db.add_media(&Media { id: 0, name, path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() })?;
