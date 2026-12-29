@@ -403,6 +403,12 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// A page asked for loads itself again in a moment; scripts' requests and streams ignore the header.
+    pub fn again(mut self) -> Answer {
+        self.head.push_str("Refresh: 3\r\n");
+        self
+    }
+
     pub fn bytes(&self, keep: Option<std::time::Duration>) -> Vec<u8> {
         let connection = match keep.filter(|_| !self.close) {
             Some(idle) => format!("Connection: keep-alive\r\nKeep-Alive: timeout={}\r\n\r\n", idle.as_secs()),
@@ -436,6 +442,21 @@ fn words_page(lang: &str) -> String {
     let page = scripted_page(WORDS_HTML, "/words.js", &t!("Words on screen", locale = lang), lang);
     page.replace("{{no_captions}}", if crate::platform::SPEECH { "" } else { "hidden" })
         .replace("{{stuck}}", &escape(&t!("If nothing shows here in a few seconds, load this page again.", locale = lang)))
+        .replace("{{nonce}}", nonce())
+        // One file: a room that scans the code at once asks for half as much, and no phone gets a page without its script.
+        .replace("{{css}}", source("/words.css"))
+        .replace("{{js}}", source("/words.js"))
+}
+
+fn source(path: &str) -> &'static str {
+    FILES.iter().find(|f| f.0 == path).and_then(|f| std::str::from_utf8(f.2).ok()).unwrap_or_default()
+}
+
+/// What the words page's own style and script carry, so the policy (`file`) lets them run and nothing a song's words
+/// could hold.
+fn nonce() -> &'static str {
+    static NONCE: OnceLock<String> = OnceLock::new();
+    NONCE.get_or_init(super::guard::new_key)
 }
 
 pub fn words_of(path: &str) -> Vec<String> {
@@ -538,9 +559,12 @@ fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request,
     };
     let same = request.cached.is_some_and(|c| c.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
     // The page loads nothing from anywhere else, even if a song's words held markup (they are set as text anyway).
-    let policy = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-                  connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; \
-                  frame-ancestors 'none'\r\n";
+    let nonce = nonce();
+    let policy = format!(
+        "Content-Security-Policy: default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; \
+         img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; \
+         frame-ancestors 'none'\r\n"
+    );
     let (status, length) = match same {
         true => ("304 Not Modified", String::new()),
         false => ("200 OK", format!("Content-Length: {}\r\n", body.len())),
@@ -708,7 +732,12 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             Reply::WordsPage(page) => text(Reply::Bytes(page)),
             other => panic!("the server must check the switch first: {other:?}"),
         };
-        assert!(phones.contains(&format!("src=\"/words.js?v={VERSION}\"")) && phones.contains("\"Larger text\":\"Larger text\""));
+        assert!(phones.contains("\"Larger text\":\"Larger text\""));
+        // Whole in one answer: its style and script carry the nonce the policy names, and only the icon is asked for.
+        let nonce = phones.split("script-src 'self' 'nonce-").nth(1).and_then(|rest| rest.split('\'').next()).unwrap();
+        assert!(nonce.len() == 32 && phones.matches(&format!(" nonce=\"{nonce}\">")).count() == 2, "{phones}");
+        assert!(phones.contains("window.fitText = ") && phones.contains(".words #lines {"), "{phones}");
+        assert!(phones.matches("href=\"").count() == 1 && !phones.contains("src=\""), "{phones}");
         assert!(get("/stream").starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"));
         for page in [get("/"), get("/stage"), get("/remote"), get("/stream"), phones] {
             assert!(!page.contains("{{"), "a placeholder was left: {page}");

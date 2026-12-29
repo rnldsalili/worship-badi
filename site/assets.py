@@ -4,13 +4,15 @@
                                          and refreshes the CSP hashes of index.html's inline style and script
     python3 -I site/assets.py --fonts    first subsets site/fonts/*.woff2 into public/fonts/ (macOS: Core Text
                                          reads WOFF2; needs Homebrew's harfbuzz and brotli)
+    python3 -I site/assets.py --avif     first makes the AVIF of each screenshot again from its WebP, which stays
+                                         for older browsers (needs Homebrew's ffmpeg)
     python3 -I site/assets.py --check    changes nothing; exits 1 if a name or a hash is stale
 
 public/_headers serves fonts/ and img/ as immutable for a year, so a changed file must get a new name: the first
 8 hex digits of its SHA-256 sit before the extension (logo.0123abcd.webp), and index.html and the repository's
 README.md (which shows a screenshot) are rewritten to match.
 """
-import base64, ctypes, hashlib, html, re, struct, subprocess, sys, tempfile
+import base64, ctypes, hashlib, html, os, re, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent
@@ -155,8 +157,22 @@ def subset_fonts(page: str) -> None:
         print(f'{src.name}: {src.stat().st_size:,} → {len(out):,} B')
 
 
+def make_avifs() -> None:
+    for old in (PUBLIC / 'img').glob('*.avif'):
+        old.unlink()
+    for src in sorted((PUBLIC / 'img').glob('*.webp')):
+        stem = HASHED.match(src.name)['stem']
+        if stem.startswith(('operator-', 'panel-', 'phone-')):
+            subprocess.run(['ffmpeg', '-v', 'error', '-i', str(src), '-c:v', 'libsvtav1', '-preset', '4', '-crf', '32',
+                            '-svtav1-params', 'lp=1:avif=1', '-pix_fmt', 'yuv420p10le', '-frames:v', '1',
+                            str(src.with_name(f'{stem}.avif'))],
+                           env={**os.environ, 'SVT_LOG': '1'}, check=True)
+
+
 def main() -> int:
     check, fonts = '--check' in sys.argv, '--fonts' in sys.argv
+    if '--avif' in sys.argv and not check:
+        make_avifs()
     if fonts and not check:
         subset_fonts(PAGE.read_text(encoding='utf-8'))
     texts = {f: f.read_text(encoding='utf-8') for f in REFERRERS}
