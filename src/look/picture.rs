@@ -10,6 +10,8 @@ const KEPT: u32 = 1600;
 const SOFT: f32 = 960.;
 /// The words' contrast the wash aims for: a little over the 4.5 they must have, for what rounding takes.
 const GOAL: f32 = 4.6;
+/// Threads a picture is drawn on.
+const BANDS: usize = 4;
 
 /// A standard deviation, as a part of the picture's longer side. At 80 it is what the presets were chosen with.
 fn softness(blur: u8) -> f32 {
@@ -88,22 +90,33 @@ pub fn bake(picture: &RgbImage, blur: u8, palette: &Palette) -> Baked {
     let wash = palette.wash_for(&hardest(&colors, palette), GOAL);
     let (width, height) = drawn(picture, softness(blur));
     let (across, down) = (between(width, colors.width()), between(height, colors.height()));
-    let mut random = 0x9e37_79b9_u32;
     let mut pixels = RgbaImage::new(width, height);
-    for (x, y, pixel) in pixels.enumerate_pixels_mut() {
-        let ((x0, x1, right), (y0, y1, low)) = (across[x as usize], down[y as usize]);
-        let row = |y| mix(colors.get_pixel(x0, y).0, colors.get_pixel(x1, y).0, right);
-        let washed = over(mix(row(y0), row(y1), low), Rgba { a: wash, ..palette.wash });
-        let mut byte = |v: f32| {
-            random ^= random << 13;
-            random ^= random >> 17;
-            random ^= random << 5;
-            // Rounded up or down by chance: rounded all one way, the dark tones show bands.
-            (v * 255. + (random >> 8) as f32 / (1 << 24) as f32).clamp(0., 255.) as u8
-        };
-        // GPUI draws BGRA.
-        pixel.0 = [byte(washed[2]), byte(washed[1]), byte(washed[0]), 255];
-    }
+    let fill = |top: usize, rows: &mut [u8]| {
+        let mut random = 0x9e37_79b9_u32.wrapping_mul(top as u32 + 1);
+        for (row, &(y0, y1, low)) in rows.chunks_mut(width as usize * 4).zip(&down[top..]) {
+            for (pixel, &(x0, x1, right)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&across) {
+                let row = |y| mix(colors.get_pixel(x0, y).0, colors.get_pixel(x1, y).0, right);
+                let washed = over(mix(row(y0), row(y1), low), Rgba { a: wash, ..palette.wash });
+                let mut byte = |v: f32| {
+                    random ^= random << 13;
+                    random ^= random >> 17;
+                    random ^= random << 5;
+                    // Rounded up or down by chance: rounded all one way, the dark tones show bands.
+                    (v * 255. + (random >> 8) as f32 / (1 << 24) as f32).clamp(0., 255.) as u8
+                };
+                // GPUI draws BGRA.
+                *pixel = [byte(washed[2]), byte(washed[1]), byte(washed[0]), 255];
+            }
+        }
+    };
+    // At launch the first frame waits for it.
+    let band = (height as usize).div_ceil(BANDS);
+    std::thread::scope(|threads| {
+        for (ix, rows) in pixels.chunks_mut(band * width as usize * 4).enumerate() {
+            let fill = &fill;
+            threads.spawn(move || fill(ix * band, rows));
+        }
+    });
     Baked { pixels, wash }
 }
 
