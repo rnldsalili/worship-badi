@@ -1274,7 +1274,7 @@ def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
     output layer redraws the toolbar, not the centre. In front: a covered window draws no slide change to its end."""
-    app = t.start('songs', front=True)
+    app = t.start('songs,bible', front=True)
     # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
     settled_renders(app)
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
@@ -1291,6 +1291,16 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    # Typing redraws what shows the text: the library for a tab's search, no pane under ⌘K (where the caret of the
+    # field left behind may still draw the library).
+    for where, open_it in (('Bible', 'key/secondary-2'), ('Media', 'key/secondary-5'), ('⌘K', 'key/secondary-k')):
+        t.do(open_it, 'type/j')
+        before = settled_renders(app, 'center')
+        t.do('type/o')
+        drawn = counted(before, settled_renders(app, 'center'))
+        others = [drawn[pane] for pane in ('toolbar', 'center', 'preview')]
+        t.check(others == [0, 0, 0], f'a letter in {where} redrew more than it changed: {drawn}')
+        t.check(drawn['library'] > 0 or where == '⌘K', f'a letter in {where} left the library: {drawn}')
 
 
 @alone
