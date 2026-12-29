@@ -488,3 +488,10 @@ fn a_solid_look_hides_the_picture_and_shows_its_edges() {
         }
     }
 }
+
+#[test]
+fn a_caret_left_alone_stops_blinking() {
+    let mut theme = gpui_kit::component::Theme::default();
+    Palette::of(true, Tone::Soft).paint(&mut theme);
+    assert!(theme.cursor_blink.interval().is_some() && theme.cursor_blink.idle_timeout().is_some());
+}
