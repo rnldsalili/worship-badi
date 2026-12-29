@@ -8,7 +8,7 @@
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
 It is a free, cross-platform app for **macOS, Windows and Linux**, made for volunteers: you find a song
-or a verse, press a key, and the room sees it. It works without the internet and needs no account.
+or a verse, press a key, and the room sees it. It never connects to the internet and needs no account.
 Built with Rust and [GPUI](https://gpui-kit.com).
 
 ![The Worship Badi window during the song Amazing Grace: the tabs and the controls along the top, the service order on the left, the song's slides in the middle with verse 2 marked Live and verse 3 Next, and the live and next slides on the right.](site/public/img/operator-service-1280.f62ed6bc.webp)
@@ -50,9 +50,8 @@ Built with Rust and [GPUI](https://gpui-kit.com).
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
-Worship Badi comes with a sample service and 17 old hymns to try it with, and downloads five free Bibles:
-three in English, one in Tagalog and one in Cebuano. Nothing is added until you ask for it. Your own songs
-and Bibles you bring yourself.
+Worship Badi comes with no songs and no Bibles: you bring your own
+([how to import a Bible](#bible), [how to import songs](#import-songs)).
 
 ## Install
 
@@ -137,15 +136,10 @@ Nothing goes live on its own. You always press a key or click a slide.
 This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift, so ⇧⌘O
 is Ctrl+Shift+O.
 
-**New here? Try it first.** On an empty library, the middle of the window offers *Try a sample service*.
-It adds 17 old hymns and a short service, and opens that service. This works without the internet. Nothing
-goes on screen. Double-click an item to load it and press → to show a slide. When you are done, remove the
-samples in [*Settings → Library → Samples*](#samples).
-
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2) and click *Download* beside a translation (1.3 to 1.5 MB),
-   or *Import Bible…* for one you have ([formats](#bible)).
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Import Bible…* to bring in a Bible file
+   you have ([formats, and where to find one](#bible)).
 3. **Plan the service.** Point at a song and press *Add to service*, the button at its end. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
@@ -290,29 +284,6 @@ window. The translation menu shows the licence line the Bible came with.
 **Give a Bible a short name.** Its name shows under every verse on screen, and some files come with a
 very long one. Pick the translation, choose *Rename…* in the same menu and type a short name such as
 `ESV`. Passages already in your services keep working.
-
-**Download a Bible.** While you have no Bible, the tab lists the ones to download. Later the list is in the
-translation menu under *Download a Bible…* and in *Settings → Library → Bibles*.
-
-| Bible | Language | Rights |
-|---|---|---|
-| King James Version | English | Public domain, except in the United Kingdom, where the Crown holds the right to print it |
-| Berean Standard Bible | English | Public domain |
-| World English Bible | English | Public domain |
-| Tagalog Unlocked Literal Bible | Tagalog | © 2018 Door43 World Missions Community, CC BY-SA 4.0 |
-| Biblica® Open Ang Pulong sa Dios | Cebuano | © 2009, 2010, 2014, 2024 Biblica, Inc., CC BY-SA 4.0 |
-
-Modern translations leave out some verses that the King James Version has, and some join verses: a slide
-then shows a range such as *16–17*. For the last two, the app shows the licence before the download and
-keeps it in the translation menu ([what was changed in each](NOTICES.md)).
-
-Each file is 1.3 to 1.5 MB and comes from `worship.tellbadi.com`. Worship Badi connects only when you press
-*Download*, only to fetch that one file, and sends nothing about you. It adds the Bible only if the file is
-exactly the expected one.
-
-**A computer that is never online.** On another computer, save the same file from the
-[website](https://worship.tellbadi.com/#bible) to a USB stick. Then choose *Import Bible…* on the church
-computer and pick it.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -1326,17 +1297,6 @@ you kept. Older ones are gone for good the next time the app starts.
 A song an [import](#import-songs) gave new words is listed too, *as it was before* that day. *Restore*
 puts the old words back, and the newer ones take their place in the list.
 
-#### Samples
-
-*Add* puts the sample service and its 17 hymns in your library. A hymn you already have stays as it is. The
-service's Bible passage comes from the King James Version if you have it, and is a plain slide with the same
-words if you don't. Nothing appears on screen. While a slide is up or you are typing, the
-service you have open stays open, and *Sample service* waits in your list of services.
-
-*Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
-edited or use in another service stays. The removed hymns wait in
-[Recently deleted](#recently-deleted) for 30 days.
-
 #### Export songs
 
 *Export songs* saves every song in a folder you pick, for other software or as a readable copy.
@@ -1533,10 +1493,8 @@ attach `library.db` or a backup: they hold your whole library.
 
 ## Privacy and diagnostics
 
-Worship Badi connects to the internet for one thing: a Bible you choose. It connects only when you press
-*Download*, only to fetch that one file, and sends nothing about you. As with any page you open, the site
-still sees your computer's internet address. There is no telemetry and no update check. Its only other
-network use is optional: with *Let phones and screens connect* on (off until you turn it on), devices on
+Worship Badi never connects to the internet. There is no telemetry and no update check. Its only network
+use is optional: with *Let phones and screens connect* on (off until you turn it on), devices on
 your own Wi-Fi can open the stage display and the words for a video stream, people's phones can read the
 words if you turn that on too, and a phone with the PIN can run the slides; the app only answers them. The
 Sermon Listener (Mac only) recognizes speech on the Mac itself and keeps no audio or text.
@@ -1613,6 +1571,4 @@ and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ic
 
 ## License
 
-[MIT](LICENSE). The included hymns and three of the Bibles the app downloads are in the public domain, except that
-the Crown holds the right to print the King James Version in the United Kingdom. The Tagalog and Cebuano Bibles
-are under CC BY-SA 4.0: [NOTICES.md](NOTICES.md).
+[MIT](LICENSE). The font of the app's windows is under the SIL Open Font License: [NOTICES.md](NOTICES.md).

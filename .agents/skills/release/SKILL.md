@@ -34,15 +34,6 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 `python3 -I .agents/skills/quality/qa.py check --full`, then the whole `qa.py e2e` unless it passed on this code already. The first: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings` and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
-The app downloads its Bibles from the site, so the site must have every file in `BIBLES` of `src/download.rs` **before** the release. Each line must end in `OK`; if one doesn't, stop and ask the user to deploy the site:
-
-```bash
-sed -n 's/^ *file: "\(.*\)",/\1/p; s/^ *sha256: "\(.*\)",/\1/p' src/download.rs | while read -r file && read -r hash; do
-  got=$(curl -fsS "https://worship.tellbadi.com/bibles/$file" | shasum -a 256 | cut -d' ' -f1)
-  [ "$got" = "$hash" ] && echo "$file OK" || echo "$file WRONG: $got"
-done
-```
-
 ## 5. Commit, tag, push
 
 ```bash

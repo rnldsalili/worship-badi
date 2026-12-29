@@ -116,7 +116,7 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo "License: MIT"
   sed '1,/^Copyright/d' LICENSE | sed -e 's/^$/./' -e 's/^/ /' | sed '1{/^ \.$/d}'
 } >"$doc/copyright"
-# NOTICES.md credits the hymns the app holds and the Bibles it downloads: it goes wherever the app goes.
+# NOTICES.md credits the font the app holds: it goes wherever the app goes.
 cp NOTICES.md "$doc/NOTICES.md"
 {
   echo "$PKG ($DEB_VERSION) stable; urgency=medium"
@@ -155,7 +155,6 @@ recommends=(
   "fonts-noto-core"                                       # Noto Sans, the font hand-outs print in
   "fonts-noto-cjk"                                        # Hangul, for Korean
   "xdg-utils"                                             # opens a printed PDF in the desktop's viewer
-  "curl | wget"                                           # downloads a Bible (src/platform/linux_fetch.rs)
 )
 join() { local IFS=,; sed 's/,/, /g' <<<"$*"; }
 DEPENDS="$linked, $(join "${run_time[@]}")"
@@ -182,10 +181,8 @@ Description: song lyrics and Bible passages on your church's screen
  video backgrounds, pictures, videos, audio and PDFs as slides, a stage display
  for the band and extra outputs for a lobby screen or a livestream.
  .
- It works without the internet and never updates itself in the middle of a
- service. It comes with a few old hymns to try it with. It can download a
- Bible in English, Tagalog or Cebuano: it connects only when you press
- Download, only to fetch that one file, and sends nothing about you.
+ It never connects to the internet and never updates itself in the middle of
+ a service. It comes with no songs and no Bibles: you bring your own.
 EOF
 chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 stamp "$root"
