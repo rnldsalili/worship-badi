@@ -339,6 +339,8 @@ pub struct Operator {
     library_asked: Option<Pixels>,
     window_buttons: Point<Pixels>,
     tab_focus: [FocusHandle; 5],
+    clear_focus: FocusHandle,
+    output_focus: FocusHandle,
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
@@ -582,6 +584,8 @@ impl Operator {
             library_asked: None,
             window_buttons: WINDOW_BUTTONS,
             tab_focus: std::array::from_fn(|_| cx.focus_handle()),
+            clear_focus: cx.focus_handle(),
+            output_focus: cx.focus_handle(),
             panes,
             aspect: Cell::default(),
             preview_live: None,

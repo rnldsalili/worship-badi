@@ -222,6 +222,7 @@ impl Operator {
                 b.w_auto().px(px(frame.pad())).child(steady_label(output_label, [show, hide]))
             })
             .when(!shown, |b| b.primary())
+            .track_focus(&self.output_focus)
             .rounded_r_none()
             .tooltip(match self.practice {
                 Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
@@ -232,10 +233,17 @@ impl Operator {
             Button::new(id).ghost().dropdown_caret(true).w(px(CARET_W - apart)).h(px(frame.control())).px(px(0.))
                 .rounded(parts::FULL).rounded_l_none()
         };
-        // Filled, the two stand apart by the width of the focus ring, which the second would cover.
-        let apart = |filled: bool| if filled { 3. } else { 0. };
+        // Filled, a line parts the two: as wide as the focus ring while the first has it, which the second would cover.
+        let keyboard = window.last_input_was_keyboard();
+        let apart = |filled: bool, first: &FocusHandle| match filled {
+            true if keyboard && first.is_focused(window) => 3.,
+            true => 1.,
+            false => 0.,
+        };
+        let (clear_apart, output_apart) = (apart(self.cleared, &self.clear_focus), apart(!shown, &self.output_focus));
         let word = |word: Cow<'static, str>| words.live.then(|| word.into());
         let clear = filled_when(control("clear", IconName::EyeOff, word(t!("Clear")), t!("Clear"), frame), self.cleared)
+            .track_focus(&self.clear_focus)
             .rounded_r_none()
             .disabled(!self.can_clear(cx))
             .tooltip(if self.cleared {
@@ -261,19 +269,19 @@ impl Operator {
         let settings = control("settings", IconName::Settings, None, t!("Settings"), frame)
             .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
             .on_click(|_, _, cx| settings::open(Section::General, cx));
-        let clear_menu = filled_when(split("clear-menu", apart(self.cleared)), self.cleared);
-        let output_menu = split("output-menu", apart(!shown)).when(!shown, |b| b.primary());
+        let clear_menu = filled_when(split("clear-menu", clear_apart), self.cleared);
+        let output_menu = split("output-menu", output_apart).when(!shown, |b| b.primary());
         let lock = self.render_lock(control("lock", IconName::LockOpen, word(t!("Lock")), t!("Lock"), frame), cx);
         let stage = control("stage", IconName::MonitorSpeaker, words.stage.then(|| t!("Stage").into()), t!("Stage"), frame);
 
         let pill = |id, cx: &App| pill_group(id, px(frame.pill), cx).gap(px(CONTROL_GAP));
         let live_pill = pill("live-group", cx)
-            .child(h_flex().gap(px(apart(self.cleared))).child(clear).child(self.render_clear_menu(clear_menu, cx)))
+            .child(h_flex().gap(px(clear_apart)).child(clear).child(self.render_clear_menu(clear_menu, cx)))
             .child(black)
             .child(logo)
             .child(lock);
         let output_pill = pill("output-group", cx)
-            .child(h_flex().gap(px(apart(!shown))).child(output).child(self.render_output_menu(output_menu, cx)))
+            .child(h_flex().gap(px(output_apart)).child(output).child(self.render_output_menu(output_menu, cx)))
             .child(self.render_stage_menu(stage, cx))
             .children(self.listener.listening().then(|| {
                 self.render_stop_listening(control("listen", IconName::Mic, None, "", frame), cx)
