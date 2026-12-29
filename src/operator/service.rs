@@ -1164,7 +1164,7 @@ impl Operator {
                     });
                     // `Live` redraws the live preview; the loaded countdown's slides tick too.
                     if this.countdown() == Some(end) {
-                        this.redraw([Some(&this.panes.center)], cx);
+                        this.redraw([Some(&this.panes.slides)], cx);
                     }
                     on_air && Instant::now() < end
                 });

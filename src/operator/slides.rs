@@ -176,7 +176,7 @@ impl Operator {
         }
         let go_on = |this: &mut Self, cx: &mut Context<Self>| {
             if this.slide_pane.held.take().is_some() && this.slide_pane.glide.moving() {
-                this.redraw([Some(&this.panes.center)], cx);
+                this.redraw([Some(&this.panes.slides)], cx);
             }
         };
         let this = cx.weak_entity();
@@ -187,11 +187,61 @@ impl Operator {
         }));
     }
 
-    pub(super) fn render_slides(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let this = cx.entity();
-        div().flex_1().min_h_0().child(container_query(move |size, window, cx| {
-            this.update(cx, |this, cx| this.render_slides_in(size, window, cx))
-        }))
+    /// The slides' pane where the center's leaves room for it (`slides_at`), over that one and not in it: a frame of a
+    /// motion draws the slides alone, and GPUI draws a view again with any inside it.
+    pub(super) fn slides_in_place(&self) -> Canvas<Option<AnyElement>> {
+        let (at, pane) = (self.slides_at.clone(), self.panes.slides.clone());
+        canvas(
+            move |_, window, cx| {
+                let at = at.get()?;
+                let mut slides = cached_pane(&pane, window);
+                slides.prepaint_as_root(at.origin, at.size.into(), window, cx);
+                Some(slides)
+            },
+            |_, slides, window, cx| {
+                if let Some(mut slides) = slides {
+                    slides.paint(window, cx);
+                }
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    pub(super) fn render_slides(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (operator, this) = (cx.entity(), cx.weak_entity());
+        let slides = container_query(move |size, window, cx| {
+            operator.update(cx, |this, cx| this.render_slides_in(size, window, cx))
+        });
+        // One menu for them all, so a slide costs no more to draw.
+        let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            match this.update(cx, |this, _| this.menu_slide.take()) {
+                Ok(Some(ix)) => slide_menu(menu, this.clone(), ix, cx),
+                _ => menu,
+            }
+        };
+        v_flex()
+            .id("slides")
+            .relative()
+            .size_full()
+            .role(Role::List)
+            .aria_label(t!("Slides"))
+            .track_focus(&self.slides_focus)
+            .key_context(KeyContext::parse("Rows SlideRows").unwrap())
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cue(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cue(-1, cx)))
+            .on_action(cx.listener(|this, _: &ShowSelected, window, cx| {
+                if !this.locked_out(window, cx) {
+                    this.show_unless_up(this.cue.or(this.live_ix).unwrap_or(0), cx);
+                }
+            }))
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus, cx);
+                window.prevent_default();
+            }))
+            .child(slides)
+            .children(frame::rows_ring(&self.slides_focus, window, cx))
+            .context_menu(menu)
     }
 
     fn render_slides_in(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -329,7 +379,7 @@ impl Operator {
     pub(super) fn open_slide_menu(&mut self, cx: &mut Context<Self>) {
         if !self.slides.is_empty() && self.slides_editable() && !self.editing() {
             self.slide_pane.menu_asked = Some(self.live_ix.unwrap_or(0));
-            self.redraw([Some(&self.panes.center)], cx);
+            self.redraw([Some(&self.panes.slides)], cx);
         }
     }
 

@@ -1282,7 +1282,11 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('key/right', live_ix=2)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] == 0 and drawn['library'] == 0, f'Next redrew the toolbar or the library: {drawn}')
-    t.check(drawn['center'] > 0 and drawn['preview'] > 0, f'Next left the centre or the preview: {drawn}')
+    t.check(drawn['slides'] > 0 and drawn['preview'] > 0, f'Next left the slides or the preview: {drawn}')
+    # Each frame of the motion is the slides' alone, not of the centre's title, buttons and key hints around them.
+    before, after = after, t.do('key/right', wait={'slides_moving': False})
+    drawn = counted(before, after)
+    t.check(drawn['slides'] > 1 and drawn['center'] == 0, f'a slide change drew more of the centre than the slides: {drawn}')
     before, after = after, t.do('type/.', black=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['library'] > 0, f'Black left the toolbar or the library: {drawn}')
@@ -1290,7 +1294,7 @@ def s_pane_redraws(t: Run) -> None:
     before = t.do('type/.', black=False, wait={'slides_moving': False})
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
-    t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    t.check(drawn['toolbar'] > 0 and drawn['center'] + drawn['slides'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
 
 
 @alone
@@ -1306,11 +1310,11 @@ def s_video_stills(t: Run) -> None:
     # The still is made off the main thread, in over 2 s on a slow PC, with the centre quiet meanwhile: wait for its
     # file, then for the centre to draw it (once as it lands, once more as its picture is decoded).
     app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
-    before = settled_renders(app, 'center', quiet=1.0, timeout=10)
+    before = settled_renders(app, 'slides', quiet=1.0, timeout=10)
     time.sleep(2.0)
     drawn = counted(before, app.state())
     # One redraw of the whole window now and then is none of the video's: it would make about 30.
-    t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
+    t.check(drawn['slides'] <= 1, f'the grid redrew for the video: {drawn}')
     if sys.platform == 'darwin':
         t.check(1 <= drawn['preview'] <= 6, f'the LIVE preview is not drawn about once a second (2 in 2 s): {drawn}')
     else:
@@ -6383,9 +6387,9 @@ def s_nowhere_to_go(t: Run) -> None:
     t.start('logo,service', front=True)
     before = t.do('song/Amazing Grace', 'last', live_ix=2, text=VERSE[2], wait={'slides_moving': False, 'slide_frame': 2})
     after = t.do('next', live_ix=2, text=VERSE[2])
-    t.check(counted(before, after)['center'] == 0, 'Next at the end showed the slide again')
+    t.check(counted(before, after)['slides'] == 0, 'Next at the end showed the slide again')
     before = t.do('first', live_ix=0, wait={'slides_moving': False, 'slide_frame': 0})
-    t.check(counted(before, t.do('previous', live_ix=0))['center'] == 0, 'Previous at the start showed the slide again')
+    t.check(counted(before, t.do('previous', live_ix=0))['slides'] == 0, 'Previous at the start showed the slide again')
     t.do('logo', logo=True, text='')
     t.do('previous', logo=False, live_ix=0, text=VERSE[0])
     t.do('clear', 'item/2', item=2, cleared=True, live_ix=None, text='')
@@ -6804,7 +6808,7 @@ IDLE_CPU_LIMIT = 5.0
 IDLE_DRAW_LIMIT = 3
 VIDEO_S, TIMER_S = 10.0, 3.0
 # The views `renders` counts (src/qa.rs), and the output's draws.
-VIEWS = ('operator', 'toolbar', 'library', 'center', 'preview', 'timers', 'stage', 'output', 'remote_feed')
+VIEWS = ('operator', 'toolbar', 'library', 'center', 'slides', 'preview', 'timers', 'stage', 'output', 'remote_feed')
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -7107,8 +7111,8 @@ def suite_app(release: bool = True) -> dict:
             renders = counted(before, app.state())
             notes.append(f'video background, grid view: {use} renders {renders}')
             metrics['app_grid_video_cpu_pct'] = [use['cpu_pct'], 'pct']
-            for view in ('center', 'preview'):
-                metrics[f'app_grid_video_{view}_renders_per_s'] = [round(renders[view] / use['seconds'], 1), 'per_s']
+            for part, view in (('center', 'slides'), ('preview', 'preview')):
+                metrics[f'app_grid_video_{part}_renders_per_s'] = [round(renders[view] / use['seconds'], 1), 'per_s']
             ended(app, 'the grid video launch')
         shutil.rmtree(dir, ignore_errors=True)
     except QaError as e:

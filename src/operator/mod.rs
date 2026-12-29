@@ -314,6 +314,8 @@ pub struct Operator {
     cue: Option<usize>,
     cleared: bool,
     slide_pane: slides::Slides,
+    /// Where the center pane left room for the slides, if it shows them.
+    slides_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     thumbnails: bool,
     scroll_target: Option<usize>,
     palette: Option<palette::Palette>,
@@ -463,6 +465,7 @@ impl Operator {
             toolbar: pane(PaneKind::Toolbar),
             library: pane(PaneKind::Library),
             center: pane(PaneKind::Center),
+            slides: pane(PaneKind::Slides),
             preview: pane(PaneKind::Preview),
             timers: pane(PaneKind::Timers),
         };
@@ -549,6 +552,7 @@ impl Operator {
             cue: None,
             cleared: false,
             slide_pane: Default::default(),
+            slides_at: Default::default(),
             thumbnails,
             scroll_target: None,
             palette: None,
@@ -852,7 +856,17 @@ impl Operator {
         let panes = &self.panes;
         let toolbar = was.3 || (was.0, was.1) != (self.cleared, self.over.is_some());
         let library = was.2 != self.live_item || was.0 || was.3;
-        self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
+        // Its header has a button only while the countdown hasn't started.
+        let center = countdown.is_some();
+        self.redraw(
+            [
+                Some(&panes.slides),
+                center.then_some(&panes.center),
+                toolbar.then_some(&panes.toolbar),
+                library.then_some(&panes.library),
+            ],
+            cx,
+        );
     }
 
     /// Redraws only these panes, for a change the others don't show (a plain `cx.notify()` redraws them all, and
@@ -1291,6 +1305,7 @@ impl Operator {
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.slides_at.set(None);
         if self.editing() {
             let editor = match self.editor {
                 Some(_) => self.render_editor(window, cx).into_any_element(),
@@ -1520,39 +1535,8 @@ impl Operator {
                 ))
                 .into_any_element()
         } else {
-            let slides = self.render_slides(cx);
-            let this = cx.entity().downgrade();
-            // One menu for them all, so a slide costs no more to draw.
-            let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
-                match this.update(cx, |this, _| this.menu_slide.take()) {
-                    Ok(Some(ix)) => slides::slide_menu(menu, this.clone(), ix, cx),
-                    _ => menu,
-                }
-            };
-            v_flex()
-                .id("slides")
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .role(Role::List)
-                .aria_label(t!("Slides"))
-                .track_focus(&self.slides_focus)
-                .key_context(KeyContext::parse("Rows SlideRows").unwrap())
-                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cue(1, cx)))
-                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cue(-1, cx)))
-                .on_action(cx.listener(|this, _: &ShowSelected, window, cx| {
-                    if !this.locked_out(window, cx) {
-                        this.show_unless_up(this.cue.or(this.live_ix).unwrap_or(0), cx);
-                    }
-                }))
-                .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus, cx);
-                    window.prevent_default();
-                }))
-                .child(slides)
-                .children(frame::rows_ring(&self.slides_focus, window, cx))
-                .context_menu(menu)
-                .into_any_element()
+            let at = self.slides_at.clone();
+            canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).flex_1().min_h_0().into_any_element()
         };
 
         let searching = self.searching(window, cx);
@@ -2087,7 +2071,8 @@ impl Render for Operator {
                                         )),
                                 )
                                 .child(resizable_panel().child(
-                                    div().size_full().pl(px(PANES_GAP)).pr(px(center_right(frame))).child(cached_pane(&self.panes.center, window)),
+                                    div().size_full().pl(px(PANES_GAP)).pr(px(center_right(frame))).child(cached_pane(&self.panes.center, window))
+                                        .child(self.slides_in_place()),
                                 )),
                         ),
                     )
@@ -2126,6 +2111,7 @@ enum PaneKind {
     Toolbar,
     Library,
     Center,
+    Slides,
     Preview,
     Timers,
 }
@@ -2140,6 +2126,7 @@ struct Panes {
     toolbar: Entity<Pane>,
     library: Entity<Pane>,
     center: Entity<Pane>,
+    slides: Entity<Pane>,
     preview: Entity<Pane>,
     timers: Entity<Pane>,
 }
@@ -2178,8 +2165,8 @@ fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
             overlay: live.layers.overlay.is_some(),
             captions: live.layers.captions.is_some(),
         }),
-        PaneKind::Center => Some(LiveShown { black: live.black, ..LiveShown::default() }),
-        PaneKind::Preview | PaneKind::Timers => None,
+        PaneKind::Slides => Some(LiveShown { black: live.black, ..LiveShown::default() }),
+        PaneKind::Center | PaneKind::Preview | PaneKind::Timers => None,
     }
 }
 
@@ -2209,7 +2196,7 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.kind;
-        crate::qa::render(["toolbar", "library", "center", "preview", "timers"][kind as usize], cx);
+        crate::qa::render(["toolbar", "library", "center", "slides", "preview", "timers"][kind as usize], cx);
         let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
         // Each pane sits in a box laid out like the one it filled before it had a view: the title
         // bar's row, a resizable panel.
@@ -2217,6 +2204,7 @@ impl Render for Pane {
             PaneKind::Toolbar => h_flex().size_full().child(this.render_toolbar(window, cx)).into_any_element(),
             PaneKind::Library => div().flex().size_full().child(this.render_library(window, cx)).into_any_element(),
             PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
+            PaneKind::Slides => this.render_slides(window, cx).into_any_element(),
             // The audio panel is past the end of a small window.
             PaneKind::Preview => {
                 let pane = div().id("preview-pane").size_full().overflow_y_scroll().track_scroll(&this.preview_scroll);
@@ -2586,7 +2574,7 @@ mod tests {
             assert!(shown(&slide) != shown(&words("a")));
         }
         // The slides' tags follow Black only; the preview shows all of it, so it redraws for every change.
-        let center = |live: &Live| shown_of_live(PaneKind::Center, live);
+        let center = |live: &Live| shown_of_live(PaneKind::Slides, live);
         assert!(center(&slide) != center(&Live { black: true, ..slide.clone() }));
         assert!(center(&slide) == center(&words("a")));
         assert!(shown_of_live(PaneKind::Preview, &slide).is_none());
