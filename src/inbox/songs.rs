@@ -134,7 +134,7 @@ pub fn take(db: &Db, file: &str, names: &Names, songs: &[Song], editing: Option<
     db.in_transaction(|| {
         let mut brought = load(db);
         let (new, other) = db.sort_songs(songs)?;
-        let keys = db.song_keys()?;
+        let keys = db.song_keys(titles(songs))?;
         let (mut steps, mut came) = (vec![], Came::default());
         for song in songs {
             let new = new.iter().any(|n| std::ptr::eq(*n, song));
@@ -204,16 +204,20 @@ pub fn take(db: &Db, file: &str, names: &Names, songs: &[Song], editing: Option<
     })
 }
 
+fn titles(songs: &[Song]) -> impl Iterator<Item = &str> {
+    songs.iter().map(|s| s.title.as_str())
+}
+
 /// Those of `songs` that aren't here with these words: what an import may add or change.
 pub fn not_here(db: &Db, songs: &[Song]) -> Result<Vec<Song>> {
-    let keys = db.song_keys()?;
+    let keys = db.song_keys(titles(songs))?;
     Ok(songs.iter().filter(|s| !keys.contains_key(&song_key(&s.title, &s.lyrics))).cloned().collect())
 }
 
 /// After the operator imported the file named `file`: those of `songs`, which weren't here before, that now are.
 pub fn note(db: &Db, file: &str, songs: &[Song]) -> Result<()> {
     db.in_transaction(|| {
-        let (mut brought, keys) = (load(db), db.song_keys()?);
+        let (mut brought, keys) = (load(db), db.song_keys(titles(songs))?);
         for song in songs {
             if let Some(&id) = keys.get(&song_key(&song.title, &song.lyrics)) {
                 record(&mut brought, id, file, None, song);

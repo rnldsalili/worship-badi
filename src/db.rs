@@ -1489,14 +1489,16 @@ impl Db {
     pub fn sort_songs<'a>(&self, songs: &'a [Song]) -> Result<(Vec<&'a Song>, Vec<OtherWords>)> {
         let keys: Vec<(String, String)> = songs.iter().map(|s| song_key(&s.title, &s.lyrics)).collect();
         let brought: std::collections::HashSet<&(String, String)> = keys.iter().collect();
+        let titles: std::collections::HashSet<&str> = keys.iter().map(|key| key.0.as_str()).collect();
         let mut here = crate::duplicates::Here::new(songs);
         let mut seen = std::collections::HashSet::new();
         let mut stmt = self.conn.prepare("SELECT id, title, ccli, lyrics FROM songs ORDER BY id")?;
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             let (title, lyrics) = (r.get_ref(1)?.as_str()?, r.get_ref(3)?.as_str()?);
-            let key = song_key(title, lyrics);
-            match brought.get(&key) {
+            // The lyrics only of those: a big library's are tens of megabytes.
+            let key = titles.contains(title_key(title).as_str()).then(|| song_key(title, lyrics));
+            match key.and_then(|key| brought.get(&key)) {
                 Some(&key) => _ = seen.insert(key),
                 None => here.add(r.get(0)?, title, r.get_ref(2)?.as_str()?, lyrics),
             }
@@ -1531,7 +1533,7 @@ impl Db {
         }
         let tx = write_tx(&self.conn)?;
         // The library may have changed while the question was open.
-        let mut keys = self.song_keys()?;
+        let mut keys = self.song_keys(songs.iter().map(|o| o.song.title.as_str()))?;
         let (mut added, mut changed) = (0, vec![]);
         for OtherWords { id, song, .. } in songs {
             let key = song_key(&song.title, &song.lyrics);
@@ -2318,13 +2320,21 @@ fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
 }
 
 pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
-    (title.trim().to_lowercase(), lyrics.trim().to_lowercase())
+    (title_key(title), lyrics.trim().to_lowercase())
+}
+
+fn title_key(title: &str) -> String {
+    title.trim().to_lowercase()
 }
 
 impl Db {
-    /// Of songs with one key, the one a `search_songs("")` list has last, as package import always took; read unsorted,
-    /// comparing titles as NOCASE does.
-    pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
+    /// The songs with one of `titles`. Of songs with one key, the one a `search_songs("")` list has last, as package
+    /// import always took; read unsorted, comparing titles as NOCASE does.
+    pub fn song_keys<'a>(
+        &self,
+        titles: impl IntoIterator<Item = &'a str>,
+    ) -> Result<std::collections::HashMap<(String, String), i64>> {
+        let titles: std::collections::HashSet<String> = titles.into_iter().map(title_key).collect();
         // NOCASE: bytes with ASCII letters folded, so "Élan" sorts before "élan".
         let nocase = |t: &str| t.bytes().map(|b| b.to_ascii_lowercase()).collect::<Vec<u8>>();
         let mut keys: std::collections::HashMap<(String, String), (Vec<u8>, i64)> = std::collections::HashMap::new();
@@ -2333,6 +2343,9 @@ impl Db {
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             let title = r.get_ref(1)?.as_str()?;
+            if !titles.contains(&title_key(title)) {
+                continue;
+            }
             let (key, sort) = (song_key(title, r.get_ref(2)?.as_str()?), nocase(title));
             if keys.get(&key).is_none_or(|kept| kept.0 <= sort) {
                 keys.insert(key, (sort, r.get(0)?));
@@ -3145,7 +3158,7 @@ mod tests {
         db.save_song(&grace)?;
 
         let row = db.delete_song(grace.id)?.unwrap();
-        assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.song_keys()?.is_empty());
+        assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.all_songs()?.is_empty());
         assert!(db.search_songs("")?.is_empty() && db.search_songs("sweet")?.is_empty());
         let today: i64 = db.conn.query_row("SELECT unixepoch(date('now', 'localtime'))", [], |r| r.get(0))?;
         let (title, author) = ("Amazing Grace".into(), "Newton".into());
@@ -3437,10 +3450,12 @@ mod tests {
         let before = sorted()?;
         tune(&db.conn)?;
         assert_eq!(sorted()?, before);
-        let keys = db.song_keys()?;
+        let fillers: Vec<String> = (0..3000).map(|n| format!("Filler {n}")).collect();
+        let keys = db.song_keys(fillers.iter().map(String::as_str).chain(["OCEANS ", "élan"]))?;
         assert_eq!(keys.len(), 3002);
         assert_ne!(before[&song_key("élan", "vite")], newest);
         assert_eq!(keys, before);
+        assert_eq!(db.song_keys(["Oceans"])?.len(), 1);
         Ok(())
     }
 
