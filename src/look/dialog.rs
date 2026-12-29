@@ -139,6 +139,13 @@ pub fn open(
     cx: &mut App,
     build: impl Fn(&mut Window, &mut App) -> Dialog + 'static,
 ) -> DialogId {
+    open_built(field, window, cx, Box::new(build))
+}
+
+type Build = Box<dyn Fn(&mut Window, &mut App) -> Dialog>;
+
+/// Not generic, like `open_question` and `open_text`: a copy for each of the app's 40 dialogs was 3% of the binary.
+fn open_built(field: Option<FocusHandle>, window: &mut Window, cx: &mut App, build: Build) -> DialogId {
     let first = cx.focus_handle();
     if field.is_none() {
         remember(&mut cx.global_mut::<FirstButtons>().0, Some(first.clone()));
@@ -273,24 +280,18 @@ impl Question {
 
 /// Asks before an act that can be undone or done again: Enter does it.
 pub fn ask(question: Question, window: &mut Window, cx: &mut App, act: impl Fn(&mut Window, &mut App) + 'static) {
-    open_question(question, false, window, cx, act);
+    open_question(question, false, window, cx, Rc::new(act));
 }
 
 /// Asks before an act that can't be taken back, or that changes at once what the audience sees: Enter is *Cancel*, and
 /// the act needs Tab or a click.
 pub fn ask_final(question: Question, window: &mut Window, cx: &mut App, act: impl Fn(&mut Window, &mut App) + 'static) {
-    open_question(question, true, window, cx, act);
+    open_question(question, true, window, cx, Rc::new(act));
 }
 
-fn open_question(
-    question: Question,
-    last: bool,
-    window: &mut Window,
-    cx: &mut App,
-    act: impl Fn(&mut Window, &mut App) + 'static,
-) {
+fn open_question(question: Question, last: bool, window: &mut Window, cx: &mut App, act: Act) {
     let over = double_click::Question::opens();
-    let (act, id): (Act, Rc<Cell<Option<DialogId>>>) = (Rc::new(act), Rc::default());
+    let id: Rc<Cell<Option<DialogId>>> = Rc::default();
     let own = id.clone();
     let opened = open(None, window, cx, move |_, cx| {
         _ = &over;
@@ -347,6 +348,12 @@ pub fn ask_text(
     cx: &mut App,
     done: impl Fn(String, &mut Window, &mut App) -> Result<(), SharedString> + 'static,
 ) {
+    open_text(question, window, cx, Rc::new(done));
+}
+
+type Done = Rc<dyn Fn(String, &mut Window, &mut App) -> Result<(), SharedString>>;
+
+fn open_text(question: TextQuestion, window: &mut Window, cx: &mut App, done: Done) {
     let TextQuestion { title, sample, value, main } = question;
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(sample).default_value(value));
     let refused = cx.new(|_| SharedString::default());
@@ -359,7 +366,7 @@ pub fn ask_text(
             }
         })
         .detach();
-    let (id, field, done): (Rc<Cell<Option<DialogId>>>, _, _) = (Rc::default(), input.clone(), Rc::new(done));
+    let (id, field): (Rc<Cell<Option<DialogId>>>, _) = (Rc::default(), input.clone());
     let own = id.clone();
     let focus = input.focus_handle(cx);
     let opened = open(Some(focus), window, cx, move |_, cx| {
