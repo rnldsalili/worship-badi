@@ -22,7 +22,6 @@ const SIZE_STEPS: f32 = 200.;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lit {
     pub large: f32,
-    pub live: f32,
     pub next: f32,
 }
 
@@ -32,6 +31,9 @@ pub struct Lit {
 pub struct Pose {
     /// Those that aren't all zero.
     lit: BTreeMap<usize, Lit>,
+    /// The slides with the tags. They change hands at once: two half-visible ones over each other are neither.
+    pub live: Option<usize>,
+    pub next: Option<usize>,
     pub column: f32,
     pub row: f32,
     /// Red at 1, neutral at 0.
@@ -45,15 +47,18 @@ impl Pose {
     pub fn of(live: Option<usize>, next: Option<usize>, seen: bool, columns: usize) -> Pose {
         let framed = live.or(next);
         let mut lit = BTreeMap::new();
-        for (ix, is) in [(framed, Lit { large: 1., ..Lit::default() }), (live, Lit { large: 1., live: 1., next: 0. })] {
-            ix.map(|ix| lit.insert(ix, is));
+        let next = next.filter(|_| next != live);
+        if let Some(ix) = framed {
+            lit.insert(ix, Lit { large: 1., next: 0. });
         }
-        if let Some(ix) = next.filter(|_| next != live) {
+        if let Some(ix) = next {
             lit.entry(ix).or_default().next = 1.;
         }
         let at = framed.unwrap_or(0);
         Pose {
             lit,
+            live,
+            next,
             column: (at % columns) as f32,
             row: (at / columns) as f32,
             red: if live.is_some() && seen { 1. } else { 0. },
@@ -68,10 +73,13 @@ impl Pose {
     fn mix(&self, to: &Pose, t: f32) -> Pose {
         let lit = self.lit.keys().chain(to.lit.keys()).map(|&ix| {
             let (a, b) = (self.lit(ix), to.lit(ix));
-            (ix, Lit { large: mix(a.large, b.large, t), live: mix(a.live, b.live, t), next: mix(a.next, b.next, t) })
+            (ix, Lit { large: mix(a.large, b.large, t), next: mix(a.next, b.next, t) })
         });
+        let tags = if t > 0. { to } else { self };
         Pose {
             lit: lit.collect(),
+            live: tags.live,
+            next: tags.next,
             column: mix(self.column, to.column, t),
             row: mix(self.row, to.row, t),
             red: mix(self.red, to.red, t),
@@ -254,10 +262,9 @@ impl Glide {
         let soon = self.soon(now);
         self.changed = Some(now);
         let (mut from, mut to) = (self.pose.clone(), to);
-        // Of the slides that several quick changes passed only the last has a tag to lose.
+        // Of the slides that several quick changes passed only the last has a light to lose.
         let was = self.goal();
         for (&ix, lit) in &mut from.lit {
-            lit.live *= was.lit(ix).live.max(to.lit(ix).live);
             lit.next *= was.lit(ix).next.max(to.lit(ix).next);
         }
         let start_y = self.y.clamp(y - view, y + view);
@@ -354,15 +361,15 @@ mod tests {
     fn the_live_slide_has_the_frame_and_else_the_next_one() {
         let pose = Pose::of(Some(3), Some(4), true, 1);
         assert_eq!((pose.row, pose.red, pose.shown), (3., 1., 1.));
-        assert_eq!(pose.lit(3), Lit { large: 1., live: 1., next: 0. });
-        assert_eq!(pose.lit(4), Lit { large: 0., live: 0., next: 1. });
+        assert_eq!((pose.live, pose.lit(3)), (Some(3), Lit { large: 1., next: 0. }));
+        assert_eq!((pose.next, pose.lit(4)), (Some(4), Lit { large: 0., next: 1. }));
         assert_eq!(pose.lit(5), Lit::default());
         let pose = Pose::of(None, Some(4), true, 3);
         assert_eq!((pose.column, pose.row, pose.red), (1., 1., 0.));
-        assert_eq!(pose.lit(4), Lit { large: 1., live: 0., next: 1. });
+        assert_eq!((pose.live, pose.next, pose.lit(4)), (None, Some(4), Lit { large: 1., next: 1. }));
         // Cleared: Next brings the same slide back.
         let pose = Pose::of(Some(3), Some(3), false, 1);
-        assert_eq!((pose.red, pose.lit(3)), (0., Lit { large: 1., live: 1., next: 0. }));
+        assert_eq!((pose.red, pose.live, pose.next, pose.lit(3)), (0., Some(3), None, Lit { large: 1., next: 0. }));
         assert_eq!(Pose::of(None, None, true, 1).shown, 0.);
     }
 
@@ -374,6 +381,7 @@ mod tests {
         for held in [true, true, false] {
             glide.step(t0 + ms(50), held);
             assert_eq!((glide.pose.row, glide.pose.lit(0).large), (0., 1.), "as it was while the outputs draw");
+            assert_eq!((glide.pose.live, glide.pose.next), (Some(0), Some(1)));
         }
         let mut before = 0.;
         for frame in 1..26 {
@@ -382,6 +390,7 @@ mod tests {
             before = glide.pose.row;
             let (old, new) = (glide.pose.lit(0).large, glide.pose.lit(1).large);
             assert!((old + new - 1.).abs() < 1e-3, "one shrinks as the other grows");
+            assert_eq!((glide.pose.live, glide.pose.next), (Some(1), Some(2)), "the tags are there from its first frame");
         }
         glide.step(t0 + ms(310), false);
         assert!(!glide.moving() && glide.pose == at(1));
@@ -401,8 +410,7 @@ mod tests {
             go(&mut glide, &rows, ix, pressed);
             glide.step(pressed, true);
             assert!((glide.pose.row, glide.y) == (pose.row, y), "{every} ms, {ix}: from {:?} to {:?}", (pose.row, y), (glide.pose.row, glide.y));
-            let tagged: Vec<usize> = (0..60).filter(|&ix| glide.pose.lit(ix).live > 0.).collect();
-            assert!(tagged.iter().all(|&other| other.abs_diff(ix) <= 1), "LIVE at {tagged:?}, not {ix}");
+            assert!(glide.pose.live.is_some_and(|other| other.abs_diff(ix) <= 1), "LIVE at {:?}, not {ix}", glide.pose.live);
             for at in (0..every).step_by(8) {
                 glide.step(pressed + ms(at), at < 8);
                 if n > 2 {

@@ -418,22 +418,12 @@ impl Operator {
         }
     }
 
-    /// LIVE (or why it isn't seen) and NEXT, each as visible as the slide is it, one over the other.
-    fn slide_tags(&self, ix: usize, cx: &App) -> Option<Div> {
-        let lit = self.slide_pane.glide.pose.lit(ix);
-        let live = if Some(ix) == self.live_ix { self.slide_pane.seen } else { Tally::Live };
-        let tags = [(lit.next, Tally::Cued), (lit.live, live)].into_iter().filter(|tag| tag.0 > 0.);
-        let tags: Vec<Div> = tags.map(|(shown, tally)| tally.tag(cx).opacity(shown * self.slide_pane.glide.opacity)).collect();
-        let last = tags.len().checked_sub(1)?;
-        Some(div().flex_none().relative().flex().children(tags.into_iter().enumerate().map(|(n, tag)| {
-            // In a box of its own width: one as wide as the other tag breaks the word.
-            let over = div().absolute().top_0().w(scaled(160.)).flex();
-            match n == last {
-                true => tag,
-                false if self.thumbnails => over.right_0().justify_end().child(tag.flex_none()),
-                false => over.left_0().child(tag.flex_none()),
-            }
-        })))
+    /// LIVE (or why it isn't seen) or NEXT.
+    fn slide_tag(&self, ix: usize, cx: &App) -> Option<Div> {
+        let glide = &self.slide_pane.glide;
+        let tally = Tally::of(glide.pose.live == Some(ix), glide.pose.next == Some(ix), self.slide_pane.seen)?;
+        // In a row of its own: in a column a word wider than it would break.
+        Some(div().flex_none().flex().child(tally.tag(cx).opacity(glide.opacity)))
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -486,7 +476,7 @@ impl Operator {
                 .truncate()
                 .child(slide.label.clone())
         });
-        let tags = self.slide_tags(ix, cx);
+        let tag = self.slide_tag(ix, cx);
         let head = match sizes.small {
             true => h_flex()
                 .top(px(pad))
@@ -497,14 +487,14 @@ impl Operator {
                 .children(part.map(|(n, of)| {
                     div().flex_none().typed(Type::Small).text_color(palette.secondary).child(format!("{n}/{of}"))
                 }))
-                .children(tags),
+                .children(tag),
             false => v_flex()
                 .top(px(pad + mix(NAME_DOWN.0, NAME_DOWN.1, lit.large) * k))
                 .w(px((sizes.column + sizes.gap - 4.) * k))
                 .items_start()
                 .gap(px(TAG_GAP))
                 .children(label.map(|label| label.max_w_full()))
-                .children(tags),
+                .children(tag),
         };
         let (size, line) = match lit.large {
             0. => (sizes.words * k, sizes.words * sizes.words_line * k),
@@ -630,7 +620,7 @@ impl Operator {
                     }))
                     .child(div().flex_1())
                     .when(small, |d| d.child(small_text_icon(ix, cx)))
-                    .children(self.slide_tags(ix, cx)),
+                    .children(self.slide_tag(ix, cx)),
             )
     }
 }
