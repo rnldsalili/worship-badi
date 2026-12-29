@@ -1,8 +1,8 @@
-use super::DateStyle;
+use super::{DateStyle, Picked, one_file};
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSApplication, NSModalResponseOK, NSOpenPanel, NSView, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGColorSpaceModel, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox,
@@ -11,7 +11,7 @@ use objc2_core_graphics::{
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{
     NSActivityOptions, NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSProcessInfo, NSString, NSTimeZone,
-    ns_string,
+    NSURL, ns_string,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
@@ -308,6 +308,29 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
         .spawn()?;
     cx.quit();
     Ok(())
+}
+
+/// With `start` a panel of its own: GPUI's opens where the last one was, and Finder hides the library's folder.
+pub fn pick_file(start: Option<&Path>, prompt: SharedString, cx: &App) -> Picked {
+    let Some(url) = start.and_then(NSURL::from_directory_path) else { return cx.prompt_for_paths(one_file(prompt)) };
+    let (done, picked) = futures::channel::oneshot::channel();
+    // Once the click that asked is over: the panel runs the app's event loop.
+    cx.foreground_executor()
+        .spawn(async move {
+            let Some(main) = objc2::MainThreadMarker::new() else { return };
+            let panel = NSOpenPanel::openPanel(main);
+            panel.setDirectoryURL(Some(&url));
+            panel.setPrompt(Some(&NSString::from_str(&prompt)));
+            let (done, chosen) = (std::cell::Cell::new(Some(done)), panel.clone());
+            let answered = block2::RcBlock::new(move |response| {
+                let path = || chosen.URLs().iter().filter_map(|url| url.to_file_path()).collect();
+                let paths: Option<Vec<_>> = (response == NSModalResponseOK).then(path);
+                _ = done.take().map(|done| done.send(Ok(paths)));
+            });
+            panel.beginWithCompletionHandler(&answered);
+        })
+        .detach();
+    picked
 }
 
 /// Blocks while `open` runs. False leaves it to `cx.open_with_system`.

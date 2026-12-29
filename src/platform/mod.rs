@@ -56,6 +56,18 @@ pub fn pdf_missing() -> Option<String> {
     None
 }
 
+/// A file, picked in the folder `start` where the system's picker can be told one: GPUI's can't.
+#[cfg(not(target_os = "macos"))]
+pub fn pick_file(_start: Option<&std::path::Path>, prompt: gpui_kit::SharedString, cx: &gpui_kit::App) -> Picked {
+    cx.prompt_for_paths(one_file(prompt))
+}
+
+pub type Picked = futures::channel::oneshot::Receiver<anyhow::Result<Option<Vec<std::path::PathBuf>>>>;
+
+fn one_file(prompt: gpui_kit::SharedString) -> gpui_kit::PathPromptOptions {
+    gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt) }
+}
+
 /// Whether this is a build for another processor that the system translates (an Intel build on Apple silicon).
 #[cfg(not(target_os = "macos"))]
 pub fn translated() -> bool {

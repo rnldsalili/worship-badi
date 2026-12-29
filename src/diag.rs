@@ -22,57 +22,58 @@ pub fn user_error(message: impl Into<String>) -> anyhow::Error {
 
 /// Turns an internal error chain into a plain, translated sentence for a notice or dialog.
 pub fn plain_error(error: &anyhow::Error, action: Option<&str>) -> String {
+    plain_reason(error, action).unwrap_or_else(|| match action {
+        Some(action) => t!("%{action}. Try again, or check Problem reports in Settings → General.", action = action).into_owned(),
+        None => t!("That didn't work. Try again, or check Problem reports in Settings → General.").into_owned(),
+    })
+}
+
+/// None for an error with nothing in it for the user.
+pub fn plain_reason(error: &anyhow::Error, action: Option<&str>) -> Option<String> {
     if let Some(user) = error.downcast_ref::<UserError>().or_else(|| error.chain().find_map(|c| c.downcast_ref::<UserError>())) {
-        return user.0.clone();
+        return Some(user.0.clone());
     }
     if let Some(refused) = error
         .downcast_ref::<crate::songfile::Refused>()
         .or_else(|| error.chain().find_map(|c| c.downcast_ref::<crate::songfile::Refused>()))
     {
-        return t!(refused.0).into_owned();
+        return Some(t!(refused.0).into_owned());
     }
     if error.downcast_ref::<crate::db::NewerLibrary>().is_some()
         || error.chain().any(|c| c.downcast_ref::<crate::db::NewerLibrary>().is_some())
     {
-        return t!(
+        return Some(t!(
             "It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your \
              library hasn't been changed."
         )
-        .into_owned();
+        .into_owned());
     }
-    if let Some(io) = error.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>()) {
-        use std::io::ErrorKind;
-        let reason = match io.kind() {
-            ErrorKind::NotFound => Some(match action {
-                Some(action) => t!("%{action}. The file or folder could not be found.", action = action),
-                None => t!("The file or folder could not be found."),
-            }),
-            ErrorKind::PermissionDenied => Some(match action {
-                Some(action) => t!("%{action}. Permission was denied.", action = action),
-                None => t!("Permission was denied."),
-            }),
-            ErrorKind::StorageFull => Some(match action {
-                Some(action) => t!("%{action}. The disk is full.", action = action),
-                None => t!("The disk is full."),
-            }),
-            ErrorKind::ReadOnlyFilesystem => Some(match action {
-                Some(action) => t!("%{action}. The folder or drive is read-only.", action = action),
-                None => t!("The folder or drive is read-only."),
-            }),
-            ErrorKind::TimedOut => Some(match action {
-                Some(action) => t!("%{action}. It took too long to respond.", action = action),
-                None => t!("It took too long to respond."),
-            }),
-            _ => None,
-        };
-        if let Some(reason) = reason {
-            return reason.into_owned();
-        }
-    }
-    match action {
-        Some(action) => t!("%{action}. Try again, or check Problem reports in Settings → General.", action = action).into_owned(),
-        None => t!("That didn't work. Try again, or check Problem reports in Settings → General.").into_owned(),
-    }
+    use std::io::ErrorKind;
+    let io = error.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>())?;
+    let reason = match io.kind() {
+        ErrorKind::NotFound => Some(match action {
+            Some(action) => t!("%{action}. The file or folder could not be found.", action = action),
+            None => t!("The file or folder could not be found."),
+        }),
+        ErrorKind::PermissionDenied => Some(match action {
+            Some(action) => t!("%{action}. Permission was denied.", action = action),
+            None => t!("Permission was denied."),
+        }),
+        ErrorKind::StorageFull => Some(match action {
+            Some(action) => t!("%{action}. The disk is full.", action = action),
+            None => t!("The disk is full."),
+        }),
+        ErrorKind::ReadOnlyFilesystem => Some(match action {
+            Some(action) => t!("%{action}. The folder or drive is read-only.", action = action),
+            None => t!("The folder or drive is read-only."),
+        }),
+        ErrorKind::TimedOut => Some(match action {
+            Some(action) => t!("%{action}. It took too long to respond.", action = action),
+            None => t!("It took too long to respond."),
+        }),
+        _ => None,
+    };
+    reason.map(|reason| reason.into_owned())
 }
 
 const MAX_LOG: u64 = 1 << 20;

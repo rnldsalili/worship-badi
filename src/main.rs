@@ -33,6 +33,7 @@ mod perf;
 mod platform;
 mod qa;
 mod remote;
+mod restore;
 mod settings;
 mod song;
 mod songfile;
@@ -125,7 +126,7 @@ fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
-            app.run(move |cx| show_startup_error(&e, &path, url_rx, cx));
+            app.run(move |cx| show_startup_error(&e, &path, url_rx, qa, cx));
             return Ok(());
         }
     };
@@ -223,9 +224,14 @@ fn show_startup_error(
     e: &anyhow::Error,
     path: &std::path::Path,
     mut urls: futures::channel::mpsc::UnboundedReceiver<Vec<String>>,
+    qa: Option<qa::Qa>,
     cx: &mut App,
 ) {
+    use gpui_kit::component::ActiveTheme as _;
     rust_i18n::set_locale(i18n::system_language());
+    let backups = backup::own_backups(path);
+    let dir = path.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let restore = backup::restore_helps(e).then(|| restore::Restore { dir, start: backups.clone(), running: false });
     let (summary, technical) = if e.downcast_ref::<db::NewerLibrary>().is_some() {
         (
             t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.").into_owned(),
@@ -234,29 +240,44 @@ fn show_startup_error(
     } else {
         let folder = path.parent().unwrap_or(path).display();
         (
-            t!("Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you.").into_owned(),
+            match restore {
+                Some(_) => t!("Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you."),
+                None => t!("Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you."),
+            }
+            .into_owned(),
             Some(t!("Library folder: %{folder}\nDetails: %{error}", folder = folder, error = format!("{e:#}")).into_owned()),
         )
     };
-    let summary = match backup::own_backups(path) {
+    let summary = match backups {
         Some(backups) => format!("{summary}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
         None => summary,
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);
+    look::notice::place(cx.theme().font_size, cx);
+    // Clear of the buttons.
+    gpui_kit::component::Theme::global_mut(cx).notification.margins.bottom = px(72.);
+    look::double_click::init(cx);
+    look::dialog::bind_keys(cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     bind_quit(cx);
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
     let front = !qa::behind();
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(540.), px(290.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(560.), px(460.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+        window_min_size: Some(size(px(560.), px(320.))),
         app_id: Some(APP_ID.into()),
         focus: front,
         ..Default::default()
     };
-    let opened = gpui_kit::open_window(options, cx, move |_, cx| {
-        cx.new(|_| StartupError { summary: summary.into(), technical: technical.map(Into::into), copied: false })
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        if let Some(qa) = qa {
+            qa.start_without_library(restore.clone(), window);
+        }
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.new(|_| StartupError { summary: summary.into(), technical: technical.map(Into::into), copied: false, restore, focus })
     });
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -281,6 +302,10 @@ struct StartupError {
     summary: SharedString,
     technical: Option<SharedString>,
     copied: bool,
+    /// None where a backup wouldn't help.
+    restore: Option<restore::Restore>,
+    /// With nothing focused no key is heard let go, and a question's next Enter would count as held down.
+    focus: FocusHandle,
 }
 
 impl Render for StartupError {
@@ -298,7 +323,13 @@ impl Render for StartupError {
                 },
             ))
         });
+        let restore = self.restore.clone().map(|restore| {
+            crate::look::parts::pill(Button::new("restore"), true)
+                .label(t!("Restore from backup…"))
+                .on_click(move |_, window, cx| restore.clone().choose(window, cx))
+        });
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .p_6()
             .gap_3()
@@ -320,9 +351,11 @@ impl Render for StartupError {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap_2()
                     .children(copy)
+                    .children(restore)
                     .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
             )
     }

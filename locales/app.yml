@@ -291,6 +291,30 @@ _version: 2
   ko: "컴퓨터를 다시 시작한 뒤 다시 시도하세요. 그래도 열리지 않으면 아래 내용을 도와주는 분께 공유해 주세요."
   id: "Mulai ulang komputer dan coba lagi. Jika masih tidak bisa dibuka, bagikan detail di bawah ini kepada orang yang membantu Anda."
 
+"Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you.":
+  en: "Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you."
+  fil: "I-restart ang computer at subukan ulit. Kung ayaw pa rin nitong bumukas, mag-restore ng backup, o ibahagi ang mga detalye sa ibaba sa tumutulong sa iyo."
+  es: "Reinicia la computadora e inténtalo de nuevo. Si sigue sin abrirse, restaura una copia de seguridad o comparte los detalles de abajo con quien te ayuda."
+  pt-BR: "Reinicie o computador e tente novamente. Se ainda não abrir, restaure um backup ou compartilhe os detalhes abaixo com quem ajuda você."
+  ko: "컴퓨터를 다시 시작한 뒤 다시 시도하세요. 그래도 열리지 않으면 백업을 복원하거나 아래 내용을 도와주는 분께 공유해 주세요."
+  id: "Mulai ulang komputer dan coba lagi. Jika masih tidak bisa dibuka, pulihkan cadangan, atau bagikan detail di bawah ini kepada orang yang membantu Anda."
+
+"That didn't work. The file errors.log in the library folder says why.":
+  en: "That didn't work. The file errors.log in the library folder says why."
+  fil: "Hindi iyon gumana. Nasa file na errors.log sa folder ng library ang dahilan."
+  es: "No funcionó. El archivo errors.log de la carpeta de la biblioteca dice por qué."
+  pt-BR: "Não funcionou. O arquivo errors.log na pasta da biblioteca diz o motivo."
+  ko: "작업을 완료하지 못했습니다. 이유는 라이브러리 폴더의 errors.log 파일에 있습니다."
+  id: "Itu tidak berhasil. File errors.log di folder pustaka menjelaskan alasannya."
+
+"Restore from backup…":
+  en: "Restore from backup…"
+  fil: "I-restore mula sa backup…"
+  es: "Restaurar desde una copia…"
+  pt-BR: "Restaurar de um backup…"
+  ko: "백업에서 복원…"
+  id: "Pulihkan dari cadangan…"
+
 "Library folder: %{folder}\nDetails: %{error}":
   en: "Library folder: %{folder}\nDetails: %{error}"
   fil: "Folder ng library: %{folder}\nMga detalye: %{error}"
