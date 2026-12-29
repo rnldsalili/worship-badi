@@ -1414,6 +1414,23 @@ fn scale_library() {
         db.save_song(&song).unwrap()
     });
     look("delete_and_restore_song", || db.restore_song(db.delete_song(200).unwrap().unwrap()).unwrap());
+    let edited = db.song(100).unwrap().unwrap();
+    let mut edits = 0;
+    let mut save = || {
+        edits += 1;
+        db.save_song(&Song { lyrics: format!("{}\nedit {edits}", edited.lyrics), ..edited.clone() }).unwrap();
+    };
+    for query in ["", "gr", "grcae"] {
+        look(&format!("save_then_list [{query}]"), || { save(); db.search_song_heads(query, usize::MAX).unwrap() });
+    }
+    look("save_then_close [grcae]", || { save(); db.close_song_heads("grcae", 8).unwrap() });
+    let file = dir.0.join("Sunday.wbservice");
+    crate::package::pack(&db, services[0]).unwrap().write(&file).unwrap();
+    let package = crate::package::read(&file).unwrap();
+    look("package_import", || {
+        let prepared = crate::package::prepare(&package, crate::package::Here::of(&db).unwrap()).unwrap();
+        crate::package::import_prepared(&db, &package, prepared, "Imported", &[], crate::db::Words::Mine).unwrap()
+    });
     look("merge_dry_run", || db.merge_songs(300, &[301], false).unwrap());
     look("services", || db.services().unwrap());
     look("service_items", || db.service_items(services[7]).unwrap());
@@ -1452,4 +1469,82 @@ fn scale_library() {
     let db = Db::open(&path).unwrap();
     db.add_songs(&fresh).unwrap();
     println!("add_songs_5000 {:?}", start.elapsed());
+}
+
+/// Where a big library's bytes are, what deleting gives back, and how large the write-ahead log and the copies get.
+#[test]
+#[ignore]
+fn scale_disk() {
+    let dir = TempDir::new("scale-disk");
+    let BigLibrary { db, path, .. } = big_library(&dir.0);
+    let mb = |bytes: u64| bytes as f64 / 1e6;
+    let file = |name: &str| std::fs::metadata(path.with_file_name(name)).map_or(0, |m| m.len());
+    let int = |sql: &str| db.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    println!("DISK wal after the imports {:.1} MB", mb(file("library.db-wal")));
+    db.conn().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+    println!("DISK library.db {:.1} MB", mb(file("library.db")));
+    let mut stmt = db.conn().prepare("SELECT name, SUM(pgsize), SUM(unused) FROM dbstat GROUP BY name ORDER BY 2 DESC LIMIT 14").unwrap();
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))).unwrap();
+    rows.map(Result::unwrap).for_each(|(name, size, unused)| println!("DISK   {name:28} {:>7.2} MB, {:>5.2} unused", mb(size as u64), mb(unused as u64)));
+    drop(stmt);
+    let zip = dir.0.join("backup.zip");
+    let write = || {
+        crate::backup::Snapshot::take(&db).unwrap().write_zip(&zip).unwrap();
+        mb(std::fs::metadata(&zip).unwrap().len())
+    };
+    println!("DISK one backup {:.1} MB", write());
+    let song = db.song(100).unwrap().unwrap();
+    let start = Instant::now();
+    for n in 0..200 {
+        db.save_song(&Song { notes: n.to_string(), ..song.clone() }).unwrap();
+    }
+    println!("DISK wal after 200 saved songs {:.1} MB in {:?}", mb(file("library.db-wal")), start.elapsed());
+    let free = || (int("PRAGMA freelist_count"), int("PRAGMA page_count"));
+    println!("DISK free pages {:?}", free());
+    let bible = db.bibles().unwrap()[2].0;
+    db.delete_bible(bible).unwrap();
+    println!("DISK free pages without one Bible {:?}, a backup {:.1} MB", free(), write());
+}
+
+/// 5,000 song files read and put into a big library, and how long a write on the main thread waits meanwhile.
+#[test]
+#[ignore]
+fn scale_import() {
+    let dir = TempDir::new("scale-import");
+    let BigLibrary { db, path, songs, .. } = big_library(&dir.0);
+    let folder = dir.0.join("files");
+    std::fs::create_dir(&folder).unwrap();
+    for (n, song) in songs[..5000].iter().enumerate() {
+        let (title, lyrics) = (format!("{} again {n}", song.title), crate::chords::strip_lyrics(&song.lyrics));
+        std::fs::write(folder.join(format!("{n}.txt")), format!("{title}\n\n{lyrics}\n")).unwrap();
+    }
+    let start = Instant::now();
+    let (read, failed) = crate::songfile::read_all(&[folder]);
+    println!("IMPORT 5,000 files read in {:?}", start.elapsed());
+    assert_eq!((read.len(), failed.len()), (5000, 0));
+    let waits = |what: &str, write: &(dyn Fn(&Db) + Sync)| {
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let start = Instant::now();
+                write(&Db::open(&path).unwrap());
+                println!("IMPORT {what} in {:?}", start.elapsed());
+                done.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            let mut most = Duration::ZERO;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let start = Instant::now();
+                db.set_setting("perf_wait", &format!("{start:?}")).unwrap();
+                most = most.max(start.elapsed());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            println!("IMPORT {what}: a setting written meanwhile waited up to {most:?}");
+        });
+    };
+    waits("5,000 songs added", &|db| assert_eq!(db.add_songs(&read).unwrap().0, 5000));
+    waits("the same again", &|db| assert_eq!(db.add_songs(&read).unwrap().0, 0));
+    let bible = ParsedBible { name: "Sixth".into(), ..varied_bible() };
+    waits("a Bible added", &|db| _ = db.import_bible(&bible).unwrap());
+    waits("a Bible replaced", &|db| _ = db.import_bible(&bible).unwrap());
+    waits("a Bible deleted", &|db| db.delete_bible(db.bibles().unwrap()[0].0).unwrap());
 }
