@@ -15,6 +15,8 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::ffi::c_void;
 use std::path::Path;
 use std::time::Duration;
 
@@ -172,6 +174,66 @@ pub fn local_host_name() -> Option<String> {
         (out.status.success() && plain).then_some(name)
     })
     .clone()
+}
+
+/// Maps large buffers (decoded pictures, mostly) straight from the system, so freeing one gives its memory back at once.
+/// macOS's own allocator keeps freed ones as the app's until the whole Mac runs short, and has no call that returns them.
+struct LargeBuffers;
+
+#[global_allocator]
+static ALLOCATOR: LargeBuffers = LargeBuffers;
+
+const LARGE: usize = 1 << 20;
+/// The smallest page of any Mac: a mapping starts on one.
+const PAGE: usize = 4096;
+
+fn mapped(layout: Layout) -> bool {
+    layout.size() >= LARGE && layout.align() <= PAGE
+}
+
+unsafe extern "C" {
+    fn mmap(at: *mut c_void, len: usize, access: i32, flags: i32, file: i32, offset: i64) -> *mut c_void;
+    fn munmap(at: *mut c_void, len: usize) -> i32;
+}
+
+// SAFETY: `dealloc` gets the layout of its `alloc`, so both choose the same way; a mapping is `size` bytes, zeroed, and
+// aligned to a page. `realloc` copies the smaller of the two sizes whenever either side is a mapping.
+unsafe impl GlobalAlloc for LargeBuffers {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !mapped(layout) {
+            return unsafe { System.alloc(layout) };
+        }
+        // <sys/mman.h>: PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MAP_FAILED.
+        let at = unsafe { mmap(std::ptr::null_mut(), layout.size(), 0x1 | 0x2, 0x2 | 0x1000, -1, 0) };
+        if at.addr() == usize::MAX { std::ptr::null_mut() } else { at.cast() }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if mapped(layout) { unsafe { self.alloc(layout) } } else { unsafe { System.alloc_zeroed(layout) } }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        if mapped(layout) {
+            unsafe { munmap(at.cast(), layout.size()) };
+        } else {
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if !mapped(layout) && size < LARGE {
+            return unsafe { System.realloc(at, layout, size) };
+        }
+        let Ok(new) = Layout::from_size_align(size, layout.align()) else { return std::ptr::null_mut() };
+        let to = unsafe { self.alloc(new) };
+        if !to.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(at, to, layout.size().min(size));
+                self.dealloc(at, layout);
+            }
+        }
+        to
+    }
 }
 
 /// Apps started from Finder get 256 files and sockets, too few for the local-network server's phones; 1,024 is the
@@ -584,6 +646,39 @@ mod tests {
         };
         f.setLocale(Some(&locale));
         f
+    }
+
+    /// Bytes of this process's own memory, as Activity Monitor counts them.
+    fn footprint() -> u64 {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, info: *mut u64) -> i32;
+        }
+        let mut info = [0u64; 20];
+        // SAFETY: RUSAGE_INFO_V2 (2) fills 160 bytes, `info`'s size.
+        assert_eq!(unsafe { proc_pid_rusage(std::process::id() as i32, 2, info.as_mut_ptr()) }, 0);
+        info[9]
+    }
+
+    #[test]
+    fn a_freed_large_buffer_goes_back_to_the_system() {
+        let before = footprint();
+        let buffers: Vec<Vec<u8>> = (1..=4).map(|fill| vec![fill; 64 << 20]).collect();
+        assert!(footprint() > before + (200 << 20));
+        drop(buffers);
+        assert!(footprint() < before + (100 << 20));
+    }
+
+    #[test]
+    fn a_buffer_keeps_its_bytes_as_it_grows_and_shrinks_past_the_mapped_size() {
+        let mut buffer: Vec<u8> = (0..super::LARGE - 10).map(|i| i as u8).collect();
+        let whole = |buffer: &[u8]| buffer.iter().enumerate().all(|(i, byte)| *byte == i as u8);
+        for size in [super::LARGE + 1, 3 * super::LARGE + 7, super::LARGE, 100] {
+            (buffer.len()..size).for_each(|i| buffer.push(i as u8));
+            buffer.truncate(size);
+            buffer.shrink_to_fit();
+            assert!(whole(&buffer), "{size}");
+        }
+        assert!(vec![0u8; 5 * super::LARGE].iter().all(|byte| *byte == 0));
     }
 
     #[test]
