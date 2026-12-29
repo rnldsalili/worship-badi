@@ -82,6 +82,7 @@ Every command but the last four takes `--session NAME`, so several apps can run 
 - `intel_notice/launch` is a launch of the Intel version on a Mac with Apple silicon, whichever build runs: its notice comes if it is time for it (state `intel_notice`). `intel_notice/ok` is its button.
 - `add_passages` is *Add to service* in the notice after sermon notes are saved.
 - `usage/<from>/<to>/<all or services>/<absolute path>` saves the song usage report of those days, without its dialog and save panel.
+- `restore/<absolute path>` stands in for the file picker of *Restore…* in Settings, or of *Restore from backup…* on the screen of a library that doesn't open (`startup_restore` isn't null there, and few other lines work); `app.follow_restart(*DO_IT)` confirms and follows the app into its new process.
 - `print/<run, lyrics, song, index or guide>/<absolute path>` writes that PDF, without the Print dialog.
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 

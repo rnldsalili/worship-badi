@@ -523,6 +523,7 @@ class App:
         self.marks = marks or {}
         self.proc: subprocess.Popen | None = None
         self.turn = None  # `take_turn`'s, until `stop`
+        self.relaunched = False  # by itself: nobody gets its exit code
         self.wall_ms = 0.0
 
 
@@ -593,7 +594,7 @@ class App:
         for name in ('commands.txt', 'state.json', 'exit_code', 'app_pid'):
             (self.dir / name).unlink(missing_ok=True)
         (self.dir / 'commands.txt').touch()
-        self.sent, self.proc = 0, None
+        self.sent, self.proc, self.relaunched = 0, None, False
         self._adopt(None)
         env = dict(os.environ, WORSHIP_BADI_QA=str(self.dir), WORSHIP_BADI_DB=str(self.library))
         env.pop('WORSHIP_BADI_QA_FRONT', None)
@@ -626,6 +627,22 @@ class App:
             self.stop(min(2, timeout))
             raise
         self.wall_ms = (time.monotonic() - started) * 1000
+        self._adopt(state['pid'])
+        return state
+
+    def follow_restart(self, *lines: str, timeout: float = 15) -> dict:
+        """Sends lines whose last makes the app restart itself (a restore); the first state of the new process."""
+        old = self.pid
+        with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
+            f.write(''.join(line + '\n' for line in lines))
+        deadline = time.monotonic() + timeout
+        while (state := self.state() or {}).get('pid', old) == old:
+            if self.proc:
+                self.proc.poll()  # the new one waits until the old is gone, its zombie too
+            if time.monotonic() > deadline:
+                raise QaError(f'no other process wrote state.json {timeout:g} s after {lines}')
+            time.sleep(0.01)
+        self.proc, self.sent, self.relaunched = None, 0, True
         self._adopt(state['pid'])
         return state
 
@@ -741,7 +758,7 @@ class App:
                 self.proc.kill()
                 killed = True
                 self.proc.wait(5)
-        else:
+        elif not self.relaunched:
             # The supervisor writes the code a moment after the app is gone.
             deadline = time.monotonic() + 3
             while not (self.dir / 'exit_code').is_file() and time.monotonic() < deadline:
@@ -5800,6 +5817,89 @@ def s_auto_backup(t: Run) -> None:
         t.do('auto_backup', allow_bad=allow_bad, bad=int(allow_bad))
         time.sleep(0.3)
         t.check(not (app.dir / 'backups').exists() and not (app.dir / 'chosen').exists(), 'a backup was written')
+
+
+def damage(library: Path, how: str) -> None:
+    """Of a library no app has open: its header overwritten (it doesn't open), or its search index (it does)."""
+    if how == 'header':
+        with open(library, 'r+b') as f:
+            f.write(b'?' * 100)
+        return
+    db = sqlite3.connect(library)
+    with db:
+        db.execute('UPDATE songs_fts_data SET block = zeroblob(length(block)) WHERE id > 10')
+    db.close()
+
+
+def s_damaged_library(t: Run) -> None:
+    """A library that doesn't open: its screen refuses a file that is no backup and lets a restore be cancelled, then
+    puts the backup in place and restarts with the songs back; the damaged file is kept as it was. A newer library
+    is offered no restore."""
+    app = t.start('songs')
+    t.do('auto_backup')
+    zips = lambda: list((app.dir / 'backups').glob('*.zip'))
+    t.eventually(zips, 'no backup was written')
+    t.step = 'start on the damaged library'
+    app.stop()
+    damage(app.library, 'header')
+    broken = app.library.read_bytes()
+    t.expected_log = ["can't open the library", "can't copy the library before updating it", 'Couldn\'t open "notes.zip"']
+    app.launch()
+    t.expect(startup_restore=True, dialog=False, windows=1)
+    (app.dir / 'notes.zip').write_text('not a zip', encoding='utf-8')
+    t.do(f'restore/{app.dir / "notes.zip"}')
+    t.eventually(lambda: 'notes.zip' in (app.dir / 'errors.log').read_text(encoding='utf-8'), 'a file that is no backup was not refused')
+    t.expect(dialog=False)
+    # Enter alone is Cancel.
+    t.do(f'restore/{zips()[0]}', wait={'dialog': True})
+    t.do('key/enter', wait={'dialog': False})
+    t.eventually(lambda: not list(app.dir.glob('restore-*')), 'the cancelled copy is still there')
+    t.check(app.library.read_bytes() == broken and not list(app.dir.glob('before-restore-*')), 'Cancel changed the library')
+    t.do(f'restore/{zips()[0]}', wait={'dialog': True})
+    t.step = 'restore and restart'
+    app.follow_restart(*DO_IT)
+    t.expect(startup_restore=None, songs=3, bad=0)
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    kept = list(app.dir.glob('before-restore-*'))
+    t.check(len(kept) == 1 and (kept[0] / 'library.db').read_bytes() == broken, f'the damaged library was not kept: {kept}')
+    t.step = 'start on a newer library'
+    app.stop()
+    db = sqlite3.connect(app.library)
+    db.execute('PRAGMA user_version = 99')
+    db.close()
+    app.launch()
+    t.expect(startup_restore=False)
+    t.do(f'restore/{zips()[0]}', allow_bad=True, bad=1, dialog=False)
+
+
+def s_damage_noticed(t: Run) -> None:
+    """A library that opens but is damaged is still backed up, and no older backup is deleted for it; the backup, itself
+    damaged, restores from Settings."""
+    app = t.start('songs')
+    t.step = 'damage the search index'
+    app.stop()
+    damage(app.library, 'index')
+    app.settings(auto_backup_keep='1')
+    old = app.dir / 'backups' / 'Worship Badi backup 2020-01-01 0900.zip'
+    old.parent.mkdir()
+    old.write_text('older', encoding='utf-8')
+    t.expected_log = ['a library is damaged']
+    app.launch()
+    t.do('auto_backup')
+    zips = lambda: [z for z in old.parent.glob('*.zip') if z != old]
+    t.eventually(lambda: query(app.library, "SELECT value FROM settings WHERE key = 'last_backup'"), 'no backup of a damaged library')
+    t.check(len(zips()) == 1 and old.is_file(), f'backups/ holds {list(old.parent.iterdir())}')
+    t.check(query(app.library, "SELECT value FROM settings WHERE key = 'backup_offer'") is None, 'the folder notice came over the warning')
+    t.do('action/settings::ShowSettings', wait={'settings_open': True})
+    t.do('window/settings', f'restore/{zips()[0]}', wait={'settings_dialog': True})
+    t.step = 'restore and restart'
+    app.follow_restart(*DO_IT)
+    t.expect(songs=3, startup_restore=None)
+    t.step = 'stop'
+    result = app.stop()
+    t.check(not result['killed'], 'the restarted app would not quit')
+    app.launch()
+    t.expect(songs=3)
 
 
 def s_intel_notice(t: Run) -> None:
