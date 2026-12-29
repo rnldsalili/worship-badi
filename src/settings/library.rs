@@ -3,12 +3,13 @@ use super::{about, group, library, report, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
-use crate::look::dialog::{self, Dialog, Question, ask_final};
+use crate::look::dialog::{self, Dialog};
 use crate::look::double_click::{self, repeated};
 use crate::look::parts::{self, Type, Typed, number, pill, switch, words};
 use crate::operator::Operator;
+use crate::restore::Restore;
 use crate::songfile::{self, Imported};
-use crate::backup;
+use crate::backup::{self, Health};
 use anyhow::Context as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
@@ -81,7 +82,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
         setting_row(
             t!("Restore from backup"),
             t!("Replaces this library with a backup, then restarts. A copy of your current library is kept."),
-            button("restore", t!("Restore…"), restore),
+            button("restore", t!("Restore…"), |window, cx| restore_here(cx).choose(window, cx)),
             cx,
         )
         .into_any_element(),
@@ -383,6 +384,7 @@ struct AutoBackupRun {
     writing: bool,
     warned: bool,
     told_unreadable: bool,
+    told_damaged: bool,
 }
 
 impl Global for AutoBackupRun {}
@@ -456,7 +458,7 @@ fn record_backup(cx: &App) {
 }
 
 /// Writes an automatic backup if one is due. True once there is one from the last day; false when they are off, one
-/// is being written, or it failed.
+/// is being written, it failed, or the library is damaged.
 fn auto_back_up(window: AnyWindowHandle, cx: &mut App) -> Task<bool> {
     let db = library(cx).0;
     let AutoBackup { on, dir, keep } = AutoBackup::load(&db);
@@ -469,22 +471,26 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) -> Task<bool> {
     // and the copy rewrites the whole database (Bibles too), through a connection of its own. At low
     // priority: it starts while the service is set up and video decodes.
     cx.spawn(async move |cx| {
-        let written = cx
+        let (health, written) = cx
             .background_executor()
             .spawn_with_priority(Priority::Low, async move {
-                let dir = match dir {
-                    Some(dir) => dir,
-                    None => backup::make_own_folder(&library)?,
+                let dir = dir.map_or_else(|| backup::make_own_folder(&library), Ok);
+                let due = dir.and_then(|dir| Ok(backup::auto_backup_due(&dir)?.then_some(dir)));
+                let dir = match due {
+                    Ok(Some(dir)) => dir,
+                    Ok(None) => return (Health::Healthy, Ok(None)),
+                    Err(e) => return (Health::Unknown, Err(e)),
                 };
-                if !backup::auto_backup_due(&dir)? {
-                    return Ok(None);
-                }
-                backup::Snapshot::take_file(&library, media)?.write_auto(&dir, keep).map(Some)
+                let (health, snapshot) = backup::Snapshot::take_auto(&library, media);
+                (health, snapshot.and_then(|snapshot| snapshot.write_auto(&dir, keep)).map(Some))
             })
             .await;
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
-            let backed_up = written.is_ok();
+            let backed_up = written.is_ok() && health != Health::Damaged;
+            if health == Health::Damaged {
+                library_damaged(window, cx);
+            }
             match written {
                 Ok(Some(written)) => {
                     log::info!("automatic backup: wrote {}", written.zip.display());
@@ -494,11 +500,27 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) -> Task<bool> {
                     }
                 }
                 Ok(None) => {}
+                Err(e) if backup::is_damage(&e) => log::error!("automatic backup: {e:#}"),
                 Err(e) => auto_backup_failed(e, window, cx),
             }
             backed_up
         })
     })
+}
+
+/// Only what the check can tell: it sees no changed letter, nor since when the damage is there.
+fn damage_text() -> String {
+    t!("Your library may be damaged, so Worship Badi won't delete older automatic backups. To go back to one, choose \
+        Restore… in Settings → Library. If the newest doesn't help, try an older one.").into_owned()
+}
+
+/// Once a run, whatever is changed in Settings.
+fn library_damaged(window: AnyWindowHandle, cx: &mut App) {
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().told_damaged, true) {
+        return;
+    }
+    // No button beside it: it would leave these words a narrow column.
+    _ = window.update(cx, |_, window, cx| Notice::warning(damage_text()).stays().show(window, cx));
 }
 
 /// A zip in the backup folder that can't be read: no media file there is deleted while it may list
@@ -755,7 +777,8 @@ fn back_up(window: &mut Window, cx: &mut App) {
                 .background_spawn(async move {
                     let snapshot = match snapshot {
                         Some(snapshot) => snapshot,
-                        None => backup::Snapshot::take_file(&file.unwrap_or_default(), media)?,
+                        None => backup::Snapshot::take_file(&file.unwrap_or_default(), media)
+                            .map_err(|e| if backup::is_damage(&e) { e.context(crate::diag::UserError(damage_text())) } else { e })?,
                     };
                     snapshot.write_zip(&zip).map(|()| zip)
                 })
@@ -774,100 +797,8 @@ fn back_up(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-fn restore(window: &mut Window, cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some(t!("Restore").into()),
-    });
-    window
-        .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(zip) = paths.into_iter().next() else { return };
-            let found = cx.update(|window, cx| {
-                let db = library(cx).0;
-                report(db.schema_version().map(|version| (backup::library_dir(&db), version)), window, cx)
-            });
-            let Ok(Some((dir, version))) = found else { return };
-            let unpacked = cx.background_spawn(async move { backup::unpack(&zip, &dir, version).map(|u| (u, dir)) }).await;
-            _ = cx.update(|window, cx| {
-                if let Some((unpacked, dir)) = report(unpacked, window, cx) {
-                    confirm_restore(unpacked, &dir, window, cx);
-                }
-            });
-        })
-        .detach();
-}
-
-fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &mut Window, cx: &mut App) {
-    // The folder's name is what backup.rs writes, so it stays in English.
-    let description = if unpacked.songs == 1 {
-        t!(
-            "This replaces your current library with the backup (1 song). Your current library is kept in a \
-             \"before-restore\" folder in %{folder}. Worship Badi restarts to finish.",
-            folder = dir.display()
-        )
-    } else {
-        t!(
-            "This replaces your current library with the backup (%{count} songs). Your current library is kept in a \
-             \"before-restore\" folder in %{folder}. Worship Badi restarts to finish.",
-            count = unpacked.songs,
-            folder = dir.display()
-        )
-    };
-    let mut paragraphs = vec![];
-    // An automatic backup whose media folder lacks some files: the rest comes back, these are named first.
-    let lost = &unpacked.missing;
-    let mut files = lost.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
-    if lost.len() > 5 {
-        files.push_str(", …");
-    }
-    let folder = backup::MIRROR;
-    match lost.len() {
-        0 => {}
-        1 => paragraphs.push(t!("1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it \
-            won't come back: %{files}.", folder = folder, files = files).into_owned()),
-        n => paragraphs.push(t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
-            damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files).into_owned()),
-    }
-    paragraphs.push(description.into_owned());
-    if !unpacked.media {
-        paragraphs.push(
-            t!("This backup has no background or media files, so the ones you have now stay in place.").into_owned(),
-        );
-    }
-    // Restarting doesn't ask about these (`Operator::ask_quit`): said here.
-    paragraphs.push(
-        t!("The output closes while it restarts, and unsaved edits to a song or slide are lost.").into_owned(),
-    );
-    let description = paragraphs.join("\n\n");
-    // Taken by Restore; dropping it otherwise deletes the unpacked copy.
-    let unpacked = Rc::new(Cell::new(Some(unpacked)));
-    let left = unpacked.clone();
-    let question = Question::new(t!("Restore this backup?"), description, t!("Restore and restart")).on_leave(move |_, cx| {
-        // Deleting the unpacked copy (all the backup's media) waits on the disk: not on this thread.
-        let unpacked = left.take();
-        cx.background_spawn(async move { drop(unpacked) }).detach();
-    });
-    ask_final(question, window, cx, move |window, cx| {
-        if let Some(unpacked) = unpacked.take()
-            && report(unpacked.stage(), window, cx).is_some()
-        {
-            relaunch(window, cx);
-        }
-    });
-}
-
-/// Quits, and starts the app again once this process has gone, keeping `WORSHIP_BADI_DB`
-/// (`platform::relaunch`).
-fn relaunch(window: &mut Window, cx: &mut App) {
-    if let Err(e) = crate::platform::relaunch(cx) {
-        let error = anyhow::Error::new(e).context(crate::diag::UserError(
-            t!("Worship Badi couldn't restart by itself. Quit and reopen it to finish the restore.").into_owned(),
-        ));
-        report::<()>(Err(error), window, cx);
-    }
+pub fn restore_here(cx: &App) -> Restore {
+    Restore { dir: backup::library_dir(&library(cx).0), start: None, running: true }
 }
 
 #[cfg(test)]

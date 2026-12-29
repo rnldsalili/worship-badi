@@ -33,6 +33,7 @@ mod perf;
 mod platform;
 mod qa;
 mod remote;
+mod restore;
 mod settings;
 mod song;
 mod songfile;
@@ -93,6 +94,7 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };
+    platform::wait_for_the_one_before();
     // Before anything that can fail, so even a library that won't open leaves its reason in errors.log.
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
     // worshipbadi:// URLs and opened service packages can arrive before the operator window exists: they wait in
@@ -109,11 +111,15 @@ fn main() -> anyhow::Result<()> {
     platform::warm_up();
     // A restore chosen in Settings goes in now, while nothing has the library open: an earlier open could
     // leave a -wal file that corrupts the restored database.
-    let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
-        log::error!("can't restore the backup, keeping the current library: {e:#}");
-        None
-    });
-    let opened = backup::open_library(&path, restored.is_some())
+    let (library, restore_failed) = match backup::apply_staged(&path) {
+        Ok(aside) => (backup::open_library(&path, aside.is_some()), false),
+        Err(e) if e.is::<backup::HalfRestored>() => (Err(e), false),
+        Err(e) => {
+            log::error!("can't restore the backup, keeping the current library: {e:#}");
+            (backup::open_library(&path, false), true)
+        }
+    };
+    let opened = library
         .and_then(|db| Ok((library::Prefs::load(&db)?, look::FirstPicture::read(&db), db)));
     let app = platform::application().with_assets(AppAssets);
     let (prefs, picture, db) = match opened {
@@ -125,7 +131,7 @@ fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
-            app.run(move |cx| show_startup_error(&e, &path, url_rx, cx));
+            app.run(move |cx| show_startup_error(&e, restore_failed, &path, url_rx, qa, cx));
             return Ok(());
         }
     };
@@ -188,6 +194,9 @@ fn main() -> anyhow::Result<()> {
                 Ok((window, operator)) => (window, operator.downgrade()),
                 Err(e) => return log::error!("{e:#}"),
             };
+            if restore_failed {
+                _ = window.update(cx, |_, window, cx| look::notice::Notice::error(restore_failed_text()).stays().show(window, cx));
+            }
             while let Some(urls) = url_rx.next().await {
                 _ = window.update(cx, |_, window, cx| {
                     // Another launch asking for the window (Windows and Linux, `platform::claim_instance`).
@@ -221,42 +230,70 @@ fn bind_quit(cx: &mut App) {
 /// Without it the app would end with the reason only in the log.
 fn show_startup_error(
     e: &anyhow::Error,
+    restore_failed: bool,
     path: &std::path::Path,
     mut urls: futures::channel::mpsc::UnboundedReceiver<Vec<String>>,
+    qa: Option<qa::Qa>,
     cx: &mut App,
 ) {
+    use gpui_kit::component::ActiveTheme as _;
     rust_i18n::set_locale(i18n::system_language());
+    let backups = backup::own_backups(path);
+    let dir = path.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let restore = backup::restore_helps(e).then(|| restore::Restore { dir, start: backups.clone(), running: false });
     let (summary, technical) = if e.downcast_ref::<db::NewerLibrary>().is_some() {
         (
             t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.").into_owned(),
             None,
         )
+    } else if let Some(half) = e.downcast_ref::<backup::HalfRestored>() {
+        (
+            t!("A restore stopped halfway, but nothing was deleted. Restart the computer, then open Worship Badi again to finish it. Until then your library's files are in %{folder} and %{aside}.",
+                folder = path.parent().unwrap_or(path).display(), aside = half.aside.display()).into_owned(),
+            Some(format!("{e:#}")),
+        )
     } else {
         let folder = path.parent().unwrap_or(path).display();
         (
-            t!("Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you.").into_owned(),
+            match restore {
+                Some(_) => t!("Restart the computer and try again. If it still doesn't open, restore a backup, or share the details below with whoever helps you."),
+                None => t!("Restart the computer and try again. If it still doesn't open, share the details below with whoever helps you."),
+            }
+            .into_owned(),
             Some(t!("Library folder: %{folder}\nDetails: %{error}", folder = folder, error = format!("{e:#}")).into_owned()),
         )
     };
-    let summary = match backup::own_backups(path) {
+    let summary = if restore_failed { format!("{}\n\n{summary}", restore_failed_text()) } else { summary };
+    let summary = match backups {
         Some(backups) => format!("{summary}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
         None => summary,
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);
+    look::notice::place(cx.theme().font_size, cx);
+    // Clear of the buttons.
+    gpui_kit::component::Theme::global_mut(cx).notification.margins.bottom = px(72.);
+    look::double_click::init(cx);
+    look::dialog::bind_keys(cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     bind_quit(cx);
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
     let front = !qa::behind();
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(540.), px(290.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(560.), px(460.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+        window_min_size: Some(size(px(560.), px(320.))),
         app_id: Some(APP_ID.into()),
         focus: front,
         ..Default::default()
     };
-    let opened = gpui_kit::open_window(options, cx, move |_, cx| {
-        cx.new(|_| StartupError { summary: summary.into(), technical: technical.map(Into::into), copied: false })
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        if let Some(qa) = qa {
+            qa.start_without_library(restore.clone(), window);
+        }
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.new(|_| StartupError { summary: summary.into(), technical: technical.map(Into::into), copied: false, restore, focus })
     });
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -277,10 +314,18 @@ fn show_startup_error(
     }
 }
 
+fn restore_failed_text() -> String {
+    t!("The restore didn't work, so your library is as it was before. The backup file is still there: you can try again.").into_owned()
+}
+
 struct StartupError {
     summary: SharedString,
     technical: Option<SharedString>,
     copied: bool,
+    /// None where a backup wouldn't help.
+    restore: Option<restore::Restore>,
+    /// With nothing focused no key is heard let go, and a question's next Enter would count as held down.
+    focus: FocusHandle,
 }
 
 impl Render for StartupError {
@@ -298,7 +343,13 @@ impl Render for StartupError {
                 },
             ))
         });
+        let restore = self.restore.clone().map(|restore| {
+            crate::look::parts::pill(Button::new("restore"), true)
+                .label(t!("Restore from backup…"))
+                .on_click(move |_, window, cx| restore.clone().choose(window, cx))
+        });
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .p_6()
             .gap_3()
@@ -320,9 +371,11 @@ impl Render for StartupError {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap_2()
                     .children(copy)
+                    .children(restore)
                     .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
             )
     }

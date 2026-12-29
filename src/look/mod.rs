@@ -231,7 +231,9 @@ struct Shown {
 impl Global for Shown {}
 
 pub fn palette(cx: &App) -> &'static Palette {
-    cx.try_global::<Shown>().map_or(Palette::of(true, Tone::Soft), |s| s.palette)
+    // Without a library no look is loaded: the kit's mode follows the system.
+    let dark = || cx.try_global::<UiTheme>().is_none_or(|theme| theme.mode.is_dark());
+    cx.try_global::<Shown>().map_or_else(|| Palette::of(dark(), Tone::Soft), |s| s.palette)
 }
 
 /// Quiet words; `strong` on a selected, live or cued row, where a warning is drawn in it too.

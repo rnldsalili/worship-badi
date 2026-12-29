@@ -11,7 +11,7 @@ use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::UI::Color;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_WRONG_PASSWORD, FILETIME, HANDLE, SYSTEMTIME,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_WRONG_PASSWORD, FILETIME, HANDLE, SYSTEMTIME,
 };
 use windows::Win32::Globalization::{
     DATE_LONGDATE, DATE_SHORTDATE, ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx,
@@ -26,7 +26,9 @@ use windows::Win32::System::Pipes::{
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
-use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
+};
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation, SystemTimeToFileTime,
     SystemTimeToTzSpecificLocalTimeEx,
@@ -201,10 +203,29 @@ pub fn local_host_name() -> Option<String> {
     None
 }
 
-/// GPUI's restart waits for this process to end and keeps the environment (`WORSHIP_BADI_DB`).
+const AFTER: &str = "--after";
+
+/// The next copy waits for this one to end (`wait_for_the_one_before`) and gets its environment (`WORSHIP_BADI_DB`).
+/// Not GPUI's restart: it goes through a script shell, and says only in the log that it couldn't start.
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
-    cx.restart();
+    let mut next = std::process::Command::new(std::env::current_exe()?);
+    next.args([AFTER, &std::process::id().to_string()]);
+    // On another thread: starting a process may handle this thread's window messages, and GPUI is in the middle of one.
+    std::thread::spawn(move || next.spawn()).join().map_err(|_| std::io::Error::other("the thread starting it panicked"))??;
+    cx.quit();
     Ok(())
+}
+
+pub fn wait_for_the_one_before() {
+    let mut args = std::env::args_os().skip_while(|arg| arg != AFTER).skip(1);
+    let Some(pid) = args.next().and_then(|pid| pid.to_str()?.parse().ok()) else { return };
+    // SAFETY: the handle is this call's own, closed once. A process already gone can't be opened, which is as good.
+    unsafe {
+        if let Ok(before) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(before, INFINITE);
+            _ = CloseHandle(before);
+        }
+    }
 }
 
 pub fn open_print_preview(_path: &Path) -> Result<bool> {

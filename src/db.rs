@@ -4,6 +4,7 @@ pub use crate::media::MediaKind;
 pub use crate::video::Clip;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, bail};
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -874,7 +875,12 @@ impl Db {
         if !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(path)?, dir.join("media"))
+        let conn = Connection::open(path)?;
+        // A library that won't open is left as it is found: closing it would fold its -wal into a damaged file.
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        let db = Self::init(conn, dir.join("media"))?;
+        db.conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
+        Ok(db)
     }
 
     /// For another thread: no migrations and no writes. `query_only`, not a read-only open: closed last, a read-only
@@ -2077,6 +2083,7 @@ impl Db {
         Ok(added == 1)
     }
 
+    #[cfg(test)]
     pub fn schema_version(&self) -> Result<i32> {
         Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
     }

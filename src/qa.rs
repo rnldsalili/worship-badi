@@ -63,7 +63,11 @@
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `intel_notice/<launch or ok>` | What a launch does when the Intel version runs on a Mac with Apple silicon: the notice, if it is time for it; or *OK* on it |
 //! | `general/<appearance, backdrop, tone, blur, text_size, language, add or remove>/<value>` | That row of Settings → General, by its settings value: `general/appearance/light`, `general/backdrop/dusk`, `general/tone/muted`, `general/blur/40`; *Add picture…* with this file: `general/add//home/me/Hills.jpg`; the remove button of the own picture of that name: `general/remove/Hills`. Bad while Settings isn't open or never showed General |
+//! | `restore/<absolute path>` | *Restore…* in Settings → Library, or *Restore from backup…* on the screen of a library that doesn't open, with that file picked: checks it, then asks in the key window. After *Restore and restart* the app empties `commands.txt` and the next process counts from 0 (`pid` tells) |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
+//!
+//! On the screen of a library that doesn't open only `restore/`, keys, the pointer, `resize/`, `draw`, `quiet/` and `quit`
+//! work, in that window, and of the state only `seq`, `bad`, `pid`, `dialog`, `windows` and `startup_restore` mean anything.
 //!
 //! `quit`, `add_passages`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
@@ -120,6 +124,7 @@
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `practice` | Practice mode is on |
 //! | `dialog` | A dialog or question is open in the operator window |
+//! | `startup_restore` | Null once the library is open. On the screen that says it can't be: whether a restore is offered |
 //! | `intel_notice` | The notice that this is the Intel version is up |
 //! | `theme_id`, `theme_name`, `theme_picture`, `media` | The live slide's theme, and its background picture's file name, or null; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
@@ -168,6 +173,7 @@
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
+use crate::restore::Restore;
 use crate::theme::LongLines;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
@@ -210,12 +216,27 @@ pub fn behind() -> bool {
     BEHIND.load(Ordering::Relaxed)
 }
 
+/// The next process reads the commands from the top.
+pub fn relaunching() {
+    if let Some(dir) = std::env::var_os("WORSHIP_BADI_QA").filter(|_| on()) {
+        _ = std::fs::write(PathBuf::from(dir).join("commands.txt"), "");
+    }
+}
+
 impl Qa {
     /// Starts reading commands and writing state at the operator window's first frame. Call while the
     /// window is built, before it has drawn.
     pub fn start(self, operator: &Entity<Operator>, window: &Window) {
         // Weak: closing the operator window must release it, and its release quits the app.
-        let operator = operator.downgrade();
+        self.listen(operator.downgrade(), None, window);
+    }
+
+    /// For the screen that says why the library didn't open. `restore`: what it offers.
+    pub fn start_without_library(self, restore: Option<Restore>, window: &Window) {
+        self.listen(WeakEntity::new_invalid(), Some(restore), window);
+    }
+
+    fn listen(self, operator: WeakEntity<Operator>, startup: Option<Option<Restore>>, window: &Window) {
         _ = std::fs::remove_file(self.dir.join("state.json"));
         window.on_next_frame(move |window, cx| {
             PROBE.set(Some(Probe::default()));
@@ -224,6 +245,7 @@ impl Qa {
                 commands: Reader { path: self.dir.join("commands.txt"), offset: 0 },
                 dir: self.dir,
                 operator,
+                startup,
                 window: window.window_handle(),
                 target: Target::Operator,
                 written: String::new(),
@@ -358,6 +380,7 @@ enum Command {
     AddPassages,
     CheckService,
     AutoBackup,
+    Restore(PathBuf),
     General(String, String),
     /// Its button, else what a launch does.
     IntelNotice(bool),
@@ -479,6 +502,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             "off" => false,
             _ => return None,
         }),
+        "restore" => Command::Restore(absolute(arg)?),
         "service" => Command::Service(given(arg.trim())?),
         "second_bible" => Command::SecondBible(arg.trim().into()),
         "delete_song" => Command::DeleteSong(given(arg.trim())?),
@@ -506,7 +530,9 @@ struct Channel {
     dir: PathBuf,
     commands: Reader,
     operator: WeakEntity<Operator>,
-    /// The operator window.
+    /// Some without a library: what its screen offers.
+    startup: Option<Option<Restore>>,
+    /// The operator window, or that screen.
     window: AnyWindowHandle,
     /// The key window.
     target: Target,
@@ -522,6 +548,12 @@ struct Channel {
 impl Channel {
     /// False when it names something that isn't there.
     fn run(&mut self, command: Command, cx: &mut AsyncApp) -> bool {
+        use Command::*;
+        let anywhere = matches!(command, Restore(_) | Keys(_) | Hold(_) | Repeat(..) | Click(..) | DoubleClick(..) | Mouse(..) | Move(_)
+            | Scroll(..) | Resize(_) | Draw | Quiet(_) | Quit);
+        if self.startup.is_some() && !anywhere {
+            return false;
+        }
         match command {
             Command::Url(command) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.run_command(command, window, cx)))
@@ -660,6 +692,14 @@ impl Channel {
                     false => operator.offer_apple_silicon(true, window, cx),
                 })
             }),
+            Command::Restore(zip) => cx.update(|cx| {
+                let restore = match &self.startup {
+                    Some(offered) => offered.clone(),
+                    None => Some(crate::settings::restore_here(cx)),
+                };
+                let window = self.key_window(cx);
+                restore.is_some_and(|restore| window.update(cx, |_, window, cx| restore.open(zip, window, cx)).is_ok())
+            }),
             Command::AutoBackup => cx.update(|cx| {
                 let allowed = !crate::settings::backup_folder_chosen(cx);
                 if allowed {
@@ -777,7 +817,14 @@ impl Channel {
             state.live_drawn = live_drawn.clone();
             (state.glide_ms, state.glide_max_gap_ms) = (ms(glide.last.duration_since(glide.first)), ms(glide.gap));
         });
-        if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
+        let there = match &self.startup {
+            Some(restore) => {
+                state.startup_restore = Some(restore.is_some());
+                self.window.update(cx, |_, window, cx| state.dialog = window.has_active_dialog(cx)).is_ok()
+            }
+            None => self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)),
+        };
+        if !there {
             return false;
         }
         let json = serde_json::to_string_pretty(&state).unwrap_or_default();
@@ -800,6 +847,7 @@ pub struct State {
     pub last_bad: Option<String>,
     pub pid: u32,
     pub startup_ms: u64,
+    pub startup_restore: Option<bool>,
     pub key_window: &'static str,
     pub tab: &'static str,
     pub item_title: String,
@@ -1231,6 +1279,9 @@ mod tests {
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
         assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(false, point(px(20.), px(300.)))));
         assert_eq!(parse("move/20/300"), Some(Command::Move(point(px(20.), px(300.)))));
+        let backup = std::env::temp_dir().join("Worship Badi backup.zip");
+        assert_eq!(parse(&format!("restore/{}", backup.display())), Some(Command::Restore(backup)));
+        assert_eq!(parse("restore/backup.zip"), None);
         assert_eq!(parse("draw"), Some(Command::Draw));
         assert_eq!(parse("scroll/600/400/-90"), Some(Command::Scroll(point(px(600.), px(400.)), px(-90.))));
         assert_eq!(parse("second_click/1/2"), Some(Command::DoubleClick(true, point(px(1.), px(2.)))));
@@ -1321,7 +1372,7 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "startup_restore", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "rows_focus", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "theme_picture", "text_size", "rem_sizes", "song_row_height", "media", "message",

@@ -17,6 +17,7 @@ const DB_NAME: &str = "library.db";
 const TOP: &str = "Worship Badi backup";
 const STAGED: &str = "restore-staged";
 const UNPACKED: &str = "restore-unpacked";
+const SWAP: &str = "restore-swap.json";
 /// Far beyond a church's media bin, short of what a forged zip could claim.
 const MAX_BACKUP_BYTES: u64 = 1 << 40;
 const MAX_BACKUP_ENTRIES: usize = 200_000;
@@ -159,6 +160,9 @@ fn version_of(library: &Path) -> Result<i32> {
 /// update is one transaction, and a service must not wait for a backup. A `restored` library is not copied again: a
 /// few restores of old backups would push out the copy made before the real update.
 pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
+    if emptied(library) {
+        return Err(Emptied.into());
+    }
     let copy = if restored { Ok(None) } else { before_update(library) };
     let copy = copy.unwrap_or_else(|e| {
         log::error!("can't copy the library before updating it, so it is updated without: {e:#}");
@@ -174,6 +178,86 @@ pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
         return Db::open(library);
     }
     opened
+}
+
+/// SQLite's own word that a file's contents are wrong.
+fn is_corrupt(e: &rusqlite::Error) -> bool {
+    use rusqlite::ffi::{SQLITE_CORRUPT, SQLITE_NOTADB};
+    e.sqlite_extended_error_code().is_some_and(|code| [SQLITE_CORRUPT, SQLITE_NOTADB].contains(&(code & 0xff)))
+}
+
+pub fn is_damage(e: &anyhow::Error) -> bool {
+    e.chain().filter_map(|cause| cause.downcast_ref()).any(is_corrupt)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    Healthy,
+    Damaged,
+    /// It couldn't be checked, which says nothing about it.
+    Unknown,
+}
+
+/// Whether SQLite finds the file consistent. A changed letter in a lyric it can't see.
+fn health(conn: &Connection) -> Health {
+    let found = conn.prepare("PRAGMA integrity_check(20)").and_then(|mut check| {
+        let line = |r: &rusqlite::Row| Ok(String::from_utf8_lossy(r.get_ref(0)?.as_bytes()?).into_owned());
+        check.query_map([], line)?.collect::<rusqlite::Result<Vec<_>>>()
+    });
+    match found {
+        Ok(found) if found == ["ok"] => Health::Healthy,
+        // FTS5's words for a check that failed for a reason other than damage, such as a lock.
+        Ok(found) if found.iter().all(|line| line.starts_with("unable to validate")) => {
+            log::warn!("can't check a library: {found:?}");
+            Health::Unknown
+        }
+        Ok(found) => {
+            log::error!("a library is damaged: {}", found[0]);
+            Health::Damaged
+        }
+        Err(e) => {
+            log::error!("the check of a library failed: {e}");
+            // The general error is what a broken or missing search table gives the check.
+            let broken = is_corrupt(&e) || e.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_ERROR);
+            if broken { Health::Damaged } else { Health::Unknown }
+        }
+    }
+}
+
+/// A library file of no bytes where there was a library: SQLite would take it for a new one and delete its -wal.
+#[derive(Debug)]
+struct Emptied;
+
+impl std::fmt::Display for Emptied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the library file is empty (0 bytes)")
+    }
+}
+
+impl std::error::Error for Emptied {}
+
+fn emptied(library: &Path) -> bool {
+    let len = |path: &Path| std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let mut wal = library.as_os_str().to_owned();
+    wal.push("-wal");
+    len(library) == Some(0) && (own_backups(library).is_some() || len(Path::new(&wal)).is_some_and(|len| len > 0))
+}
+
+/// Whether a backup in the library's place could help when opening it gave `e`: not when the file is fine but newer,
+/// in use, out of reach or on a full disk.
+pub fn restore_helps(e: &anyhow::Error) -> bool {
+    use rusqlite::{ErrorCode::*, ffi};
+    if e.is::<HalfRestored>() || e.chain().any(|cause| cause.is::<crate::db::NewerLibrary>() || cause.is::<std::io::Error>()) {
+        return false;
+    }
+    let Some(e) = e.chain().find_map(|cause| cause.downcast_ref::<rusqlite::Error>()?.sqlite_error()) else { return true };
+    match e.code {
+        DatabaseBusy | DatabaseLocked | FileLockingProtocolFailed | PermissionDenied | ReadOnly | CannotOpen | DiskFull
+        | OutOfMemory | NoLargeFileSupport | AuthorizationForStatementDenied | OperationInterrupted => false,
+        // A bad sector.
+        SystemIoFailure => [ffi::SQLITE_IOERR_READ, ffi::SQLITE_IOERR_SHORT_READ, ffi::SQLITE_IOERR_CORRUPTFS].contains(&e.extended_code.get()),
+        _ => true,
+    }
 }
 
 fn disk_full(e: &anyhow::Error) -> bool {
@@ -637,11 +721,17 @@ fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<Vec<Str
     Ok(lost)
 }
 
+fn read_only(library: &Path) -> Result<Connection> {
+    Connection::open_with_flags(library, OpenFlags::SQLITE_OPEN_READ_ONLY).with_context(|| format!("can't open {}", library.display()))
+}
+
 /// `write_zip` finishes the backup on any thread.
 pub struct Snapshot {
     tmp: PathBuf,
     /// Empty = the database alone.
     media: PathBuf,
+    /// Automatic backups older than the ones to keep go once it is written.
+    prunes: bool,
 }
 
 impl Snapshot {
@@ -652,9 +742,26 @@ impl Snapshot {
 
     /// On any thread: WAL lets it read beside the app's connection, and it sees every change committed before it starts.
     pub fn take_file(library: &Path, media: PathBuf) -> Result<Snapshot> {
-        let conn = Connection::open_with_flags(library, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .with_context(|| format!("can't open {}", library.display()))?;
+        let conn = read_only(library)?;
         Snapshot::new(media, |into| crate::db::vacuum_into(&conn, into))
+    }
+
+    /// `take_file` for an automatic backup, and how the library is. Checked before the copy, which hides
+    /// some damage: it makes the indexes anew.
+    pub fn take_auto(library: &Path, media: PathBuf) -> (Health, Result<Snapshot>) {
+        let conn = match read_only(library) {
+            Ok(conn) => conn,
+            Err(e) => return (if is_damage(&e) { Health::Damaged } else { Health::Unknown }, Err(e)),
+        };
+        let mut health = health(&conn);
+        let snapshot = Snapshot::new(media, |into| crate::db::vacuum_into(&conn, into));
+        if snapshot.as_ref().is_err_and(is_damage) {
+            health = Health::Damaged;
+        }
+        (health, snapshot.map(|mut snapshot| {
+            snapshot.prunes = health == Health::Healthy;
+            snapshot
+        }))
     }
 
     fn new(media: PathBuf, copy: impl FnOnce(&Path) -> Result<()>) -> Result<Snapshot> {
@@ -663,7 +770,7 @@ impl Snapshot {
         let n = N.fetch_add(1, Ordering::Relaxed);
         let tmp = std::env::temp_dir().join(format!("{SNAPSHOT_PREFIX}{}-{n}", std::process::id()));
         _ = std::fs::remove_dir_all(&tmp);
-        let snapshot = Snapshot { tmp, media };
+        let snapshot = Snapshot { tmp, media, prunes: true };
         std::fs::create_dir_all(&snapshot.tmp).context("can't create a temporary folder")?;
         // Never a raw copy: the live database's latest changes may still be in its -wal file.
         copy(&snapshot.tmp.join(DB_NAME))?;
@@ -698,6 +805,7 @@ impl Snapshot {
         zipped.with_context(|| format!("can't write {}", zip.display()))
     }
 
+    /// Unless the library was found healthy it deletes no older backup: one of them may be the last good one.
     pub fn write_auto(self, dir: &Path, keep: usize) -> Result<Written> {
         // First too: what a run killed halfway copied (no backup lists it) goes once past its grace period.
         prune_mirror(dir);
@@ -719,7 +827,9 @@ impl Snapshot {
             return Err(e);
         }
         // The backup is written whatever happens from here.
-        prune_zips(dir, AUTO_PREFIX, keep, &zip);
+        if self.prunes {
+            prune_zips(dir, AUTO_PREFIX, keep, &zip);
+        }
         let unreadable = prune_mirror(dir);
         Ok(Written { zip, unreadable })
     }
@@ -779,11 +889,14 @@ pub struct Written {
     pub unreadable: Option<String>,
 }
 
+#[derive(Default)]
 pub struct Unpacked {
     dir: PathBuf,
     /// The folder in `dir` holding library.db.
     root: PathBuf,
     pub songs: i64,
+    /// Readable, but SQLite finds it inconsistent.
+    pub damaged: bool,
     pub missing: Vec<String>,
     /// Without one the library's own stays (`apply_staged`).
     pub media: bool,
@@ -793,13 +906,13 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     // A folder of its own ("restore-unpacked 2" while another is there): a cancelled restore's copy
     // is deleted on another thread, maybe after this one unpacked.
     let dir = new_dir(library_dir, UNPACKED)?;
-    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0, missing: vec![], media: false };
+    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0, damaged: false, missing: vec![], media: false };
     let zip_name = zip.file_name().map_or_else(|| zip.display().to_string(), |n| n.to_string_lossy().into_owned());
     unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
         .with_context(|| crate::diag::UserError(t!("Couldn't open \"%{file}\" as a backup file.", file = zip_name).into_owned()))?;
     unpacked.root = find_db(&unpacked.dir)
         .ok_or_else(|| crate::diag::user_error(t!("This isn't a Worship Badi backup file.")))?;
-    unpacked.songs = check(&unpacked.root.join(DB_NAME), max_version)?;
+    (unpacked.songs, unpacked.damaged) = check(&unpacked.root.join(DB_NAME), max_version)?;
     // An automatic backup: its media from the mirror beside it, after the check, as it can be big.
     let list_file = unpacked.root.join(MEDIA_LIST);
     if list_file.is_file() {
@@ -816,8 +929,13 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
 impl Unpacked {
     pub fn stage(self) -> Result<()> {
         let staged = self.dir.with_file_name(STAGED);
+        let db = self.root.join(DB_NAME);
+        // On the disk before it can replace a library: a power cut would leave an empty file in its place.
+        File::options().write(true).open(&db).and_then(|f| f.sync_all()).with_context(|| format!("can't write {}", db.display()))?;
         _ = std::fs::remove_dir_all(&staged);
-        std::fs::rename(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))
+        // Of the restore before: it would keep this one out.
+        Swap::forget(self.dir.parent().unwrap_or(Path::new(""))).context("can't forget the last restore")?;
+        rename_patiently(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))
     }
 }
 
@@ -835,7 +953,8 @@ fn find_db(dir: &Path) -> Option<PathBuf> {
     entries.find(|p| p.join(DB_NAME).is_file() && p.file_name() != Some(OsStr::new("__MACOSX")))
 }
 
-fn check(path: &Path, max_version: i32) -> Result<i64> {
+/// How many songs it holds, and whether it is damaged: no reason to refuse it, as it may be the only backup.
+fn check(path: &Path, max_version: i32) -> Result<(i64, bool)> {
     let not_library = || crate::diag::UserError(t!("This backup file is damaged or not a Worship Badi backup.").into_owned());
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).with_context(not_library)?;
     let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).with_context(not_library)?;
@@ -845,14 +964,88 @@ fn check(path: &Path, max_version: i32) -> Result<i64> {
         )));
     }
     let songs = conn.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).with_context(not_library)?;
+    let damaged = health(&conn) == Health::Damaged;
     // Folds any -wal file that came with it into library.db, the one file staging moves.
     conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(())).with_context(not_library)?;
-    Ok(songs)
+    Ok((songs, damaged))
 }
 
-/// Before the library at `db` is opened. A backup of the database alone brings no media folder, and the current one
-/// stays: both libraries use it. A failed move puts back everything moved so far.
+/// How far a swap came, beside the library. Written before the first move, so a start after a kill can go on.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+enum Swap {
+    /// The folder the current library goes to, by name, and whether the backup brings a media folder.
+    Moving { aside: String, media: bool },
+    /// It failed and everything went back: what is staged must never go in later, over newer work.
+    Cancelled,
+}
+
+impl Swap {
+    fn read(dir: &Path) -> Option<Swap> {
+        serde_json::from_slice(&std::fs::read(dir.join(SWAP)).ok()?).ok()
+    }
+
+    fn write(&self, dir: &Path) -> Result<()> {
+        let partial = dir.join(format!("{SWAP}.partial"));
+        let mut file = File::create(&partial)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&partial, dir.join(SWAP)).context("can't note how far the restore is")
+    }
+
+    fn forget(dir: &Path) -> std::io::Result<()> {
+        match std::fs::remove_file(dir.join(SWAP)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A swap failed and couldn't be taken back: the library is in pieces, and nothing may open or create one.
+#[derive(Debug)]
+pub struct HalfRestored {
+    pub aside: PathBuf,
+}
+
+impl std::fmt::Display for HalfRestored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a restore stopped halfway, with the library's files in {}", self.aside.display())
+    }
+}
+
+/// A few tries: on Windows a virus scanner may hold a file for a moment.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    for wait in [100, 200, 400, 800] {
+        match std::fs::rename(from, to) {
+            Err(_) => std::thread::sleep(Duration::from_millis(wait)),
+            Ok(()) => return Ok(()),
+        }
+    }
+    std::fs::rename(from, to)
+}
+
+type Rename<'a> = &'a mut dyn FnMut(&Path, &Path) -> std::io::Result<()>;
+
+/// Before the library at `db` is opened: puts a staged backup in its place, and says where the library it replaced is.
+/// An error of `HalfRestored`: the library must not be opened. Any other: the library is as it was, and the staged copy
+/// is given up.
 pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
+    swap_in(db, &mut rename_patiently)
+}
+
+/// A link to a drive that is away counts too.
+fn there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+fn library_files(db: &Path) -> Result<[String; 4]> {
+    let name = db.file_name().context("the library path has no file name")?.to_string_lossy();
+    Ok(["", "-wal", "-shm", "-journal"].map(|end| format!("{name}{end}")))
+}
+
+/// The staged library.db goes in last: while it is staged the swap isn't done, a library in place is the old one, and a
+/// media folder in place is the old one unless the staged one has gone. So whatever moved before a kill, going on is right.
+fn swap_in(db: &Path, rename: Rename) -> Result<Option<PathBuf>> {
     let dir = db.parent().unwrap_or(Path::new(""));
     // Left by restores that were never confirmed.
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -863,35 +1056,108 @@ pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
         }
     }
     let staged = dir.join(STAGED);
-    if !staged.join(DB_NAME).is_file() {
+    let begun = Swap::read(dir);
+    if begun == Some(Swap::Cancelled) {
+        discard(dir);
         return Ok(None);
     }
-    let name = db.file_name().context("the library path has no file name")?.to_string_lossy();
-    let aside = new_dir(dir, &format!("before-restore-{}", local_time("%Y-%m-%d %H.%M.%S")))?;
-    let mut moves: Vec<(PathBuf, PathBuf)> = [name.to_string(), format!("{name}-wal"), format!("{name}-shm")]
-        .into_iter()
-        .chain(staged.join("media").is_dir().then(|| "media".into()))
-        .map(|n| (dir.join(&n), aside.join(&n)))
-        .collect();
-    moves.push((staged.join(DB_NAME), db.to_path_buf()));
-    moves.push((staged.join("media"), dir.join("media")));
-    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
-    // Existence is checked as each move comes up: the old media folder must be gone first.
-    for (from, to) in moves.into_iter().filter(|(from, _)| from.exists()) {
-        if let Err(e) = std::fs::rename(&from, &to) {
-            for (back_to, now_at) in done.iter().rev() {
-                if let Err(e) = std::fs::rename(now_at, back_to) {
-                    log::error!("restore: can't move {} back to {}: {e}", now_at.display(), back_to.display());
-                }
-            }
-            // Only removed if empty, i.e. everything went back.
-            _ = std::fs::remove_dir(&aside);
-            return Err(e).with_context(|| format!("can't move {} to {}", from.display(), to.display()));
+    if !staged.join(DB_NAME).is_file() {
+        let Some(Swap::Moving { aside, media }) = begun else { return Ok(None) };
+        let aside = dir.join(aside);
+        // Killed after the last move. Without a library in place the staged one was taken away by hand.
+        if there(db) {
+            discard(dir);
+            return Ok(Some(aside));
         }
-        done.push((from, to));
+        return Err(take_back(db, &aside, media, rename, anyhow::anyhow!("the staged backup is gone")));
     }
-    _ = std::fs::remove_dir_all(&staged);
+    let files = library_files(db)?;
+    let (aside, media) = match begun {
+        // A name in both places: someone put a file back by hand. The next folder is for that one.
+        Some(Swap::Moving { aside, media })
+            if !files.iter().any(|name| there(&dir.join(name)) && there(&dir.join(&aside).join(name)))
+                && !(there(&staged.join("media")) && there(&dir.join("media")) && there(&dir.join(&aside).join("media"))) =>
+        {
+            (aside, media)
+        }
+        _ => {
+            let name = format!("before-restore-{}", local_time("%Y-%m-%d %H.%M.%S"));
+            let mut names = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") });
+            let aside = names.find(|name| !there(&dir.join(name))).unwrap_or(name.clone());
+            let media = staged.join("media").is_dir();
+            if let Err(e) = (Swap::Moving { aside: aside.clone(), media }).write(dir) {
+                discard(dir);
+                return Err(e);
+            }
+            (aside, media)
+        }
+    };
+    let aside = dir.join(aside);
+    let mut moves = vec![];
+    if there(&staged.join("media")) {
+        moves.push((dir.join("media"), aside.join("media")));
+        moves.push((staged.join("media"), dir.join("media")));
+    }
+    moves.extend(files.iter().map(|name| (dir.join(name), aside.join(name))));
+    moves.push((staged.join(DB_NAME), db.to_path_buf()));
+    let moved = std::fs::create_dir_all(&aside).with_context(|| format!("can't create {}", aside.display())).and_then(|()| {
+        for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
+            rename(from, to).with_context(|| format!("can't move {} to {}", from.display(), to.display()))?;
+        }
+        Ok(())
+    });
+    if let Err(e) = moved {
+        return Err(take_back(db, &aside, media, rename, e));
+    }
+    discard(dir);
     Ok(Some(aside))
+}
+
+/// Everything a swap moved, whichever run did, goes back. The error to give for `why` it failed.
+fn take_back(db: &Path, aside: &Path, media: bool, rename: Rename, why: anyhow::Error) -> anyhow::Error {
+    let dir = db.parent().unwrap_or(Path::new(""));
+    let staged = dir.join(STAGED);
+    let mut back = || -> Result<()> {
+        let mut moves = vec![];
+        if media && !there(&staged.join("media")) && there(&dir.join("media")) {
+            std::fs::create_dir_all(&staged)?;
+            moves.push((dir.join("media"), staged.join("media")));
+        }
+        moves.extend(library_files(db)?.into_iter().chain(["media".into()]).map(|name| (aside.join(&name), dir.join(&name))));
+        for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
+            anyhow::ensure!(!there(to), "{} is in the way", to.display());
+            rename(from, to).with_context(|| format!("can't move {} back to {}", from.display(), to.display()))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = back() {
+        log::error!("restore: {e:#}");
+        return why.context(HalfRestored { aside: aside.to_path_buf() });
+    }
+    // Only if it is empty.
+    _ = std::fs::remove_dir(aside);
+    discard(dir);
+    why
+}
+
+/// Of a swap that is over, done or taken back. The staged copy may be held open: then the note keeps it out until a
+/// later start can delete it.
+fn discard(dir: &Path) {
+    let staged = dir.join(STAGED);
+    if there(&staged.join(DB_NAME))
+        && let Err(e) = Swap::Cancelled.write(dir)
+    {
+        log::error!("restore: can't note that it is given up: {e:#}");
+    }
+    match std::fs::remove_dir_all(&staged) {
+        Err(e) if e.kind() != ErrorKind::NotFound => log::error!("restore: can't delete {}: {e}", staged.display()),
+        _ => {}
+    }
+    if !there(&staged.join(DB_NAME))
+        && let Err(e) = Swap::forget(dir)
+    {
+        log::error!("restore: can't delete {SWAP}: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -1861,14 +2127,434 @@ mod tests {
         // A read-only staging folder: the old library moves aside, then the new one can't move in.
         fs::set_permissions(dir.join(STAGED), fs::Permissions::from_mode(0o555))?;
         let result = apply_staged(&dir.join("library.db"));
+        // What couldn't be deleted then stays out, and goes at the next start.
+        assert!(result.is_err_and(|e| !e.is::<HalfRestored>()) && dir.join("restore-staged/library.db").exists());
         fs::set_permissions(dir.join(STAGED), fs::Permissions::from_mode(0o755))?;
-        assert!(result.is_err());
+        assert_eq!(apply_staged(&dir.join("library.db"))?, None);
+        assert!(!dir.join(STAGED).exists() && !dir.join(SWAP).exists());
         assert_eq!(fs::read_to_string(dir.join("library.db"))?, "old");
         assert_eq!(fs::read_to_string(dir.join("library.db-wal"))?, "old wal");
         assert_eq!(fs::read_to_string(dir.join("media/old.jpg"))?, "old");
-        assert_eq!(fs::read_to_string(dir.join("restore-staged/library.db"))?, "new");
         let leftovers: Vec<_> = fs::read_dir(&*dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("before-restore")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
         Ok(())
+    }
+
+    /// Every file of the library and of what was put aside, without the staged copy.
+    fn swapped_files(dir: &Path) -> Vec<(String, String)> {
+        let mut files: Vec<_> = tree(dir)
+            .into_iter()
+            .filter_map(|(name, bytes)| Some((name, String::from_utf8(bytes?).unwrap())))
+            .map(|(name, text)| match name.split_once('/') {
+                Some((aside, rest)) if aside.starts_with("before-restore-") => (format!("aside/{rest}"), text),
+                _ => (name, text),
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn old_files(under: &str) -> Vec<(String, String)> {
+        [("library.db", "old"), ("library.db-wal", "old wal"), ("media/old.jpg", "old")]
+            .map(|(name, text)| (format!("{under}{name}"), text.to_owned()))
+            .to_vec()
+    }
+
+    fn new_files() -> Vec<(String, String)> {
+        let mut files = old_files("aside/");
+        files.extend([("library.db", "new"), ("media/new.jpg", "new")].map(|(name, text)| (name.to_owned(), text.to_owned())));
+        files.sort();
+        files
+    }
+
+    /// The renames of a swap up to `kill`, after which the app is gone; those in `fail` don't work.
+    fn swap_until(db: &Path, fail: std::ops::Range<usize>, kill: usize) -> Option<Result<Option<PathBuf>>> {
+        let mut n = 0;
+        let mut step = |from: &Path, to: &Path| {
+            if n == kill {
+                std::panic::resume_unwind(Box::new("killed"));
+            }
+            n += 1;
+            if fail.contains(&(n - 1)) { Err(std::io::Error::other("held")) } else { fs::rename(from, to) }
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| swap_in(db, &mut step))).ok()
+    }
+
+    /// library.db, its -wal and the media folder go aside; the new media folder and library.db come in.
+    const MOVES: usize = 5;
+
+    #[test]
+    fn a_swap_goes_on_after_a_kill_at_any_move() {
+        for first in 0..MOVES {
+            for second in 0..=MOVES {
+                let dir = library_with_staged_restore(&format!("kill-{first}-{second}"));
+                let db = dir.join("library.db");
+                assert!(swap_until(&db, 0..0, first).is_none(), "killed");
+                let done = swap_until(&db, 0..0, second);
+                assert_eq!(done.is_none(), first + second < MOVES);
+                let aside = done.unwrap_or_else(|| apply_staged(&db)).unwrap().expect("swapped");
+                assert_eq!(swapped_files(&dir), new_files(), "killed after {first}, then after {second}");
+                assert!(aside.join("library.db").is_file());
+                assert_eq!(apply_staged(&db).unwrap(), None);
+            }
+        }
+        // Killed after the last move, before the tidying: the last changes to the library since stay.
+        let dir = library_with_staged_restore("kill-tidying");
+        let db = dir.join("library.db");
+        let aside = apply_staged(&db).unwrap().unwrap();
+        let name = aside.file_name().unwrap().to_string_lossy().into_owned();
+        Swap::Moving { aside: name, media: true }.write(&dir).unwrap();
+        fs::create_dir(dir.join(STAGED)).unwrap();
+        assert_eq!(apply_staged(&db).unwrap(), Some(aside));
+        assert_eq!(swapped_files(&dir), new_files());
+    }
+
+    #[test]
+    fn a_failed_swap_is_taken_back_and_given_up() {
+        for fail in 0..MOVES {
+            let dir = library_with_staged_restore(&format!("fail-{fail}"));
+            let db = dir.join("library.db");
+            let error = swap_until(&db, fail..fail + 1, usize::MAX).unwrap().unwrap_err();
+            assert!(!error.is::<HalfRestored>(), "{error:#}");
+            assert_eq!(swapped_files(&dir), old_files(""), "move {fail}");
+            fs::write(&db, "written since").unwrap();
+            assert_eq!(apply_staged(&db).unwrap(), None);
+            assert_eq!(fs::read_to_string(&db).unwrap(), "written since");
+        }
+    }
+
+    #[test]
+    fn a_swap_that_can_not_be_taken_back_keeps_everything_and_ends_later() {
+        for fail in 1..MOVES {
+            // The way back fails at its first move, or later.
+            for back in 0..fail {
+                let dir = library_with_staged_restore(&format!("stuck-{fail}-{back}"));
+                let db = dir.join("library.db");
+                let mut n = 0;
+                let error = swap_in(&db, &mut |from, to| {
+                    n += 1;
+                    if n == fail + 1 || n >= fail + 2 + back { Err(std::io::Error::other("held")) } else { fs::rename(from, to) }
+                });
+                let error = error.unwrap_err();
+                assert!(error.is::<HalfRestored>() && !restore_helps(&error), "{error:#}");
+                let kept = tree(&dir).iter().filter(|(name, bytes)| name != SWAP && bytes.is_some()).count();
+                assert_eq!(kept, 5, "nothing is lost");
+                apply_staged(&db).unwrap().expect("swapped");
+                assert_eq!(swapped_files(&dir), new_files(), "stuck at {fail}, back at {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_emptied_library_is_not_a_new_one() -> Result<()> {
+        // Nothing says there was a library: as for a file that isn't there.
+        let base = temp("emptied-new");
+        let library = base.join(DB_NAME);
+        fs::write(&library, "")?;
+        fs::write(base.join("library.db-wal"), "")?;
+        assert_eq!(open_library(&library, false)?.search_songs("")?.len(), 0);
+        // Its last changes are in the -wal, which SQLite would delete.
+        let base = temp("emptied-wal");
+        let library = base.join(DB_NAME);
+        fs::write(&library, "")?;
+        fs::write(base.join("library.db-wal"), "last changes")?;
+        let error = open_library(&library, false).err().expect("emptied");
+        assert!(restore_helps(&error), "{error:#}");
+        assert_eq!(fs::read(base.join("library.db-wal"))?, b"last changes");
+        // It has backups.
+        fs::remove_file(base.join("library.db-wal"))?;
+        fs::write(make_own_folder(&library)?.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip")), "zip")?;
+        assert!(open_library(&library, false).is_err());
+        assert_eq!(fs::metadata(&library)?.len(), 0);
+        // A missing file is no damage.
+        fs::remove_file(&library)?;
+        assert_eq!(open_library(&library, false)?.search_songs("")?.len(), 0);
+        Ok(())
+    }
+
+    /// Closed, so all of it is in the one file, and big enough that every table has pages of its own.
+    fn library_to_damage(base: &Path) -> PathBuf {
+        let library = base.join("live/library.db");
+        let db = Db::open(&library).unwrap();
+        let songs: Vec<Song> = (0..300)
+            .map(|n| Song { title: format!("Song {n:03}"), lyrics: format!("Line {n} of praise\n").repeat(20), ..Song::default() })
+            .collect();
+        db.add_songs(&songs).unwrap();
+        drop(db);
+        assert!(!base.join("live/library.db-wal").exists());
+        library
+    }
+
+    fn wipe_page_of(library: &Path, name: &str) {
+        let conn = Connection::open(library).unwrap();
+        let page: i64 = conn.query_row("SELECT rootpage FROM sqlite_master WHERE name = ?1", [name], |r| r.get(0)).unwrap();
+        let size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+        drop(conn);
+        let mut bytes = fs::read(library).unwrap();
+        bytes[((page - 1) * size) as usize..(page * size) as usize].fill(0);
+        fs::write(library, bytes).unwrap();
+    }
+
+    fn garbage_header(library: &Path) {
+        let mut bytes = fs::read(library).unwrap();
+        bytes[..100].fill(b'?');
+        fs::write(library, bytes).unwrap();
+    }
+
+    fn truncated(library: &Path) {
+        let len = fs::metadata(library).unwrap().len();
+        File::options().write(true).open(library).unwrap().set_len(len / 2).unwrap();
+    }
+
+    /// A song the index of titles doesn't know.
+    fn index_behind(library: &Path) {
+        let conn = Connection::open(library).unwrap();
+        conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false).unwrap();
+        conn.execute_batch(
+            "PRAGMA writable_schema = ON;
+             CREATE TABLE kept AS SELECT * FROM sqlite_master WHERE name = 'songs_by_title';
+             DELETE FROM sqlite_master WHERE name = 'songs_by_title';",
+        )
+        .unwrap();
+        drop(conn);
+        let conn = Connection::open(library).unwrap();
+        conn.execute_batch(
+            "INSERT INTO songs (title, lyrics) VALUES ('Unindexed', 'x');
+             PRAGMA writable_schema = ON;
+             INSERT INTO sqlite_master SELECT * FROM kept;
+             DROP TABLE kept;",
+        )
+        .unwrap();
+    }
+
+    fn damaged_search(library: &Path) {
+        let conn = Connection::open(library).unwrap();
+        // 1 and 10 are the index's own records; the rest are its words.
+        let changed = conn.execute("UPDATE songs_fts_data SET block = zeroblob(length(block)) WHERE id > 10", []).unwrap();
+        assert!(changed > 0);
+    }
+
+    fn search_settings_gone(library: &Path) {
+        break_search(library, "DELETE FROM songs_fts_config");
+    }
+
+    fn search_table_gone(library: &Path) {
+        break_search(library, "DROP TABLE songs_fts_config");
+    }
+
+    fn break_search(library: &Path, sql: &str) {
+        let conn = Connection::open(library).unwrap();
+        conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false).unwrap();
+        conn.execute_batch(sql).unwrap();
+    }
+
+    fn check_of(library: &Path) -> Health {
+        health(&read_only(library).unwrap())
+    }
+
+    #[test]
+    fn damage_is_told_from_a_healthy_library() {
+        type Damage = fn(&Path);
+        // Whether SQLite can still copy it.
+        let ways: [(&str, Damage, bool); 8] = [
+            ("header", garbage_header, false),
+            ("truncated", truncated, false),
+            ("songs page", |l| wipe_page_of(l, "songs"), false),
+            ("index page", |l| wipe_page_of(l, "songs_by_title"), false),
+            ("index", index_behind, true),
+            ("search", damaged_search, true),
+            ("search settings", search_settings_gone, true),
+            ("search table", search_table_gone, true),
+        ];
+        for (name, damage, copies) in ways {
+            let base = temp(&format!("damage-{}", name.replace(' ', "-")));
+            let library = library_to_damage(&base);
+            assert_eq!(check_of(&library), Health::Healthy, "{name}: before");
+            damage(&library);
+            assert_eq!(check_of(&library), Health::Damaged, "{name}");
+            let before = fs::read(&library).unwrap();
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert_eq!((health, snapshot.is_ok()), (Health::Damaged, copies), "{name}: {:?}", snapshot.err());
+            assert!(fs::read(&library).unwrap() == before, "{name}: only read");
+        }
+    }
+
+    #[test]
+    fn healthy_libraries_of_every_version_pass() -> Result<()> {
+        for version in 1..=SCHEMA_VERSION {
+            let base = temp(&format!("healthy-{version}"));
+            let library = base.join("library.db");
+            let db = Db::open_at_version(&library, version)?;
+            db.conn().query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+            let song = |n: usize| Song { title: format!("Song {n}"), lyrics: "You call me".into(), ..Song::default() };
+            db.add_songs_v1(&(0..50).map(song).collect::<Vec<_>>())?;
+            assert_eq!(check_of(&library), Health::Healthy, "version {version}");
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert_eq!((health, check_of(&snapshot?.tmp.join(DB_NAME))), (Health::Healthy, Health::Healthy), "version {version}: its copy");
+            drop(db);
+            // Its deleted and changed songs leave marks in the full-text index.
+            let db = Db::open(&library)?;
+            for song in db.search_songs("")?.into_iter().take(20) {
+                db.delete_song(song.id)?;
+            }
+            assert_eq!(check_of(&library), Health::Healthy, "version {version}, updated and edited");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_library_in_use_is_not_damaged() -> Result<()> {
+        let base = temp("in-use");
+        let library = library_to_damage(&base);
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let file = library.clone();
+        let writer = std::thread::spawn(move || {
+            let db = Db::open(&file).unwrap();
+            let mut n = 0;
+            while stopped.try_recv().is_err() {
+                db.save_song(&Song { title: format!("New {n}"), lyrics: "praise".into(), ..Song::default() }).unwrap();
+                n += 1;
+            }
+            n
+        });
+        for _ in 0..10 {
+            let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+            assert!(health == Health::Healthy && snapshot.is_ok());
+        }
+        stop.send(())?;
+        assert!(writer.join().unwrap() > 0);
+        // Locked whole, as by another program: it can't be looked at, which says nothing about it.
+        let conn = Connection::open(&library)?;
+        conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+        conn.execute_batch("BEGIN EXCLUSIVE")?;
+        let other = read_only(&library)?;
+        other.busy_timeout(Duration::ZERO)?;
+        assert_eq!(health(&other), Health::Unknown);
+        let busy = version_of_now(&other).unwrap_err();
+        assert!(!is_damage(&busy) && !restore_helps(&busy), "{busy:#}");
+        Ok(())
+    }
+
+    fn version_of_now(conn: &Connection) -> Result<i32> {
+        Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    #[test]
+    fn a_damaged_library_deletes_no_older_backup() -> Result<()> {
+        let base = temp("damaged-prune");
+        let library = library_to_damage(&base);
+        let folder = make_own_folder(&library)?;
+        for day in 1..=5 {
+            fs::write(folder.join(format!("{AUTO_PREFIX}2020-01-0{day} 0900.zip")), "older")?;
+        }
+        // Not checked is not healthy.
+        let mut unchecked = Snapshot::take_file(&library, PathBuf::new())?;
+        unchecked.prunes = false;
+        fs::remove_file(unchecked.write_auto(&folder, 2)?.zip)?;
+        assert_eq!(own(&library).len(), 5);
+        damaged_search(&library);
+        let (health, snapshot) = Snapshot::take_auto(&library, PathBuf::new());
+        let written = snapshot?.write_auto(&folder, 2)?;
+        assert!(health == Health::Damaged && written.zip.is_file());
+        assert_eq!(own(&library).len(), 6);
+        // Damaged but readable: it restores, and says so.
+        let unpacked = unpack(&written.zip, &base, SCHEMA_VERSION)?;
+        assert_eq!((unpacked.songs, unpacked.damaged), (300, true));
+        unpacked.stage()?;
+        let restored = base.join(DB_NAME);
+        assert_eq!(apply_staged(&restored)?.map(|_| ()), Some(()));
+        assert_eq!(open_library(&restored, true)?.search_songs("")?.len(), 300);
+        // Healthy again, the older ones go.
+        fs::remove_file(&written.zip)?;
+        let healthy = library_to_damage(&base.join("healthy"));
+        let (health, snapshot) = Snapshot::take_auto(&healthy, PathBuf::new());
+        let written = snapshot?.write_auto(&folder, 2)?;
+        assert!(health == Health::Healthy && !unpack(&written.zip, &base, SCHEMA_VERSION)?.damaged);
+        assert_eq!(own(&library).len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_replaced_library_is_kept_byte_for_byte() -> Result<()> {
+        type Damage = fn(&Path);
+        let ways: [(&str, Damage); 4] = [
+            ("garbage", garbage_header),
+            ("truncated", truncated),
+            ("empty", |l| fs::write(l, "").unwrap()),
+            ("healthy", |_| {}),
+        ];
+        let source = temp("replaced-source");
+        let good = library_to_damage(&source);
+        let zip = source.join("good.zip");
+        Snapshot::take_file(&good, PathBuf::new())?.write_zip(&zip)?;
+        for (name, damage) in ways {
+            let base = temp(&format!("replaced-{name}"));
+            let library = library_to_damage(&base);
+            damage(&library);
+            for end in ["-wal", "-shm", "-journal"] {
+                fs::write(base.join(format!("live/library.db{end}")), format!("stale {end}"))?;
+            }
+            let files = || -> Vec<_> { ["", "-wal", "-shm", "-journal"].iter().map(|end| format!("library.db{end}")).collect() };
+            let before: Vec<Vec<u8>> = files().iter().map(|f| fs::read(base.join("live").join(f)).unwrap()).collect();
+            unpack(&zip, &base.join("live"), SCHEMA_VERSION)?.stage()?;
+            let aside = apply_staged(&library)?.expect("swapped");
+            let kept: Vec<Vec<u8>> = files().iter().map(|f| fs::read(aside.join(f)).unwrap()).collect();
+            assert!(before == kept, "{name}");
+            assert_eq!(open_library(&library, true)?.search_songs("")?.len(), 300, "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_library_that_does_not_open_keeps_its_last_changes_apart() -> Result<()> {
+        let base = temp("failed-open");
+        let library = library_to_damage(&base);
+        let db = Db::open(&library)?;
+        db.save_song(&Song { title: "Last".into(), lyrics: "x".into(), ..Song::default() })?;
+        // As after a crash: the last changes are only in the -wal file.
+        let crashed = base.join("crashed/library.db");
+        fs::create_dir_all(base.join("crashed"))?;
+        fs::copy(&library, &crashed)?;
+        fs::copy(base.join("live/library.db-wal"), base.join("crashed/library.db-wal"))?;
+        drop(db);
+        garbage_header(&crashed);
+        let files = || (fs::read(&crashed).unwrap(), fs::read(base.join("crashed/library.db-wal")).unwrap());
+        let before = files();
+        assert!(before.1.len() > 1000);
+        let error = open_library(&crashed, false).err().expect("damaged");
+        assert!(restore_helps(&error), "{error:#}");
+        assert!(files() == before, "opening changed it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_is_offered_only_where_it_helps() -> Result<()> {
+        let code = |code| anyhow::Error::new(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)).context("can't open it");
+        use rusqlite::ffi::*;
+        for helps in [SQLITE_CORRUPT, SQLITE_CORRUPT_VTAB, SQLITE_NOTADB, SQLITE_ERROR, SQLITE_IOERR_READ] {
+            assert!(restore_helps(&code(helps)), "{helps}");
+        }
+        for not in [SQLITE_BUSY, SQLITE_BUSY_RECOVERY, SQLITE_LOCKED, SQLITE_PERM, SQLITE_READONLY, SQLITE_CANTOPEN, SQLITE_FULL, SQLITE_IOERR_WRITE] {
+            assert!(!restore_helps(&code(not)), "{not}");
+            assert!(!is_damage(&code(not)), "{not}");
+        }
+        assert!(!restore_helps(&crate::db::NewerLibrary(99).into()));
+        assert!(!restore_helps(&std::io::Error::from(ErrorKind::PermissionDenied).into()));
+        // A library of which a table is gone.
+        let base = temp("no-table");
+        let library = library_to_damage(&base);
+        Connection::open(&library)?.execute_batch("DROP TABLE themes")?;
+        let error = crate::library::Prefs::load(&Db::open(&library)?).err().expect("no themes");
+        assert!(restore_helps(&error), "{error:#}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_garbage_library_offers_a_restore() {
+        let base = temp("garbage-open");
+        let library = library_to_damage(&base);
+        garbage_header(&library);
+        let error = open_library(&library, false).err().expect("garbage");
+        assert!(is_damage(&error) && restore_helps(&error), "{error:#}");
     }
 }
