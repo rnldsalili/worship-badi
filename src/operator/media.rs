@@ -409,21 +409,23 @@ impl Operator {
             self.bin.slideshow = None;
             return cx.notify();
         }
-        if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
-            (show.at, show.due) = (at, due);
-            let row = show.rows[at];
-            let mut live = show.slides[at].clone();
-            live.media = live.media.map(own_take);
-            start_video(&live, cx);
-            show.slides[at] = live.clone();
-            self.live.update(cx, |l, cx| {
-                *l = Live { black: l.black, layers: l.layers.clone(), ..live };
-                cx.notify();
-            });
-            // Also while another item is loaded.
-            self.note_shown(row, cx);
-            self.slide_moved(row);
-        }
+        let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) else {
+            // The time left under LIVE; the stage display and the phones' feed tick on their own.
+            return self.redraw([Some(&self.panes.preview)], cx);
+        };
+        (show.at, show.due) = (at, due);
+        let row = show.rows[at];
+        let mut live = show.slides[at].clone();
+        live.media = live.media.map(own_take);
+        start_video(&live, cx);
+        show.slides[at] = live.clone();
+        self.live.update(cx, |l, cx| {
+            *l = Live { black: l.black, layers: l.layers.clone(), ..live };
+            cx.notify();
+        });
+        // Also while another item is loaded.
+        self.note_shown(row, cx);
+        self.slide_moved(row);
         cx.notify();
     }
 
