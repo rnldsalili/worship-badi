@@ -32,15 +32,16 @@ Flags: `--json` prints one JSON object and nothing else; `--record` (check, benc
 To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite:
 
 - **A change:** `check`, and when behavior an operator sees changed, `e2e --only` the scenarios that touch it. Find them by what they do: `grep -n -A1 "^def s_.*theme" .agents/skills/quality/app.py`, or search the file for the command or state field you changed. A new feature adds its scenario ([E2E.md](E2E.md#add-a-scenario)).
-- **Before a merge to `main` or a release:** `check --full` and the whole `e2e`, once, on the final code. A fix after that reruns `check` and the scenarios it touches, not everything.
-- **The whole `e2e` earlier** only for a change every scenario goes through: startup, the library schema, the QA channel or the driver.
+- **Before a merge to `main`:** `check` and the `e2e` scenarios the merged changes touch, on the final code, unless they passed on it already.
+- **Before a release, or when the user asks:** `check --full` and the whole `e2e`, once, on the final code. A fix after that reruns `check` and the scenarios it touches, not everything.
+- **A change every scenario goes through** (startup, the library schema, the QA channel or the driver): run a few scenarios from different areas, and suggest the whole `e2e` to the user instead of starting it.
 - `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
 
 ## Read the verdict
 
 The last line is the answer: `QA check: PASS (regressions 0, improved 2) in 40s`, `QA check: FAIL test, clippy (…)`, `QA bench: no benchmarks found`. Exit 0 pass; 1 a gate failed (or a regression under `--strict`); 2 the tool could not run (no cargo, not a checkout, `--record` refused).
 
-- `video SKIP not needed` is fine for a change; before a merge or a release run `check --full`. Any other `video SKIP` is not a pass: the video test needs `ffmpeg` (on Linux also GStreamer). Say so in the handoff.
+- `video SKIP not needed` is fine for a change or a merge; before a release run `check --full`. Any other `video SKIP` is not a pass: the video test needs `ffmpeg` (on Linux also GStreamer). Say so in the handoff.
 - `network FAIL`: an HTTP/TLS crate is now built into the app, against the privacy rule. The printed `cargo tree … -i` command shows who pulls it in; remove the dependency.
 - `license FAIL`: a dependency changed. Run `python3 -I scripts/licenses.py` and commit `THIRD-PARTY-LICENSES.txt`; if it stops at a crate, its message says what to add.
 - `website FAIL`: `README.md` or the site changed. Run `python3 -I site/features.py`, then `python3 -I site/assets.py`, look at the page and commit it.
