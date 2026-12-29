@@ -336,7 +336,7 @@ with translations in over a thousand languages:
    - Spanish: [Reina Valera 1909](https://ebible.org/details.php?id=spaRV1909)
    - Portuguese: [Bíblia Livre](https://ebible.org/details.php?id=porbr2018)
    - Korean: [Korean Bible 1910](https://ebible.org/details.php?id=kor)
-   - Indonesian: [TSI](https://ebible.org/details.php?id=ind) (New Testament and part of the Old)
+   - Indonesian: [Alkitab Yang Terbuka](https://ebible.org/details.php?id=indayt)
 2. **Download the USFX file.** On that Bible's page, find the *USFX* row in the table of formats and click
    the file whose name ends in `_usfx.zip`. Do not open or unzip it. Read the Bible's licence on the same
    page before showing it in church.
