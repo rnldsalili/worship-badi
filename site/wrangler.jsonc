@@ -1,7 +1,8 @@
 {
-  // Static site: `npx wrangler deploy` from site/ serves public/ as-is. No Worker code.
+  // Static site: `npx wrangler deploy` from site/ serves public/ as-is. worker.js runs for the promo video alone.
   "name": "worship-badi",
   "compatibility_date": "2026-12-01",
   "routes": [{ "pattern": "worship.tellbadi.com", "custom_domain": true }],
-  "assets": { "directory": "./public" }
+  "main": "worker.js",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/img/promo.*"] }
 }
