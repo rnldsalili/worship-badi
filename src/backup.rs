@@ -159,6 +159,9 @@ fn version_of(library: &Path) -> Result<i32> {
 /// update is one transaction, and a service must not wait for a backup. A `restored` library is not copied again: a
 /// few restores of old backups would push out the copy made before the real update.
 pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
+    if emptied(library) {
+        return Err(Emptied.into());
+    }
     let copy = if restored { Ok(None) } else { before_update(library) };
     let copy = copy.unwrap_or_else(|e| {
         log::error!("can't copy the library before updating it, so it is updated without: {e:#}");
@@ -218,6 +221,25 @@ fn health(conn: &Connection) -> Health {
             if broken { Health::Damaged } else { Health::Unknown }
         }
     }
+}
+
+/// A library file of no bytes where there was a library: SQLite would take it for a new one and delete its -wal.
+#[derive(Debug)]
+struct Emptied;
+
+impl std::fmt::Display for Emptied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the library file is empty (0 bytes)")
+    }
+}
+
+impl std::error::Error for Emptied {}
+
+fn emptied(library: &Path) -> bool {
+    let len = |path: &Path| std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let mut wal = library.as_os_str().to_owned();
+    wal.push("-wal");
+    len(library) == Some(0) && (own_backups(library).is_some() || len(Path::new(&wal)).is_some_and(|len| len > 0))
 }
 
 /// Whether a backup in the library's place could help when opening it gave `e`: not when the file is fine but newer,
@@ -1961,6 +1983,33 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("restore-staged/library.db"))?, "new");
         let leftovers: Vec<_> = fs::read_dir(&*dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("before-restore")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_emptied_library_is_not_a_new_one() -> Result<()> {
+        // Nothing says there was a library: as for a file that isn't there.
+        let base = temp("emptied-new");
+        let library = base.join(DB_NAME);
+        fs::write(&library, "")?;
+        fs::write(base.join("library.db-wal"), "")?;
+        assert_eq!(open_library(&library, false)?.search_songs("")?.len(), 0);
+        // Its last changes are in the -wal, which SQLite would delete.
+        let base = temp("emptied-wal");
+        let library = base.join(DB_NAME);
+        fs::write(&library, "")?;
+        fs::write(base.join("library.db-wal"), "last changes")?;
+        let error = open_library(&library, false).err().expect("emptied");
+        assert!(restore_helps(&error), "{error:#}");
+        assert_eq!(fs::read(base.join("library.db-wal"))?, b"last changes");
+        // It has backups.
+        fs::remove_file(base.join("library.db-wal"))?;
+        fs::write(make_own_folder(&library)?.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip")), "zip")?;
+        assert!(open_library(&library, false).is_err());
+        assert_eq!(fs::metadata(&library)?.len(), 0);
+        // A missing file is no damage.
+        fs::remove_file(&library)?;
+        assert_eq!(open_library(&library, false)?.search_songs("")?.len(), 0);
         Ok(())
     }
 
