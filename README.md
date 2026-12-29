@@ -1454,8 +1454,8 @@ puts the old words back, and the newer ones take their place in the list.
     are missing or damaged there, the restore names them before you confirm and brings back everything
     else.
   - If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
-  - Before each automatic backup Worship Badi checks whether the library file is damaged. If it is, you get one
-    warning each time you run the app, and no older automatic backup is deleted while the damage is there. The new
+  - Before each automatic backup Worship Badi checks whether the library file is damaged. If it is, you get a
+    warning (at most one until you quit the app), and no older automatic backup is deleted while the damage is there. The new
     backup is still made if the library can be copied, so it may hold the damage too. The check finds a broken
     file, not a wrong word in a song.
   - Automatic backups made by earlier versions hold their media themselves and still restore.
@@ -1470,6 +1470,9 @@ If the library file is damaged, Worship Badi says at the start that it can't ope
    paste that path into the picker's *File name* box.
 3. Choose *Restore and restart*. The damaged library is kept in a `before-restore-…` folder next to
    `library.db`.
+
+The same message comes when `library.db` is empty but there are backups beside it. If a restore can't be finished,
+Worship Badi puts everything back as it was and says so.
 
 The button isn't there when a backup wouldn't help: a newer version of Worship Badi saved the library, another
 program is using it, the disk is full, or the app may not open the file.
