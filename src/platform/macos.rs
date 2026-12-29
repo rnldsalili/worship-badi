@@ -20,6 +20,10 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::time::Duration;
 
+#[path = "macos_glyphs.rs"]
+mod glyphs;
+pub use glyphs::application;
+
 pub const SPEECH: bool = true;
 pub const VIDEO: bool = true;
 pub const PDF_SLIDES: bool = true;

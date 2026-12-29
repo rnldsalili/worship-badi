@@ -115,7 +115,7 @@ fn main() -> anyhow::Result<()> {
     });
     let opened = backup::open_library(&path, restored.is_some())
         .and_then(|db| Ok((library::Prefs::load(&db)?, look::FirstPicture::read(&db), db)));
-    let app = gpui_kit::application().with_assets(AppAssets);
+    let app = platform::application().with_assets(AppAssets);
     let (prefs, picture, db) = match opened {
         Ok((prefs, picture, db)) => {
             if let Err(e) = db.purge_deleted_songs() {

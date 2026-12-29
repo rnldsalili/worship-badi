@@ -81,6 +81,12 @@ pub fn enter_down() -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn warm_up() {}
 
+/// macOS' own draws large letters whole.
+#[cfg(not(target_os = "macos"))]
+pub fn application() -> gpui_kit::Application {
+    gpui_kit::application()
+}
+
 /// Unix seconds.
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

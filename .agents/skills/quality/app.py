@@ -3783,6 +3783,40 @@ def s_output_window(t: Run) -> None:
     t.do('window/output', allow_bad=True, bad=1, key_window='operator')
 
 
+def s_whole_letters(t: Run) -> None:
+    """A large *o* in the system font is as round on its left as on its right. macOS only (`sips`), where GPUI cuts the
+    left off (`platform::application`); elsewhere nothing is checked."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('window')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    edit_song_theme(app, max_text_size=40)
+    app.launch()
+    folder = app.dir / 'seed' / 'letters'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Letters.txt').write_text('Letters\n\n[Verse 1]\no\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 1})
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Letters', 'next', text='o', live_ix=0)
+    settled_renders(app, 'output_text')
+    png, _ = app.shot('output', out=HOME / 'shots' / 'whole-letters.png', full=True)
+    bmp = png.with_suffix('.bmp')
+    run(['sips', '-s', 'format', 'bmp', str(png), '--out', str(bmp)])
+    data = bmp.read_bytes()
+    width, height = (abs(int.from_bytes(data[at:at + 4], 'little', signed=True)) for at in (18, 22))
+    start, size = int.from_bytes(data[10:14], 'little'), int.from_bytes(data[28:30], 'little') // 8
+    pitch = (width * size + 3) // 4 * 4
+    # The middle of the window: its title bar and corners are no letter.
+    rows = [data[start + y * pitch:start + y * pitch + width * size:size] for y in range(height // 5, height * 4 // 5)]
+    lit = [sum(row[x] > 128 for row in rows) for x in range(width // 5, width * 4 // 5)]
+    ink = [n for n in lit if n]
+    t.check(len(ink) > 150, f'no large letter on the output: {len(ink)} columns of ink')
+    # Not the outermost columns, whose height is up to where the letter falls between two pixels.
+    left, right = sum(ink[:4]), sum(ink[-4:])
+    t.check(left < right * 1.7, f'the o is cut off on the left: its edge there has {left} pixels of ink, the right one {right}')
+
+
 def s_song_text_size(t: Run) -> None:
     """The output sizes each slide of a song on its own; with the theme's *One size per song* every slide has the
     size of the one that needs the smallest."""
