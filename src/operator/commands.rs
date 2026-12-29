@@ -152,9 +152,9 @@ impl Operator {
         if let Ok(id) = title.parse() {
             return self.db.song(id).ok().flatten();
         }
-        let songs = self.db.search_songs(title).ok()?;
-        let exact = songs.iter().position(|s| s.title.trim().eq_ignore_ascii_case(title));
-        songs.into_iter().nth(exact.unwrap_or(0))
+        let songs = self.db.search_song_heads(title, usize::MAX).ok()?;
+        let song = songs.iter().find(|s| s.title.trim().eq_ignore_ascii_case(title)).or(songs.first())?;
+        self.db.song(song.id).ok().flatten()
     }
 
     /// `here`: picked in this window, whose keys move its slides from now on. A link or a phone leaves the keys where

@@ -220,6 +220,10 @@ impl Operator {
             targets: vec![],
         });
         self.choose_no_action(window, cx);
+        // A misspelled search needs them on this thread: read before it, off this thread.
+        let words = |db: &crate::db::Db| db.song_words().map(drop);
+        let read = self.search_library(false, words, |_, read, _| _ = read.inspect_err(|e| log::error!("{e:#}")), cx);
+        read.into_iter().for_each(Task::detach);
         cx.notify();
     }
 

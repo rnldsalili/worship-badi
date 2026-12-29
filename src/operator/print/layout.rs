@@ -869,12 +869,9 @@ pub(super) mod tests {
 
     #[test]
     fn the_song_index_lists_title_author_and_key() {
+        use crate::db::SongRow;
         let song = |title: &str, author: &str, key: &str| SongHead {
-            id: 1,
-            title: title.into(),
-            author: author.into(),
-            key: key.into(),
-            tags: String::new(),
+            row: SongRow { id: 1, title: title.into(), author: author.into(), key: key.into(), ..SongRow::default() }.into(),
             in_lyrics: false,
         };
         let paras = song_index(&[song("Amazing Grace", "John Newton", "G"), song("Doxology", "", ""), song("Joy", "", "D")]);
