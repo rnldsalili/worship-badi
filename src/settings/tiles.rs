@@ -7,6 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,6 +24,8 @@ pub enum Source {
 pub struct Tiles {
     /// None while a picture is being read, or when it can't be.
     made: Vec<(String, Option<Arc<RenderImage>>)>,
+    waiting: VecDeque<(String, Source)>,
+    reading: bool,
 }
 
 impl Tiles {
@@ -40,7 +43,18 @@ impl Tiles {
             return;
         }
         self.made.push((key.clone(), None));
-        let source = source();
+        self.waiting.push_back((key, source()));
+        if !std::mem::replace(&mut self.reading, true) {
+            self.read_next(cx);
+        }
+    }
+
+    /// One at a time: a whole picture takes megabytes, which the system is slow to take back.
+    fn read_next(&mut self, cx: &mut Context<Self>) {
+        let Some((key, source)) = self.waiting.pop_front() else {
+            self.reading = false;
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let made = cx.background_spawn(async move {
                 match source {
@@ -49,14 +63,17 @@ impl Tiles {
                 }
             });
             let made = made.await;
-            _ = this.update(cx, |this, cx| match made {
-                Ok(made) => {
-                    if let Some((_, tile)) = this.made.iter_mut().find(|(of, _)| *of == key) {
-                        *tile = Some(made);
+            _ = this.update(cx, |this, cx| {
+                match made {
+                    Ok(made) => {
+                        if let Some((_, tile)) = this.made.iter_mut().find(|(of, _)| *of == key) {
+                            *tile = Some(made);
+                        }
+                        cx.notify();
                     }
-                    cx.notify();
+                    Err(e) => log::warn!("no small picture of {key}: {e:#}"),
                 }
-                Err(e) => log::warn!("no small picture of {key}: {e:#}"),
+                this.read_next(cx);
             });
         })
         .detach();
