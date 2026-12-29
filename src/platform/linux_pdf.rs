@@ -1,7 +1,7 @@
-//! Poppler is GPL and this app MIT, so the library is never linked or loaded: its command-line tools run as child
-//! processes, and no other PDF library is used. One `pdftoppm -r` serves both axes: `-scale-to-x`/`-scale-to-y` apply
-//! to the unturned page (26.12 drew 270×203 when asked for 203×270 of a page turned a quarter). Pages come from the pipe
-//! as binary PPM: no temporary files, and no decoder (the `image` crate here reads only PNG, JPEG and GIF).
+//! Poppler is never linked or loaded: its command-line tools run as child processes, and no other PDF library is used.
+//! One `pdftoppm -r` serves both axes: `-scale-to-x`/`-scale-to-y` apply to the unturned page (26.12 drew 270×203 when
+//! asked for 203×270 of a page turned a quarter). Pages come from the pipe as binary PPM: no temporary files, and no
+//! decoder (the `image` crate here reads only PNG, JPEG and GIF).
 //! `LC_ALL=C`, so neither `-r 259.2` nor the numbers `pdfinfo` writes depend on the user's locale; the file goes as an
 //! absolute path, so it never reads as an option.
 //! A library, plugin or tool used at run time needs its package in scripts/linux/package.sh and a check in install.sh.

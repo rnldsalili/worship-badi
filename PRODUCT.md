@@ -26,7 +26,7 @@ Worship Badi is a desktop app for macOS, Windows and Linux that projects song ly
 - No auto-update, by design, so nothing interrupts a live service.
 - The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: the listener and live captions are hidden on Windows and Linux); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
-- Free and open source under the MIT licence (confirmed 2026-12-13; the repository is public).
+- Free and open source under the GNU GPL, version 3 only (decided 2026-12-29; the repository is public).
 
 ## Operating Context
 

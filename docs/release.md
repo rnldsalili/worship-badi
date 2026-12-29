@@ -31,7 +31,7 @@ For a release both dmgs come from GitHub: the `macos` job of [release.yml](../.g
 - **Two builds, one app:** both have the same name and bundle id, so either replaces the other, or the universal app of 0.2.1 and earlier, and the library stays. The Intel build also runs on Apple silicon through Rosetta, up to macOS 27 ([Apple](https://support.apple.com/en-us/102527)); there the app says which file to install instead, at each launch until that is dismissed (`src/operator/intel_mac.rs`, which names the file as `bundle.sh` does).
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
-- **`NOTICES.md`** credits the font in the binary, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
+- **`NOTICES.md`** holds the copyright line (the packaging scripts read it) and credits the font in the binary, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.
 
 ## Windows
@@ -75,7 +75,7 @@ Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh
 - `Recommends`: `gstreamer1.0-plugins-bad` (only `.aif`/`.aiff`), `gstreamer1.0-alsa`, `fonts-noto-core` (hand-outs print in Noto Sans), `fonts-noto-cjk` (Hangul), `xdg-utils` (a printed PDF opens in the viewer).
 - **Renamed packages:** `libasound2` became `libasound2t64` in Ubuntu 24.04 and Debian 13; `package.sh` rewrites it as `libasound2t64 (…) | libasound2 (…)` if the binary ever links ALSA (a release build doesn't today). Every other name exists from Debian 12 and Ubuntu 22.04 to Ubuntu 26.04.
 - No maintainer scripts: the `desktop-file-utils`, `shared-mime-info` and `hicolor-icon-theme` triggers register the launcher entry, the `worshipbadi` scheme (`mimeinfo.cache`), the `.wbservice` type and the icon on install and drop them on removal.
-- `Maintainer` defaults to the `LICENSE` holder with a GitHub no-reply address; set `DEB_MAINTAINER` to change it.
+- `Maintainer` defaults to the copyright holder in `NOTICES.md` with a GitHub no-reply address; set `DEB_MAINTAINER` to change it.
 
 **Oldest systems:** glibc 2.35 (the build's `GLIBC_2.35` symbols, from `hypotf` on arm64) rules out Debian 11 and Mint 20; Debian 12, Ubuntu 22.04, Mint 21 and LMDE 6 are the oldest. The binary must be built on the oldest supported system, so [release.yml](../.github/workflows/release.yml)'s `linux` job runs on `ubuntu-22.04` and `ubuntu-22.04-arm`; when GitHub retires that image, build in an `ubuntu:22.04` container or raise the minimum (and say so in the README and this table). Linux Mint has no arm64 release.
 

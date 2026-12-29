@@ -3,7 +3,7 @@
 <component type="desktop-application">
   <id>org.worshipbadi.WorshipBadi</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <name>Worship Badi</name>
   <summary>Song lyrics and Bible passages on your church's screen</summary>
   <summary xml:lang="fil">Mga liriko ng kanta at mga talata ng Bibliya sa screen ng inyong simbahan</summary>

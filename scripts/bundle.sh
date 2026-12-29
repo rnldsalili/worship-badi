@@ -43,8 +43,8 @@ step() { printf '\n==> %s\n' "$*"; }
 
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
 BUILD_NUMBER=${BUILD_NUMBER:-$VERSION}
-HOLDER=$(sed -n 's/^Copyright (c) //p' LICENSE | head -n1)
-[[ -n $VERSION && -n $HOLDER ]] || { echo "can't read the version from Cargo.toml or the holder from LICENSE" >&2; exit 1; }
+HOLDER=$(sed -n 's/^Copyright (c) //p' NOTICES.md | head -n1)
+[[ -n $VERSION && -n $HOLDER ]] || { echo "can't read the version from Cargo.toml or the holder from NOTICES.md" >&2; exit 1; }
 
 OUT=target/bundle
 APP="$OUT/$NAME.app"
@@ -98,7 +98,7 @@ cat >"$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Copyright © $HOLDER. MIT License.</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © $HOLDER. GNU GPL, version 3.</string>
   <key>NSMicrophoneUsageDescription</key><string>The Sermon Listener listens for the Bible references the preacher says. Audio is recognized on this Mac only; nothing is recorded or sent.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>The Sermon Listener turns the sermon into text on this Mac to find Bible references. Recognition runs on the device; nothing is recorded or sent.</string>
   <key>CFBundleURLTypes</key>

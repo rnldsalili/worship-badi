@@ -36,9 +36,9 @@ done
 tar --version | grep -q 'GNU tar' || die "needs GNU tar (for --sort and --owner)"
 
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
-HOLDER=$(sed -n 's/^Copyright (c) [0-9]* //p' LICENSE | head -n1)
-YEAR=$(sed -n 's/^Copyright (c) \([0-9]*\) .*/\1/p' LICENSE | head -n1)
-[[ -n $VERSION && -n $HOLDER && -n $YEAR ]] || die "can't read the version from Cargo.toml or the holder from LICENSE"
+HOLDER=$(sed -n 's/^Copyright (c) [0-9]* //p' NOTICES.md | head -n1)
+YEAR=$(sed -n 's/^Copyright (c) \([0-9]*\) .*/\1/p' NOTICES.md | head -n1)
+[[ -n $VERSION && -n $HOLDER && -n $YEAR ]] || die "can't read the version from Cargo.toml or the holder from NOTICES.md"
 # Debian sorts "1.0.0-beta.1" after "1.0.0"; "~" sorts before.
 DEB_VERSION=${VERSION//-/\~}
 MAINTAINER=${DEB_MAINTAINER:-"$HOLDER <rnldsalili@users.noreply.github.com>"}
@@ -111,10 +111,13 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo
   echo "Files: *"
   echo "Copyright: $YEAR $HOLDER"
-  echo "License: MIT"
+  echo "License: GPL-3.0-only"
   echo
-  echo "License: MIT"
-  sed '1,/^Copyright/d' LICENSE | sed -e 's/^$/./' -e 's/^/ /' | sed '1{/^ \.$/d}'
+  echo "License: GPL-3.0-only"
+  echo " Worship Badi is free software under the GNU General Public License, version 3"
+  echo " only. It comes with no warranty, to the extent the law permits."
+  echo " ."
+  echo " On Debian systems the full text is in /usr/share/common-licenses/GPL-3."
 } >"$doc/copyright"
 # NOTICES.md credits the font the app holds: it goes wherever the app goes.
 cp NOTICES.md "$doc/NOTICES.md"

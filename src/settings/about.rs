@@ -117,13 +117,13 @@ mod tests {
 
     #[test]
     fn licences_read_as_plain_text() {
-        let found = plain("# Notices\n\nThe [MIT License](LICENSE) is\nours.\n\n- **Source:** `x` at [eBible](https://ebible.org/a).\n- Two");
+        let found = plain("# Notices\n\nThe [GNU GPL](LICENSE) is\nours.\n\n- **Source:** `x` at [eBible](https://ebible.org/a).\n- Two");
         let found: Vec<_> = found.iter().map(|p| (p.text.as_ref(), p.heading, p.item)).collect();
         assert_eq!(
             found,
             [
                 ("Notices", true, false),
-                ("The MIT License is ours.", false, false),
+                ("The GNU GPL is ours.", false, false),
                 ("Source: x at eBible (https://ebible.org/a).", false, true),
                 ("Two", false, true),
             ]

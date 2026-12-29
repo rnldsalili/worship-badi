@@ -1,6 +1,10 @@
 # Notices
 
-Worship Badi's own code is under the [MIT License](LICENSE). The font below is not ours. The app holds no Bibles and no songs.
+Copyright (c) 2026 Ronald Salili
+
+Worship Badi is free software under the [GNU General Public License, version 3](LICENSE) only: you may use, change and share it on those terms. It comes with no warranty, to the extent the law permits. The source code is at [GitHub](https://github.com/rnldsalili/worship-badi).
+
+The font below is not ours. The app holds no Bibles and no songs.
 
 ## Included pictures
 

@@ -34,7 +34,7 @@ BEGIN
       VALUE "FileDescription", "Worship Badi"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "worship-badi"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "GNU GPL, version 3"
       VALUE "OriginalFilename", "worship-badi.exe"
       VALUE "ProductName", "Worship Badi"
       VALUE "ProductVersion", "{version}"
