@@ -31,6 +31,8 @@
 //! | `scroll/<x>/<y>/<points>` | Turns the wheel there: what is under the pointer moves that far down its content, or up for a negative number |
 //! | `second_click/<x>/<y>` | The second click alone, for one that comes a moment after a `click/` there |
 //! | `mouse_down/<x>/<y>`, `mouse_up/<x>/<y>` | The two halves of a left click, for what happens between them |
+//! | `move/<x>/<y>` | Moves the pointer there, with the left button held after a `mouse_down/`: a hover, or a step of a drag |
+//! | `draw` | Draws the key window now, for its time (`draws_ms`): what a covered one would show at its next frame |
 //! | `repeat/<key>/<times>/<ms>` | Presses a key again and again, one press each so many ms, as a held key does; the line is taken at once, the presses go on |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
@@ -158,6 +160,7 @@
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center`, `preview` and `timers`, `stage` (the stage display) and `stage_slides` (its words), and `remote_feed` (the local-network feed's refresh, run or not) |
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
+//! | `line_ms`, `draws_ms` | Experimental: how long the latest line took from its handler to the end of the key window's draw, and each draw the channel made in it (layout to the finished scene, without the graphics card's part). Only lines that draw: keys, the pointer, `resize/` and `draw` |
 //! | `key_glide_ms` | From the latest line to the draw that ended the slide list's motion after it. Null until then, and without one |
 //! | `glides`, `glide_frames`, `glide_ms`, `glide_max_gap_ms` | How often the list or grid started to move since launch (with *Reduce motion* it only fades: never); the last motion's or fade's draws, its length, and its longest wait between two draws |
 //! | `live_drawn` | Each draw of the list or grid since the latest line, the first 300: the live slide's index, how many slides the frame was from it, and whether its row was in view, all but 4 points |
@@ -228,6 +231,7 @@ impl Qa {
                     ..State::default()
                 },
                 quiet: None,
+                held: false,
             };
             cx.spawn(async move |cx| {
                 // The first turn after the frame request that presented the window's first frame.
@@ -239,6 +243,8 @@ impl Qa {
                             p.press = Press::at(Instant::now());
                             p.live_drawn.clear();
                         }));
+                        channel.counts.draws_ms.clear();
+                        let from = Instant::now();
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
@@ -252,6 +258,7 @@ impl Qa {
                             }
                             _ => false,
                         };
+                        channel.counts.line_ms = (!channel.counts.draws_ms.is_empty()).then(|| hundredths(from.elapsed()));
                         if !done {
                             channel.counts.bad += 1;
                             channel.counts.last_bad = Some(String::from_utf8_lossy(&line).into_owned());
@@ -313,6 +320,8 @@ enum Command {
     Scroll(Point<Pixels>, Pixels),
     /// The left button goes down there, else up.
     Mouse(bool, Point<Pixels>),
+    Move(Point<Pixels>),
+    Draw,
     /// So many times, one each so long.
     Repeat(Keystroke, u32, Duration),
     Action(String),
@@ -398,13 +407,15 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             let mut at = || Some(px(f32::from(parts.next()?.parse::<u16>().ok()?)));
             Command::Click(button, point(at()?, at()?))
         }
-        "mouse_down" | "mouse_up" | "double_click" | "second_click" => {
+        "draw" if line.trim().eq_ignore_ascii_case("draw") => Command::Draw,
+        "mouse_down" | "mouse_up" | "double_click" | "second_click" | "move" => {
             let (x, y) = arg.trim().split_once('/')?;
             let at = |n: &str| Some(px(f32::from(n.parse::<u16>().ok()?)));
             let at = point(at(x)?, at(y)?);
             match name.to_ascii_lowercase().as_str() {
                 "double_click" => Command::DoubleClick(false, at),
                 "second_click" => Command::DoubleClick(true, at),
+                "move" => Command::Move(at),
                 name => Command::Mouse(name == "mouse_down", at),
             }
         }
@@ -495,6 +506,8 @@ struct Channel {
     counts: State,
     /// A `quiet/` line was taken: sleep this long after the next state.
     quiet: Option<Duration>,
+    /// The left button is down.
+    held: bool,
 }
 
 impl Channel {
@@ -526,6 +539,15 @@ impl Channel {
             Command::DoubleClick(second, at) => {
                 let left = MouseButton::Left;
                 (if second { 2 } else { 1 }..=2).all(|count| self.mouse_down(left, at, count, cx) && self.mouse_up(left, at, cx))
+            }
+            Command::Move(position) => {
+                let pressed_button = self.held.then_some(MouseButton::Left);
+                let modifiers = Modifiers::default();
+                self.mouse(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button, modifiers }), cx)
+            }
+            Command::Draw => {
+                self.draw(cx);
+                true
             }
             Command::Mouse(true, at) => self.mouse_down(MouseButton::Left, at, 1, cx),
             Command::Mouse(false, at) => self.mouse_up(MouseButton::Left, at, cx),
@@ -652,8 +674,9 @@ impl Channel {
 
     /// Drawn after it: what is under the pointer may come with the next.
     fn mouse(&mut self, event: PlatformInput, cx: &mut AsyncApp) -> bool {
-        let press = matches!(event, PlatformInput::MouseDown(_));
+        let (press, up) = (matches!(event, PlatformInput::MouseDown(_)), matches!(event, PlatformInput::MouseUp(_)));
         let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, cx| window.dispatch_event(event, cx)));
+        self.held = press || self.held && !up;
         if let (true, Ok(sent)) = (press, &sent) {
             self.counts.press_left = sent.propagate;
         }
@@ -668,7 +691,9 @@ impl Channel {
     /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
     /// dialog's field, a search's rows): a window covered by another app's gets no frames of its own.
     fn draw(&mut self, cx: &mut AsyncApp) {
+        let from = Instant::now();
         cx.update(|cx| _ = self.key_window(cx).update(cx, |_, window, cx| window.draw(cx).clear(cx)));
+        self.counts.draws_ms.push(hundredths(from.elapsed()));
     }
 
     /// False when the operator is gone.
@@ -885,6 +910,8 @@ pub struct State {
     pub key_operator_ms: Option<f64>,
     pub key_render_ms: Option<f64>,
     pub key_present_ms: Option<f64>,
+    pub line_ms: Option<f64>,
+    pub draws_ms: Vec<f64>,
     pub key_glide_ms: Option<f64>,
     pub glides: u64,
     pub glide_frames: u32,
@@ -896,6 +923,10 @@ pub struct State {
 /// Milliseconds to a tenth.
 fn ms(d: Duration) -> f64 {
     (d.as_secs_f64() * 10_000.).round() / 10.
+}
+
+fn hundredths(d: Duration) -> f64 {
+    (d.as_secs_f64() * 100_000.).round() / 100.
 }
 
 #[derive(Clone)]
@@ -1189,6 +1220,8 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("mouse_down/20/300"), Some(Command::Mouse(true, point(px(20.), px(300.)))));
         assert_eq!(parse("double_click/20/300"), Some(Command::DoubleClick(false, point(px(20.), px(300.)))));
+        assert_eq!(parse("move/20/300"), Some(Command::Move(point(px(20.), px(300.)))));
+        assert_eq!(parse("draw"), Some(Command::Draw));
         assert_eq!(parse("scroll/600/400/-90"), Some(Command::Scroll(point(px(600.), px(400.)), px(-90.))));
         assert_eq!(parse("second_click/1/2"), Some(Command::DoubleClick(true, point(px(1.), px(2.)))));
         assert_eq!(parse("mouse_up/1/2"), Some(Command::Mouse(false, point(px(1.), px(2.)))));
@@ -1286,7 +1319,7 @@ mod tests {
             "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "theme_pictures", "theme_picture_chosen", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
-            "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",
+            "key_present_ms", "line_ms", "draws_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",
         ];
         expected.sort_unstable();
         assert_eq!(keys, expected);
