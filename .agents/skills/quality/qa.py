@@ -681,6 +681,13 @@ def step_static() -> dict:
         s['failures']['network'] = detail
     else:
         s['lines'].append(f'network {status.upper()} no HTTP/TLS crates for {checked} targets{note}')
+    code, _, err, _ = sh([sys.executable, '-I', str(ROOT / 'scripts' / 'licenses.py'), '--check'], merge=False)
+    status = {0: 'pass', 2: 'skip'}.get(code, 'fail')
+    why = clip(err.strip().splitlines()[-1], 240) if err.strip() else 'every library built into the app is credited'
+    s['gates']['license'] = status
+    s['lines'].append(f'license {status.upper()} {why}')
+    if status == 'fail':
+        s['failures']['license'] = [why]
     s['lines'].append(f"static  unsafe {src['src.unsafe']}, unwrap {src['src.unwrap']}, expect {src['src.expect']}, "
                       f"shortcut {src['src.shortcuts']}, dup crates {len(dups)}, untested files "
                       f"{src['src.untested_files']}, tests {src['tests.count']}")

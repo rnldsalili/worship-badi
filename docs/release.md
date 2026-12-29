@@ -32,6 +32,7 @@ For a release both dmgs come from GitHub: the `macos` job of [release.yml](../.g
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
 - **`NOTICES.md`** holds the copyright line (the packaging scripts read it) and credits the font in the binary, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
+- **`THIRD-PARTY-LICENSES.txt`** goes with it: every library built into the app and its license text. `python3 -I scripts/licenses.py` writes it; run it after a dependency changes (`qa.py check` fails while it is out of date).
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.
 
 ## Windows
@@ -64,8 +65,8 @@ Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh
 
 | File | For | Contains |
 |---|---|---|
-| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, MIME type, man page, `copyright`, `NOTICES.md`, `changelog.gz` |
-| `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.xz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `NOTICES.md`, `share/` (entry, icons, metainfo, MIME type) |
+| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, MIME type, man page, `copyright`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt`, `changelog.gz` |
+| `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.xz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt`, `share/` (entry, icons, metainfo, MIME type) |
 
 **Desktop files** in [assets/linux/](../assets/linux/): `org.worshipbadi.WorshipBadi.desktop`, named after `APP_ID` in `main.rs` (the Wayland app id and the X11 `WM_CLASS` GPUI sets from it, so `StartupWMClass` matches), `Exec=worship-badi %u` with `MimeType=x-scheme-handler/worshipbadi;application/x-worshipbadi-service;`, name and comment in the six languages; `org.worshipbadi.WorshipBadi.metainfo.xml` for software centres (`appstreamcli validate` passes from 0.15, Ubuntu 22.04's, on); `org.worshipbadi.WorshipBadi.mime.xml` (the `.wbservice` type, a kind of zip; installed as `share/mime/packages/org.worshipbadi.WorshipBadi.xml`); `worship-badi.1`. Icons: `assets/icon/hicolor/` (below). Keep `Categories`, the summary and the description in step with `PRODUCT.md`'s claims.
 

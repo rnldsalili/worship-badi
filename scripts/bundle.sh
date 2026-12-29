@@ -71,8 +71,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXE"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# NOTICES.md credits the font the app holds: it goes wherever the app goes.
-cp LICENSE NOTICES.md "$APP/Contents/Resources/"
+# The credits for the font and the libraries in the app go wherever the app goes.
+cp LICENSE NOTICES.md THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"
 # en.lproj stays empty: English comes from Info.plist itself, and the folder only tells macOS that English is one
 # of the app's languages.
 cp -R assets/lproj/. "$APP/Contents/Resources/"

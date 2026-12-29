@@ -1580,3 +1580,4 @@ and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ic
 
 [GNU General Public License, version 3](LICENSE) only (`GPL-3.0-only`). Versions up to 0.2.1 were released under the MIT
 License and stay under it. The font of the app's windows is under the SIL Open Font License: [NOTICES.md](NOTICES.md).
+The libraries the app is built with keep their own licenses: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

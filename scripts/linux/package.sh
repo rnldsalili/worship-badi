@@ -119,8 +119,8 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo " ."
   echo " On Debian systems the full text is in /usr/share/common-licenses/GPL-3."
 } >"$doc/copyright"
-# NOTICES.md credits the font the app holds: it goes wherever the app goes.
-cp NOTICES.md "$doc/NOTICES.md"
+# The credits for the font and the libraries in the app go wherever the app goes.
+cp NOTICES.md THIRD-PARTY-LICENSES.txt "$doc/"
 {
   echo "$PKG ($DEB_VERSION) stable; urgency=medium"
   echo
@@ -199,7 +199,7 @@ mkdir -p "$dir"
 cp "$BIN" "$dir/$EXE"
 cp scripts/linux/install.sh scripts/linux/uninstall.sh "$dir/"
 cp scripts/linux/README.txt "$dir/README.txt"
-cp LICENSE NOTICES.md "$dir/"
+cp LICENSE NOTICES.md THIRD-PARTY-LICENSES.txt "$dir/"
 put_share "$dir/share"
 normalize "$dir"
 chmod 0755 "$dir/$EXE" "$dir/install.sh" "$dir/uninstall.sh"
