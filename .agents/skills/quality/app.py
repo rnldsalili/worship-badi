@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target')  # as qa.py: an absolute CARGO_TARGET_DIR replaces ROOT
 HOME = TARGET / 'qa' / 'app'
 # Fields that change on their own (frames drawn) or with every line: left out of a diff.
-NOISE = ('seq', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
+NOISE = ('seq', 'line_ms', 'draws_ms', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
          'renders', 'key_operator_ms', 'key_render_ms', 'key_present_ms')
 # Window titles, which `shot` picks by. The driver starts the app in English (`ui_language`).
 TITLES = {'operator': 'Worship Badi', 'settings': 'Settings', 'stage': 'Stage display', 'output': 'QA Output'}
@@ -1274,7 +1274,7 @@ def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
     output layer redraws the toolbar, not the centre; the seconds to a slide loop's next slide the preview. In front: a covered window draws no slide change to its end."""
-    app = t.start('songs', front=True)
+    app = t.start('songs,bible', front=True)
     # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
     settled_renders(app)
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
@@ -1291,6 +1291,16 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    # Typing redraws what shows the text: the library for a tab's search, no pane under ⌘K (where the caret of the
+    # field left behind may still draw the library).
+    for where, open_it in (('Bible', 'key/secondary-2'), ('Media', 'key/secondary-5'), ('⌘K', 'key/secondary-k')):
+        t.do(open_it, 'type/j')
+        before = settled_renders(app, 'center')
+        t.do('type/o')
+        drawn = counted(before, settled_renders(app, 'center'))
+        others = [drawn[pane] for pane in ('toolbar', 'center', 'preview')]
+        t.check(others == [0, 0, 0], f'a letter in {where} redrew more than it changed: {drawn}')
+        t.check(drawn['library'] > 0 or where == '⌘K', f'a letter in {where} left the library: {drawn}')
     # Slides that advance by themselves count down under LIVE: each second is the preview's alone.
     import_service(t, 'Loop', [{**custom('Notices', 'One\n\nTwo'), 'advance': 60}])
     t.do('item/1', 'next', text='One')

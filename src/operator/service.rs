@@ -2024,12 +2024,11 @@ impl Operator {
 
         let card = size(px(PREVIEW_W), px(PREVIEW_W / self.output_aspect(cx)));
         let slide_theme = theme::pick(&prefs.themes, &[item_theme(&item), prefs.song_theme]);
-        let renders: Vec<Div> = slides
+        let cards: Vec<_> = slides
             .iter()
             .map(|s| {
                 let theme = slide_theme.clone();
-                let live = Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() };
-                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
+                (SharedString::default(), Live { text: s.text.clone(), caption: s.caption.clone(), theme, ..Live::default() })
             })
             .collect();
 
@@ -2168,8 +2167,7 @@ impl Operator {
                 .child(asides)
         };
 
-        let preview = renders.into_iter().map(|render| (SharedString::default(), render));
-        let preview = preview_column("item-preview", card, preview, &[], cx);
+        let preview = preview_column("item-preview", card, cards, &[], cx);
         let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
         let body = editor_body("item-body", narrow.get(), small, &ed.view, form, Some(preview));
         let header = editor_header(heading, None, small, None, error.is_none(), cx);
