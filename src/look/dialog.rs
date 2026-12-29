@@ -144,7 +144,7 @@ pub fn open(
 
 type Build = Box<dyn Fn(&mut Window, &mut App) -> Dialog>;
 
-/// Not generic, like `open_question` and `open_text`: a copy for each of the app's 40 dialogs was 3% of the binary.
+/// Not generic, like `open_question` and `open_text`: a copy for each of the app's 40 dialogs would add 3% to the binary.
 fn open_built(field: Option<FocusHandle>, window: &mut Window, cx: &mut App, build: Build) -> DialogId {
     let first = cx.focus_handle();
     if field.is_none() {

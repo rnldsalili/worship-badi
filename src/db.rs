@@ -577,7 +577,7 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
 const ROW_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
 
 /// The rows of all songs, so a search asks the index only which songs match: reading a row beside its song's lyrics for
-/// each match, and sorting them, took nine tenths of it.
+/// each match, and sorting them, costs far more than the match itself.
 struct SongRows {
     /// `Db::song_state` when they were read.
     state: (i64, u64),
@@ -982,7 +982,8 @@ impl Db {
     }
 
     /// Counts a song write, also one made through another connection (an import on another thread). A method that
-    /// changes songs without `save_song` or `delete_song` must call it, or the operator's song list misses the change.
+    /// changes songs without `save_song` or `delete_song` must call it, or the operator's song list
+    /// misses the change and searches and tags on this connection stay as they were.
     pub fn wrote_songs(&self) {
         self.song_writes.set(self.song_writes.get() + 1);
     }
@@ -2408,8 +2409,8 @@ fn title_key(title: &str) -> String {
 }
 
 impl Db {
-    /// The songs with one of `titles`. Of songs with one key, the one a `search_songs("")` list has last, as package
-    /// import always took; read unsorted, comparing titles as NOCASE does.
+    /// The songs with one of `titles`. Of songs with one key, the one a `search_songs("")` list has last;
+    /// read unsorted, comparing titles as NOCASE does.
     pub fn song_keys<'a>(
         &self,
         titles: impl IntoIterator<Item = &'a str>,

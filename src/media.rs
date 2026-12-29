@@ -1090,7 +1090,7 @@ mod tests {
         Ok(())
     }
 
-    /// As before it was decoded small: a photo's own colour profile is not applied.
+    /// A photo's own colour profile is not applied, whatever size it is decoded at.
     #[test]
     fn a_photo_decoded_small_keeps_the_colour_values_of_its_file() -> anyhow::Result<()> {
         use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
