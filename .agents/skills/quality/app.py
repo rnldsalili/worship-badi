@@ -1152,6 +1152,8 @@ class Run:
         if (front or turn) and self.name in SCENARIOS and not hasattr(SCENARIOS[self.name], 'alone'):
             raise QaError(f'mark s_{self.name} with @alone: its app takes the front')
         self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
+        if sys.platform.startswith('linux'):  # a Wayland desktop opens a window smaller where its screen has no room
+            self.app.send('resize/1280/800')
         return self.app
 
     def do(self, *lines: str, wait: dict | list | None = None, allow_bad: bool = False, **expect) -> dict:
@@ -1844,7 +1846,7 @@ def s_theme_pictures(t: Run) -> None:
     t.do('theme_background/rose', wait={'theme_picture_chosen': 'rose'}, theme_pictures=presets)
     # Leaving a choice open ends with *Revert*.
     t.do('theme_background/colour', 'theme_background/image', theme_picture_chosen=None)
-    t.do('click/left/829/28' if sys.platform == 'darwin' else 'click/left/698/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
+    t.do(f'click/left/{at_right(836)}/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
     # The live theme's picture is gone: the included one of that name brings it back.
     app.stop()
     edit_song_theme(app, background={'Image': 'dusk.jpg'})
@@ -3578,7 +3580,7 @@ def s_song_themes(t: Run) -> None:
     t.do('resize/960/680', settings_theme_live=False)
     t.check(themes() == before, f'after Undo the songs have the themes {themes()}, not {before}')
     t.step = 'delete one on the screen'
-    t.do(ALL_THEMES, FIRST_THEME, 'click/left/932/28' if sys.platform == 'darwin' else 'click/left/794/28', settings_dialog=True)
+    t.do(ALL_THEMES, FIRST_THEME, f'click/left/{at_right(932)}/28', settings_dialog=True)
     t.do(*DO_IT, wait={'theme_name': 'Lower third'}, settings_tab=None)
     time.sleep(0.5)
     t.do('click/left/593/577', wait={'theme_name': 'Default'})
@@ -4581,6 +4583,11 @@ FIRST_THEME, ALL_THEMES = 'click/left/360/140', f'click/left/{140 if sys.platfor
 THEME_TABS = [f'click/left/{x}/82' for x in (577, 636, 705, 786, 882)]
 
 
+def at_right(x: int) -> int:
+    """Where a button at the right end of Settings' title bar is: on Windows the app's own window buttons come after it."""
+    return x - 138 if sys.platform == 'win32' else x
+
+
 def s_settings_pages(t: Run) -> None:
     """A click in Settings' list opens each page, *Add output* adds one, and in the smallest window no page's name is cut
     off in any language, with large text too."""
@@ -4676,15 +4683,14 @@ def s_theme_editor(t: Run) -> None:
     # Tab from the page goes to the first theme, Enter opens it.
     t.do('key/tab', 'key/enter', settings_tab=0)
     t.do(ALL_THEMES, settings_tab=None)
-    new = 'click/left/870/28'
-    t.do(new if sys.platform == 'darwin' else 'click/left/740/28', 'key/down', 'key/enter', settings_tab=0)
+    t.do(f'click/left/{at_right(878)}/28', 'key/down', 'key/enter', settings_tab=0)
     t.check(names() == [*before, 'New theme'], f'the themes are {names()}')
     # A name longer than the window leaves the buttons after it where they are.
     long = 'W' * 60  # the longest the app keeps
-    t.do('click/left/868/28' if sys.platform == 'darwin' else 'click/left/730/28', 'key/secondary-a', f'type/{long}', 'key/enter')
+    t.do(f'click/left/{at_right(868)}/28', 'key/secondary-a', f'type/{long}', 'key/enter')
     t.check(names() == [*before, long], f'after the rename the themes are {names()}')
     # The second press of a double click neither goes to the system, which would zoom the window, nor closes the dialog.
-    rename, duplicate, delete = (868, 900, 932) if sys.platform == 'darwin' else (730, 762, 794)
+    rename, duplicate, delete = map(at_right, (868, 900, 932))
     for y in (28, 38):
         t.do(f'double_click/{rename}/{y}', settings_dialog=True, press_left=False)
         t.do('key/escape', settings_dialog=False)
@@ -4978,7 +4984,7 @@ def s_editor_keys(t: Run) -> None:
         typed('key/secondary-k', 'key/escape')
         t.do('key/secondary-3')
 
-    discard = ['click/left/766/112', *AT_LEFT(1)]
+    discard = ['click/left/766/100', *AT_LEFT(1)]
     lyrics, details = 'click/left/372/170', 'click/left/444/170'
     t.do('edit/1', editor='song')
     typed(details)
@@ -5212,7 +5218,8 @@ def s_title_bar(t: Run) -> None:
     t.do('resize/1440/900', click_tab(250, 158), tab='bible')
     t.do(click_tab(160, 67), tab='songs')
     t.do('output', wait={'outputs_open': 1})
-    t.do('item/1', wait={'slide_header_words': True})
+    # A desktop may have fitted the window to its screen again as the output opened.
+    t.do('resize/1440/900', 'item/1', wait={'slide_header_words': True})
     t.do('resize/980/600')
     time.sleep(QUIET_S)
     t.do('', slide_header_words=False)
