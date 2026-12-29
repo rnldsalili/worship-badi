@@ -77,6 +77,10 @@ pub fn enter_down() -> bool {
     false
 }
 
+/// macOS' own asks for what the first window needs, off the main thread.
+#[cfg(not(target_os = "macos"))]
+pub fn warm_up() {}
+
 /// Unix seconds.
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

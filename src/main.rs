@@ -106,6 +106,7 @@ fn main() -> anyhow::Result<()> {
     if !urls.is_empty() {
         _ = url_tx.unbounded_send(urls);
     }
+    platform::warm_up();
     // A restore chosen in Settings goes in now, while nothing has the library open: an earlier open could
     // leave a -wal file that corrupts the restored database.
     let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
