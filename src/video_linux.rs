@@ -1243,7 +1243,6 @@ const SEEK_SEGMENT: c_int = 1 << 3;
 const SEEK_TYPE_SET: c_int = 1;
 const BUS_PASS: c_int = 1;
 const MAP_READ: c_int = 1;
-/// `GstVideoOrientationMethod`: as the file's orientation tag says.
 const FLOW_OK: c_int = 0;
 const MESSAGE_EOS: c_uint = 1 << 0;
 const MESSAGE_ERROR: c_uint = 1 << 1;

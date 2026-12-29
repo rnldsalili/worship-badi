@@ -596,6 +596,11 @@ pub fn read_picture(path: &Path, side: Option<u32>) -> Result<image::RgbaImage> 
 /// ordinary colours, or macOS can't read it. Blocks while it decodes.
 pub fn small_jpeg(path: &Path, side: u32) -> Option<image::RgbaImage> {
     let source = source(path).ok()?;
+    // Asked of the file: ImageIO gives the small copy of a CMYK one in RGB, in other colours than `image` makes.
+    let model = properties(&source)?.objectForKey(ns_string!("ColorModel"))?.downcast::<NSString>().ok()?;
+    if !model.isEqualToString(ns_string!("RGB")) {
+        return None;
+    }
     let image = upright(&source, Some(side))?;
     let space = CGImage::color_space(Some(&image)).filter(|space| CGColorSpace::model(Some(space)) == CGColorSpaceModel::RGB)?;
     draw_image(&image, Some(&space)).ok()
@@ -603,18 +608,17 @@ pub fn small_jpeg(path: &Path, side: u32) -> Option<image::RgbaImage> {
 
 /// Upright, in px. Reads the file's header only.
 pub fn picture_size(path: &Path) -> Option<(u32, u32)> {
-    use objc2_foundation::{NSDictionary, NSNumber};
-    let source = source(path).ok()?;
+    let properties = properties(&*source(path).ok()?)?;
+    let number = |key| Some(properties.objectForKey(key)?.downcast::<objc2_foundation::NSNumber>().ok()?.as_u32());
+    let (w, h) = (number(ns_string!("PixelWidth"))?, number(ns_string!("PixelHeight"))?);
+    // EXIF orientations 5 to 8 are turned a quarter.
+    Some(if number(ns_string!("Orientation")).is_some_and(|o| o >= 5) { (h, w) } else { (w, h) })
+}
+
+fn properties(source: &CFType) -> Option<Retained<objc2_foundation::NSDictionary<NSString, objc2::runtime::AnyObject>>> {
     // SAFETY: the source is valid; the properties are returned retained (the Create rule), a CFDictionary with string
-    // keys, toll-free bridged to NSDictionary, whose values for these three are numbers.
-    unsafe {
-        let properties = CGImageSourceCopyPropertiesAtIndex(&source, 0, std::ptr::null());
-        let properties = Retained::from_raw(properties.cast::<NSDictionary<NSString, NSNumber>>())?;
-        let number = |key| properties.objectForKey(key).map(|n| n.as_u32());
-        let (w, h) = (number(ns_string!("PixelWidth"))?, number(ns_string!("PixelHeight"))?);
-        // EXIF orientations 5 to 8 are turned a quarter.
-        Some(if number(ns_string!("Orientation")).is_some_and(|o| o >= 5) { (h, w) } else { (w, h) })
-    }
+    // keys, toll-free bridged to NSDictionary.
+    unsafe { Retained::from_raw(CGImageSourceCopyPropertiesAtIndex(source, 0, std::ptr::null()).cast()) }
 }
 
 fn source(path: &Path) -> Result<CFRetained<CFType>> {

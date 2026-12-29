@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, bail};
-use image::codecs::{jpeg::JpegDecoder, png::{PngDecoder, PngEncoder}};
+use image::codecs::{jpeg::JpegDecoder, png::{PngDecoder, PngEncoder}, tiff::TiffDecoder, webp::WebPDecoder};
 use image::{ImageFormat, metadata::Orientation};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{BufWriter, Cursor, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use crate::output::Motion;
@@ -563,6 +563,8 @@ pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result
     let (own, turned, whole) = match format {
         ImageFormat::Jpeg => header(JpegDecoder::new(Cursor::new(&bytes))?)?,
         ImageFormat::Png => header(PngDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::WebP => header(WebPDecoder::new(Cursor::new(&bytes))?)?,
+        ImageFormat::Tiff => header(TiffDecoder::new(Cursor::new(&bytes))?)?,
         _ => {
             let picture = image::load_from_memory(&bytes)?;
             ((picture.width(), picture.height()), Orientation::NoTransforms, Some(picture))
@@ -574,6 +576,7 @@ pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result
     if smaller
         && format == ImageFormat::Jpeg
         && let Some(picture) = crate::platform::small_jpeg(path, side)
+        && same_shape(picture.dimensions(), size)
     {
         return Ok((picture, size));
     }
@@ -586,6 +589,12 @@ pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result
     }
     picture.apply_orientation(turned);
     Ok((picture.into_rgba8(), size))
+}
+
+/// ImageIO stretches a picture whose dots per inch differ across and down; `image` draws its pixels as they are.
+fn same_shape(small: (u32, u32), whole: (u32, u32)) -> bool {
+    let scale = small.0.max(small.1) as f32 / whole.0.max(whole.1) as f32;
+    (small.0 as f32 - whole.0 as f32 * scale).abs() <= 1. && (small.1 as f32 - whole.1 as f32 * scale).abs() <= 1.
 }
 
 type Header = ((u32, u32), Orientation, Option<image::DynamicImage>);
@@ -705,8 +714,9 @@ const UNUSED: Duration = Duration::from_secs(90 * 24 * 3600);
 
 /// Deletes the decks in `folder` last opened `UNUSED` ago: one of 60 slides is tens of MB, more with photos, and nothing
 /// else removes it when its file is deleted or changed.
-fn prune(folder: &Path, now: std::time::SystemTime) {
-    for deck in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+fn prune(folder: &Path, now: std::time::SystemTime, in_use: &HashSet<PathBuf>) {
+    let decks = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    for deck in decks.filter(|deck| !in_use.contains(&deck.path())) {
         // Written when a deck is made and each time it is opened. One cut short has only its folder's time.
         let used = std::fs::metadata(deck.path().join("pages")).or_else(|_| deck.metadata()).and_then(|meta| meta.modified());
         if used.is_ok_and(|used| now.duration_since(used).is_ok_and(|unused| unused > UNUSED))
@@ -717,8 +727,14 @@ fn prune(folder: &Path, now: std::time::SystemTime) {
     }
 }
 
+/// The decks opened since launch, kept whatever the clock said then. Locked while `prune` deletes, so none is opened
+/// meanwhile.
+static OPENED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
 fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
+    let opened = || OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+    opened().insert(dir.clone());
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
         landed(&dir, n);
         // Says it is in use (`prune`).
@@ -726,7 +742,7 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
         return Ok(());
     }
     if let Some(folder) = dir.parent() {
-        prune(folder, std::time::SystemTime::now());
+        prune(folder, std::time::SystemTime::now(), &opened());
     }
     let n = render_pages(pdf, &dir, &mut |page| landed(&dir, page))?;
     // Written last: a render cut short is done again.
@@ -741,9 +757,14 @@ fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u
     let most = cores.saturating_sub(1).clamp(1, SAVERS);
     std::thread::scope(|scope| {
         let mut saving: VecDeque<(u32, std::thread::ScopedJoinHandle<Result<()>>)> = VecDeque::new();
+        let mut last = 0;
         let mut land = |(number, saved): (u32, std::thread::ScopedJoinHandle<Result<()>>)| -> Result<()> {
             saved.join().map_err(|_| anyhow::anyhow!("saving page {number} failed"))??;
-            landed(number);
+            // None lands past one that failed: every page up to the last that landed is taken to be there.
+            if number == last + 1 {
+                last = number;
+                landed(number);
+            }
             Ok(())
         };
         let count = crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
@@ -1170,17 +1191,44 @@ mod tests {
     }
 
     #[test]
+    fn a_small_copy_keeps_the_shape_and_the_turn_of_its_file() -> anyhow::Result<()> {
+        use image::codecs::{jpeg::{JpegEncoder, PixelDensity, PixelDensityUnit}, webp::WebPEncoder};
+        use image::ImageEncoder;
+        let dir = std::env::temp_dir().join(format!("worship-badi-shape-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let photo = image::RgbImage::from_pixel(1200, 600, image::Rgb([220, 60, 40]));
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new(&mut jpeg);
+        encoder.set_pixel_density(PixelDensity { density: (300, 72), unit: PixelDensityUnit::Inches });
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("dpi.jpg"), jpeg)?;
+        assert_eq!(scaled_picture(&dir.join("dpi.jpg"), (500., 500.), false)?.0.dimensions(), (512, 256));
+        let mut webp = vec![];
+        let mut encoder = WebPEncoder::new_lossless(&mut webp);
+        encoder.set_exif_metadata(QUARTER_TURN.to_vec())?;
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("turned.webp"), webp)?;
+        let (pixels, size) = scaled_picture(&dir.join("turned.webp"), (500., 500.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((256, 512), (600, 1200)));
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    /// EXIF orientation 6: turned a quarter clockwise.
+    const QUARTER_TURN: &[u8] =
+        b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+
+    #[test]
     fn image_thumbnails_are_small_and_upright() -> anyhow::Result<()> {
         use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
         let dir = std::env::temp_dir().join(format!("worship-badi-thumb-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
-        // 400 x 200, the left half black; EXIF says turn it a quarter clockwise (orientation 6).
+        // 400 x 200, the left half black.
         let photo = image::RgbImage::from_fn(400, 200, |x, _| image::Rgb(if x < 200 { [0; 3] } else { [255; 3] }));
-        let exif = b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
         let mut jpeg = vec![];
         let mut encoder = JpegEncoder::new(&mut jpeg);
-        encoder.set_exif_metadata(exif.to_vec())?;
+        encoder.set_exif_metadata(QUARTER_TURN.to_vec())?;
         encoder.write_image(&photo, 400, 200, image::ExtendedColorType::Rgb8)?;
         std::fs::write(dir.join("photo.jpg"), jpeg)?;
         let png = dir.join("photo-thumb.png");
@@ -1261,12 +1309,15 @@ mod tests {
             std::fs::write(folder.join(deck).join("pages"), "1")?;
             std::fs::File::options().write(true).open(folder.join(deck).join("pages"))?.set_modified(at)?;
         }
-        super::prune(&folder, now + super::UNUSED / 2);
+        super::prune(&folder, now + super::UNUSED / 2, &HashSet::new());
         assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "none is old enough yet");
-        super::prune(&folder, now + super::UNUSED + super::TRY_AGAIN);
+        let later = now + super::UNUSED + super::TRY_AGAIN;
+        super::prune(&folder, later, &["old", "cut short"].map(|deck| folder.join(deck)).into());
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "those opened since launch stay");
+        super::prune(&folder, later, &HashSet::new());
         let left: Vec<_> = std::fs::read_dir(&folder)?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>()?;
         assert_eq!(left, ["used"]);
-        super::prune(&folder.join("missing"), now);
+        super::prune(&folder.join("missing"), now, &HashSet::new());
         std::fs::remove_dir_all(&folder)?;
         Ok(())
     }
@@ -1308,6 +1359,10 @@ mod tests {
         assert_eq!(both.get_pixel(500, 540).0, [0, 0, 0, 255], "right quarter black");
         assert_eq!(both.get_pixel(360, 540).0, [255, 255, 255, 255], "the rest white paper");
         assert_eq!(image::open(out.join("4-thumb.png"))?.to_rgba8().dimensions(), (135, 270));
+        let (broken, mut landed) = (dir.join("broken"), vec![]);
+        std::fs::create_dir_all(broken.join("2.png"))?;
+        assert!(render_pages(&pdf, &broken, &mut |page| landed.push(page)).is_err(), "page 2 can't be saved");
+        assert_eq!(landed, [1], "none lands past it");
         let locked = dir.join("locked.pdf");
         std::fs::write(&locked, locked_pdf())?;
         let refused = render_pages(&locked, &dir.join("locked"), none).expect_err("a locked PDF renders");

@@ -22,7 +22,7 @@ serde_json = "1.0.157"
 # Already in the tree via gpui-component.
 rust-i18n = "4.2.4"
 # Already in the tree via GPUI with these decoders.
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"] }
 # Already in the tree via GPUI (async-net, async-io, async-executor, async-channel). The local-network server only accepts
 # connections; nothing connects out.
 smol = "2.0.2"
