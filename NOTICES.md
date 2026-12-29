@@ -2,9 +2,9 @@
 
 Worship Badi's own code is under the [MIT License](LICENSE). The font below is not ours. The app holds no Bibles and no songs.
 
-## Pictures behind the app's windows
+## Included pictures
 
-The eight pictures in [assets/backdrops](assets/backdrops/) were drawn for Worship Badi by a program of our own. They are part of the app and under its licence.
+The eight pictures in [assets/backdrops](assets/backdrops/) were drawn for Worship Badi by a program of our own. They are for the background of the app's own windows and of themes. They are part of the app and under its licence.
 
 ## Manrope
 

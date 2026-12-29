@@ -234,6 +234,25 @@ fn a_dark_picture_shows_no_bands() {
 }
 
 #[test]
+fn a_preset_is_known_by_what_is_in_the_file() -> anyhow::Result<()> {
+    let db = Db::open_in_memory()?;
+    let file = db.media_dir().join("Sunday.jpg");
+    for preset in Preset::ALL {
+        std::fs::write(&file, preset.jpeg())?;
+        assert_eq!(Preset::in_file(&file), Some(preset));
+        let picture = decode(preset.jpeg())?;
+        assert_eq!((picture.width(), picture.height()), (1920, 1080), "{preset:?} is soft on a projector");
+    }
+    let mut other = Preset::Dusk.jpeg().to_vec();
+    *other.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, other)?;
+    assert_eq!(Preset::in_file(&file), None);
+    assert_eq!(Preset::in_file(&db.media_dir().join("gone.jpg")), None);
+    std::fs::remove_dir_all(db.media_dir())?;
+    Ok(())
+}
+
+#[test]
 fn a_look_is_read_back_and_anything_unknown_is_the_default() -> anyhow::Result<()> {
     let db = Db::open_in_memory()?;
     assert_eq!(Look::load(&db), Look { backdrop: Backdrop::Preset(Preset::Indigo), tone: Tone::Soft, blur: 80 });

@@ -3,36 +3,32 @@ use super::themes::Media;
 use super::{SettingsView, library, report, setting_row};
 use crate::library::OperatorWindow;
 use crate::look::double_click::repeated;
-use crate::look::parts::{self, Type, Typed, segmented, slider};
+use super::tiles::{self, Source, Tiles};
+use crate::look::parts::{self, segmented, slider};
 use crate::look::{self, Backdrop, Look, Preset, Tone, picture};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// The names under four are longer.
 const COLUMNS: u16 = 5;
 const COLUMNS_LARGE_TEXT: u16 = 4;
-/// Pixels of a tile's picture, drawn at about half of it.
 const TILE_H: Pixels = px(84.);
-const TILE: (u32, u32) = (320, 200);
 
 pub struct Background {
     blur: Entity<SliderState>,
     own: Vec<(i64, String)>,
-    /// None while a picture is being read.
-    tiles: Vec<(Backdrop, Option<Arc<RenderImage>>)>,
+    tiles: Entity<Tiles>,
     adding: bool,
-    _blurred: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Background {
-    pub fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
+    pub fn new(tiles: Entity<Tiles>, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
         let blur = cx.new(|cx| SliderState::new().min(0.).max(100.).step(1.).default_value(f32::from(look::look(cx).blur)));
         let blurred = cx.subscribe_in(&blur, window, |_, _, event: &SliderEvent, window, cx| match event {
             SliderEvent::Change(value) => {
@@ -43,14 +39,9 @@ impl Background {
             SliderEvent::Release(_) => _ = report(super::write_held(cx), window, cx),
         });
         let own = report(library(cx).0.window_pictures(), window, cx).unwrap_or_default();
-        let mut this = Background { blur, own, tiles: vec![], adding: false, _blurred: blurred };
+        let landed = cx.observe(&tiles, |_, _, cx| cx.notify());
+        let this = Background { blur, own, tiles, adding: false, _subscriptions: [blurred, landed] };
         this.load_tiles(cx);
-        cx.on_release(|view, cx| {
-            for (_, tile) in view.background.iter_mut().flat_map(|b| b.tiles.drain(..)) {
-                tile.into_iter().for_each(|tile| cx.drop_image(tile, None));
-            }
-        })
-        .detach();
         this
     }
 
@@ -58,51 +49,23 @@ impl Background {
         Preset::ALL.into_iter().map(Backdrop::Preset).chain(self.own.iter().map(|(id, _)| Backdrop::Own(*id)))
     }
 
-    fn load_tiles(&mut self, cx: &mut Context<SettingsView>) {
+    fn load_tiles(&self, cx: &mut App) {
         let db = library(cx).0;
-        let missing: Vec<_> = self.all().filter(|of| !self.tiles.iter().any(|(tile, _)| tile == of)).collect();
-        for of in missing {
-            let jpeg = match of {
-                Backdrop::Preset(preset) => preset.jpeg().to_vec(),
-                Backdrop::Own(id) => db.window_picture(id).ok().flatten().unwrap_or_default(),
-            };
-            self.tiles.push((of, None));
-            cx.spawn(async move |this, cx| {
-                let made = cx.background_spawn(async move { picture::tile(&jpeg, TILE) }).await;
-                _ = this.update(cx, |this, cx| {
-                    let tiles = this.background.iter_mut().flat_map(|b| &mut b.tiles);
-                    match made {
-                        Ok(made) => tiles.filter(|(tile, _)| *tile == of).for_each(|(_, tile)| *tile = Some(made.clone())),
-                        Err(e) => log::error!("{e:#}"),
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
+        self.tiles.update(cx, |tiles, cx| {
+            tiles.load_presets(cx);
+            for (id, _) in &self.own {
+                let jpeg = || Source::Jpeg(db.window_picture(*id).ok().flatten().unwrap_or_default());
+                tiles.load(Backdrop::Own(*id).key(), jpeg, cx);
+            }
+        });
     }
 
     pub fn rows(&self, cx: &mut Context<SettingsView>) -> [AnyElement; 3] {
         let look = look::look(cx);
         let tiles = self.all().map(|of| self.render_tile(of, look.backdrop == of, cx)).collect::<Vec<_>>();
-        let muted = crate::look::secondary(false, cx);
-        let add = v_flex()
-            .gap_2()
-            .child(
-                Button::new("add-window-picture")
-                    .ghost()
-                    .w_full()
-                    .h(TILE_H)
-                    .rounded(parts::PICTURE)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(muted)
-                    .loading(self.adding)
-                    .icon(IconName::Plus)
-                    .accessibility_label(t!("Add picture…"))
-                    .on_click(cx.listener(|this, _, window, cx| this.add_window_picture(window, cx))),
-            )
-            .child(tile_name(t!("Add…")));
+        let add = tiles::add_button("add-window-picture", TILE_H, self.adding, cx)
+            .on_click(cx.listener(|this, _, window, cx| this.add_window_picture(window, cx)));
+        let columns = if super::large_text(cx) { COLUMNS_LARGE_TEXT } else { COLUMNS };
         let pictures = v_flex()
             .px_5()
             .py_4()
@@ -113,16 +76,9 @@ impl Background {
                 cx,
             ))
             .child(
-                div()
-                    .id("window-backgrounds")
-                    .role(Role::RadioGroup)
-                    .aria_label(t!("Window background"))
-                    .grid()
-                    .grid_cols(if super::large_text(cx) { COLUMNS_LARGE_TEXT } else { COLUMNS })
-                    .gap_x_3()
-                    .gap_y_4()
+                tiles::grid("window-backgrounds", t!("Window background"), columns)
                     .children(tiles)
-                    .child(add),
+                    .child(tiles::named(add, t!("Add…"))),
             );
         let tone = segmented(
             "window-tone",
@@ -144,38 +100,16 @@ impl Background {
     }
 
     fn render_tile(&self, of: Backdrop, chosen: bool, cx: &mut Context<SettingsView>) -> AnyElement {
-        let palette = look::palette(cx);
         let name: SharedString = match of {
             Backdrop::Preset(preset) => preset.label().into(),
             Backdrop::Own(id) => self.own.iter().find(|(own, _)| *own == id).map_or("", |(_, name)| name).to_string().into(),
         };
-        let picture = self.tiles.iter().find(|(tile, _)| *tile == of).and_then(|(_, picture)| picture.clone());
-        let around = |color: Rgba, spread: f32| BoxShadow {
-            color: color.into(),
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(0.),
-            spread_radius: px(spread),
-            inset: false,
-        };
-        let check = parts::chosen_mark(cx).right_2().bottom_2();
-        let button = Button::new(SharedString::from(format!("backdrop-{}", of.key())))
-            .ghost()
-            .role(Role::RadioButton)
-            .toggled(chosen)
-            .accessibility_label(name.clone())
-            .relative()
-            .w_full()
-            .h(TILE_H)
-            .p_0()
-            .rounded(parts::PICTURE)
-            .bg(palette.raised)
-            .when(chosen, |d| d.shadow(vec![around(palette.ring, 4.), around(palette.popup, 2.)]))
-            .children(picture.map(|p| img(p).absolute().inset_0().size_full().rounded(parts::PICTURE).object_fit(ObjectFit::Cover)))
-            .when(chosen, |d| d.child(check))
-            .on_click(cx.listener(move |_, _, window, cx| {
-                save(Look { backdrop: of, ..look::look(cx) }, window, cx);
-                cx.notify();
-            }));
+        let picture = self.tiles.read(cx).get(&of.key());
+        let id = SharedString::from(format!("backdrop-{}", of.key()));
+        let button = tiles::button(id, name.clone(), picture, TILE_H, chosen, cx).on_click(cx.listener(move |_, _, window, cx| {
+            save(Look { backdrop: of, ..look::look(cx) }, window, cx);
+            cx.notify();
+        }));
         let remove = match of {
             Backdrop::Preset(_) => None,
             Backdrop::Own(id) => Some(
@@ -193,17 +127,8 @@ impl Background {
                 ),
             ),
         };
-        v_flex()
-            .min_w_0()
-            .gap_2()
-            .child(div().relative().child(button).children(remove))
-            .child(tile_name(name))
-            .into_any_element()
+        tiles::named(div().relative().child(button).children(remove), name).into_any_element()
     }
-}
-
-fn tile_name(name: impl Into<SharedString>) -> Div {
-    div().px_1().truncate().typed(Type::Label).child(name.into())
 }
 
 fn show(look: Look, cx: &mut App) {
@@ -323,11 +248,7 @@ impl SettingsView {
         }
         let Some(background) = &mut self.background else { return };
         background.own.retain(|(own, _)| *own != id);
-        if let Some(at) = background.tiles.iter().position(|(tile, _)| *tile == Backdrop::Own(id))
-            && let (_, Some(tile)) = background.tiles.remove(at)
-        {
-            cx.drop_image(tile, Some(window));
-        }
+        background.tiles.update(cx, |tiles, cx| tiles.remove(&Backdrop::Own(id).key(), cx));
         cx.notify();
     }
 }

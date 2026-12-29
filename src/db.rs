@@ -2600,7 +2600,7 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     // A locked or hidden file would make a locked or hidden copy (`fs::copy` carries such flags): bytes alone for it.
     let fast = from.metadata().is_ok_and(|m| crate::platform::copies_plainly(&m));
     for n in 1.. {
-        let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
+        let name = numbered(&stem, &ext, n);
         let path = dir.join(&name);
         // create_new claims the name atomically, so two imports never share a file.
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -2635,6 +2635,38 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
         return Ok(path);
     }
     unreachable!()
+}
+
+fn numbered(stem: &str, ext: &str, n: usize) -> String {
+    if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") }
+}
+
+/// Puts a file of the app's own in the media folder, unless one of its names there already holds these bytes.
+pub fn keep_media(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::{ErrorKind, Write as _};
+    for n in 1.. {
+        let path = dir.join(numbered(stem, ext, n));
+        let failed = || format!("can't write {}", path.display());
+        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && holds(&path, bytes) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(failed),
+        };
+        if let Err(e) = file.write_all(bytes) {
+            drop(file);
+            _ = std::fs::remove_file(&path);
+            return Err(e).with_context(failed);
+        }
+        return Ok(path);
+    }
+    unreachable!()
+}
+
+/// The file has these bytes and no others.
+pub fn holds(file: &Path, bytes: &[u8]) -> bool {
+    std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+        && std::fs::read(file).is_ok_and(|read| read == bytes)
 }
 
 /// A failed read finds nothing.
@@ -4796,6 +4828,28 @@ mod tests {
         std::fs::remove_dir_all(db.media_dir())?;
         std::fs::remove_dir_all(src_dir)?;
         imported
+    }
+
+    #[test]
+    fn a_file_of_the_apps_own_is_kept_once_and_never_over_another() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let dir = db.media_dir();
+        let keep = |bytes: &[u8]| keep_media(&dir, "dusk", ".jpg", bytes);
+        // The user's own, as long as the app's.
+        std::fs::write(dir.join("dusk.jpg"), b"mine")?;
+        let kept = keep(b"dusk")?;
+        assert_eq!(kept, dir.join("dusk-2.jpg"));
+        assert_eq!(keep(b"dusk")?, kept);
+        assert_eq!(keep(b"dusk, drawn again")?, dir.join("dusk-3.jpg"));
+        assert_eq!(keep(b"dusk")?, kept);
+        assert_eq!(std::fs::read(dir.join("dusk.jpg"))?, b"mine");
+        assert_eq!(std::fs::read(&kept)?, b"dusk");
+        std::fs::remove_file(&kept)?;
+        assert_eq!(keep(b"dusk")?, kept);
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
+        assert!(keep_media(&dir.join("gone"), "dusk", ".jpg", b"dusk").is_err());
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use super::palette::{Channels, Palette, luminance, over};
 use anyhow::{Context as _, Result};
 use gpui_kit::{RenderImage, Rgba};
-use image::{ImageBuffer, Rgb, RgbImage, RgbaImage};
+use image::{DynamicImage, ImageBuffer, Rgb, RgbImage, RgbaImage};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -25,10 +25,14 @@ pub fn kept(path: &std::path::Path) -> Result<Vec<u8>> {
     let picture = crate::media::open_upright(path)?;
     let large = picture.width().max(picture.height()) > KEPT;
     let picture = if large { picture.thumbnail(KEPT, KEPT) } else { picture };
-    let picture = if picture.color().has_alpha() { on_grey(&picture.into_rgba8()) } else { picture.into_rgb8() };
+    let picture = opaque(picture);
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(&picture)?;
     Ok(jpeg)
+}
+
+fn opaque(picture: DynamicImage) -> RgbImage {
+    if picture.color().has_alpha() { on_grey(&picture.into_rgba8()) } else { picture.into_rgb8() }
 }
 
 /// A see-through pixel still has a colour, often one nobody has ever seen.
@@ -40,14 +44,24 @@ fn on_grey(picture: &RgbaImage) -> RgbImage {
 }
 
 pub fn tile(jpeg: &[u8], size: (u32, u32)) -> Result<Arc<RenderImage>> {
-    let picture = image::DynamicImage::from(decode(jpeg)?);
+    Ok(cropped(decode(jpeg)?.into(), size))
+}
+
+pub fn tile_of_file(path: &std::path::Path, size: (u32, u32)) -> Result<Arc<RenderImage>> {
+    let picture = crate::media::open_upright(path)?;
+    // Shrunk first: turning a large picture opaque takes longer than drawing it small.
+    let picture = if picture.width().min(picture.height()) > 1024 { picture.thumbnail(1600, 1600) } else { picture };
+    Ok(cropped(opaque(picture).into(), size))
+}
+
+fn cropped(picture: DynamicImage, size: (u32, u32)) -> Arc<RenderImage> {
     // Cropped first: `resize_to_fill` makes a very thin picture enormous before it crops.
     let (w, h) = (picture.width(), picture.height());
     let (crop_w, crop_h) = (w.min((h * size.0).div_ceil(size.1)), h.min((w * size.1).div_ceil(size.0)));
     let picture = picture.crop_imm((w - crop_w) / 2, (h - crop_h) / 2, crop_w, crop_h);
     let mut pixels = picture.resize_exact(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8();
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
-    Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+    Arc::new(RenderImage::new([image::Frame::new(pixels)]))
 }
 
 pub struct Baked {

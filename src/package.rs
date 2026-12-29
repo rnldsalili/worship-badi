@@ -826,6 +826,27 @@ mod tests {
     const MANIFEST_V1: &str = r#"{"format": 1, "app_version": "0.1.0", "exported": "2026-12-12T10:00:00"}"#;
 
     #[test]
+    fn an_included_picture_is_known_after_an_import_renamed_it() {
+        use crate::look::Preset;
+        let a = Db::open_in_memory().unwrap();
+        let kept = db::keep_media(&a.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap();
+        let evening = theme(&a, "Evening", 0xffffff, Background::Image(kept));
+        let service = a.create_service("Sunday").unwrap();
+        let welcome = Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(evening), advance: None };
+        a.save_service_items(service, &[ServiceItem::new(welcome)]).unwrap();
+        let package = round_trip(&a, service);
+
+        let b = Db::open_in_memory().unwrap();
+        std::fs::write(b.media_dir().join("dusk.jpg"), b"another picture").unwrap();
+        import(&b, &package, "Sunday").unwrap();
+        let themes = b.themes().unwrap();
+        let Background::Image(copy) = &themes.iter().find(|t| t.name == "Evening").unwrap().background else { panic!("no picture") };
+        assert_eq!(copy, &b.media_dir().join("dusk-2.jpg"));
+        assert_eq!(Preset::in_file(copy), Some(Preset::Dusk));
+        assert_eq!(&db::keep_media(&b.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap(), copy);
+    }
+
+    #[test]
     fn round_trip_reuses_adds_and_converts() {
         let a = Db::open_in_memory().unwrap();
         let kjv = a.import_bible(&bible("KJV")).unwrap();

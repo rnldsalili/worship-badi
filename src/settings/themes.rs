@@ -1,8 +1,10 @@
 use crate::look::notice::Notice;
+use super::tiles::{self, Source, Tiles};
 use super::{MARGIN, PICKER_W, TITLE_H, about, library, report, scaled, scaled_px, sidebar_w, slider_least};
 use crate::library::Prefs;
 use crate::look::double_click::repeated;
 use crate::db::DeletedTheme;
+use crate::look::Preset;
 use crate::look::dialog::{self, Dialog, Question, TextQuestion, ask_final};
 use crate::look::parts::{
     self, OpensMenu, Tag, Type, Typed, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
@@ -44,6 +46,8 @@ const FONT_LIST_W: f32 = 280.;
 /// The font list's entry for an empty `font_family`: the system UI font.
 const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Reference"), tk!("Background")];
+
+const BACKGROUND_TAB: usize = 4;
 
 /// The editor's options, beside its preview.
 fn options_w(cx: &App) -> Pixels {
@@ -252,6 +256,15 @@ impl Paint {
     }
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
+/// Among the `Tiles`, where a preset has its own key.
+fn tile_key(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
 /// 0xRRGGBB, dropping alpha.
 fn to_rgb(c: Hsla) -> u32 {
     let c = c.to_rgb();
@@ -426,6 +439,20 @@ impl Render for SlidePreview {
     }
 }
 
+/// What is known of the picture file a theme names.
+struct Seen {
+    path: PathBuf,
+    found: bool,
+    /// None while the file is being read.
+    is: Option<Picture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Picture {
+    Included(Preset),
+    Own,
+}
+
 /// Every theme, or the editor of one, which takes the whole window.
 pub struct ThemesPage {
     focus: FocusHandle,
@@ -439,7 +466,15 @@ pub struct ThemesPage {
     font: Entity<SelectState<SearchableVec<SharedString>>>,
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
-    copying: Option<String>,
+    /// What is being copied into the library, and its name.
+    copying: Option<(Media, String)>,
+    tiles: Entity<Tiles>,
+    /// *Image* was pressed and no picture is chosen yet: the theme is as it was.
+    picking: bool,
+    seen: Option<Seen>,
+    /// The last picture of the user's own the theme had since it was opened, which can be chosen again, and whether its
+    /// file is there.
+    own: Option<(PathBuf, bool)>,
     /// The theme in the editor is on an open output.
     on_screen: bool,
     /// The places text can have, row by row.
@@ -448,9 +483,10 @@ pub struct ThemesPage {
 }
 
 impl ThemesPage {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(tiles: Entity<Tiles>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let font = cx.new(|cx| SelectState::new(SearchableVec::new(fonts(cx)), None, window, cx).searchable(true));
         let mut subscriptions = vec![
+            cx.observe(&tiles, |_, _, cx| cx.notify()),
             cx.subscribe_in(&font, window, |this, _, event, window, cx| {
                 if let SelectEvent::Confirm(Some(name)) = event {
                     this.set_font(name, window, cx);
@@ -515,6 +551,10 @@ impl ThemesPage {
             sliders,
             colors,
             copying: None,
+            tiles,
+            picking: false,
+            seen: None,
+            own: None,
             on_screen: false,
             position: std::array::from_fn(|_| cx.focus_handle()),
             _subscriptions: subscriptions,
@@ -551,6 +591,7 @@ impl ThemesPage {
     /// Back to every theme.
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.editing) {
+            self.picking = false;
             window.focus(&self.focus, cx);
             cx.notify();
         }
@@ -562,6 +603,7 @@ impl ThemesPage {
         let theme = id.and_then(|id| themes.iter().find(|t| t.id == id)).or(themes.first()).cloned();
         self.selected = theme.as_ref().map(|t| t.id);
         self.original = theme.map(|t| (*t).clone());
+        (self.picking, self.seen, self.own) = (false, None, None);
         let (selected, sample) = (self.selected, self.sample);
         self.preview.update(cx, |p, cx| p.show(selected, sample, cx));
         self.load_widgets(window, cx);
@@ -674,6 +716,9 @@ impl ThemesPage {
         if self.copying.is_some() {
             return;
         }
+        let has = self.theme(cx).and_then(|t| Media::of(&t.background).map(|(kind, _)| kind));
+        let picked = std::mem::replace(&mut self.picking, ix == 1 && has != Some(Media::Image));
+        cx.notify();
         match ix {
             0 => {
                 let fill = self.color(Paint::Fill, cx);
@@ -683,7 +728,9 @@ impl ThemesPage {
                     }
                 });
             }
-            1 => self.choose_media(Media::Image, window, cx),
+            1 => {}
+            // Back from the pictures to the video it still has.
+            _ if picked && has == Some(Media::Video) => {}
             _ => self.choose_media(Media::Video, window, cx),
         }
     }
@@ -713,13 +760,32 @@ impl ThemesPage {
             Notice::error(kind.wrong_type()).show(window, cx);
             return;
         }
-        let Some(id) = self.selected else { return };
-        // The copy runs off the main thread (a video can be big); the Db stays on it.
+        // A video can be big.
         let (dir, src) = (library(cx).0.media_dir(), path.to_path_buf());
-        self.copying = Some(path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+        self.set_media(kind, file_name(path), window, cx, move || crate::db::import_media(&dir, &src));
+    }
+
+    fn use_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = library(cx).0.media_dir();
+        self.set_media(Media::Image, preset.label().into_owned(), window, cx, move || {
+            crate::db::keep_media(&dir, preset.key(), ".jpg", preset.jpeg())
+        });
+    }
+
+    /// `copy` puts the file in the media folder, off the main thread; the Db stays on it.
+    fn set_media(
+        &mut self,
+        kind: Media,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        copy: impl FnOnce() -> anyhow::Result<PathBuf> + Send + 'static,
+    ) {
+        let Some(id) = self.selected.filter(|_| self.copying.is_none()) else { return };
+        self.copying = Some((kind, name));
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let copied = cx.background_spawn(async move { crate::db::import_media(&dir, &src) }).await;
+            let copied = cx.background_spawn(async move { copy() }).await;
             _ = this.update_in(cx, |this, window, cx| {
                 this.copying = None;
                 cx.notify();
@@ -727,10 +793,136 @@ impl ThemesPage {
                 // To the theme it was chosen for, even if another is selected now.
                 let Some(theme) = library(cx).1.read(cx).themes.iter().find(|t| t.id == id).cloned() else { return };
                 save(Theme { background: kind.background(copy), ..(*theme).clone() }, window, cx);
+                if this.selected == Some(id) {
+                    this.picking = false;
+                    if let Some(theme) = this.theme(cx) {
+                        this.see_picture(&theme, cx);
+                    }
+                }
                 this.load_widgets(window, cx);
             });
         })
         .detach();
+    }
+
+    /// The Background tab shows pictures: the theme has one, or *Image* was pressed.
+    fn shows_pictures(&self, t: &Theme) -> bool {
+        self.picking || matches!(t.background, Background::Image(_))
+    }
+
+    /// Whether the file is there is asked at each draw, so that one put back shows; it is read once.
+    fn see_picture(&mut self, t: &Theme, cx: &mut Context<Self>) {
+        if !self.shows_pictures(t) {
+            return;
+        }
+        self.tiles.update(cx, |tiles, cx| tiles.load_presets(cx));
+        let Background::Image(path) = &t.background else { return };
+        let found = path.exists();
+        if self.seen.as_ref().is_some_and(|seen| (&seen.path, seen.found) == (path, found)) {
+            return;
+        }
+        self.seen = Some(Seen { path: path.clone(), found, is: (!found).then_some(Picture::Own) });
+        if !found {
+            self.own = Some((path.clone(), false));
+            self.tiles.update(cx, |tiles, cx| tiles.remove(&tile_key(path), cx));
+            return;
+        }
+        let path = path.clone();
+        cx.spawn(async move |this, cx| {
+            let read = path.clone();
+            let preset = cx.background_spawn(async move { Preset::in_file(&read) }).await;
+            _ = this.update(cx, |this, cx| {
+                let Some(seen) = this.seen.as_mut().filter(|seen| seen.found && seen.path == path) else { return };
+                seen.is = Some(preset.map_or(Picture::Own, Picture::Included));
+                match preset {
+                    Some(_) => _ = this.own.take_if(|(own, _)| *own == path),
+                    None => {
+                        this.tiles.update(cx, |tiles, cx| tiles.load(tile_key(&path), || Source::File(path.clone()), cx));
+                        this.own = Some((path, true));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn chosen_picture(&self, t: &Theme) -> Option<Picture> {
+        let Background::Image(path) = &t.background else { return None };
+        self.seen.as_ref().filter(|seen| seen.path == *path)?.is
+    }
+
+    /// The user's own picture among the tiles, and whether its file is there.
+    fn own_picture(&self, t: &Theme) -> Option<(&Path, bool)> {
+        let (own, found) = self.own.as_ref()?;
+        (*found || self.chosen_picture(t) == Some(Picture::Own)).then_some((own, *found))
+    }
+
+    fn render_pictures(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let wide = options_w(cx) - px(2. * 20. + 2.);
+        let columns = tiles::columns(wide, 92., cx);
+        let height = (((wide + px(12.)) / f32::from(columns) - px(12.)) * 9. / 16.).floor();
+        let chosen = self.chosen_picture(t);
+        let shown = |key: &str| self.tiles.read(cx).get(key);
+        let mut pictures = vec![];
+        for preset in Preset::ALL {
+            let name = SharedString::from(preset.label());
+            let id = ("theme-picture", preset as usize);
+            let tile = tiles::button(id, name.clone(), shown(preset.key()), height, chosen == Some(Picture::Included(preset)), cx)
+                .on_click(cx.listener(move |this, _, window, cx| this.use_preset(preset, window, cx)));
+            pictures.push(tiles::named(tile, name));
+        }
+        if let Some((path, found)) = self.own_picture(t) {
+            let name = file_name(path);
+            let name = SharedString::from(if found { name } else { t!("%{name} (missing)", name = name).into_owned() });
+            let own = path.to_path_buf();
+            let tile = tiles::button("theme-own-picture", name.clone(), shown(&tile_key(path)), height, chosen == Some(Picture::Own), cx)
+                .tooltip(name.clone())
+                .on_click(cx.listener(move |this, _, window, cx| this.use_own_again(own.clone(), window, cx)));
+            // All of a missing one's name, on more lines if need be: "(missing)" is its end.
+            pictures.push(if found { tiles::named(tile, name) } else { tiles::named_in_full(tile, name) });
+        }
+        let adding = matches!(self.copying, Some((Media::Image, _)));
+        let add = tiles::add_button("add-theme-picture", height, adding, cx)
+            .on_click(cx.listener(|this, _, window, cx| this.choose_media(Media::Image, window, cx)));
+        pictures.push(tiles::named(add, if adding { t!("Copying…") } else { t!("Add…") }));
+        let grid = tiles::grid("theme-pictures", t!("Image"), columns).children(pictures);
+        super::in_card(div().px_5().py_4().child(grid)).into_any_element()
+    }
+
+    fn use_own_again(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.copying.is_none() {
+            self.picking = false;
+            self.toggle(window, cx, |t| t.background = Background::Image(path));
+            if let Some(theme) = self.theme(cx) {
+                self.see_picture(&theme, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn qa_background(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<()> {
+        self.theme(cx).filter(|_| self.editing)?;
+        let preset = Preset::ALL.into_iter().find(|preset| preset.key() == value);
+        match (value, preset) {
+            ("colour", _) => self.set_background_kind(0, window, cx),
+            ("image", _) => self.set_background_kind(1, window, cx),
+            ("own", _) => self.use_own_again(self.own.clone()?.0, window, cx),
+            (_, Some(preset)) => self.use_preset(preset, window, cx),
+            (file, None) => self.use_media(Media::Image, Path::new(file), window, cx),
+        }
+        Some(())
+    }
+
+    /// The tiles by name and the one that is chosen, while the editor's Background tab shows pictures.
+    pub fn qa_pictures(&self, cx: &App) -> Option<(Vec<String>, Option<String>)> {
+        let t = self.theme(cx).filter(|t| self.editing && self.tab == BACKGROUND_TAB && self.shows_pictures(t))?;
+        let own = self.own_picture(&t).map(|(path, found)| format!("{}{}", file_name(path), if found { "" } else { " (missing)" }));
+        let chosen = self.chosen_picture(&t).and_then(|picture| match picture {
+            Picture::Included(preset) => Some(preset.key().into()),
+            Picture::Own => own.clone(),
+        });
+        Some((Preset::ALL.map(|preset| preset.key().into()).into_iter().chain(own).collect(), chosen))
     }
 
     fn slider(&self, knob: Knob) -> &Entity<SliderState> {
@@ -1081,9 +1273,9 @@ impl ThemesPage {
             _ => {
                 let media = Media::of(&t.background);
                 let kind = match media {
-                    None => 0,
-                    Some((Media::Image, _)) => 1,
+                    _ if self.shows_pictures(t) => 1,
                     Some((Media::Video, _)) => 2,
+                    _ => 0,
                 };
                 let plays = crate::platform::video_plays();
                 let kinds = [t!("Colour"), t!("Image"), t!("Video")].into_iter().enumerate().map(|(ix, label)| {
@@ -1112,13 +1304,18 @@ impl ThemesPage {
                     .into_any_element()
                 };
                 match media {
-                    _ if let Some(name) = self.copying.clone() => {
+                    _ if let Some((Media::Video, name)) = self.copying.clone() => {
                         let button = Button::new("choose-media").label(t!("Copying…")).loading(true).disabled(true);
                         rows.push(file_row(name, button));
                     }
-                    None => rows.push(color(Paint::Fill, t!("Colour"))),
+                    _ if self.shows_pictures(t) => {
+                        rows.push(self.render_pictures(t, cx));
+                        if !self.picking {
+                            rows.push(slider(Knob::Dim, t!("Dim")));
+                        }
+                    }
                     Some((kind, path)) => {
-                        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                        let name = file_name(path);
                         let name = if path.exists() { name } else { t!("%{name} (missing)", name = name).into_owned() };
                         let button = Button::new("choose-media")
                             .label(t!("Choose…"))
@@ -1126,6 +1323,7 @@ impl ThemesPage {
                         rows.push(file_row(name, button));
                         rows.push(slider(Knob::Dim, t!("Dim")));
                     }
+                    None => rows.push(color(Paint::Fill, t!("Colour"))),
                 }
                 rows
             }
@@ -1193,7 +1391,12 @@ impl ThemesPage {
 impl Render for ThemesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.theme(cx).filter(|_| self.editing) {
-            Some(t) => self.render_editor(&t, window, cx),
+            Some(t) => {
+                if self.tab == BACKGROUND_TAB {
+                    self.see_picture(&t, cx);
+                }
+                self.render_editor(&t, window, cx)
+            }
             None => self.render_gallery(window, cx),
         };
         div().size_full().track_focus(&self.focus).child(page)

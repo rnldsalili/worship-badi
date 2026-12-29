@@ -51,6 +51,7 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/tab` and `key/enter` answer |
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
+//! | `theme_background/<colour, image, own, picture or file>` | In the theme editor's Background tab: *Colour*, *Image* (which only shows the pictures), the user's own picture shown there, an included picture (`theme_background/dusk`), or *Add…* with this file (`theme_background//home/me/Hills.jpg`) |
 //! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
 //! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
@@ -117,7 +118,7 @@
 //! | `practice` | Practice mode is on |
 //! | `dialog` | A dialog or question is open in the operator window |
 //! | `intel_notice` | The notice that this is the Intel version is up |
-//! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
+//! | `theme_id`, `theme_name`, `theme_picture`, `media` | The live slide's theme, and its background picture's file name, or null; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, but in the first two 14 or 20 with Settings' *Text size* at *Small* or *Large*; null for a window that isn't open |
 //! | `song_row_height` | The height the first row of the song list was laid out at last, in points; null before it was, or when it is scrolled off |
@@ -141,6 +142,7 @@
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
 //! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over` | The tab of the theme editor (0 to 4) while Settings shows one, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, and how far something is past the edge of its card |
+//! | `theme_pictures`, `theme_picture_chosen` | The pictures the theme editor's Background tab offers (included ones by key, then the user's own by file name) and the one that is chosen, or null |
 //! | `settings_theme_live` | The theme editor, as drawn last, says that its theme is on the screen now |
 //! | `settings_dialog` | A dialog or question is open in the Settings window |
 //! | `press_left` | The app left the last mouse press to the system. Over a title bar or a dialog's backdrop, Windows then moves the window, or zooms it for the second press of a double click |
@@ -335,6 +337,7 @@ enum Command {
     RestoreSong(String),
     VideoTimes(String),
     SongThemes(String),
+    ThemeBackground(String),
     /// *Layout* or *Language*, and its settings value.
     StageMenu(String, String),
     Usage(UsageSpan, PathBuf),
@@ -467,6 +470,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "delete_song" => Command::DeleteSong(given(arg.trim())?),
         "restore_song" => Command::RestoreSong(given(arg.trim())?),
         "video_times" => Command::VideoTimes(given(arg.trim())?),
+        "theme_background" => Command::ThemeBackground(given(arg)?),
         "song_themes" => Command::SongThemes(arg.trim().to_string()),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
@@ -561,6 +565,7 @@ impl Channel {
                 }
                 open
             }
+            Command::ThemeBackground(value) => cx.update(|cx| crate::settings::qa_theme_background(&value, cx)),
             Command::General(what, value) => cx.update(|cx| crate::settings::qa_general(&what, &value, cx)),
             Command::Resize(size) => {
                 let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, _| window.resize(size)).is_ok());
@@ -808,6 +813,7 @@ pub struct State {
     pub practice: bool,
     pub theme_id: i64,
     pub theme_name: String,
+    pub theme_picture: Option<String>,
     pub text_size: Option<f64>,
     pub rem_sizes: [Option<f32>; 4],
     pub song_row_height: Option<f32>,
@@ -856,6 +862,8 @@ pub struct State {
     pub settings_label_over: f32,
     pub settings_card_over: f32,
     pub settings_theme_live: bool,
+    pub theme_pictures: Option<Vec<String>>,
+    pub theme_picture_chosen: Option<String>,
     pub output_themes: Vec<String>,
     pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
@@ -1218,7 +1226,7 @@ mod tests {
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "scroll/1/2", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/",
-            "general/tone", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+            "general/tone", "theme_background/", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -1228,7 +1236,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x", "theme_background/dusk"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -1273,9 +1281,9 @@ mod tests {
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "rows_focus", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
-            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
+            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "theme_picture", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
-            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "theme_pictures", "theme_picture_chosen", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms", "key_glide_ms", "glides", "glide_frames", "glide_ms", "glide_max_gap_ms", "live_drawn", "slide_frame", "slides_moving",
