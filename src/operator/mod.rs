@@ -465,6 +465,7 @@ impl Operator {
             center: pane(PaneKind::Center),
             preview: pane(PaneKind::Preview),
             timers: pane(PaneKind::Timers),
+            palette: pane(PaneKind::Palette),
         };
 
         let mut this = Self {
@@ -2117,7 +2118,7 @@ impl Render for Operator {
             .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
             }))
-            .children(self.render_palette(window, cx))
+            .child(self.panes.palette.clone())
     }
 }
 
@@ -2128,6 +2129,8 @@ enum PaneKind {
     Center,
     Preview,
     Timers,
+    /// ⌘K, over the others: nothing while it is closed.
+    Palette,
 }
 
 /// Past a transition's length before anything is laid out ahead (`Operator::look_ahead`): an output starts its
@@ -2142,12 +2145,13 @@ struct Panes {
     center: Entity<Pane>,
     preview: Entity<Pane>,
     timers: Entity<Pane>,
+    palette: Entity<Pane>,
 }
 
 /// A part of the operator window in a view of its own, drawn by the operator's render function for
 /// it. A playing video or a ticker redraws the view that drew it: the preview, not the operator.
-/// Every pane is drawn `cached_pane`, reused until the operator or the prefs notify, the live slide changes
-/// what it shows (`shown_of_live`), `Operator::redraw` names it, the window refreshes or its bounds change,
+/// Every pane but the palette is drawn `cached_pane`, reused until the operator or the prefs notify, the live slide
+/// changes what it shows (`shown_of_live`), `Operator::redraw` names it, the window refreshes or its bounds change,
 /// so a state a pane shows must reach it through one of those when it changes.
 struct Pane {
     kind: PaneKind,
@@ -2179,7 +2183,7 @@ fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
             captions: live.layers.captions.is_some(),
         }),
         PaneKind::Center => Some(LiveShown { black: live.black, ..LiveShown::default() }),
-        PaneKind::Preview | PaneKind::Timers => None,
+        PaneKind::Preview | PaneKind::Timers | PaneKind::Palette => None,
     }
 }
 
@@ -2209,7 +2213,7 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.kind;
-        crate::qa::render(["toolbar", "library", "center", "preview", "timers"][kind as usize], cx);
+        crate::qa::render(["toolbar", "library", "center", "preview", "timers", "palette"][kind as usize], cx);
         let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
         // Each pane sits in a box laid out like the one it filled before it had a view: the title
         // bar's row, a resizable panel.
@@ -2223,6 +2227,10 @@ impl Render for Pane {
                 pane.child(this.render_preview(window, cx)).into_any_element()
             }
             PaneKind::Timers => this.render_timers(window, cx),
+            PaneKind::Palette => match this.render_palette(window, cx) {
+                Some(palette) => palette.into_any_element(),
+                None => div().absolute().into_any_element(),
+            },
         })
     }
 }
