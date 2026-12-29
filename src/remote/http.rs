@@ -403,6 +403,12 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// A page asked for loads itself again in a moment; scripts' requests and streams ignore the header.
+    pub fn again(mut self) -> Answer {
+        self.head.push_str("Refresh: 3\r\n");
+        self
+    }
+
     pub fn bytes(&self, keep: Option<std::time::Duration>) -> Vec<u8> {
         let connection = match keep.filter(|_| !self.close) {
             Some(idle) => format!("Connection: keep-alive\r\nKeep-Alive: timeout={}\r\n\r\n", idle.as_secs()),

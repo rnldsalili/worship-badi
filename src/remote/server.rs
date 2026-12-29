@@ -20,9 +20,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// All kinds together (file handles are few). One over any limit is answered 503 (`refuse`), or closed past
-/// `MAX_REFUSING`.
-const MAX_CONNECTIONS: usize = 64;
+/// All kinds together but the readers' streams: with those, well under the 1,024 files macOS and Linux let a program
+/// open (`raise_file_limit`), and enough for a room that scans the code at once. One over any limit is answered 503
+/// (`refuse`), or closed past `MAX_REFUSING`.
+const MAX_CONNECTIONS: usize = 192;
 /// Kept for addresses signed in with the PIN (lately, or with a phone's stream open): PIN-less screens, page loads and
 /// anybody's half-sent requests together never have more than `MAX_CONNECTIONS - RESERVED`.
 const RESERVED: usize = 16;
@@ -37,9 +38,9 @@ const _: () = assert!(PER_TRUSTED >= 9 * 2 + 3);
 /// router; when they are all taken, see `place`.
 const MAX_READERS: usize = 256;
 /// Connections from addresses not signed in that are still sending their head.
-const MAX_READING: usize = 16;
+const MAX_READING: usize = 48;
 /// Past it, one more is closed with nothing said.
-const MAX_REFUSING: usize = 8;
+const MAX_REFUSING: usize = 32;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Long enough for a page's files one after another, too short to hold a connection for a device not signed in. Not
 /// under 1 s in tests: a busy CI machine may hold a test up for half a second between two requests.
@@ -501,7 +502,7 @@ fn busy() -> http::Answer {
 /// One connection too many: a short 503, so a real device shows something sensible rather than a reset, then a
 /// moment for its request to arrive and be dropped (closing on unread bytes would reset it after all).
 async fn refuse(mut stream: TcpStream) {
-    let answer = busy().bytes(None);
+    let answer = busy().again().bytes(None);
     if !matches!(within(Duration::from_secs(1), stream.write_all(&answer)).await, Some(Ok(()))) {
         return;
     }
@@ -1097,6 +1098,8 @@ pub(crate) mod tests {
         let mut answer = String::new();
         _ = extra.read_to_string(&mut answer);
         assert!(answer.starts_with("HTTP/1.1 503 ") && answer.contains(r#""error":"busy""#), "{answer}");
+        // A page refused loads again by itself.
+        assert!(answer.contains("\r\nRefresh: 3\r\n"), "{answer}");
         let port = server.port();
         drop(server);
         for reader in streams {
