@@ -933,9 +933,9 @@ impl Unpacked {
         // On the disk before it can replace a library: a power cut would leave an empty file in its place.
         File::options().write(true).open(&db).and_then(|f| f.sync_all()).with_context(|| format!("can't write {}", db.display()))?;
         _ = std::fs::remove_dir_all(&staged);
-        // Of the restore before: it would keep this one out.
-        Swap::forget(self.dir.parent().unwrap_or(Path::new(""))).context("can't forget the last restore")?;
-        rename_patiently(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))
+        rename_patiently(&self.root, &staged).with_context(|| format!("can't move the backup to {}", staged.display()))?;
+        // After the move: where the restore before can't be deleted, its note still keeps it out.
+        Swap::forget(self.dir.parent().unwrap_or(Path::new(""))).context("can't forget the last restore")
     }
 }
 
@@ -990,7 +990,7 @@ impl Swap {
         file.write_all(&serde_json::to_vec(self)?)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&partial, dir.join(SWAP)).context("can't note how far the restore is")
+        rename_patiently(&partial, &dir.join(SWAP)).context("can't note how far the restore is")
     }
 
     fn forget(dir: &Path) -> std::io::Result<()> {
@@ -1031,6 +1031,11 @@ type Rename<'a> = &'a mut dyn FnMut(&Path, &Path) -> std::io::Result<()>;
 /// is given up.
 pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
     swap_in(db, &mut rename_patiently)
+}
+
+/// A share may report a rename that took effect as failed.
+fn moved_by(renamed: std::io::Result<()>, from: &Path, to: &Path) -> std::io::Result<()> {
+    renamed.or_else(|e| if !there(from) && there(to) { Ok(()) } else { Err(e) })
 }
 
 /// A link to a drive that is away counts too.
@@ -1094,7 +1099,7 @@ fn swap_in(db: &Path, rename: Rename) -> Result<Option<PathBuf>> {
     };
     let aside = dir.join(aside);
     let mut moves = vec![];
-    if there(&staged.join("media")) {
+    if staged.join("media").is_dir() {
         moves.push((dir.join("media"), aside.join("media")));
         moves.push((staged.join("media"), dir.join("media")));
     }
@@ -1102,7 +1107,7 @@ fn swap_in(db: &Path, rename: Rename) -> Result<Option<PathBuf>> {
     moves.push((staged.join(DB_NAME), db.to_path_buf()));
     let moved = std::fs::create_dir_all(&aside).with_context(|| format!("can't create {}", aside.display())).and_then(|()| {
         for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
-            rename(from, to).with_context(|| format!("can't move {} to {}", from.display(), to.display()))?;
+            moved_by(rename(from, to), from, to).with_context(|| format!("can't move {} to {}", from.display(), to.display()))?;
         }
         Ok(())
     });
@@ -1119,14 +1124,17 @@ fn take_back(db: &Path, aside: &Path, media: bool, rename: Rename, why: anyhow::
     let staged = dir.join(STAGED);
     let mut back = || -> Result<()> {
         let mut moves = vec![];
-        if media && !there(&staged.join("media")) && there(&dir.join("media")) {
+        // Only with the old one still aside: else the one in place may be the old one, back already.
+        if media && !there(&staged.join("media")) && there(&dir.join("media")) && there(&aside.join("media")) {
             std::fs::create_dir_all(&staged)?;
             moves.push((dir.join("media"), staged.join("media")));
         }
-        moves.extend(library_files(db)?.into_iter().chain(["media".into()]).map(|name| (aside.join(&name), dir.join(&name))));
+        // library.db last: in place with nothing staged, it says that the swap is over.
+        let names = ["media".into()].into_iter().chain(library_files(db)?.into_iter().rev());
+        moves.extend(names.map(|name| (aside.join(&name), dir.join(&name))));
         for (from, to) in moves.iter().filter(|(from, _)| there(from)) {
             anyhow::ensure!(!there(to), "{} is in the way", to.display());
-            rename(from, to).with_context(|| format!("can't move {} back to {}", from.display(), to.display()))?;
+            moved_by(rename(from, to), from, to).with_context(|| format!("can't move {} back to {}", from.display(), to.display()))?;
         }
         Ok(())
     };
@@ -2243,6 +2251,53 @@ mod tests {
                 assert_eq!(swapped_files(&dir), new_files(), "stuck at {fail}, back at {back}");
             }
         }
+    }
+
+    #[test]
+    fn a_move_that_worked_but_reports_an_error_counts() {
+        for lie in 0..MOVES {
+            let dir = library_with_staged_restore(&format!("lie-{lie}"));
+            let mut n = 0;
+            let swapped = swap_in(&dir.join("library.db"), &mut |from, to| {
+                n += 1;
+                fs::rename(from, to).and(if n == lie + 1 { Err(std::io::Error::other("lost answer")) } else { Ok(()) })
+            });
+            assert!(swapped.unwrap().is_some());
+            assert_eq!(swapped_files(&dir), new_files(), "move {lie}");
+        }
+    }
+
+    #[test]
+    fn a_library_is_taken_back_whole_when_the_staged_backup_vanishes() {
+        // Three files to take back.
+        for kill in 0..3 {
+            let dir = library_with_staged_restore(&format!("vanished-{kill}"));
+            let db = dir.join("library.db");
+            // The old files are aside, nothing new is in.
+            assert!(swap_until(&db, 0..0, 1).is_none());
+            fs::remove_dir_all(dir.join(STAGED).join("media")).unwrap();
+            assert!(swap_until(&db, 0..0, 2).is_none());
+            fs::remove_dir_all(dir.join(STAGED)).unwrap();
+            assert!(swap_until(&db, 0..0, kill).is_none(), "killed on the way back");
+            assert!(!db.exists(), "library.db comes last");
+            assert!(apply_staged(&db).is_err_and(|e| !e.is::<HalfRestored>()));
+            assert_eq!(swapped_files(&dir), old_files(""), "killed after {kill}");
+        }
+    }
+
+    #[test]
+    fn a_restore_that_can_not_be_staged_leaves_the_given_up_one_out() -> Result<()> {
+        let dir = temp("stage-blocked");
+        Swap::Cancelled.write(&dir)?;
+        // In the way as a folder held open would be.
+        fs::write(dir.join(STAGED), "held")?;
+        let mut unpacked = Unpacked::default();
+        (unpacked.dir, unpacked.root) = (dir.join(UNPACKED), dir.join(UNPACKED));
+        fs::create_dir(&unpacked.dir)?;
+        fs::write(unpacked.root.join(DB_NAME), "new")?;
+        assert!(unpacked.stage().is_err());
+        assert_eq!(Swap::read(&dir), Some(Swap::Cancelled));
+        Ok(())
     }
 
     #[test]

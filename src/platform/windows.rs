@@ -27,7 +27,7 @@ use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTE
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
+    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation, SystemTimeToFileTime,
@@ -222,7 +222,8 @@ pub fn wait_for_the_one_before() {
     // SAFETY: the handle is this call's own, closed once. A process already gone can't be opened, which is as good.
     unsafe {
         if let Ok(before) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            WaitForSingleObject(before, INFINITE);
+            // Not for ever: it may hang, and `claim_instance` knows what to do with one still running.
+            WaitForSingleObject(before, 60_000);
             _ = CloseHandle(before);
         }
     }
