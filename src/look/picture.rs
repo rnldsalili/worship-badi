@@ -22,17 +22,10 @@ pub fn decode(bytes: &[u8]) -> Result<RgbImage> {
 
 /// A picture file as the library keeps it: turned upright, no larger than it is ever drawn, as a JPEG.
 pub fn kept(path: &std::path::Path) -> Result<Vec<u8>> {
-    let picture = crate::media::open_upright(path)?;
-    let large = picture.width().max(picture.height()) > KEPT;
-    let picture = if large { picture.thumbnail(KEPT, KEPT) } else { picture };
-    let picture = opaque(picture);
+    let picture = on_grey(&crate::media::open_upright(path, |_| KEPT)?.0);
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(&picture)?;
     Ok(jpeg)
-}
-
-fn opaque(picture: DynamicImage) -> RgbImage {
-    if picture.color().has_alpha() { on_grey(&picture.into_rgba8()) } else { picture.into_rgb8() }
 }
 
 /// A see-through pixel still has a colour, often one nobody has ever seen.
@@ -48,10 +41,9 @@ pub fn tile(jpeg: &[u8], size: (u32, u32)) -> Result<Arc<RenderImage>> {
 }
 
 pub fn tile_of_file(path: &std::path::Path, size: (u32, u32)) -> Result<Arc<RenderImage>> {
-    let picture = crate::media::open_upright(path)?;
     // Shrunk first: turning a large picture opaque takes longer than drawing it small.
-    let picture = if picture.width().min(picture.height()) > 1024 { picture.thumbnail(1600, 1600) } else { picture };
-    Ok(cropped(opaque(picture).into(), size))
+    let (picture, _) = crate::media::open_upright(path, |(w, h)| if w.min(h) > 1024 { 1600 } else { w.max(h) })?;
+    Ok(cropped(on_grey(&picture).into(), size))
 }
 
 fn cropped(picture: DynamicImage, size: (u32, u32)) -> Arc<RenderImage> {

@@ -867,8 +867,16 @@ pub fn keep_drawing<V: 'static>(
 
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
 
-pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+pub fn read_picture(path: &Path, _side: Option<u32>) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
+}
+
+pub fn small_jpeg(_path: &Path, _side: u32) -> Option<image::RgbaImage> {
+    None
+}
+
+pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
+    None
 }
 
 /// Waits for GPUI's `wgpu-atlas-reclaim` thread to exit after windows drop and before the Wayland display

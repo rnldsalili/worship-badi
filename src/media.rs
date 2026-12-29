@@ -532,12 +532,7 @@ impl Pictures {
 
 /// Blocks: run it off the main thread.
 fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::RgbaImage, (u32, u32))> {
-    let picture = open_upright(path)?;
-    let size = (picture.width(), picture.height());
-    let own = size.0.max(size.1);
-    let side = stepped(needed(size, px, cover), own);
-    let picture = if side < own { picture.thumbnail(side, side) } else { picture };
-    let mut pixels = picture.into_rgba8();
+    let (mut pixels, size) = open_upright(path, |size| stepped(needed(size, px, cover), size.0.max(size.1)))?;
     // GPUI draws BGRA, as its own decoder makes it.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
@@ -545,17 +540,36 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
     Ok((pixels, size))
 }
 
-/// Turned as its EXIF orientation says, as GPUI turns an `img`.
-pub fn open_upright(path: &Path) -> Result<image::DynamicImage> {
+/// Turned as its EXIF orientation says, as GPUI turns an `img`, with its longest side at most what `side` gives for its
+/// own size (upright), which comes with it. Blocks: run it off the main thread.
+pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result<(image::RgbaImage, (u32, u32))> {
+    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    if reader.format().is_none() {
-        return Ok(crate::platform::read_picture(path)?.into());
+    let format = reader.format();
+    if format.is_none() {
+        let size = crate::platform::picture_size(path).unwrap_or_default();
+        let side = side(size);
+        let picture = crate::platform::read_picture(path, (side < size.0.max(size.1)).then_some(side))?;
+        return Ok((picture, size));
     }
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
+    let (w, h) = decoder.dimensions();
+    let size = if matches!(orientation, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH) { (h, w) } else { (w, h) };
+    let side = side(size);
+    let smaller = side < w.max(h);
+    if smaller
+        && format == Some(image::ImageFormat::Jpeg)
+        && let Some(picture) = crate::platform::small_jpeg(path, side)
+    {
+        return Ok((picture, size));
+    }
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    if smaller {
+        picture = picture.thumbnail(side, side);
+    }
     picture.apply_orientation(orientation);
-    Ok(picture)
+    Ok((picture.into_rgba8(), size))
 }
 
 const FULL: (f32, f32) = (1920., 1080.);
@@ -818,7 +832,9 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
 }
 
 fn small(path: &Path) -> Result<image::RgbaImage> {
-    Ok(open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8())
+    let (wide, tall) = IMAGE_THUMB;
+    let side = |(w, h): (u32, u32)| if w * tall >= h * wide { wide } else { tall * w.max(h) / h.max(1) };
+    Ok(open_upright(path, |size| side(size).min(size.0.max(size.1)))?.0)
 }
 
 #[cfg(test)]
@@ -991,6 +1007,29 @@ mod tests {
         assert_eq!(scaled_picture(&red, (3840., 2160.), true)?.0.dimensions(), (1000, 500));
         std::fs::write(dir.join("not.png"), "not a picture")?;
         assert!(scaled_picture(&dir.join("not.png"), (100., 100.), false).is_err());
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    /// As before it was decoded small: a photo's own colour profile is not applied.
+    #[test]
+    fn a_photo_decoded_small_keeps_the_colour_values_of_its_file() -> anyhow::Result<()> {
+        use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
+        let dir = std::env::temp_dir().join(format!("worship-badi-profile-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let photo = image::RgbImage::from_pixel(1200, 600, image::Rgb([220, 60, 40]));
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 95);
+        // A Mac's; elsewhere the photo has none.
+        if let Ok(profile) = std::fs::read("/System/Library/ColorSync/Profiles/Display P3.icc") {
+            encoder.set_icc_profile(profile)?;
+        }
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("photo.jpg"), jpeg)?;
+        let (pixels, size) = scaled_picture(&dir.join("photo.jpg"), (500., 500.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((512, 256), (1200, 600)));
+        let bgr = pixels.get_pixel(100, 100).0;
+        assert!(bgr.iter().zip([40u8, 60, 220, 255]).all(|(is, was)| is.abs_diff(was) <= 3), "{bgr:?}");
         std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
