@@ -2270,8 +2270,16 @@ pub struct MergeReport {
     pub removed: Vec<String>,
 }
 
+/// Whether the stored JSON `data` may hold the number `id`: looking for its digits is far quicker than parsing.
+fn may_name(data: &str, id: i64) -> bool {
+    data.contains(&id.to_string())
+}
+
 /// Every other byte unchanged; None when the row is not a song item for one of `from`.
 fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
+    if !from.iter().any(|&id| may_name(data, id)) {
+        return None;
+    }
     let value: serde_json::Value = serde_json::from_str(data).ok()?;
     let id = value.get("song_id")?.as_i64()?;
     if value.get("kind")?.as_str()? != "song" || !from.contains(&id) {
@@ -2556,10 +2564,13 @@ impl Db {
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for row in rows {
             let (service, data) = row?;
-            let holds = matches!(serde_json::from_str::<ServiceItem>(&data),
+            let holds = may_name(&data, id) && matches!(serde_json::from_str::<ServiceItem>(&data),
                 Ok(ServiceItem { item: Item::Media { ids, .. }, .. }) if ids.contains(&id));
+            if !holds {
+                continue;
+            }
             let name = t!("service \"%{name}\"", name = service).into_owned();
-            if holds && !users.contains(&name) {
+            if !users.contains(&name) {
                 users.push(name);
             }
         }
