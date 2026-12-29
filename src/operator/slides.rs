@@ -647,6 +647,8 @@ impl Operator {
             .flex_col()
             .child(
                 div()
+                    // GPUI redraws a view for a hover only of an element with an id.
+                    .id("picture")
                     .h(picture.height + px(2. * THUMB_LINE))
                     .rounded(THUMB_RADIUS)
                     .border(px(THUMB_LINE))

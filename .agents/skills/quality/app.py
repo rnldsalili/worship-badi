@@ -4249,6 +4249,18 @@ def s_slide_double_click(t: Run) -> None:
 
 
 @alone
+def s_thumbnail_hover(t: Run) -> None:
+    """The thumbnail under the pointer lights its outline as the pointer comes, and only the slides are drawn for it."""
+    app = long_songs(t, 'grid')
+    t.do('resize/1280/800', 'song/Long Song', 'next', wait={'slides_moving': False})
+    for to, on in (('450/600', 'onto a thumbnail'), ('450/90', 'off it')):
+        before = settled_renders(app, 'slides')
+        t.do(f'move/{to}')
+        drawn = counted(before, settled_renders(app, 'slides'))
+        t.check(drawn['slides'] > 0 and drawn['center'] == 0, f'the pointer moved {on}: {drawn}')
+
+
+@alone
 def s_slide_key_repeat(t: Run) -> None:
     """With an arrow key held (a press each 33 ms, and each 90) the frame stays with the live slide: from the third
     press on no draw of the list or grid has it two slides behind, or a part of the live row out of view."""
