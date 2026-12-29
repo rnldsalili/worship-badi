@@ -11,6 +11,7 @@ use crate::db::Db;
 use crate::library::{Library, OperatorWindow};
 use gpui_kit::component::{Theme as UiTheme, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
+use image::RgbImage;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -267,15 +268,29 @@ pub fn add_fonts(cx: &App) {
     }
 }
 
-/// Before any window: sets the colours and starts on the picture, which `first_picture` puts up.
-pub fn init(dark: bool, cx: &mut App) {
+/// The launch's picture, read on a thread of its own while GPUI and the graphics driver start: the first frame waits
+/// for it.
+pub struct FirstPicture {
+    look: Look,
+    picture: std::thread::JoinHandle<RgbImage>,
+}
+
+impl FirstPicture {
+    pub fn read(db: &Db) -> Self {
+        let look = Look::load(db);
+        let jpeg = source(look.backdrop, db);
+        FirstPicture { look, picture: std::thread::spawn(move || decode(&jpeg)) }
+    }
+}
+
+/// Before any window: sets the colours and starts on softening the picture, which `first_picture` puts up.
+pub fn init(dark: bool, first: FirstPicture, cx: &mut App) {
     add_fonts(cx);
-    let library = cx.global::<Library>().db.clone();
-    let wanted = Wanted::new(dark, Look::load(&library));
+    let FirstPicture { look, picture } = first;
+    let wanted = Wanted::new(dark, look);
     let (made, first) = mpsc::channel();
-    let jpeg = source(wanted.look.backdrop, &library);
     // Not GPUI's executor: the main thread waits for this one.
-    std::thread::spawn(move || _ = made.send(make(wanted, &jpeg)));
+    std::thread::spawn(move || _ = made.send(make(wanted, &picture.join().unwrap_or_default())));
     cx.set_global(Shown {
         wanted,
         palette: wanted.palette(),
@@ -336,7 +351,7 @@ fn start(cx: &mut App) {
     let wanted = shown.wanted;
     let jpeg = source(wanted.look.backdrop, &db);
     cx.spawn(async move |cx| {
-        let made = cx.background_spawn(async move { make(wanted, &jpeg) }).await;
+        let made = cx.background_spawn(async move { make(wanted, &decode(&jpeg)) }).await;
         cx.update(|cx| land(made, cx));
     })
     .detach();
@@ -380,12 +395,15 @@ fn source(backdrop: Backdrop, db: &Db) -> Cow<'static, [u8]> {
     }
 }
 
-fn make(of: Wanted, jpeg: &[u8]) -> Made {
-    let picture = picture::decode(jpeg).unwrap_or_else(|e| {
+fn decode(jpeg: &[u8]) -> RgbImage {
+    picture::decode(jpeg).unwrap_or_else(|e| {
         log::error!("{e:#}");
         picture::decode(Preset::default().jpeg()).unwrap_or_default()
-    });
-    Made { of, baked: picture::bake(&picture, of.look.blur, of.palette()) }
+    })
+}
+
+fn make(of: Wanted, picture: &RgbImage) -> Made {
+    Made { of, baked: picture::bake(picture, of.look.blur, of.palette()) }
 }
 
 fn paint(cx: &mut App) {
