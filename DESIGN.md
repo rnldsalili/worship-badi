@@ -229,6 +229,7 @@ Behind the top of the page the glass shows faint Fresnel rings, 130px apart, cen
 The sections, in order:
 
 - **Hero:** the headline sheet, the mark on a small sheet (14.5rem) at its right, three gels, and the whole app window taped over the headline sheet's lower edge at the full column width. At 1440 by 900 the headline, the button and a third of the window are in the first view.
+- **Film:** the 44-second promo video, taped like a wide picture, with one large blue play button; nothing but its poster loads before a click.
 - **Free:** the yellow gel field: heading, paragraph, two columns of points.
 - **The look:** a row of swatches, the window they change, then the theme editor beside what the room sees.
 - **Demo:** words and controls on the left (46fr), the hymn sheet on the right (71fr).

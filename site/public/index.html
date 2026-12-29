@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-V6RCqyaRnfS8RBQHmiFA4/ylF9/Wc6i1bJrjg8Ba2PM='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-P+Whp+9dyUJQAI7J99ViSVaAGFH6vX1y5c9PVTLE1zg='; script-src 'sha256-DU3D66RhADsyyZEOEz+eTot2K98CIQh9+1/EbuCbADc='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
@@ -230,6 +230,16 @@ h1 .swash { width: 0; min-width: 100%; height: .16em; }
 .tape.top { left: 50%; top: -.9rem; translate: -50% 0; rotate: var(--tilt, -3deg); }
 .taped.wide { --rot: -.5deg; max-width: 68.75rem; margin: 2.75rem auto 0; }
 .app figcaption, .taped.wide figcaption, .captions p { color: var(--green); }
+.film .screen { position: relative; }
+.film video { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--glass); box-shadow: var(--lift); }
+.play {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; place-items: center;
+  width: clamp(4.25rem, 9vw, 6.5rem); aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px;
+  background: var(--blue); color: #fff; box-shadow: var(--lift); cursor: pointer;
+}
+.play[hidden] { display: none; }
+.play:hover { background: var(--blue-press); }
+.play svg { width: 56%; }
 /* The look: radio buttons drawn as swatches, and the window they change. Each button lies over its own label. */
 .switch { display: grid; grid-template-columns: 1fr repeat(5, minmax(0, 10rem)) 1fr; gap: 0 1.25rem; max-width: 68.75rem; margin: 2.25rem auto 0; padding: 0; border: 0; }
 .switch legend { float: left; grid-column: 1 / -1; margin-bottom: .9rem; padding: 0; text-align: center; font: 700 clamp(1.3rem, 1.2rem + .4vw, 1.5rem)/1.25 var(--hand); }
@@ -513,6 +523,22 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
       <img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1440px) 1220px, 85vw" width="2560" height="1600" fetchpriority="high" alt="The Worship Badi window during Amazing Grace. Verse 2 is larger, outlined and marked Live, and verse 3 is marked Next. On wide screens the whole window shows: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right.">
     </picture>
     <figcaption>One calm window: verse 2 outlined live, verse 3 ready right below.</figcaption>
+  </figure>
+</section>
+
+<section id="film" aria-labelledby="film-h">
+  <h2 id="film-h">See it in 44 seconds</h2>
+  <figure class="taped wide film">
+    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span>
+    <div class="screen">
+    <video id="promo" controls playsinline preload="none" width="1920" height="1080" poster="img/promo-poster.055d1e91.webp" aria-label="A 44-second tour of Worship Badi, with a narrator and music">
+      <source src="img/promo.141b340c.mp4" type="video/mp4">
+      <track kind="captions" srclang="en" label="English" src="img/promo-captions.3facd407.vtt">
+      <a href="img/promo.141b340c.mp4">Download the video</a>
+    </video>
+    <button class="play" id="play" type="button" hidden aria-label="Play the video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg></button>
+    </div>
+    <figcaption>Every screen you see is from the real app. Voice: elevenlabs.io</figcaption>
   </figure>
 </section>
 
@@ -818,6 +844,15 @@ The hour I first believed!</p>
 
 </div>
 <script>
+// The film's large play button. Without JavaScript the player's own controls do.
+const promo = document.getElementById('promo');
+const play = document.getElementById('play');
+play.hidden = false;
+promo.controls = false;
+play.addEventListener('click', () => { promo.play(); promo.focus(); });
+promo.addEventListener('play', () => { play.hidden = true; promo.controls = true; });
+promo.addEventListener('ended', () => { play.hidden = false; });
+
 // Slide demo: the live verse on the hymn sheet and, under the tracing paper, the one that goes up next.
 const VERSES = [
   'Amazing grace, how sweet the sound,\nThat saved a wretch like me!\nI once was lost, but now am found,\nWas blind, but now I see.',
