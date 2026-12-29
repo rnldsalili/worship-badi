@@ -1647,6 +1647,70 @@ _version: 2
   ko: "최대 크기"
   id: "Ukuran terbesar"
 
+"Long line":
+  en: "Long line"
+  fil: "Mahabang linya"
+  es: "Línea larga"
+  pt-BR: "Linha longa"
+  ko: "긴 줄"
+  id: "Baris panjang"
+
+"Long lines":
+  en: "Long lines"
+  fil: "Mahahabang linya"
+  es: "Líneas largas"
+  pt-BR: "Linhas longas"
+  ko: "긴 줄"
+  id: "Baris panjang"
+
+"Keep on one row":
+  en: "Keep on one row"
+  fil: "Isang linya lang"
+  es: "Mantener en una línea"
+  pt-BR: "Manter em uma linha"
+  ko: "한 줄로 유지"
+  id: "Tetap satu baris"
+
+"Automatic|long lines":
+  en: "Automatic"
+  fil: "Awtomatiko"
+  es: "Automático"
+  pt-BR: "Automático"
+  ko: "자동"
+  id: "Otomatis"
+
+"Keep text big":
+  en: "Keep text big"
+  fil: "Panatilihing malaki ang teksto"
+  es: "Mantener el texto grande"
+  pt-BR: "Manter o texto grande"
+  ko: "글자 크게 유지"
+  id: "Teks tetap besar"
+
+"A long line gets much smaller before it breaks into rows.":
+  en: "A long line gets much smaller before it breaks into rows."
+  fil: "Lumiliit muna nang husto ang mahabang linya bago ito mahati sa ilang linya."
+  es: "Una línea larga se hace mucho más pequeña antes de dividirse en varias."
+  pt-BR: "Uma linha longa fica bem menor antes de se dividir em várias."
+  ko: "긴 줄은 글자가 많이 작아진 뒤에야 여러 줄로 나뉩니다."
+  id: "Baris panjang menjadi jauh lebih kecil sebelum dipecah menjadi beberapa baris."
+
+"A long line gets a little smaller, then breaks into rows.":
+  en: "A long line gets a little smaller, then breaks into rows."
+  fil: "Bahagyang lumiliit ang mahabang linya, saka nahahati sa ilang linya."
+  es: "Una línea larga se hace un poco más pequeña y luego se divide en varias."
+  pt-BR: "Uma linha longa fica um pouco menor e depois se divide em várias."
+  ko: "긴 줄은 글자가 조금 작아진 다음 여러 줄로 나뉩니다."
+  id: "Baris panjang mengecil sedikit, lalu dipecah menjadi beberapa baris."
+
+"A long line breaks into rows before its text gets smaller.":
+  en: "A long line breaks into rows before its text gets smaller."
+  fil: "Nahahati sa ilang linya ang mahabang linya bago lumiit ang teksto nito."
+  es: "Una línea larga se divide en varias antes de que el texto se haga más pequeño."
+  pt-BR: "Uma linha longa se divide em várias antes de o texto diminuir."
+  ko: "긴 줄은 글자가 작아지기 전에 먼저 여러 줄로 나뉩니다."
+  id: "Baris panjang dipecah menjadi beberapa baris sebelum teksnya mengecil."
+
 "One size per song":
   en: "One size per song"
   fil: "Isang laki bawat kanta"

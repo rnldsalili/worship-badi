@@ -2789,7 +2789,7 @@ impl Bibles for Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{HAlign, Outline, TransitionStyle};
+    use crate::theme::{HAlign, LongLines, Outline, TransitionStyle};
 
     #[test]
     fn an_edited_item_keeps_the_theme_it_was_given_meanwhile() {
@@ -4851,6 +4851,7 @@ mod tests {
             font_family: "Georgia".into(),
             italic: true,
             one_size: true,
+            long_lines: LongLines::Big,
             align: HAlign::Left,
             position: VAlign::Bottom,
             outline: Some(Outline { color: 0x112233, width: 6.0 }),

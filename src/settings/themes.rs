@@ -10,7 +10,7 @@ use crate::look::parts::{
     self, OpensMenu, Tag, Type, Typed, bar_group, chip, focus_ring, icon_button, panel, picker, pill, quiet_danger, switch, tag, words,
 };
 use crate::output::{Live, Motion, plays_video, progress, render_rounded, render_transition, transition};
-use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
+use crate::theme::{Background, CaptionPosition, HAlign, LongLines, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Radio, RadioGroup, Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -68,7 +68,26 @@ fn gallery(viewport: Size<Pixels>, cx: &App) -> (u16, Size<Pixels>) {
     (columns as u16, size(px(w), px((w * 9. / 16.).floor())))
 }
 
-const SAMPLES: [&str; 3] = [tk!("Song"), tk!("Bible"), tk!("Two languages")];
+const SAMPLES: [&str; 4] = [tk!("Song"), tk!("Bible"), tk!("Two languages"), tk!("Long line")];
+const LONG_SAMPLE: usize = 3;
+/// Also under *Long line*. No one line tells all three `LongLines` apart: `Automatic` breaks this one as `Big` does,
+/// and keeps the other on one row as `OneRow` does.
+const LONGER_SAMPLE: usize = 4;
+
+const LONG_LINES: [(LongLines, &str, &str); 3] = [
+    (LongLines::OneRow, tk!("Keep on one row"), tk!("A long line gets much smaller before it breaks into rows.")),
+    (LongLines::Automatic, tk!("Automatic|long lines"), tk!("A long line gets a little smaller, then breaks into rows.")),
+    (LongLines::Big, tk!("Keep text big"), tk!("A long line breaks into rows before its text gets smaller.")),
+];
+
+/// The sample that shows what `long` does, when `shown` is on now.
+fn long_sample(long: LongLines, shown: usize) -> usize {
+    match long {
+        LongLines::OneRow => LONGER_SAMPLE,
+        LongLines::Automatic if shown == LONGER_SAMPLE => LONGER_SAMPLE,
+        LongLines::Automatic | LongLines::Big => LONG_SAMPLE,
+    }
+}
 
 fn fonts(cx: &App) -> Vec<SharedString> {
     let mut fonts = cx.text_system().all_font_names();
@@ -91,12 +110,21 @@ fn sample(theme: Arc<Theme>, sample: usize, big: bool) -> Live {
         let footer = "Amazing Grace · John Newton · Public domain".into();
         return Live { text: text.into(), footer, theme, ..Live::default() };
     }
+    if sample == LONG_SAMPLE {
+        let text = "Jesus loves me, this I know, for the Bible tells me so".into();
+        return Live { text, footer: "Jesus Loves Me · Anna B. Warner · Public domain".into(), theme, ..Live::default() };
+    }
+    if sample == LONGER_SAMPLE {
+        let text = "Amazing grace, how sweet the sound that saved a wretch like me".into();
+        return Live { text, footer: "Amazing Grace · John Newton · Public domain".into(), theme, ..Live::default() };
+    }
     if sample == 1 {
         Live {
             text: "For God so loved the world, that he gave his only begotten Son, that whosoever \
                    believeth in him should not perish, but have everlasting life."
                 .into(),
             caption: "John 3:16 (KJV)".into(),
+            prose: true,
             theme,
             ..Live::default()
         }
@@ -605,6 +633,9 @@ impl ThemesPage {
         let themes = &prefs.read(cx).themes;
         let theme = id.and_then(|id| themes.iter().find(|t| t.id == id)).or(themes.first()).cloned();
         self.selected = theme.as_ref().map(|t| t.id);
+        if let Some(t) = theme.as_ref().filter(|_| self.sample >= LONG_SAMPLE) {
+            self.sample = long_sample(t.long_lines, 0);
+        }
         self.original = theme.map(|t| (*t).clone());
         (self.picking, self.seen, self.own) = (false, None, None);
         let (selected, sample) = (self.selected, self.sample);
@@ -686,7 +717,11 @@ impl ThemesPage {
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(original) = self.original.clone() else { return };
         self.picking = false;
+        let long = original.long_lines;
         save(original, window, cx);
+        if self.sample >= LONG_SAMPLE {
+            self.show_sample(long_sample(long, self.sample), cx);
+        }
         self.load_widgets(window, cx);
     }
 
@@ -1125,8 +1160,11 @@ impl ThemesPage {
             div().typed(Type::Name).text_center().child(words(t!("On the screen now: changes show straight away.")))
         });
         let samples = SAMPLES.into_iter().enumerate().map(|(ix, name)| {
-            wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample == ix, parts::SEGMENT, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.show_sample(ix, cx)))
+            wrapping_tab(("sample", ix), t!(name).into(), (ix, SAMPLES.len()), self.sample.min(LONG_SAMPLE) == ix, parts::SEGMENT, cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let long = this.theme(cx).map(|t| t.long_lines).unwrap_or_default();
+                    this.show_sample(if ix == LONG_SAMPLE { long_sample(long, this.sample) } else { ix }, cx);
+                }))
         });
         let samples = tab_group("sample", cx).children(samples.collect::<Vec<_>>());
         v_flex()
@@ -1152,6 +1190,29 @@ impl ThemesPage {
         let selected = self.selected;
         self.preview.update(cx, |p, cx| p.show(selected, sample, cx));
         cx.notify();
+    }
+
+    fn set_long_lines(&mut self, long: LongLines, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit(window, cx, |t| t.long_lines = long);
+        self.show_sample(long_sample(long, self.sample), cx);
+    }
+
+    /// None: no theme is being edited.
+    pub fn qa_long_lines(&mut self, long: LongLines, window: &mut Window, cx: &mut Context<Self>) -> Option<()> {
+        self.theme(cx).filter(|_| self.editing)?;
+        self.set_long_lines(long, window, cx);
+        Some(())
+    }
+
+    fn render_long_lines(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = LONG_LINES.iter().position(|(long, ..)| *long == t.long_lines).unwrap_or(1);
+        let choices = LONG_LINES.iter().enumerate().map(|(ix, &(long, label, _))| {
+            wrapping_tab(("long-lines", ix), t!(label).into(), (ix, LONG_LINES.len()), ix == chosen, parts::SEGMENT, cx)
+                .on_click(cx.listener(move |this, _, window, cx| this.set_long_lines(long, window, cx)))
+        });
+        let choices = tab_group("long-lines", cx).children(choices.collect::<Vec<_>>());
+        let choices = div().id("long-lines-choices").role(Role::Group).aria_label(t!("Long lines")).max_w_full().child(choices);
+        noted(row(t!("Long lines"), choices).into_any_element(), t!(LONG_LINES[chosen].2), cx)
     }
 
     fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1190,6 +1251,7 @@ impl ThemesPage {
                 .into_any_element(),
                 color(Paint::Text, t!("Colour")),
                 slider(Knob::TextSize, t!("Largest size")),
+                self.render_long_lines(t, cx),
                 noted(
                     switch_row("one-size", t!("One size per song"), t.one_size, |t, on| t.one_size = on, cx),
                     t!("Long slides use smaller text so everything fits. Turn on One size per song to keep the text the same size on every slide of a song."),
@@ -1795,11 +1857,23 @@ fn switch_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{Knob, Media, Paint, SHADOW_SIZES, cell_position, clamp, clean_name, deleted_text, position_cell, shadow_size, to_rgb};
+    use super::{
+        Knob, LONG_SAMPLE, LONGER_SAMPLE, Media, Paint, SHADOW_SIZES, cell_position, clamp, clean_name, deleted_text, long_sample, position_cell, shadow_size, to_rgb,
+    };
     use crate::db::Db;
-    use crate::theme::{Background, HAlign, Outline, Shadow, Theme, VAlign};
+    use crate::theme::{Background, HAlign, LongLines, Outline, Shadow, Theme, VAlign};
     use gpui_kit::{Hsla, rgb};
     use std::path::Path;
+
+    #[test]
+    fn a_choice_for_long_lines_shows_what_it_does() {
+        for shown in 0..=LONGER_SAMPLE {
+            assert_eq!(long_sample(LongLines::OneRow, shown), LONGER_SAMPLE);
+            assert_eq!(long_sample(LongLines::Big, shown), LONG_SAMPLE);
+        }
+        // From either choice the line stays, so what changes is how it breaks.
+        assert_eq!([LONG_SAMPLE, LONGER_SAMPLE].map(|s| long_sample(LongLines::Automatic, s)), [LONG_SAMPLE, LONGER_SAMPLE]);
+    }
 
     #[test]
     fn clamp_keeps_numbers_in_range() {

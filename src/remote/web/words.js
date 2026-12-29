@@ -122,7 +122,7 @@
       line.fontStyle = second && s.second_italic ? 'italic' : '';
     }
     var max = h * s.size / 100, around = s.outline ? 2 * max * s.outline.width / 100 : 0;
-    window.fitText(lines, (w - 2 * marginX) * 0.96, h - marginY - bottom - captionRoom - around, max, words.prose);
+    window.fitText(lines, (w - 2 * marginX) * 0.96, h - marginY - bottom - captionRoom - around, max, words.prose ? 'Big' : s.long_lines);
     lines.style.textShadow = effects(s, parseFloat(lines.style.fontSize), h);
 
     show(footer, !!words.footer);

@@ -54,6 +54,7 @@
 //! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `theme_background/<colour, image, own, picture or file>` | In the theme editor's Background tab: *Colour*, *Image* (which only shows the pictures), the user's own picture shown there, an included picture (`theme_background/dusk`), or *Add…* with this file (`theme_background//home/me/Hills.jpg`) |
+//! | `theme_long_lines/<one_row, automatic or big>` | That choice of *Long lines* in the theme editor's Text tab |
 //! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
 //! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
@@ -167,6 +168,7 @@
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
+use crate::theme::LongLines;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use std::io::{BufRead as _, Seek as _};
@@ -347,6 +349,7 @@ enum Command {
     VideoTimes(String),
     SongThemes(String),
     ThemeBackground(String),
+    ThemeLongLines(LongLines),
     /// *Layout* or *Language*, and its settings value.
     StageMenu(String, String),
     Usage(UsageSpan, PathBuf),
@@ -482,6 +485,12 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "restore_song" => Command::RestoreSong(given(arg.trim())?),
         "video_times" => Command::VideoTimes(given(arg.trim())?),
         "theme_background" => Command::ThemeBackground(given(arg)?),
+        "theme_long_lines" => Command::ThemeLongLines(match arg {
+            "one_row" => LongLines::OneRow,
+            "automatic" => LongLines::Automatic,
+            "big" => LongLines::Big,
+            _ => return None,
+        }),
         "song_themes" => Command::SongThemes(arg.trim().to_string()),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
@@ -588,6 +597,7 @@ impl Channel {
                 open
             }
             Command::ThemeBackground(value) => cx.update(|cx| crate::settings::qa_theme_background(&value, cx)),
+            Command::ThemeLongLines(long) => cx.update(|cx| crate::settings::qa_theme_long_lines(long, cx)),
             Command::General(what, value) => cx.update(|cx| crate::settings::qa_general(&what, &value, cx)),
             Command::Resize(size) => {
                 let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, _| window.resize(size)).is_ok());
@@ -1259,7 +1269,7 @@ mod tests {
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "scroll/1/2", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/",
-            "general/tone", "theme_background/", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+            "general/tone", "theme_background/", "theme_long_lines/", "theme_long_lines/small", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -1269,7 +1279,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x", "theme_background/dusk"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x", "theme_background/dusk", "theme_long_lines/big"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

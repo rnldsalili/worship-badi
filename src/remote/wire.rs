@@ -1,7 +1,7 @@
 //! Times are ms on the operator's clock (`super::ms`), which each stream hears as it opens (`now`) and with each
 //! `ping`, so a page with a wrong clock still counts right.
 use crate::output::{self, SECONDARY};
-use crate::theme::{CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
+use crate::theme::{CaptionPosition, HAlign, LongLines, Outline, Shadow, Theme, VAlign};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -189,6 +189,7 @@ pub struct Style {
     pub upper: bool,
     pub color: u32,
     pub size: f32,
+    pub long_lines: LongLines,
     pub spacing: f32,
     pub align: HAlign,
     pub position: VAlign,
@@ -256,6 +257,7 @@ impl Style {
             upper: t.uppercase,
             color: t.text_color,
             size: t.max_text_size,
+            long_lines: t.long_lines,
             spacing: t.line_spacing.max(0.5),
             align: t.align,
             position: t.position,
@@ -543,6 +545,13 @@ mod tests {
         assert_eq!((&phones["message"], phones.get("style")), (&json!("Car <1>"), None));
         let stream = json(&Words::for_stream(&live));
         assert_eq!((&stream["footer"], &stream["message"]), (&json!(""), &json!(null)));
+        use crate::theme::{LongLines, Theme};
+        let js = include_str!("web/fit.js");
+        for long in [LongLines::OneRow, LongLines::Automatic, LongLines::Big] {
+            let live = crate::output::Live { theme: Theme { long_lines: long, ..Theme::default() }.into(), text: "word".into(), ..Default::default() };
+            let sent = serde_json::to_value(Words::for_stream(&live)).unwrap()["style"]["long_lines"].clone();
+            assert!(long == LongLines::Automatic || js.contains(&format!("long === '{}'", sent.as_str().unwrap())), "{sent}");
+        }
         assert_eq!((&stream["style"]["upper"], &stream["style"]["footer_room"]), (&json!(true), &json!(true)));
         let first = crate::output::Live { footer: live.item_footer.clone(), ..live.clone() };
         assert_eq!(json(&Words::for_stream(&first))["footer"], "© 1779 Newton");

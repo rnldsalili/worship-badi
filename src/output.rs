@@ -1,6 +1,6 @@
 use crate::layers::{self, Layers, Message};
 use crate::media::{self, Shown};
-use crate::theme::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, VAlign};
+use crate::theme::{Background, CaptionPosition, HAlign, LongLines, Theme, TransitionStyle, VAlign};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::prelude::*;
@@ -1306,6 +1306,7 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
         let (font, scale) = if mark.is_empty() { (&fonts[0], 1.0) } else { (&fonts[1], secondary_scale(t)) };
         Pieces::of(body, |text| width(text, font, 100.) / 100. * scale)
     };
+    let long = if live.prose { LongLines::Big } else { t.long_lines };
     let fit = |text: &str, ratios: &[(f32, f32)]| {
         let lines: Vec<_> = ratios.iter().map(|(r, scale)| (r + 2.0 * outline * scale, *scale)).collect();
         let mut measured = None;
@@ -1318,7 +1319,7 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
                 })
             }
         };
-        fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), live.prose, within)
+        fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), long, within)
     };
     let mut text = cased(&live.text, t);
     let mut shown = ratios(&text, 100.);
@@ -1337,10 +1338,10 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
         rows.pop();
         text = rows.into();
         shown = ratios(&text, 100.);
-        // Where the only cut has a row fuller than `FULL`, up to 1.5% smaller makes room for it.
-        if let Some(ems) = shown.iter().map(|l| l.0).filter(|ems| *ems * size <= text_w).reduce(f32::max) {
-            size = size.min(text_w * FULL / ems);
-        }
+    }
+    // Where a line or its only cut has a row fuller than `FULL`, up to 1.5% smaller makes room for it.
+    if let Some(ems) = shown.iter().map(|l| l.0).filter(|ems| *ems * size <= text_w).reduce(f32::max) {
+        size = size.min(text_w * FULL / ems);
     }
     // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
     // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
@@ -1625,7 +1626,7 @@ fn line_ratios(text: &str, t: &Theme, fonts: &[Font; 2], at: f32, width: impl Fn
         .collect()
 }
 
-/// Px, at most `max`. Keeps each line unwrapped while that is readable, else lets long lines wrap; `prose` takes
+/// Px, at most `max`. Keeps each line unwrapped down to the size `long` says, else lets long lines wrap; `Big` takes
 /// whichever is bigger, so a short verse never sets smaller than a longer one. `within`: whether lines wrapped at a
 /// size keep to `Live.rows`.
 fn fit_font(
@@ -1634,13 +1635,18 @@ fn fit_font(
     h: f32,
     max: f32,
     line_height: f32,
-    prose: bool,
+    long: LongLines,
     mut within: impl FnMut(f32) -> bool,
 ) -> f32 {
     let n = if lines.is_empty() { 1.0 } else { lines.iter().map(|l| l.1).sum() };
     let widest = lines.iter().map(|l| l.0).fold(0.0, f32::max);
     let unwrapped = max.min(h / (n * line_height)).min(if widest > 0.0 { w / widest } else { f32::MAX });
-    if !prose && unwrapped >= max.min(h / 14.0) {
+    let least = match long {
+        LongLines::OneRow => h / 21.0,
+        LongLines::Automatic => h / 14.0,
+        LongLines::Big => max,
+    };
+    if unwrapped >= max.min(least) {
         return unwrapped;
     }
     // Wrapping breaks at words, so leave 10% slack on the width. The least size is a share of the
@@ -1702,24 +1708,24 @@ mod tests {
         Cue, Live, Moment, Motion, OutputView, Pieces, Pose, SECONDARY, effect_copies, faded_copy, fades, fit_font, footer_room, fraction,
         holds, line_progress, media_change, motion, on_grid, plain_text, sound, standing, transition, videos,
     };
-    use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
+    use crate::theme::{Background, LongLines, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
     use std::time::Duration;
 
     /// `fit_font` for lines of slide text only, of the given em widths.
     fn fit(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
-        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height, false, |_| true)
+        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height, LongLines::Automatic, |_| true)
     }
 
     #[test]
     fn second_language_lines_fit_at_their_size() {
         // Height-limited: a line and its 80% translation take 1.8 lines, not 2.
-        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false, |_| true);
+        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0, LongLines::Automatic, |_| true);
         assert!((pair - 900.0 / 1.8).abs() < 0.01, "{pair}");
         assert!(pair > fit(&[1.0, 1.0], 1600.0, 900.0, 1000.0, 1.0));
         // Width-limited by a long translation, measured at its own size (its width is already scaled).
-        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false, |_| true) - 200.0).abs() < 0.01);
-        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, false, |_| true);
+        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, LongLines::Automatic, |_| true) - 200.0).abs() < 0.01);
+        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, LongLines::Automatic, |_| true);
         let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
         assert!(rows * size * 1.2 <= 900.0);
         assert_eq!(plain_text("one\n\u{1f}uno"), "one\nuno");
@@ -2226,6 +2232,7 @@ mod tests {
             (wide.clone(), themed(&wide, Theme { uppercase: true, ..theme.clone() })),
             (wide.clone(), themed(&wide, Theme { margin_x: 20.0, ..theme.clone() })),
             (wide.clone(), themed(&wide, Theme { outline: Some(Outline { width: 20.0, ..Outline::default() }), ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { long_lines: LongLines::Big, ..theme.clone() })),
             (wide.clone(), themed(&wide, Theme { max_text_size: 3.0, ..theme.clone() })),
             (Live { text: "short".into(), ..wide.clone() },
              themed(&Live { text: "short".into(), ..wide.clone() }, Theme { one_size: false, ..theme.clone() })),
@@ -2436,7 +2443,7 @@ mod tests {
 
     #[test]
     fn prose_wraps_when_that_sets_it_bigger() {
-        let prose = |ems: f32| fit_font(&[(ems, 1.0)], 1800.0, 840.0, 100.0, 1.2, true, |_| true);
+        let prose = |ems: f32| fit_font(&[(ems, 1.0)], 1800.0, 840.0, 100.0, 1.2, LongLines::Big, |_| true);
         // A 29-em verse (Philippians 2:5): just readable on one line, so lyrics would keep it there
         // at 62 px; prose wraps to two lines at the full 100 px.
         assert!((fit(&[29.0], 1800.0, 840.0, 100.0, 1.2) - 1800.0 / 29.0).abs() < 0.01);
@@ -2448,6 +2455,60 @@ mod tests {
             assert!(size >= fit(&[ems], 1800.0, 840.0, 100.0, 1.2) - 0.01, "{ems} ems");
             last = size;
         }
+    }
+
+    #[test]
+    fn a_theme_says_when_long_lines_break() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let fit = |text: &str, long_lines, prose| {
+            let theme = Arc::new(Theme { long_lines, ..Theme::default() });
+            let fit = super::fit_text(&Live { text: text.into(), prose, theme, ..Live::default() }, (1920.0, 1080.0), width);
+            (fit.text.lines().count(), fit.size)
+        };
+        let songs = |text: &str| [LongLines::OneRow, LongLines::Automatic, LongLines::Big].map(|long| fit(text, long, false));
+        let full = on_grid(1080.0 * Theme::default().max_text_size / 100.0, f32::floor);
+        assert_eq!(songs("Amazing grace, how sweet the sound"), [(1, full); 3]);
+        // A little too long: only `Big` breaks it, and keeps the largest size.
+        let [one, auto, big] = songs("Jesus loves me, this I know, for the Bible tells");
+        assert!(one == auto && one.0 == 1 && one.1 < full * 0.8 && big == (2, full), "{one:?} {auto:?} {big:?}");
+        // Much too long: only `OneRow` keeps it whole.
+        let [one, auto, big] = songs("Amazing grace, how sweet the sound that saved a wretch like me");
+        assert!(one.0 == 1 && auto == (2, full) && big == auto, "{one:?} {auto:?} {big:?}");
+        // Not at any price: it would be too small to read.
+        assert!(songs(&"Amazing grace, how sweet the sound ".repeat(4)).iter().all(|(rows, size)| *rows > 1 && *size > one.1));
+        // Never smaller than on one row, however many lines share the slide.
+        for (len, lines) in (10..90).flat_map(|len| (1..=12).map(move |lines| (len, lines))) {
+            let text = vec!["grace ".repeat(15)[..len].trim(); lines].join("\n");
+            let [one, auto, big] = songs(&text);
+            assert!(big.1 >= auto.1 * 0.98 && big.1 >= one.1 * 0.98, "{lines} of {len}: {one:?} {auto:?} {big:?}");
+        }
+        // A line that just fits a row keeps the room that a wider letter needs.
+        for tenths in 150..200 {
+            let width = |_: &str, _: &gpui_kit::Font, at: f32| tenths as f32 / 10.0 * at;
+            let theme = Arc::new(Theme { long_lines: LongLines::Big, ..Theme::default() });
+            let room = 1920.0 * (1.0 - 2.0 * theme.margin_x / 100.0);
+            let fit = super::fit_text(&Live { text: "Hallelujah".into(), theme, ..Live::default() }, (1920.0, 1080.0), width);
+            let filled = tenths as f32 / 10.0 * fit.size / room;
+            assert!(filled <= super::FULL + 0.001 || filled > 1.0, "{tenths}: {filled}");
+        }
+        // A look's row limit and *One size per song* hold for every choice.
+        let words = "Jesus loves me, this I know, for the Bible tells";
+        for long_lines in [LongLines::OneRow, LongLines::Automatic, LongLines::Big] {
+            let theme = Theme { long_lines, ..Theme::default() };
+            let live = Live { text: words.into(), rows: 1, theme: Arc::new(theme.clone()), ..Live::default() };
+            assert_eq!(super::fit_text(&live, (1920.0, 1080.0), width).text.lines().count(), 1, "{long_lines:?}");
+            let group: Arc<[gpui_kit::SharedString]> = [words.into(), "Jesus".into()].into();
+            let theme = Arc::new(Theme { one_size: true, ..theme });
+            let sizes = [0, 1].map(|ix: usize| {
+                let live = Live { text: group[ix].clone(), group: group.clone(), theme: theme.clone(), ..Live::default() };
+                super::fit_text(&live, (1920.0, 1080.0), width).size
+            });
+            assert_eq!(sizes[0], sizes[1], "{long_lines:?}");
+            assert_eq!(sizes[0] == full, long_lines == LongLines::Big, "{long_lines:?}: {sizes:?}");
+        }
+        // A passage breaks where it always did.
+        let verse = "Let this mind be in you, which was also in Christ Jesus";
+        assert_eq!(fit(verse, LongLines::OneRow, true), fit(verse, LongLines::Big, true));
     }
 
     #[test]

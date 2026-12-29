@@ -234,6 +234,12 @@ pub fn qa_theme_background(value: &str, cx: &mut App) -> bool {
     set.flatten().is_some()
 }
 
+pub fn qa_theme_long_lines(long: crate::theme::LongLines, cx: &mut App) -> bool {
+    let Some(themes) = view(cx).and_then(|view| view.read(cx).themes.clone()) else { return false };
+    let set = window(cx).and_then(|w| w.update(cx, |_, window, cx| themes.update(cx, |page, cx| page.qa_long_lines(long, window, cx))).ok());
+    set.flatten().is_some()
+}
+
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
     let Some(Open::Shown(handle, view)) = cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) else { return false };
     let view = view.clone();

@@ -290,7 +290,7 @@
      box's height. */
   function fit(box, share, prose) {
     var w = box.clientWidth * 0.94 * 0.96, h = box.clientHeight * 0.92;
-    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose);
+    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose ? 'Big' : 'Automatic');
   }
 
   function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }

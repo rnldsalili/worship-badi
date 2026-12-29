@@ -810,13 +810,13 @@ opened it. The last theme can't be deleted. The editor has five tabs:
 
 | Tab | Sets |
 | --- | --- |
-| *Text* | The font, bold, italic, ALL CAPS, colour, largest size and line spacing, and the size, colour and italics of a translation under the words. |
+| *Text* | The font, bold, italic, ALL CAPS, colour, largest size, what long lines do and line spacing, and the size, colour and italics of a translation under the words. |
 | *Layout* | Where the words sit on the screen, and the margins. |
 | *Effects* | A shadow or an outline to lift the words off the background, and the [transition](#transitions). |
 | *Bible* | Where a passage's reference sits, its alignment, colour and size. |
 | *Background* | A colour, picture or video behind the words. |
 
-*Song*, *Bible* and *Two languages* under the preview choose what it shows.
+*Song*, *Bible*, *Two languages* and *Long line* under the preview choose what it shows.
 
 *Use for songs…* there gives the theme to *All songs*, to those *With a tag*, or to *Songs without a theme* of
 their own, new ones too. A theme chosen for a song in a service stays. *Use for Bible* gives it to every
@@ -832,6 +832,16 @@ Mac HEIC too), a video MP4, MOV or M4V.
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
 Turn on *One size per song* to keep the text from changing size between slides: they all take the
 smallest size any of them needs. To make a slide's text larger, break its longest line in two.
+
+*Long lines*, under *Largest size*, says what a line of a song too long for the screen does:
+
+| Choice | A long line |
+| --- | --- |
+| *Keep on one row* | gets much smaller before it breaks into rows. |
+| *Automatic* | gets a little smaller, then breaks into rows. |
+| *Keep text big* | breaks into rows before its text gets smaller. |
+
+Whatever you choose, all the words stay on the screen. Bible passages always break to keep their text big.
 
 ### Output
 

@@ -1,11 +1,13 @@
-/* Joined in front of the stage and words scripts. Needs the classes nowrap, wrap and breaking. */
-window.fitText = function (text, w, h, max, prose) {
+/* Joined in front of the stage and words scripts. Needs the classes nowrap, wrap and breaking. `long` is a theme's
+   `LongLines`, with the sizes of `fit_font` in output.rs. */
+window.fitText = function (text, w, h, max, long) {
   'use strict';
   text.className = 'text nowrap';
   text.style.width = '';
   text.style.fontSize = '100px';
   var unwrapped = Math.min(max, w * 100 / Math.max(1, text.offsetWidth), h * 100 / Math.max(1, text.offsetHeight));
-  if (!prose && unwrapped >= Math.min(max, h / 14)) {
+  var least = long === 'Big' ? max : h / (long === 'OneRow' ? 21 : 14);
+  if (unwrapped >= Math.min(max, least)) {
     text.style.fontSize = unwrapped + 'px';
     return;
   }

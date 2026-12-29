@@ -23,6 +23,7 @@ pub struct Theme {
     pub max_text_size: f32,
     /// Every slide of a song at one size, the smallest any of them needs.
     pub one_size: bool,
+    pub long_lines: LongLines,
     /// Line height as a multiple of the text size.
     pub line_spacing: f32,
     pub align: HAlign,
@@ -54,6 +55,18 @@ pub struct Theme {
     /// None = the text colour.
     pub secondary_color: Option<u32>,
     pub secondary_italic: bool,
+}
+
+/// What gives first where a line of a song is too long for its row. A Bible passage is always `Big`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LongLines {
+    /// The size, down to about 4% of the screen's height.
+    OneRow,
+    /// The size, down to about 6% of the screen's height.
+    #[default]
+    Automatic,
+    /// The row: it breaks rather than shrink.
+    Big,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +146,7 @@ impl Default for Theme {
             text_color: 0xffffff,
             max_text_size: 9.3,
             one_size: false,
+            long_lines: LongLines::Automatic,
             line_spacing: 1.2,
             align: HAlign::Center,
             position: VAlign::Middle,
@@ -204,7 +218,7 @@ pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, pick};
+    use super::{Background, CaptionPosition, HAlign, LongLines, Theme, TransitionStyle, pick};
     use std::sync::Arc;
 
     #[test]
@@ -248,6 +262,16 @@ mod tests {
         assert_eq!((old.one_size, old.max_text_size), (false, 18.6));
         let t = Theme { one_size: true, ..Theme::default() };
         assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn long_lines_default_to_automatic_and_round_trip() {
+        let old: Theme = serde_json::from_str(r#"{"one_size": true}"#).unwrap();
+        assert_eq!(old.long_lines, LongLines::Automatic);
+        for long_lines in [LongLines::OneRow, LongLines::Automatic, LongLines::Big] {
+            let t = Theme { long_lines, ..Theme::default() };
+            assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+        }
     }
 
     #[test]

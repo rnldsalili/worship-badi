@@ -3819,6 +3819,61 @@ def s_song_text_size(t: Run) -> None:
     t.check(all(abs(size - min(own)) < 0.15 for size in one), f'one size per song gave {one}; on their own {own}')
 
 
+def s_long_lines(t: Run) -> None:
+    """*Long lines* in the theme editor: a line too long for the screen shrinks to stay on one row or breaks into rows
+    of bigger text, on the live slide at once; the choice is saved and kept after a restart."""
+    app = t.start('window')
+    # Some 32 letters' widths: too small for one row to *Automatic*, still readable to *Keep on one row*.
+    long = 'Amazing grace, how sweet the sound that saved a wretch like me'
+    folder = app.dir / 'seed' / 'long'
+    folder.mkdir(parents=True, exist_ok=True)
+    # Some 23: *Automatic* keeps it on one row, a little smaller, and only *Keep text big* breaks it.
+    longish = 'Jesus loves me, this I know, for the Bible tells'
+    (folder / 'Long Line.txt').write_text(f'Long Line\n\n[Verse 1]\n{long}\n\n[Verse 2]\n{longish}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 1})
+
+    def saved() -> str:
+        return json.loads(query(app.library, 'SELECT data FROM themes ORDER BY id LIMIT 1'))['long_lines']
+
+    def show() -> float:
+        t.do('output', wait={'outputs_open': 1})
+        t.do('song/Long Line', 'next', live_ix=0, text=long)
+        t.step = 'the long line on the output'
+        app._poll(lambda s: s['text_size'], 5, 'the output never drew it')
+        return settled_renders(app, 'output_text')['text_size']
+
+    automatic = show()
+    t.do('theme_long_lines/big', allow_bad=True, bad=1)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, THEME_TABS[0], settings_tab=0)
+    t.do('theme_long_lines/one_row')
+    t.step = 'Keep on one row'
+    app._poll(lambda s: s['text_size'] < automatic * 0.8, 5, f'the live line kept its size, {automatic}')
+    one_row = app.state()['text_size']
+    t.check(saved() == 'OneRow', f'the library has {saved()}')
+    t.do('theme_long_lines/big')
+    t.step = 'Keep text big'
+    app._poll(lambda s: s['text_size'] > one_row * 1.25, 5, f'the live line kept its size, {one_row}')
+    t.check(saved() == 'Big', f'the library has {saved()}')
+    t.do('theme_long_lines/one_row')
+    app._poll(lambda s: s['text_size'] == one_row, 5, f'the live line did not go back to {one_row}')
+    t.do('theme_long_lines/automatic')
+    app._poll(lambda s: s['text_size'] == automatic, 5, f'the live line did not go back to {automatic}')
+    t.do('window/operator', 'next', live_ix=1, text=longish)
+    t.step = 'a line a little too long, on Automatic'
+    app._poll(lambda s: s['text_size'] < automatic * 0.95, 5, f'it is as large as the line in rows, {automatic}')
+    smaller = settled_renders(app, 'output_text')['text_size']
+    t.do('window/settings', 'theme_long_lines/big')
+    t.step = 'a line a little too long, on Keep text big'
+    app._poll(lambda s: s['text_size'] > smaller * 1.1, 5, f'it kept its size, {smaller}')
+    t.do('theme_long_lines/one_row')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    app.launch()
+    again = show()
+    t.check(abs(again - one_row) < 0.15, f'after a restart the line has {again}, before it {one_row}')
+
+
 def s_window_text_size(t: Run) -> None:
     """Settings → General → *Text size* scales the app's own windows at once and after a restart, and the panes follow;
     the output and the stage keep theirs."""
