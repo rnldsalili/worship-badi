@@ -84,9 +84,8 @@ The commands above work unchanged. Debian/Ubuntu names first, then Arch.
 - The link preview `site/public/img/social-banner.<hash>.png` (1200×630) is a picture of `site/banner.html`, which is not deployed. After changing it, or the window picture in it, run this from the repository root, then `site/assets.py` again. The `og:*` tags need absolute URLs.
 
   ```sh
-  rm site/public/img/social-banner.*
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --allow-file-access-from-files \
-    --window-size=1200,630 --virtual-time-budget=3000 --screenshot="$PWD/site/public/img/social-banner.png" "file://$PWD/site/banner.html"
+    --window-size=1200,630 --virtual-time-budget=3000 --screenshot="$(ls "$PWD"/site/public/img/social-banner.*.png)" "file://$PWD/site/banner.html"
   ```
 - *Something went wrong?* on the page, *Report a problem* in `README.md` and `.github/ISSUE_TEMPLATE/problem.yml` must agree.
 - Preview with `python3 -I -m http.server --directory site/public` (the font preload fails on `file://`).

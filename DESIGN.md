@@ -230,7 +230,7 @@ The sections, in order:
 
 - **Hero:** the headline sheet, the mark on a small sheet (14.5rem) at its right, three gels, and the whole app window taped over the headline sheet's lower edge at the full column width. At 1440 by 900 the headline, the button and a third of the window are in the first view.
 - **Free:** the yellow gel field: heading, paragraph, two columns of points.
-- **The look:** a row of swatches, the window they change, then the theme editor.
+- **The look:** a row of swatches, the window they change, then the theme editor beside what the room sees.
 - **Demo:** words and controls on the left (46fr), the hymn sheet on the right (71fr).
 - **Fast and light:** four figures in a row (two by two at 1100px and below, one column on a phone), then one line on where they come from.
 - **Features:** three equal columns on a subgrid so headings, text and screenshots line up, with a `gutter` (3.75rem) between them. Then the **phone remote**, a taped phone screenshot (18.75rem at most) on the left and text on the right; the **Listener**, text and a drawing; and **Also included**, one wide sheet with a named group of features in each of three columns, then a ghost button to the page with every feature.
@@ -268,7 +268,7 @@ Depth is a sheet lying on lit glass. Each sheet casts one soft warm shadow strai
 
 ## Shapes
 
-Corners are small: 2px for tracing paper, 3px for code chips, 4px for the highlighter and the focus ring, 6px for gels and screenshots, 8px for the gel field, 10px for sheets and buttons. Tape is square-cut. Two shapes are round: the LIVE ring (an ellipse, 50%) and the speech bubble (1.5rem corners with a drawn tail).
+Corners are small: 2px for tracing paper, 3px for code chips, 4px for the highlighter and the focus ring, 6px for gels and cropped screenshots, 2.1% for a whole window (its own corners), 8px for the gel field, 10px for sheets and buttons. Tape is square-cut. Two shapes are round: the LIVE ring (an ellipse, 50%) and the speech bubble (1.5rem corners with a drawn tail).
 
 Tilt is part of the shape. Each sheet, screenshot and piece of tape carries its own angle in `--rot` (or `--tilt` for tape): the headline sheet -1.2deg, the mark 2.2deg, the hymn 0.9deg, the tracing paper -2.1deg, screenshots between -1.2deg and 0.9deg, the wide list -0.35deg. Angles are halved or less at 900px and below.
 
@@ -295,7 +295,7 @@ The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
 - **Controls:** a ghost Previous, a Next button and a counter in the hand with tabular figures. Arrow keys step the verses when focus is inside the demo section. If a button becomes disabled while focused, focus moves to the hymn sheet.
 
 ### Taped screenshot
-`.taped`: a real screenshot with 6px corners and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones and the phone have one strip across the top. One caption line below in the hand. No device frame and no glow.
+`.taped`: a real screenshot with 6px corners (a whole window keeps its own, rounder ones) and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones, the theme editor, the output and the phone have one strip across the top. One caption line below in the hand. No device frame and no glow.
 
 ### Look switch
 Real radio buttons, each lying invisible over its own label: a small picture (8:5, 6px corners) and its name in the hand. The chosen one has a 3px blue outline on a white sheet, the focused one the red focus ring. Below them one taped window shows the chosen look through CSS `:checked`, without script. A window that isn't chosen has no box, so its lazy picture is fetched only when chosen, and the dark window lies under the others while they load.

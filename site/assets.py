@@ -162,7 +162,7 @@ def make_avifs() -> None:
         old.unlink()
     for src in sorted((PUBLIC / 'img').glob('*.webp')):
         stem = HASHED.match(src.name)['stem']
-        if stem.startswith(('window-', 'theme-', 'panel-', 'phone-')):
+        if stem.startswith(('window-', 'theme-', 'output', 'panel-', 'phone-')):
             subprocess.run(['ffmpeg', '-v', 'error', '-i', str(src), '-c:v', 'libsvtav1', '-preset', '4', '-crf', '32',
                             '-svtav1-params', 'lp=1:avif=1', '-pix_fmt', 'yuv420p10le', '-frames:v', '1',
                             str(src.with_name(f'{stem}.avif'))],

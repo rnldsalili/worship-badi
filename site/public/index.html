@@ -11,14 +11,14 @@
 <meta property="og:url" content="https://worship.tellbadi.com/">
 <meta property="og:title" content="Worship Badi: free lyrics and Bible slides for your church">
 <meta property="og:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.5a137d9f.png">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.4aaa7d45.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Worship Badi. Modern slides for your church, fast and free, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free lyrics and Bible slides for your church">
 <meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-BRVFpgj2zLikgfw7SHNW46zCvanegDrBngZkb7PJ21o='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-g3bnUeHnn/Bnmg6xsDeOxrZ2GjR1Ii3lFL1SPSsUUBE='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
@@ -224,7 +224,7 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .taped.wide { --rot: -.5deg; max-width: 68.75rem; margin: 2.75rem auto 0; }
 .app figcaption, .taped.wide figcaption, .captions p { color: var(--green); }
 /* The look: radio buttons drawn as swatches, and the window they change. Each button lies over its own label. */
-.switch { display: grid; grid-template-columns: 1fr repeat(3, minmax(0, 10rem)) 1fr; gap: 0 1.25rem; max-width: 68.75rem; margin: 2.25rem auto 0; padding: 0; border: 0; }
+.switch { display: grid; grid-template-columns: 1fr repeat(5, minmax(0, 10rem)) 1fr; gap: 0 1.25rem; max-width: 68.75rem; margin: 2.25rem auto 0; padding: 0; border: 0; }
 .switch legend { float: left; grid-column: 1 / -1; margin-bottom: .9rem; padding: 0; text-align: center; font: 700 clamp(1.3rem, 1.2rem + .4vw, 1.5rem)/1.25 var(--hand); }
 .switch input { grid-row: 2; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch label { grid-row: 2; padding: .4rem .4rem .3rem; border: 3px solid transparent; border-radius: 10px; text-align: center; font: 700 1.25rem/1.3 var(--hand); }
@@ -235,17 +235,27 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .switch label:nth-of-type(1), .switch input:nth-of-type(1) { grid-column: 2; }
 .switch label:nth-of-type(2), .switch input:nth-of-type(2) { grid-column: 3; }
 .switch label:nth-of-type(3), .switch input:nth-of-type(3) { grid-column: 4; }
+.switch label:nth-of-type(4), .switch input:nth-of-type(4) { grid-column: 5; }
+.switch label:nth-of-type(5), .switch input:nth-of-type(5) { grid-column: 6; }
 .windows { --rot: -.5deg; position: relative; grid-row: 3; grid-column: 1 / -1; margin-top: 2rem; rotate: var(--rot); }
 .held { position: relative; }
 .held .tape.bl, .held .tape.br { bottom: .1rem; }
-.pane { position: relative; aspect-ratio: 2560 / 1602; border-radius: 6px; overflow: hidden; background: #0a0a0a; box-shadow: var(--lift); }
+.pane { position: relative; aspect-ratio: 2560 / 1600; border-radius: 6px; overflow: hidden; background: #0a0a0a; box-shadow: var(--lift); }
 .pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* A window that isn't chosen has no box, so its lazy picture isn't fetched. */
 .windows .view { display: none; }
 #look-light:checked ~ .windows .light,
 #look-dark:checked ~ .windows .dark,
-#look-other:checked ~ .windows .other { display: block; }
+#look-mist:checked ~ .windows .mist,
+#look-rose:checked ~ .windows .rose,
+#look-sea:checked ~ .windows .sea { display: block; }
 .captions p { min-height: 2.6em; margin-top: .9rem; padding-left: .4rem; font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.3 var(--hand); }
+.pair { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: 2.75rem; align-items: center; max-width: 68.75rem; margin: 3.5rem auto 0; }
+.pair > :first-child { --rot: .6deg; }
+.pair > :last-child { --rot: -1deg; --tilt: 3deg; }
+/* The window's own corners are transparent: these are cut a little rounder. */
+.app img, .pane { border-radius: 2.1% / 3.36%; }
+.pair > :first-child img { border-radius: 2.6% / 4.1%; }
 
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 0 3.75rem; margin-top: 4.5rem; }
 .three > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
@@ -388,6 +398,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
   .gel-field::before { inset: 0 calc(var(--pad) * -.55); }
   .steps { gap: 1.75rem; }
   .install .btn.big { width: 100%; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
@@ -397,8 +408,9 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
   .hero > .gel.cyan { left: 52%; width: 56%; height: 9.4rem; rotate: 6deg; }
   .hero > .gel.yellow { left: -14%; top: auto; bottom: 12rem; width: 52%; height: 12rem; }
   .hero > .gel.pink { right: -8%; top: auto; bottom: -1rem; width: 40%; height: 9rem; rotate: -5deg; }
-  .switch { grid-template-columns: 0 repeat(3, minmax(0, 1fr)) 0; gap: 0 .35rem; }
-  .windows { margin: 1.5rem calc(var(--pad) * -.45) 0; }
+  .switch { grid-template-columns: 0 repeat(5, minmax(0, 1fr)) 0; gap: 0 .25rem; margin-inline: calc(var(--pad) * -.45); }
+  .switch label { padding: .25rem .15rem .15rem; font-size: 1.19rem; }
+  .windows { margin-top: 1.5rem; }
 }
 @media (min-width: 560px) and (max-width: 900px) {
   .help dl, .points, .groups dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; }
@@ -489,10 +501,10 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
   <figure class="taped app">
     <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
     <picture>
-      <source type="image/avif" media="(max-width: 700px)" srcset="img/panel-slides.9689f96a.avif" width="740" height="570">
-      <source media="(max-width: 700px)" srcset="img/panel-slides.488d1284.webp" width="740" height="570">
-      <source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1440px) 1220px, 85vw">
-      <img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1440px) 1220px, 85vw" width="2560" height="1602" fetchpriority="high" alt="Worship Badi during the song Amazing Grace. Its verses are listed as slides: verse 2 is larger, outlined and marked Live, and verse 3 under it is marked Next. On wide screens the whole window shows: the tabs and the controls along the top, the service order for Sunday 10:45 on the left, and the live and next slides with Previous and Next buttons on the right.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="img/panel-slides.691c7987.avif" width="1015" height="782">
+      <source media="(max-width: 700px)" srcset="img/panel-slides.c5816829.webp" width="1015" height="782">
+      <source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1440px) 1220px, 85vw">
+      <img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1440px) 1220px, 85vw" width="2560" height="1600" fetchpriority="high" alt="The Worship Badi window during Amazing Grace. Verse 2 is larger, outlined and marked Live, and verse 3 is marked Next. On wide screens the whole window shows: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right.">
     </picture>
     <figcaption>One calm window: verse 2 outlined live, verse 3 ready right below.</figcaption>
   </figure>
@@ -514,31 +526,44 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
   <p>Never squint to see where you are. The live slide is larger and outlined, the next one sits right under it, and the list glides along as you press Next. Pick light or dark, one of eight backgrounds, or your own photo. The room only ever sees the slides.</p>
   <fieldset class="switch">
     <legend>Pick a look, and the window changes</legend>
-    <input type="radio" name="look" id="look-light" checked><label for="look-light"><img src="img/swatch-light.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Light</label>
-    <input type="radio" name="look" id="look-dark"><label for="look-dark"><img src="img/swatch-dark.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Dark</label>
-    <input type="radio" name="look" id="look-other"><label for="look-other"><img src="img/swatch-other.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Another</label>
+    <input type="radio" name="look" id="look-light" checked><label for="look-light"><img src="img/swatch-light.b36f2022.webp" width="240" height="150" loading="lazy" alt="">Light</label>
+    <input type="radio" name="look" id="look-dark"><label for="look-dark"><img src="img/swatch-dark.019383aa.webp" width="240" height="150" loading="lazy" alt="">Dark</label>
+    <input type="radio" name="look" id="look-mist"><label for="look-mist"><img src="img/swatch-mist.cb3e4e66.webp" width="240" height="150" loading="lazy" alt="">Mist</label>
+    <input type="radio" name="look" id="look-rose"><label for="look-rose"><img src="img/swatch-rose.cf04d0ad.webp" width="240" height="150" loading="lazy" alt="">Rose</label>
+    <input type="radio" name="look" id="look-sea"><label for="look-sea"><img src="img/swatch-sea.bff11743.webp" width="240" height="150" loading="lazy" alt="">Sea</label>
     <div class="windows">
       <div class="held">
       <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
       <div class="pane">
-        <picture><source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt=""></picture>
-        <div class="view light"><picture><source type="image/avif" srcset="img/window-light-1280.b5a25d33.avif 1280w, img/window-light.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-light-1280.f62ed6bc.webp" srcset="img/window-light-1280.f62ed6bc.webp 1280w, img/window-light.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window in light mode: dark words on a light background, verse 2 outlined and marked Live, verse 3 marked Next."></picture></div>
-        <div class="view dark"><picture><source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window in dark mode: light words on a dark background, verse 2 outlined and marked Live, verse 3 marked Next."></picture></div>
-        <div class="view other"><picture><source type="image/avif" srcset="img/window-other-1280.b5a25d33.avif 1280w, img/window-other.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-other-1280.f62ed6bc.webp" srcset="img/window-other-1280.f62ed6bc.webp 1280w, img/window-other.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window with another of the eight backgrounds behind its panels."></picture></div>
+        <picture><source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt=""></picture>
+        <div class="view light"><picture><source type="image/avif" srcset="img/window-light-1280.24eaf439.avif 1280w, img/window-light.04cd8802.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-light-1280.ed17ba8b.webp" srcset="img/window-light-1280.ed17ba8b.webp 1280w, img/window-light.0d97dd3c.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in its light appearance: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
+        <div class="view dark"><picture><source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in its dark appearance: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
+        <div class="view mist"><picture><source type="image/avif" srcset="img/window-mist-light-1280.98e78a59.avif 1280w, img/window-mist-light.300ffec6.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-mist-light-1280.f2853347.webp" srcset="img/window-mist-light-1280.f2853347.webp 1280w, img/window-mist-light.e1cb108e.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in pale green and white: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
+        <div class="view rose"><picture><source type="image/avif" srcset="img/window-rose-light-1280.8bf75a39.avif 1280w, img/window-rose-light.4014ef7b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-rose-light-1280.fb2231ea.webp" srcset="img/window-rose-light-1280.fb2231ea.webp 1280w, img/window-rose-light.b696142b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in soft pink: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
+        <div class="view sea"><picture><source type="image/avif" srcset="img/window-sea-dark-1280.6adfc11d.avif 1280w, img/window-sea-dark.da704833.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-sea-dark-1280.6562d86c.webp" srcset="img/window-sea-dark-1280.6562d86c.webp 1280w, img/window-sea-dark.593f3513.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in deep blue: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
       </div>
       </div>
       <div class="captions">
         <p class="view light">Light mode for a bright room, with the same clear layout.</p>
         <p class="view dark">Dark mode for a dim booth. Same window, same layout.</p>
-        <p class="view other">Eight window backgrounds, or a photo of your own. Only you see it.</p>
+        <p class="view mist">Mist, one of eight window backgrounds, here with less blur. Only you see it.</p>
+        <p class="view rose">Rose, here with less blur. You can also use a photo of your own.</p>
+        <p class="view sea">Sea in dark mode, here with less blur. Only you see it.</p>
       </div>
     </div>
   </fieldset>
-  <figure class="taped wide">
-    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
-    <picture><source type="image/avif" srcset="img/theme-editor-1280.b5a25d33.avif 1280w, img/theme-editor.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/theme-editor-1280.f62ed6bc.webp" srcset="img/theme-editor-1280.f62ed6bc.webp 1280w, img/theme-editor.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The theme editor, with the settings for fonts, colours and the background beside a preview of the slide."></picture>
-    <figcaption>Pick fonts, colours, and a picture or video behind the words.</figcaption>
-  </figure>
+  <div class="pair">
+    <figure class="taped">
+      <span class="tape top" aria-hidden="true"></span>
+      <picture><source type="image/avif" srcset="img/theme-editor-1280.f93144e7.avif 1280w, img/theme-editor.23a59ad2.avif 2080w" sizes="(min-width: 1440px) 560px, (min-width: 901px) 43vw, 85vw"><img src="img/theme-editor-1280.eff48d86.webp" srcset="img/theme-editor-1280.eff48d86.webp 1280w, img/theme-editor.1a02cc8e.webp 2080w" sizes="(min-width: 1440px) 560px, (min-width: 901px) 43vw, 85vw" width="2080" height="1320" loading="lazy" decoding="async" alt="The theme editor: a large preview of Amazing Grace over hills at dusk, and beside it the included background pictures to choose from and a slider that darkens them."></picture>
+      <figcaption>Pick fonts, colours, and a picture or video behind the words.</figcaption>
+    </figure>
+    <figure class="taped">
+      <span class="tape top" aria-hidden="true"></span>
+      <picture><source type="image/avif" srcset="img/output.37a8c993.avif"><img src="img/output.f338ffff.webp" width="1280" height="720" loading="lazy" decoding="async" alt="What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk."></picture>
+      <figcaption>And this is all the room sees.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section class="try" aria-labelledby="try-h">
@@ -588,7 +613,7 @@ The hour I first believed!</p>
       <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> to make slides. Keep chords for the band, put a translation under each line, and find any song by a phrase in its lyrics.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-songs.9c272c54.avif"><img src="img/panel-songs.b97ebbb8.webp" width="600" height="520" loading="lazy" alt="The Songs tab with the word grace in the search box. It finds Amazing Grace, which is marked Live, Come, Thou Fount, and All Hail the Power of Jesus' Name with the line that has the word."></picture>
+        <picture><source type="image/avif" srcset="img/panel-songs.3036255b.avif"><img src="img/panel-songs.aa237a63.webp" width="600" height="520" loading="lazy" alt="Searching the songs for “grace” lists Amazing Grace, Come, Thou Fount, and All Hail the Power of Jesus’ Name, found by a line of its words."></picture>
         <figcaption>Searching “grace” finds titles and lines inside the lyrics.</figcaption>
       </figure>
     </div>
@@ -597,7 +622,7 @@ The hour I first believed!</p>
       <p>Type <code>jn 3:16-18</code> and press Enter, or search words inside a verse. Show a second translation under each verse. The app comes without a Bible: <a href="#bibles">here is how to get one free</a>.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-bible.8a7eadb1.avif"><img src="img/panel-bible.7d6e80b3.webp" width="600" height="520" loading="lazy" alt="The Bible tab: a translation named Church Bible, jn 3:16-18 typed in the search box with John 3:16–18 offered under it, and the first ten chapters of John with chapter 3 picked."></picture>
+        <picture><source type="image/avif" srcset="img/panel-bible.37cfab87.avif"><img src="img/panel-bible.bc730b55.webp" width="600" height="520" loading="lazy" alt="The Bible tab with jn 3:16-18 typed: the app has understood John 3:16–18 and shows its first words, over the chapters of John."></picture>
         <figcaption>Type a reference, or pick the book and chapter.</figcaption>
       </figure>
     </div>
@@ -606,7 +631,7 @@ The hour I first believed!</p>
       <p>Line up songs, readings, countdowns and notices ahead of time, or paste an order of service as a list. Run <em>Check service</em> to catch missing files or screens before Sunday.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-service.256a5f95.avif"><img src="img/panel-service.b6dce12c.webp" width="600" height="520" loading="lazy" alt="The Service tab for Sunday 10:45: the countdown “Service starts in”, then the Worship section with Holy, Holy, Holy and Amazing Grace, which is marked Live. Each item shows its start time."></picture>
+        <picture><source type="image/avif" srcset="img/panel-service.9fb919ff.avif"><img src="img/panel-service.cc151784.webp" width="600" height="520" loading="lazy" alt="An order of service with planned times: a countdown at 10:45, then the hymns Holy, Holy, Holy and Amazing Grace, which is marked live."></picture>
         <figcaption>Sunday’s order, with start times and what is live.</figcaption>
       </figure>
     </div>
@@ -620,7 +645,7 @@ The hour I first believed!</p>
   </div>
   <figure class="taped">
     <span class="tape top" aria-hidden="true"></span>
-    <picture><source type="image/avif" srcset="img/phone-remote.b21fe698.avif"><img src="img/phone-remote.158ac8e0.webp" width="780" height="1200" loading="lazy" alt="The phone remote during the song Amazing Grace. It has the tabs Live, Service, Bible, Songs and Tools, the buttons Black, Clear and Logo, three verses with verse 2 marked Live, and large Previous and Next buttons."></picture>
+    <picture><source type="image/avif" srcset="img/phone-remote.1c7ddd7b.avif"><img src="img/phone-remote.a513596c.webp" width="780" height="1200" loading="lazy" alt="The remote on a phone: verse 2 of Amazing Grace marked live, buttons for Black, Clear and Logo, and large Previous and Next buttons."></picture>
     <figcaption>Verse 2 is live, with Next under your thumb.</figcaption>
   </figure>
 </section>
