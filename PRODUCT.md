@@ -18,9 +18,18 @@ Secondary, not confirmed as a page audience: worship leaders who plan a service 
 
 ## Product Purpose
 
-Worship Badi is a desktop app for macOS, Windows and Linux that projects song lyrics and Bible passages to a second display. It exists so a volunteer can run a service without fearing the software. Success for the website: a visitor understands what the app does, trusts it for a live service, and downloads it.
+Worship Badi is a desktop app for macOS, Windows and Linux that projects song lyrics and Bible passages to a second display. It exists so a volunteer can run a service without fearing the software. Success for the website: a visitor understands what the app does, sees that it is free and good to look at, trusts it for a live service, and downloads it.
 
 ## Positioning
+
+What the site sells, in this order:
+
+- Free, with nothing held back: no paid version, no trial, no account, and the code is open. A small church gets what a big one gets.
+- A modern window that is easy on the eyes: the live slide larger and outlined, the next one under it, light or dark, eight backgrounds or a photo.
+- Fast and light, and still full of features. The numbers are under Evidence on Hand.
+- The same app and the same service file on Mac, Windows and Linux.
+
+What makes it trustworthy, lower on the page:
 
 - The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones on the church's own Wi-Fi can run the slides or show the words, and screens can show the stage display, off until turned on, and the app only answers them.
 - No auto-update, by design, so nothing interrupts a live service.
@@ -62,9 +71,10 @@ The site says Mac, Windows and Linux since 0.2.0, the first release with Linux p
 
 - The app itself, to screenshot from a scratch library (`WORSHIP_BADI_DB`).
 - Logo and icon files in `assets/`.
-- The README's usage guide and the feature docs.
+- The README's usage guide.
+- Four measured limits, the same for every system and rounded up: opens in under 1 s with 3,000 songs, draws the next slide in under 0.1 s, under 200 MB of memory at rest, a download of under 30 MB. They come from the bench records in `.agents/skills/quality/records/` (a Mac, a Windows laptop, Linux in a virtual machine) and the released files. The site names no computer.
 
-Absent, never to be invented: testimonials, user counts, church names, press, benchmarks, comparisons with named competitors' prices.
+Absent, never to be invented: testimonials, user counts, church names, press, other performance numbers, comparisons with named competitors' prices.
 
 ## Product Principles
 

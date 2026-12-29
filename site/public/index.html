@@ -3,51 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worship Badi: lyrics and Bible verses on your church screen</title>
-<meta name="description" content="A free app for Mac, Windows and Linux that puts song lyrics and Bible passages on your church's screen. It never goes online and never updates in the middle of a service.">
+<title>Worship Badi: free lyrics and Bible slides for your church</title>
+<meta name="description" content="Free, fast church presentation app for Mac, Windows and Linux. Project song lyrics and Bible verses offline, with no account and nothing held back.">
 <link rel="canonical" href="https://worship.tellbadi.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Worship Badi">
 <meta property="og:url" content="https://worship.tellbadi.com/">
-<meta property="og:title" content="Worship Badi: lyrics and Bible verses on your church screen">
-<meta property="og:description" content="A free app for Mac, Windows and Linux that puts song lyrics and Bible passages on your church's screen. It never goes online.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.32ae9744.png">
+<meta property="og:title" content="Worship Badi: free lyrics and Bible slides for your church">
+<meta property="og:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.5a137d9f.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. The right words on the screen every Sunday, written in marker on a clear sheet beside the logo. Download free. Lyrics and Bible verses on your church's screen. For Mac, Windows and Linux.">
+<meta property="og:image:alt" content="Worship Badi. Modern slides for your church, fast and free, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-v8dF4NdmkNDJaHabkL7K+/jBngOjVZ88fRQZ5O3uuAM='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
+<meta name="twitter:title" content="Worship Badi: free lyrics and Bible slides for your church">
+<meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-BRVFpgj2zLikgfw7SHNW46zCvanegDrBngZkb7PJ21o='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
-<link rel="preload" href="fonts/permanent-marker-400-latin.caa20a5d.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.a0054f76.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/kalam-700-latin.19335c9c.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/kalam-400-latin.7b40650e.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/permanent-marker-400-latin.21db373b.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.7af8c469.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/kalam-700-latin.31f4b4be.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/kalam-400-latin.e52b22c8.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face {
   font-family: "Permanent Marker";
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/permanent-marker-400-latin.caa20a5d.woff2") format("woff2");
+  src: url("fonts/permanent-marker-400-latin.21db373b.woff2") format("woff2");
 }
 @font-face {
   font-family: "Kalam";
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/kalam-400-latin.7b40650e.woff2") format("woff2");
+  src: url("fonts/kalam-400-latin.e52b22c8.woff2") format("woff2");
 }
 @font-face {
   font-family: "Kalam";
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/kalam-700-latin.19335c9c.woff2") format("woff2");
+  src: url("fonts/kalam-700-latin.31f4b4be.woff2") format("woff2");
 }
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
   font-weight: 200 800;
   font-display: swap;
-  src: url("fonts/atkinson-hyperlegible-next-latin.a0054f76.woff2") format("woff2");
+  src: url("fonts/atkinson-hyperlegible-next-latin.7af8c469.woff2") format("woff2");
 }
 
 :root {
@@ -101,7 +103,7 @@ body::before {
 
 h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
 /* Sized against its sheet (cqi), so the longest line always fits on one row. */
-h1 { font-size: clamp(1.75rem, 11.6cqi, 5.375rem); line-height: 1.1; color: var(--blue); }
+h1 { font-size: clamp(1.5rem, 10.6cqi, 4.625rem); line-height: 1.08; color: var(--blue); }
 h1 .line { white-space: nowrap; }
 h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
 h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
@@ -153,8 +155,8 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 }
 
 /* Top. */
-.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1.75rem; }
-.name { margin-right: auto; display: block; }
+.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
+.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
 .name img { display: block; height: 2.75rem; width: auto; }
 .top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
 .top nav a {
@@ -163,20 +165,21 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 }
 .top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
 
-/* Hero: one big sheet, the mark on a smaller one, three gels. */
-.hero { display: grid; grid-template-columns: minmax(0, 860fr) minmax(0, 330fr); gap: 2.5rem; align-items: start; margin-top: clamp(1.75rem, 5vw, 3.75rem); }
-.lead { --rot: -1.4deg; padding: clamp(1.1rem, 4.4vw, 3.5rem); padding-bottom: clamp(1.6rem, 5vw, 4.25rem); }
+/* Hero: one big sheet, the mark on a small one, three gels, and the app itself taped over the sheet's lower edge. */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 14.5rem; gap: 0 clamp(2rem, 6vw, 5.5rem); align-items: start; margin-top: clamp(1.25rem, 2vw, 1.75rem); }
+.lead { --rot: -1.2deg; padding: clamp(1.1rem, 3vw, 2.25rem) clamp(1.1rem, 4vw, 3.25rem) clamp(3.25rem, 6vw, 4.75rem); }
 .lead-in { container-type: inline-size; }
-.swash { display: block; width: 100%; max-width: 40rem; height: .26em; margin-top: .04em; overflow: visible; }
+.swash { display: block; width: 100%; height: .24em; margin-top: .02em; overflow: visible; }
 .red.line { width: fit-content; }
-.lede { margin-top: clamp(1.1rem, 2.4vw, 1.9rem); font-size: clamp(1.1875rem, 1rem + .6vw, 1.4375rem); line-height: 1.5; max-width: 28em; }
-.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin-top: clamp(1.5rem, 2.6vw, 2.25rem); }
+.lede { margin-top: clamp(.9rem, 1.6vw, 1.25rem); font-size: clamp(1.1875rem, 1.05rem + .4vw, 1.375rem); line-height: 1.45; max-width: 35em; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin-top: clamp(1.25rem, 2vw, 1.6rem); }
 .fine { font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.25 var(--hand); max-width: 15em; }
-.emblem { --rot: 2.2deg; margin-top: 2.5rem; padding: 15% 14% 20%; }
+.emblem { --rot: 2.2deg; margin-top: 3.25rem; padding: 15% 14% 20%; }
 .emblem svg { display: block; width: 100%; height: auto; mix-blend-mode: multiply; opacity: .85; }
-.hero > .gel.cyan { left: 53%; top: -1.25rem; width: 34%; height: 18.75rem; rotate: 5deg; }
-.hero > .gel.yellow { left: -4%; bottom: -5rem; width: 30%; height: 16.25rem; rotate: -6deg; }
-.hero > .gel.pink { right: -5%; top: 28rem; width: 21%; height: 11.9rem; rotate: -4deg; z-index: 2; }
+.hero > .gel.cyan { left: 58%; top: -1rem; width: 32%; height: 17rem; rotate: 5deg; }
+.hero > .gel.yellow { left: -4%; top: 24rem; width: 28%; height: 17rem; rotate: -6deg; }
+.hero > .gel.pink { right: -4%; top: 24rem; width: 21%; height: 14rem; rotate: -4deg; }
+.hero .app { --rot: .4deg; z-index: 2; grid-column: 1 / -1; margin-top: -2.5rem; }
 
 /* The demo: a hymn on acetate, and tracing paper over what is next. */
 .try { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 71fr); grid-template-areas: "words stage" "controls stage"; grid-template-rows: auto 1fr; gap: 2rem clamp(2.5rem, 7vw, 5.5rem); }
@@ -219,7 +222,31 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .tape.br { right: -1.6rem; bottom: 3.5rem; rotate: -36deg; }
 .tape.top { left: 50%; top: -.9rem; translate: -50% 0; rotate: var(--tilt, -3deg); }
 .taped.wide { --rot: -.5deg; max-width: 68.75rem; margin: 2.75rem auto 0; }
-.taped.wide figcaption { color: var(--green); }
+.app figcaption, .taped.wide figcaption, .captions p { color: var(--green); }
+/* The look: radio buttons drawn as swatches, and the window they change. Each button lies over its own label. */
+.switch { display: grid; grid-template-columns: 1fr repeat(3, minmax(0, 10rem)) 1fr; gap: 0 1.25rem; max-width: 68.75rem; margin: 2.25rem auto 0; padding: 0; border: 0; }
+.switch legend { float: left; grid-column: 1 / -1; margin-bottom: .9rem; padding: 0; text-align: center; font: 700 clamp(1.3rem, 1.2rem + .4vw, 1.5rem)/1.25 var(--hand); }
+.switch input { grid-row: 2; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch label { grid-row: 2; padding: .4rem .4rem .3rem; border: 3px solid transparent; border-radius: 10px; text-align: center; font: 700 1.25rem/1.3 var(--hand); }
+.switch label img { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; margin-bottom: .3rem; border-radius: 6px; background: #0a0a0a; box-shadow: var(--lift-small); }
+.switch input:hover + label { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; text-underline-offset: .15em; }
+.switch input:checked + label { border-color: var(--blue); color: var(--blue); background: var(--sheet); }
+.switch input:focus-visible + label { outline: 3px solid var(--red); outline-offset: 3px; }
+.switch label:nth-of-type(1), .switch input:nth-of-type(1) { grid-column: 2; }
+.switch label:nth-of-type(2), .switch input:nth-of-type(2) { grid-column: 3; }
+.switch label:nth-of-type(3), .switch input:nth-of-type(3) { grid-column: 4; }
+.windows { --rot: -.5deg; position: relative; grid-row: 3; grid-column: 1 / -1; margin-top: 2rem; rotate: var(--rot); }
+.held { position: relative; }
+.held .tape.bl, .held .tape.br { bottom: .1rem; }
+.pane { position: relative; aspect-ratio: 2560 / 1602; border-radius: 6px; overflow: hidden; background: #0a0a0a; box-shadow: var(--lift); }
+.pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* A window that isn't chosen has no box, so its lazy picture isn't fetched. */
+.windows .view { display: none; }
+#look-light:checked ~ .windows .light,
+#look-dark:checked ~ .windows .dark,
+#look-other:checked ~ .windows .other { display: block; }
+.captions p { min-height: 2.6em; margin-top: .9rem; padding-left: .4rem; font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.3 var(--hand); }
+
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 0 3.75rem; margin-top: 4.5rem; }
 .three > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
 .three .taped { margin-top: 2.5rem; align-self: start; max-width: 21.25rem; }
@@ -255,50 +282,93 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .phone .tape.top { top: -1.3rem; } /* clear of the tabs */
 @media (min-width: 901px) { .phone .taped { order: -1; } }
 
-/* The dense list, typed on one wide sheet. */
+/* The dense lists, typed on one wide sheet. */
 .also { --rot: -.35deg; padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 4.4vw, 3.75rem); }
-.also dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem 3.75rem; margin: 0; }
+.also dl { margin: 0; }
+.help dl, .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem 3.75rem; }
+.groups dl > div + div { margin-top: 1.5rem; }
+.also h3 { margin-bottom: 1.1rem; font-size: 1.6rem; }
 .also dt { font: 700 clamp(1.45rem, 1.3rem + .4vw, 1.625rem)/1.25 var(--hand); }
-.also div:nth-child(3n + 1) dt { color: var(--blue); }
-.also div:nth-child(3n + 2) dt { color: var(--red); }
-.also div:nth-child(3n) dt { color: var(--green); }
+.help dl > :nth-child(1) dt, .trio > :nth-child(1) h3, .groups > :nth-child(1) h3 { color: var(--red); }
+.help dl > :nth-child(2) dt, .trio > :nth-child(2) h3, .groups > :nth-child(2) h3 { color: var(--green); }
+.help dl > :nth-child(3) dt, .trio > :nth-child(3) h3, .groups > :nth-child(3) h3 { color: var(--blue); }
 .also dd { margin: .3rem 0 0; font-size: 1.0625rem; line-height: 1.5; }
 
-/* Privacy: one sheet of yellow gel. */
-.gel-field { padding: clamp(1.75rem, 3.4vw, 2.4rem) clamp(1.5rem, 4vw, 3.1rem) clamp(2rem, 4vw, 3rem); }
+/* Four measured figures, written large. */
+.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2rem 2.75rem; margin: 2.75rem 0 2rem; }
+.figures dt { font: 400 clamp(3.25rem, 2.6rem + 1.3vw, 3.75rem)/1 var(--marker); white-space: nowrap; }
+.figures dt small { display: block; font: 700 1.5rem/1.2 var(--hand); }
+.figures > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: end; gap: .6rem; }
+.figures > :nth-child(1) dt { color: var(--red); }
+.figures > :nth-child(2) dt { color: var(--green); }
+.figures > :nth-child(3) dt { color: var(--blue); }
+.figures dd { align-self: start; margin: 0; font: 400 clamp(1.25rem, 1.15rem + .3vw, 1.4375rem)/1.3 var(--hand); }
+.small { font-size: 1.0625rem; }
+
+/* Free: one sheet of yellow gel, and the biggest heading after the first. */
+.gel-field { padding: clamp(2rem, 4vw, 3.25rem) clamp(1.5rem, 4vw, 3.1rem) clamp(2.25rem, 4.4vw, 3.5rem); }
 .gel-field::before { content: ""; position: absolute; inset: 0 -1.25rem; z-index: -1; background: var(--gel-yellow); border-radius: 8px; rotate: -.5deg; mix-blend-mode: multiply; }
-.gel-field ul { list-style: none; margin: 1.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 4.4rem; }
-.gel-field li { font-size: 1.125rem; line-height: 1.45; }
-.gel-field strong { display: block; margin-bottom: .25rem; font-size: 1.3125rem; }
+.gel-field h2 { font-size: clamp(2.5rem, 1.3rem + 4.4vw, 5rem); line-height: 1.05; }
+.gel-field > p { font-size: clamp(1.25rem, 1.1rem + .6vw, 1.5rem); line-height: 1.45; max-width: 40em; }
+.points { list-style: none; margin: 2.25rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 4.4rem; }
+.points li { font-size: 1.125rem; line-height: 1.45; }
+.points strong { display: block; margin-bottom: .25rem; font-size: 1.3125rem; }
+.also .points { margin-top: 0; }
+
+/* Every computer. */
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; margin-top: 2.25rem; }
+
+/* Bibles: the links as a list to tap, and a drawing of the row to look for. */
+.find { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 2.5rem clamp(2.5rem, 6vw, 5rem); align-items: center; }
+.links { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 2rem; margin: 1rem 0 0; padding: 0; }
+.links a { display: flex; flex-direction: column; justify-content: center; min-height: 3.75rem; padding: .3rem 0; font-size: 1.0625rem; line-height: 1.35; text-decoration: none; }
+.links b { font: 700 1.375rem/1.2 var(--hand); color: var(--ink); }
+.links span { text-decoration: underline; text-decoration-thickness: 2px; }
+.links a:hover span { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+.links small { font-size: 1rem; color: var(--ink); }
+.row { position: relative; margin: 0; max-width: 32.5rem; justify-self: center; width: 100%; }
+.row .gel { left: -2rem; top: -1.25rem; width: 52%; height: 11rem; rotate: -5deg; }
+.row .sheet { --rot: 1deg; padding: 1.75rem clamp(1.1rem, 2.4vw, 2rem) 1.5rem; }
+.rows { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.5rem; font: 400 clamp(1.19rem, 1rem + .6vw, 1.4375rem)/1.3 var(--hand); color: var(--pencil); }
+.rows > * { padding: .15rem 0; }
+.rows .hit { position: relative; z-index: 0; font-weight: 700; color: var(--ink); }
+.rows .hit::before { content: ""; position: absolute; inset: 0 -.6rem; z-index: -1; background: rgba(255, 210, 63, .75); }
+.rows .hit.first::before { right: -1.5rem; border-radius: 4px 0 0 4px; }
+.rows .hit.last::before { left: -.1rem; border-radius: 0 4px 4px 0; }
+.this { grid-column: 2; display: flex; align-items: center; gap: .6rem; margin-top: -.3rem; font: 400 1.25rem/1 var(--marker); color: var(--red); }
+.this svg { height: 2.4rem; }
+.row figcaption { margin-top: 1.2rem; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
+.after { display: grid; gap: .5rem; margin-top: 2.25rem; }
 
 /* Reporting a problem. */
-.help > p { margin-bottom: 2.25rem; }
+.help > p { max-width: 62ch; margin-bottom: 2.25rem; }
 .help .get { margin-top: 2.5rem; }
 .help .fine { max-width: 24em; }
 
-/* Install. */
-.install ol { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; }
-.install li { display: flex; gap: 1.1rem; align-items: flex-start; font-size: 1.125rem; }
-.install li p { padding-top: .9rem; }
+/* Numbered steps: getting a Bible, and installing. */
+.steps { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; }
+.steps li { display: flex; gap: 1.1rem; align-items: flex-start; font-size: 1.125rem; }
+.steps li > div { min-width: 0; padding-top: .9rem; }
+.steps p + p { margin-top: .6rem; }
 .num { flex: none; min-width: 2.9rem; font: 400 5.25rem/1 var(--marker); }
-.install li:nth-child(1) .num { color: var(--red); }
-.install li:nth-child(2) .num { color: var(--green); }
-.install li:nth-child(3) .num { color: var(--blue); }
-.install .fine { max-width: 21em; }
+.steps li:nth-child(1) .num { color: var(--red); }
+.steps li:nth-child(2) .num { color: var(--green); }
+.steps li:nth-child(3) .num { color: var(--blue); }
+.install .fine { max-width: 24em; }
 
 footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
 .sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
 
+@media (max-width: 1100px) {
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 900px) {
-  .hero, .try, .listen { grid-template-columns: minmax(0, 1fr); }
+  .try, .listen, .find { grid-template-columns: minmax(0, 1fr); }
   .try { grid-template-areas: "words" "stage" "controls"; grid-template-rows: none; }
-  .lead { --rot: -.6deg; margin: 0 calc(var(--pad) * -.45); }
-  .lead .fine { max-width: 8.4em; }
-  .lead .btn.big { width: 100%; }
-  .emblem { --rot: 3deg; justify-self: end; width: 9.4rem; margin: -8.5rem .25rem 0 0; padding: 1.5rem 1.4rem 2rem; z-index: 2; }
-  .hero > .gel.cyan { left: 52%; width: 56%; height: 9.4rem; rotate: 6deg; }
-  .hero > .gel.yellow { left: -14%; bottom: 3rem; width: 52%; height: 8.75rem; }
-  .hero > .gel.pink { right: -8%; top: auto; bottom: -2.2rem; width: 34%; height: 5.6rem; rotate: -5deg; }
+  .hero { grid-template-columns: minmax(0, 1fr) 9.5rem; }
+  .hero .app { margin-top: -2rem; }
   .hymn { --rot: .5deg; width: calc(100% + var(--pad) * .9); max-width: 34rem; margin: .5rem calc(var(--pad) * -.45) 1.5rem; padding: 1.25rem 1rem 0; }
   .cover { margin: 0 -7cqi -1.5rem; padding: 4.5cqi 7cqi 3cqi; rotate: -1.3deg; }
   .three { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 3.25rem; margin-top: 3.25rem; }
@@ -309,34 +379,49 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
   .tape.tl { left: -1rem; } .tape.tr { right: -1rem; }
   .heard { max-width: 26rem; }
   .heard .gel { right: -1.5rem; }
+  .row { justify-self: start; }
+  .row .gel { left: -1rem; }
   .also { background: none; border: 0; box-shadow: none; padding: 0; rotate: none; }
-  .also dl, .gel-field ul, .install ol { grid-template-columns: minmax(0, 1fr); }
-  .also dl { gap: 1.4rem; }
+  .help dl, .groups, .points, .steps, .trio { grid-template-columns: minmax(0, 1fr); }
+  .help dl, .points { gap: 1.4rem; }
+  .groups { gap: 2.75rem; }
   .gel-field::before { inset: 0 calc(var(--pad) * -.55); }
-  .gel-field ul { gap: 1.4rem; }
-  .install ol { gap: 1.75rem; }
+  .steps { gap: 1.75rem; }
   .install .btn.big { width: 100%; }
 }
+@media (max-width: 700px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .emblem { display: none; }
+  .lead { --rot: -.6deg; margin: 0 calc(var(--pad) * -.45); }
+  .lead .btn.big { width: 100%; }
+  .hero > .gel.cyan { left: 52%; width: 56%; height: 9.4rem; rotate: 6deg; }
+  .hero > .gel.yellow { left: -14%; top: auto; bottom: 12rem; width: 52%; height: 12rem; }
+  .hero > .gel.pink { right: -8%; top: auto; bottom: -1rem; width: 40%; height: 9rem; rotate: -5deg; }
+  .switch { grid-template-columns: 0 repeat(3, minmax(0, 1fr)) 0; gap: 0 .35rem; }
+  .windows { margin: 1.5rem calc(var(--pad) * -.45) 0; }
+}
 @media (min-width: 560px) and (max-width: 900px) {
-  .also dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; }
+  .help dl, .points, .groups dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; }
+  .groups dl > div + div { margin-top: 0; }
   .three > div { grid-template-columns: minmax(0, 1fr) minmax(0, 19rem); column-gap: 2.5rem; align-content: start; }
   .three .taped { grid-column: 2; grid-row: 1 / span 3; margin-top: .5rem; }
   .lead .btn.big, .install .btn.big { width: auto; }
-  .lead .fine { max-width: 15em; }
-  .emblem { width: 12rem; margin-top: -6rem; }
 }
-/* One row of links: GitHub is in the footer too. */
-@media (max-width: 559px) { .top nav a:last-child { display: none; } }
+@media (max-width: 559px) {
+  /* One row of links: the footer has the others. */
+  .top nav .more { display: none; }
+  .figures { grid-template-columns: minmax(0, 1fr); }
+  .figures dt { font-size: 4.25rem; }
+}
 @media (max-width: 479px) {
-  .top nav a { font-size: 1.28rem; padding: 0 .45rem; }
-  .top nav { margin-left: -.45rem; gap: 0 .2rem; }
+  .top nav a { font-size: 1.375rem; padding: 0 .5rem; }
+  .top nav { margin-left: -.5rem; gap: 0 .2rem; }
   .name img { height: 2.3rem; }
+  .links { gap: .5rem 1.25rem; }
 }
-@media (max-width: 360px) {
-  .top nav a { font-size: 1.12rem; padding: 0 .35rem; }
-  .top nav { margin-left: -.35rem; gap: 0; }
-  .emblem { width: 7.4rem; padding: 1.2rem 1.1rem 1.6rem; }
-  .lead .fine { max-width: 7.4em; }
+@media (max-width: 380px) {
+  .top nav a { font-size: 1.25rem; padding: 0 .35rem; }
+  .top nav { margin-left: -.35rem; }
 }
 
 /* A sheet is laid on the glass and settles; a verse is put down. Nothing glows or loops. */
@@ -345,12 +430,16 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
   .hero .sheet { animation: lay .8s var(--ease) backwards; }
   .hero .emblem { animation-delay: .14s; }
   .hero .gel { animation: tint .9s var(--ease) .3s backwards; }
+  .hero .app { animation: settle .8s var(--ease) .1s backwards; }
+  .switch .view { animation: tint .3s var(--ease); }
   .verse.put { animation: put .34s var(--ease); }
   .cover.put { animation: slip .5s var(--ease); }
 }
 @keyframes lay {
   from { opacity: 0; translate: 0 -1.4rem; rotate: calc(var(--rot, 0deg) * 3.2); box-shadow: 0 3rem 4rem rgba(59, 47, 18, .1); }
 }
+/* The picture is the page's largest paint: it moves but never starts invisible. */
+@keyframes settle { from { translate: 0 -1rem; rotate: calc(var(--rot, 0deg) * 3); } }
 @keyframes tint { from { opacity: 0; } }
 @keyframes put { from { opacity: 0; translate: 0 5px; } }
 @keyframes slip { from { translate: 0 -.6rem; } }
@@ -363,11 +452,13 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
 <header class="top">
   <a class="name" href="#main"><img src="img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
   <nav aria-label="Page">
+    <a href="#free">Free</a>
     <a href="#what">Features</a>
-    <a href="#privacy">Privacy</a>
+    <a href="#bibles">Bibles</a>
+    <a class="more" href="#privacy">Privacy</a>
     <a href="#install">Install</a>
-    <a href="#help">Help</a>
-    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+    <a class="more" href="#help">Help</a>
+    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
   </nav>
 </header>
 
@@ -377,11 +468,11 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
   <span class="gel cyan" aria-hidden="true"></span>
   <span class="gel yellow" aria-hidden="true"></span>
   <div class="sheet lead">
-    <div class="lead-in"><h1><span class="line">The right words</span> <span class="line">on the screen</span> <span class="line red">every Sunday<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span></h1></div>
-    <p class="lede">Worship Badi puts song lyrics and Bible passages on your church's screen. It never goes online and never updates in the middle of a service.</p>
+    <div class="lead-in"><h1><span class="line">Modern slides</span> <span class="line">for your church,</span> <span class="line red">fast and free<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span></h1></div>
+    <p class="lede">Project song lyrics and Bible verses from one clean window. It opens in a blink, comes packed with Sunday tools, and is free on Mac, Windows and Linux with nothing held back.</p>
     <div class="get">
-      <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
-      <p class="fine">Free for Mac, Windows and Linux.</p>
+      <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+      <p class="fine">Mac, Windows and Linux. Under 30&nbsp;MB. No&nbsp;account.</p>
     </div>
   </div>
   <div class="sheet emblem" aria-hidden="true">
@@ -395,12 +486,65 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
     </svg>
   </div>
   <span class="gel pink" aria-hidden="true"></span>
+  <figure class="taped app">
+    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
+    <picture>
+      <source type="image/avif" media="(max-width: 700px)" srcset="img/panel-slides.9689f96a.avif" width="740" height="570">
+      <source media="(max-width: 700px)" srcset="img/panel-slides.488d1284.webp" width="740" height="570">
+      <source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1440px) 1220px, 85vw">
+      <img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1440px) 1220px, 85vw" width="2560" height="1602" fetchpriority="high" alt="Worship Badi during the song Amazing Grace. Its verses are listed as slides: verse 2 is larger, outlined and marked Live, and verse 3 under it is marked Next. On wide screens the whole window shows: the tabs and the controls along the top, the service order for Sunday 10:45 on the left, and the live and next slides with Previous and Next buttons on the right.">
+    </picture>
+    <figcaption>One calm window: verse 2 outlined live, verse 3 ready right below.</figcaption>
+  </figure>
+</section>
+
+<section class="gel-field" id="free" aria-labelledby="free-h">
+  <h2 id="free-h">Free, with nothing held back</h2>
+  <p>A church of thirty gets the exact same app as a church of three thousand. No paid tier hides the good parts, no trial runs out, and nothing renews next year.</p>
+  <ul class="points">
+    <li><strong>No paid version</strong> Every feature on this page comes in one download, from stage displays to phone control.</li>
+    <li><strong>Every church computer</strong> Put it in the booth, on the spare machine, and on volunteers’ own laptops at home.</li>
+    <li><strong>Nothing to renew</strong> No trial that runs out, no account to make, and no card asked for.</li>
+    <li><strong>Open source code</strong> Released under the GNU GPL, version 3, so the code stays open and cannot be taken away.</li>
+  </ul>
+</section>
+
+<section id="look" aria-labelledby="look-h">
+  <h2 id="look-h">Easy on the eyes</h2>
+  <p>Never squint to see where you are. The live slide is larger and outlined, the next one sits right under it, and the list glides along as you press Next. Pick light or dark, one of eight backgrounds, or your own photo. The room only ever sees the slides.</p>
+  <fieldset class="switch">
+    <legend>Pick a look, and the window changes</legend>
+    <input type="radio" name="look" id="look-light" checked><label for="look-light"><img src="img/swatch-light.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Light</label>
+    <input type="radio" name="look" id="look-dark"><label for="look-dark"><img src="img/swatch-dark.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Dark</label>
+    <input type="radio" name="look" id="look-other"><label for="look-other"><img src="img/swatch-other.9ad332d9.webp" width="240" height="150" loading="lazy" alt="">Another</label>
+    <div class="windows">
+      <div class="held">
+      <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
+      <div class="pane">
+        <picture><source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt=""></picture>
+        <div class="view light"><picture><source type="image/avif" srcset="img/window-light-1280.b5a25d33.avif 1280w, img/window-light.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-light-1280.f62ed6bc.webp" srcset="img/window-light-1280.f62ed6bc.webp 1280w, img/window-light.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window in light mode: dark words on a light background, verse 2 outlined and marked Live, verse 3 marked Next."></picture></div>
+        <div class="view dark"><picture><source type="image/avif" srcset="img/window-dark-1280.b5a25d33.avif 1280w, img/window-dark.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.f62ed6bc.webp" srcset="img/window-dark-1280.f62ed6bc.webp 1280w, img/window-dark.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window in dark mode: light words on a dark background, verse 2 outlined and marked Live, verse 3 marked Next."></picture></div>
+        <div class="view other"><picture><source type="image/avif" srcset="img/window-other-1280.b5a25d33.avif 1280w, img/window-other.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-other-1280.f62ed6bc.webp" srcset="img/window-other-1280.f62ed6bc.webp 1280w, img/window-other.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The same window with another of the eight backgrounds behind its panels."></picture></div>
+      </div>
+      </div>
+      <div class="captions">
+        <p class="view light">Light mode for a bright room, with the same clear layout.</p>
+        <p class="view dark">Dark mode for a dim booth. Same window, same layout.</p>
+        <p class="view other">Eight window backgrounds, or a photo of your own. Only you see it.</p>
+      </div>
+    </div>
+  </fieldset>
+  <figure class="taped wide">
+    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
+    <picture><source type="image/avif" srcset="img/theme-editor-1280.b5a25d33.avif 1280w, img/theme-editor.fbe43074.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/theme-editor-1280.f62ed6bc.webp" srcset="img/theme-editor-1280.f62ed6bc.webp 1280w, img/theme-editor.23971ede.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1602" loading="lazy" decoding="async" alt="The theme editor, with the settings for fonts, colours and the background beside a preview of the slide."></picture>
+    <figcaption>Pick fonts, colours, and a picture or video behind the words.</figcaption>
+  </figure>
 </section>
 
 <section class="try" aria-labelledby="try-h">
   <div class="words">
     <h2 id="try-h"><span class="line">Press Next.</span> <span class="line">The room keeps singing.</span></h2>
-    <p>You always see two things: what the room sees now, and what goes up when you press Next. Try it here with a hymn. The arrow keys work once the hymn sheet has focus, and they are the same keys the app uses.</p>
+    <p>You always see what is live and what comes next. Try it here with Amazing Grace. Press Next, or click the sheet and use your arrow keys, as in the app.</p>
   </div>
   <div class="sheet hymn" id="demo" role="group" aria-label="Slide demo: Amazing Grace" tabindex="0">
     <p class="song">Amazing Grace</p>
@@ -424,45 +568,46 @@ The hour I first believed!</p>
   </div>
 </section>
 
-<section id="what" aria-labelledby="what-h">
-  <h2 id="what-h">A whole service in one window</h2>
-  <figure class="taped wide">
-    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
-    <picture>
-      <source type="image/avif" media="(max-width: 600px)" srcset="img/panel-slides.9689f96a.avif" width="740" height="570">
-      <source media="(max-width: 600px)" srcset="img/panel-slides.488d1284.webp" width="740" height="570">
-      <source type="image/avif" srcset="img/operator-service-1280.b5a25d33.avif 1280w, img/operator-service.fbe43074.avif 2560w" sizes="(min-width: 1440px) 1100px, 80vw">
-      <img src="img/operator-service-1280.f62ed6bc.webp" loading="lazy" decoding="async" srcset="img/operator-service-1280.f62ed6bc.webp 1280w, img/operator-service.23971ede.webp 2560w" sizes="(min-width: 1440px) 1100px, 80vw" width="2560" height="1602" alt="Worship Badi during the song Amazing Grace. Its verses are listed as slides: verse 2 is marked Live and verse 3 Next. On wide screens the whole window shows: the tabs and the controls along the top, the service order for Sunday 10:45 on the left, and the live and next slides with Previous and Next buttons on the right.">
-    </picture>
-    <figcaption>Amazing Grace in the Service tab, with verse 2 live.</figcaption>
-  </figure>
+<section id="fast" aria-labelledby="fast-h">
+  <h2 id="fast-h">Built fast, stays light</h2>
+  <p>Worship Badi is a native Rust app, not a web page in a window. It opens in a blink, draws the next slide straight away, and asks little of your computer’s memory or disk.</p>
+  <dl class="figures">
+    <div><dt><small>Under</small> 1 s</dt><dd>To open, with 3,000 songs in the library.</dd></div>
+    <div><dt><small>Under</small> 0.1 s</dt><dd>From pressing Next to the new slide being drawn.</dd></div>
+    <div><dt><small>Under</small> 200 MB</dt><dd>Of memory while it waits for you.</dd></div>
+    <div><dt><small>Under</small> 30 MB</dt><dd>To download, on every system.</dd></div>
+  </dl>
+  <p class="small">From our own tests on Mac, Windows and Linux, rounded up.</p>
+</section>
 
+<section id="what" aria-labelledby="what-h">
+  <h2 id="what-h">Everything for Sunday</h2>
   <div class="three">
     <div>
       <h3>Songs</h3>
-      <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> and they become slides. Chords stay with the band and off the screen. Search finds a song by any word in it.</p>
+      <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> to make slides. Keep chords for the band, put a translation under each line, and find any song by a phrase in its lyrics.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
         <picture><source type="image/avif" srcset="img/panel-songs.9c272c54.avif"><img src="img/panel-songs.b97ebbb8.webp" width="600" height="520" loading="lazy" alt="The Songs tab with the word grace in the search box. It finds Amazing Grace, which is marked Live, Come, Thou Fount, and All Hail the Power of Jesus' Name with the line that has the word."></picture>
-        <figcaption>A search for “grace” looks inside the lyrics too.</figcaption>
+        <figcaption>Searching “grace” finds titles and lines inside the lyrics.</figcaption>
       </figure>
     </div>
     <div>
       <h3>Bible</h3>
-      <p>Import a Bible file you have. The free <em>USFX</em> files on <a href="https://ebible.org/Scriptures/">eBible.org</a> work, in over a thousand languages. Then type <code>jn 3:16-18</code> and press Enter. A second translation can sit under each verse.</p>
+      <p>Type <code>jn 3:16-18</code> and press Enter, or search words inside a verse. Show a second translation under each verse. The app comes without a Bible: <a href="#bibles">here is how to get one free</a>.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
         <picture><source type="image/avif" srcset="img/panel-bible.8a7eadb1.avif"><img src="img/panel-bible.7d6e80b3.webp" width="600" height="520" loading="lazy" alt="The Bible tab: a translation named Church Bible, jn 3:16-18 typed in the search box with John 3:16–18 offered under it, and the first ten chapters of John with chapter 3 picked."></picture>
-        <figcaption>Type a reference, or pick the chapter.</figcaption>
+        <figcaption>Type a reference, or pick the book and chapter.</figcaption>
       </figure>
     </div>
     <div>
       <h3>Service</h3>
-      <p>Plan the order during the week: songs, readings, countdowns, announcements. <em>Check service</em> lists what would go wrong before Sunday does.</p>
+      <p>Line up songs, readings, countdowns and notices ahead of time, or paste an order of service as a list. Run <em>Check service</em> to catch missing files or screens before Sunday.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
         <picture><source type="image/avif" srcset="img/panel-service.256a5f95.avif"><img src="img/panel-service.b6dce12c.webp" width="600" height="520" loading="lazy" alt="The Service tab for Sunday 10:45: the countdown “Service starts in”, then the Worship section with Holy, Holy, Holy and Amazing Grace, which is marked Live. Each item shows its start time."></picture>
-        <figcaption>Sunday's order, each item with its time.</figcaption>
+        <figcaption>Sunday’s order, with start times and what is live.</figcaption>
       </figure>
     </div>
   </div>
@@ -471,19 +616,19 @@ The hour I first believed!</p>
 <section class="listen phone" aria-labelledby="phone-h">
   <div class="words">
     <h2 id="phone-h">Run it from your phone</h2>
-    <p>Scan a code and the phone's browser becomes the remote: Next and Previous, Black, the service order, and Bible and song search. There is nothing to install. It works over your own Wi-Fi with a PIN, and it stays off until you turn it on.</p>
+    <p>Scan a code and your phone’s browser becomes the remote: Next, Previous, Black, Clear, the service order, and song or Bible search. Nothing to install. It works on your own Wi-Fi with a PIN, and stays off until you turn it on.</p>
   </div>
   <figure class="taped">
     <span class="tape top" aria-hidden="true"></span>
     <picture><source type="image/avif" srcset="img/phone-remote.b21fe698.avif"><img src="img/phone-remote.158ac8e0.webp" width="780" height="1200" loading="lazy" alt="The phone remote during the song Amazing Grace. It has the tabs Live, Service, Bible, Songs and Tools, the buttons Black, Clear and Logo, three verses with verse 2 marked Live, and large Previous and Next buttons."></picture>
-    <figcaption>Verse 2 is live, and Next is under your thumb.</figcaption>
+    <figcaption>Verse 2 is live, with Next under your thumb.</figcaption>
   </figure>
 </section>
 
 <section class="listen" aria-labelledby="listen-h">
   <div class="words">
-    <h2 id="listen-h">It listens for the reference</h2>
-    <p>When the preacher says a Bible reference out loud, it is waiting in your Listen tab, and one click puts the passage up. This part needs a Mac, which does the recognising itself. Audio and transcripts are never stored or sent.</p>
+    <h2 id="listen-h">It listens for the verse</h2>
+    <p>When the preacher says a Bible reference out loud, it waits in your Listen tab, ready to show with one click. It needs a Mac, which does the listening on the device. Audio and text are never saved or sent.</p>
   </div>
   <figure class="heard">
     <span class="gel cyan" aria-hidden="true"></span>
@@ -493,66 +638,137 @@ The hour I first believed!</p>
         <svg viewBox="0 0 44 84" aria-hidden="true"><path d="M22 4C18 30 26 50 22 74M6 58l16 20 16-20" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="ref">John 3:16</span>
       </div>
-      <figcaption>A drawing, not a screenshot: what you say, and what it hears.</figcaption>
+      <figcaption>A drawing, not a screenshot: what is spoken, and what it hears.</figcaption>
     </div>
   </figure>
 </section>
 
 <section aria-labelledby="also-h">
   <h2 id="also-h">Also included</h2>
-  <div class="sheet also">
-    <dl>
-      <div><dt>Stage display</dt><dd>The band sees the slide on screen, the next one, the chords and a clock. A TV or tablet on your Wi-Fi can show it in its browser.</dd></div>
-      <div><dt>Several outputs</dt><dd>A projector, a lobby TV and a lower third for OBS, each with its own look.</dd></div>
-      <div><dt>Live controls</dt><dd>Logo, black, a quick line of text, a message for the room, and live captions on a Mac.</dd></div>
-      <div><dt>Media</dt><dd>Images, videos, audio and PDFs as slides.</dd></div>
-      <div><dt>Print</dt><dd>Orders of service, lyric sheets and a one-page guide for a new volunteer, as PDF.</dd></div>
-      <div><dt>Service packages</dt><dd>The worship leader plans at home and sends one file. You import it in one step.</dd></div>
-      <div><dt>Shortcuts</dt><dd>One search over everything on <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows and Linux), and <code>worshipbadi://</code> links for a Stream Deck.</dd></div>
-      <div><dt>Six languages</dt><dd>English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
-      <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect, OpenLyrics, ChordPro, OnSong, PowerPoint and Word.</dd></div>
-      <div><dt>Practice</dt><dd>Run the whole service, or teach someone to, while the room's screen shows nothing.</dd></div>
-      <div><dt>Words on phones</dt><dd>If you turn it on, people on your Wi-Fi can read along. Another page puts the words over a video stream.</dd></div>
-    </dl>
+  <div class="sheet also groups">
+    <div>
+      <h3>During the service</h3>
+      <dl>
+        <div><dt>Live controls</dt><dd>Clear the text, fade to black, show your logo, lock the screen, flash a quick line, post a message for the room, or run live captions on a Mac.</dd></div>
+        <div><dt>Media</dt><dd>Show pictures, videos and PDFs, play audio, and start a backing track with a song.</dd></div>
+        <div><dt>Practice mode</dt><dd>Rehearse a full service or train a new volunteer while the room’s screen stays empty.</dd></div>
+        <div><dt>Shortcuts and Stream Deck</dt><dd>Search everything with <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows and Linux), and press Next from a Stream Deck with <code>worshipbadi://</code> links.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <h3>Band, room and stream</h3>
+      <dl>
+        <div><dt>Stage display</dt><dd>Show the band the live slide, the next one, chords and timers, on a screen or wirelessly on any tablet or TV.</dd></div>
+        <div><dt>Several outputs</dt><dd>Drive a projector, a lobby TV, and an OBS lower third or green screen at once, each with its own look.</dd></div>
+        <div><dt>Words on phones</dt><dd>Turn it on so people on your Wi-Fi can read along in their browser, or send clean lower-third lyrics straight to OBS.</dd></div>
+        <div><dt>Print</dt><dd>Run sheets, lyric sheets with chords for the band, a song index and a one-page guide for new volunteers, on paper or as PDF.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <h3>Prep and switching</h3>
+      <dl>
+        <div><dt>Service packages</dt><dd>Plan at home, export one <code>.wbservice</code> file with all songs and media, and import it in a click at church.</dd></div>
+        <div><dt>Inbox folder</dt><dd>Point Worship Badi at a shared folder like iCloud Drive, Dropbox or Syncthing, so new services, songs and Bibles arrive ready to import.</dd></div>
+        <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect, OpenLyrics, ChordPro, OnSong, PowerPoint and Word.</dd></div>
+        <div><dt>Six languages</dt><dd>Switch the app’s menus between English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
+      </dl>
+    </div>
+  </div>
+  <div class="get">
+    <a class="btn ghost" href="features/">Browse all features</a>
   </div>
 </section>
 
-<section class="gel-field" id="privacy" aria-labelledby="privacy-h">
-  <h2 id="privacy-h">Your library never leaves your computer</h2>
-  <ul>
-    <li><strong>Offline by design</strong> The app never connects to the internet, so there is no account, telemetry or licence check. If you turn it on, phones on your own Wi-Fi can run the slides or show the words, and screens can show the stage display.</li>
-    <li><strong>You choose when to update</strong> It never updates itself. Replace the app when you like, and your library stays where it is.</li>
-    <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer. Back it up like any other file.</li>
-    <li><strong>This page is the same</strong> It has no trackers or cookies and loads nothing from anyone else.</li>
-  </ul>
+<section id="bibles" aria-labelledby="bibles-h">
+  <h2 id="bibles-h">Get a free Bible</h2>
+  <p>Worship Badi comes with no songs and no Bibles. Type your songs in, or import them from the app you use now. For a Bible, eBible.org gives away files in over a thousand languages. It is a separate site, and you download from it in your browser.</p>
+  <ol class="steps">
+    <li><span class="num" aria-hidden="true">1</span><div><p><strong>Pick a Bible.</strong> Browse <a href="https://ebible.org/Scriptures/">the full list on eBible.org</a>, or use one of the quick links below.</p></div></li>
+    <li><span class="num" aria-hidden="true">2</span><div><p><strong>Download the USFX file.</strong> On that Bible’s page, find the row <em>USFX</em> in the table of formats and click the file ending in <code>_usfx.zip</code>. Do not open or unzip it. Read the Bible’s licence on the same page before showing it in church.</p></div></li>
+    <li><span class="num" aria-hidden="true">3</span><div><p><strong>Import it into Worship Badi.</strong> Open the <em>Bible</em> tab, click <em>Import Bible…</em> and pick the file in Downloads. The first time, that is the big button in the empty Bible tab. If Safari already unpacked the file, drag the folder onto the Worship Badi window.</p></div></li>
+  </ol>
+  <div class="find">
+    <div>
+      <h3 id="links-h">Quick links</h3>
+      <p>Each one opens that Bible’s page on eBible.org.</p>
+      <ul class="links" aria-labelledby="links-h">
+        <li><a href="https://ebible.org/details.php?id=engwebp"><b>English</b> <span>World English Bible</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=eng-kjv2006"><b>English</b> <span>King James Version</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=tglulb"><b>Tagalog</b> <span>Unlocked Literal Bible</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=cebulb"><b>Cebuano</b> <span>Unlocked Literal Bible</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=spaRV1909"><b>Spanish</b> <span lang="es">Reina Valera 1909</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=porbr2018"><b>Portuguese</b> <span lang="pt">Bíblia Livre</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=kor"><b>Korean</b> <span>Korean Bible 1910</span></a></li>
+        <li><a href="https://ebible.org/details.php?id=ind"><b>Indonesian</b> <span>TSI</span> <small>New Testament and part of the Old</small></a></li>
+      </ul>
+    </div>
+    <figure class="row">
+      <span class="gel cyan" aria-hidden="true"></span>
+      <div class="sheet">
+        <div class="rows" role="img" aria-label="In the table of formats, the row to look for says USFX, and its file is named engwebp_usfx.zip. The row under it, USFM, is a different file.">
+          <span>PDF</span><span>PDF file list</span>
+          <span class="hit first">USFX</span><span class="hit last">engwebp_usfx.zip</span>
+          <span class="this"><svg viewBox="0 0 40 44" aria-hidden="true"><path d="M36 38C20 38 14 26 15 6M5 17 15 5l11 10" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg> This one</span>
+          <span>USFM</span><span>engwebp_usfm.zip</span>
+        </div>
+        <figcaption>A drawing, not a screenshot: the row to look for, here for the World English Bible.</figcaption>
+      </div>
+    </figure>
+  </div>
+  <div class="after">
+    <p>If you already have a Bible file, Zefania, OSIS, Beblia and OpenSong files work too.</p>
+    <p>Many modern translations belong to publishers and are not available as free files.</p>
+  </div>
+</section>
+
+<section id="systems" aria-labelledby="systems-h">
+  <h2 id="systems-h">Mac, Windows and Linux</h2>
+  <p>Same app, same service file. Plan Sunday on a Windows laptop at home, send one <code>.wbservice</code> file, and run it on the church Mac, or the other way round.</p>
+  <div class="trio">
+    <div><h3>Mac</h3><p>Needs macOS 12 or later. There are separate downloads for Apple silicon and Intel Macs.</p></div>
+    <div><h3>Windows</h3><p>Needs 64-bit Windows 10 or later. The installer needs no administrator password.</p></div>
+    <div><h3>Linux</h3><p>Needs a 64-bit PC (x86_64) or ARM computer (arm64). The Linux version is new, so try it with your projector before a service.</p></div>
+  </div>
+</section>
+
+<section id="privacy" aria-labelledby="privacy-h">
+  <h2 id="privacy-h">Never goes online</h2>
+  <div class="sheet also">
+    <ul class="points">
+      <li><strong>Offline by design</strong> The app never connects to the internet: no account, no telemetry, no licence check. Local Wi-Fi features stay off until you turn them on.</li>
+      <li><strong>Never updates during a service</strong> It never updates itself. Replace the app when you choose, and your library stays put.</li>
+      <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer, with an automatic backup every day.</li>
+      <li><strong>This page is the same</strong> No trackers, no cookies, and nothing loaded from anyone else.</li>
+    </ul>
+  </div>
 </section>
 
 <section class="install" id="install" aria-labelledby="install-h">
   <h2 id="install-h">Put it on your computer</h2>
-  <ol>
-    <li><span class="num" aria-hidden="true">1</span><p><strong>Download it.</strong> For macOS 12 or later there are two disk images. Open the Apple menu and About This Mac: if it says Chip, take the <code>apple-silicon</code> one; if it says Processor, take the <code>intel</code> one. For 64-bit Windows 10 or later, take the installer. For Linux, take the <code>.deb</code> on Debian 12, Ubuntu 22.04, Linux Mint 21 or later, or the <code>.tar.xz</code> on other systems.</p></li>
-    <li><span class="num" aria-hidden="true">2</span><p><strong>Install it.</strong> On a Mac, drag Worship Badi to Applications. On Windows, run the installer. On Linux, open the <code>.deb</code>, or unpack the <code>.tar.xz</code> and run <code>install.sh</code>. The Linux version is new, so try it with your projector before a service.</p></li>
-    <li><span class="num" aria-hidden="true">3</span><p><strong>The first time, a Mac or a Windows PC warns you.</strong> The app is not signed. On a Mac, close the warning, go to System Settings, then Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.</p></li>
+  <ol class="steps">
+    <li><span class="num" aria-hidden="true">1</span><div><p><strong>Download the right file.</strong></p><p><b>Mac:</b> open the Apple menu and About This Mac. If it says Chip, take <code>apple-silicon</code>. If it says Processor, take <code>intel</code>.</p><p><b>Windows:</b> take the installer.</p><p><b>Linux:</b> take the <code>.deb</code> on Debian 12, Ubuntu 22.04, Linux Mint 21 or later, or the <code>.tar.xz</code> on other systems.</p></div></li>
+    <li><span class="num" aria-hidden="true">2</span><div><p><strong>Install it.</strong></p><p><b>Mac:</b> drag Worship Badi to Applications.</p><p><b>Windows:</b> run the installer.</p><p><b>Linux:</b> open the <code>.deb</code>, or unpack the <code>.tar.xz</code> and run <code>install.sh</code>.</p></div></li>
+    <li><span class="num" aria-hidden="true">3</span><div><p><strong>Allow it on first open.</strong> The app is not signed, so Mac and Windows warn you the first time.</p><p><b>Mac:</b> close the warning, open System Settings, then Privacy &amp; Security, and click Open Anyway.</p><p><b>Windows:</b> click More info, then Run anyway.</p></div></li>
   </ol>
   <div class="get">
-    <a class="btn big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
-    <p class="fine">To update later, make a backup, quit the app and install the new version over the old one. Your library stays.</p>
+    <a class="btn big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+    <p class="fine">To update later, back up your library, quit the app, and install the new version over the old one. Your library stays.</p>
   </div>
 </section>
 
 <section class="help" id="help" aria-labelledby="help-h">
   <h2 id="help-h">Something went wrong?</h2>
-  <p>Report it on GitHub, where the app is made. A good report says three things.</p>
+  <p>Report it on GitHub, where the app is made. Include three things:</p>
   <div class="sheet also">
     <dl>
       <div><dt>What happened</dt><dd>What you did, what you expected, and what you saw instead. A screenshot or a photo of the screen helps.</dd></div>
-      <div><dt>What you use</dt><dd>Mac, Windows or Linux, and the app's version. The version is in the name of the file you downloaded.</dd></div>
-      <div><dt>The logs</dt><dd>If the app closed by itself or showed an error, add its two log files. The form says where they are.</dd></div>
+      <div><dt>What you use</dt><dd>Your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app’s version, at the end of <em>Settings, General</em>. If the app doesn’t start, the number is in the name of the file you downloaded.</dd></div>
+      <div><dt>The logs</dt><dd>If the app closed by itself or showed an error, add <code>crash.log</code> and <code>errors.log</code>. <em>Open</em> beside <em>Problem reports</em>, at the end of <em>Settings, General</em>, takes you to them. If the app doesn’t start, the form says where they are.</dd></div>
     </dl>
   </div>
   <div class="get">
     <a class="btn" href="https://github.com/rnldsalili/worship-badi/issues/new?template=problem.yml">Report a problem</a>
-    <p class="fine">It opens a form on GitHub, which needs a free account. Anyone can read a report, so leave out private details.</p>
+    <p class="fine">Opens a form on GitHub (free account needed). Reports are public, so leave out private details and never attach <code>library.db</code> or a backup.</p>
   </div>
 </section>
 
@@ -561,6 +777,12 @@ The hour I first believed!</p>
 <footer>
   <p class="sign">Made for the volunteer at the back of the room.</p>
   <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
+  <nav aria-label="More">
+    <a href="features/">All features</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#help">Help</a>
+    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+  </nav>
 </footer>
 
 </div>

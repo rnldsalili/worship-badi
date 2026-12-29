@@ -26,14 +26,19 @@ colors:
 typography:
   display:
     fontFamily: "Permanent Marker, Marker Felt, cursive"
-    fontSize: "clamp(1.75rem, 11.6cqi, 5.375rem)"
+    fontSize: "clamp(1.5rem, 10.6cqi, 4.625rem)"
     fontWeight: 400
-    lineHeight: 1.1
+    lineHeight: 1.08
   headline:
     fontFamily: "Permanent Marker, Marker Felt, cursive"
     fontSize: "clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem)"
     fontWeight: 400
     lineHeight: 1.12
+  headline-free:
+    fontFamily: "Permanent Marker, Marker Felt, cursive"
+    fontSize: "clamp(2.5rem, 1.3rem + 4.4vw, 5rem)"
+    fontWeight: 400
+    lineHeight: 1.05
   title:
     fontFamily: "Permanent Marker, Marker Felt, cursive"
     fontSize: "clamp(1.7rem, 1.5rem + .5vw, 2rem)"
@@ -46,9 +51,9 @@ typography:
     lineHeight: 1.55
   lede:
     fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
-    fontSize: "clamp(1.1875rem, 1rem + .6vw, 1.4375rem)"
+    fontSize: "clamp(1.1875rem, 1.05rem + .4vw, 1.375rem)"
     fontWeight: 400
-    lineHeight: 1.5
+    lineHeight: 1.45
   label:
     fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
     fontSize: "1.1875rem"
@@ -134,7 +139,7 @@ components:
 
 # Design System: Worship Badi website
 
-> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `index.html` (its inline style and script were `style.css` and `app.js`). The drawn source is the Penpot page "Landing page options", boards "Option 1 — Overhead projector" (desktop and phone).
+> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `index.html` (its inline style and script were `style.css` and `app.js`). The link preview is drawn in `site/banner.html` with the same look.
 
 ## Overview
 
@@ -144,7 +149,7 @@ The page is the lit glass of an overhead projector, the machine that put hymn wo
 
 The demo is the old trick itself. The verse the room can see is on the acetate. The next verse is under a sheet of tracing paper, so only the person at the projector can read it. Press Next and the paper moves down.
 
-The world refuses the dark, stage-lit product page with a glowing screenshot. The real screenshots are taped to the glass with masking tape, with one handwritten line under each.
+The world refuses the dark, stage-lit product page with a glowing screenshot. The real screenshots are taped to the glass with masking tape, with one handwritten line under each. The app sells itself, so its whole window comes first and large, right under the headline.
 
 **Key Characteristics:**
 - One sheet of glass. Sections are not boxes; only some content sits on acetate.
@@ -162,11 +167,11 @@ A warm white glass, black ink, three marker colours and three gels.
 - **Marker Blue** (`blue`, #1d3fb8): the main heading, the live verse, links, every button, the nav. 8.12:1 on the glass and 8.49:1 on a sheet. White on it is 8.55:1. **Pressed Blue** (`blue-press`, #17338f) is the hover fill.
 
 ### Secondary
-- **Marker Red** (`red`, #d7332a): one line of the main heading and its underline, the LIVE ring, the Songs heading, the first step numeral, the arrow, the focus ring. 4.53:1 on the glass, so it is used at 1rem bold and larger.
-- **Marker Green** (`green`, #197a41): the NEXT note, the Bible heading, the second step numeral, captions under the wide screenshot and the drawing. 5.11:1 on the glass and 4.65:1 on tracing paper.
+- **Marker Red** (`red`, #d7332a): one line of the main heading and its underline, the LIVE ring, the Songs heading, the first step numeral, the drawn arrows, the focus ring. 4.53:1 on the glass, so it is used at 1rem bold and larger.
+- **Marker Green** (`green`, #197a41): the NEXT note, the Bible heading, the second step numeral, captions under the wide screenshots and the drawings. 5.11:1 on the glass and 4.65:1 on tracing paper.
 
 ### Tertiary
-- **Cyan Gel** (`gel-cyan`, #39b8f2 at 34%), **Yellow Gel** (`gel-yellow`, #ffd23f at 60%), **Pink Gel** (`gel-pink`, #ff6fae at 36%): film laid over the glass with `mix-blend-mode: multiply`. Yellow is also the highlighter (50% on code chips, 75% behind the Bible reference) and the selection colour.
+- **Cyan Gel** (`gel-cyan`, #39b8f2 at 34%), **Yellow Gel** (`gel-yellow`, #ffd23f at 60%), **Pink Gel** (`gel-pink`, #ff6fae at 36%): film laid over the glass with `mix-blend-mode: multiply`. Yellow is also the highlighter (50% on code chips, 75% behind the Bible reference and the row to look for) and the selection colour.
 - **Mark Pink to Violet** (#ff6fae to `violet` #7b5cff, top to bottom): the five bars of the logo mark on its own sheet, multiplied at 85%. Used nowhere else.
 
 ### Neutral
@@ -191,23 +196,24 @@ A warm white glass, black ink, three marker colours and three gels.
 
 ## Typography
 
-**Display Font:** Permanent Marker (400 only), with Marker Felt as fallback. It is the marker: every `h1`, `h2`, `h3`, the LIVE ring, the NEXT word, the step numerals and the Bible reference in the drawing. Its lowercase letters are drawn as small capitals, so headings are written in sentence case in the HTML and nothing uses `text-transform` except the two one-word tags.
-**Hand Font:** Kalam (400 and 700), with Bradley Hand as fallback. It is the quick hand: nav links, verses, captions, fine print under a button, list terms, the counter, the footer line.
+**Display Font:** Permanent Marker (400 only), with Marker Felt as fallback. It is the marker: every `h1`, `h2`, `h3`, the LIVE ring, the NEXT word, the step numerals, the four figures and the Bible reference in the drawing. Its lowercase letters are drawn as small capitals, so headings are written in sentence case in the HTML and nothing uses `text-transform` except the two one-word tags.
+**Hand Font:** Kalam (400 and 700), with Bradley Hand as fallback. It is the quick hand: nav links, verses, captions, fine print under a button, list terms, swatch names, the languages in the Bible links, the counter, the footer line and links.
 **Body Font:** Atkinson Hyperlegible Next (variable, 200 to 800), with `system-ui` as fallback. It is the typed word: all running text and every button label.
 **Mono:** the system monospace stack at 0.9em, only inside `code` and `kbd` chips.
 
 All three web fonts are self-hosted in `fonts/`. The page loads nothing from anyone else.
 
 ### Hierarchy
-- **Display** (400, clamp(1.75rem, 11.6cqi, 5.375rem), line-height 1.1, blue): the one `h1`. It is sized in `cqi` against its sheet, and its three `.line` spans never wrap, so the longest line always fits. The last line is red with a drawn underline.
-- **Headline** (400, clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem), line-height 1.12, ink, balanced wrap): each section's `h2`.
-- **Title** (400, clamp(1.7rem, 1.5rem + .5vw, 2rem), line-height 1.1): `h3`, in red, green and blue in turn.
-- **Body** (400, clamp(1.125rem, 1rem + .35vw, 1.25rem), line-height 1.55, measure 62ch): all running text. The lede is clamp(1.1875rem, 1rem + .6vw, 1.4375rem) on a 28em measure.
+- **Display** (400, clamp(1.5rem, 10.6cqi, 4.625rem), line-height 1.08, blue): the one `h1`. It is sized in `cqi` against its sheet, and its three `.line` spans never wrap, so the longest line always fits. The last line is red with a drawn underline.
+- **Headline** (400, clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem), line-height 1.12, ink, balanced wrap): each section's `h2`. The Free section's is the biggest: clamp(2.5rem, 1.3rem + 4.4vw, 5rem), line-height 1.05.
+- **Title** (400, clamp(1.7rem, 1.5rem + .5vw, 2rem), line-height 1.1): `h3`, in red, green and blue in turn. The group headings on the wide sheet are 1.6rem.
+- **Body** (400, clamp(1.125rem, 1rem + .35vw, 1.25rem), line-height 1.55, measure 62ch): all running text. The lede is clamp(1.1875rem, 1.05rem + .4vw, 1.375rem) on a 35em measure.
 - **Label** (700, 1.1875rem, line-height 1.2): button labels, in the body face. The big button is clamp(1.25rem, 1.1rem + .4vw, 1.4375rem).
 - **Small** (400, 1.0625rem, line-height 1.5): list descriptions and the footer.
 - **Note** (Kalam 400, clamp(1.19rem, 1.1rem + .25vw, 1.3125rem), line-height 1.25): fine print and captions. Never below 1.19rem.
 - **Verse** (Kalam 700, 5.6cqi of the hymn sheet, line-height 1.42): the live verse. The next verse is 5.1cqi.
-- **Numeral** (Permanent Marker, 5.25rem, line-height 1): the install step numbers.
+- **Numeral** (Permanent Marker, 5.25rem, line-height 1): the step numbers.
+- **Figure** (Permanent Marker, clamp(3.25rem, 2.6rem + 1.3vw, 3.75rem), 4.25rem on a phone, line-height 1): the four measured figures, with "Under" above each in the hand.
 
 ### Named Rules
 **The Three Hands Rule.** Marker for headings, handwriting for short notes, type for anything longer than two lines. Body copy is never set in the marker or the hand.
@@ -220,22 +226,27 @@ The page is one column, `page` (90rem) wide at most, with side padding `pad` (cl
 
 Behind the top of the page the glass shows faint Fresnel rings, 130px apart, centred 29rem down and faded out by 74rem.
 
-- **Hero:** two columns, 860fr and 330fr. The headline sheet on the left, the mark on a smaller sheet on the right, three gels across the corners.
+The sections, in order:
+
+- **Hero:** the headline sheet, the mark on a small sheet (14.5rem) at its right, three gels, and the whole app window taped over the headline sheet's lower edge at the full column width. At 1440 by 900 the headline, the button and a third of the window are in the first view.
+- **Free:** the yellow gel field: heading, paragraph, two columns of points.
+- **The look:** a row of swatches, the window they change, then the theme editor.
 - **Demo:** words and controls on the left (46fr), the hymn sheet on the right (71fr).
-- **Features:** one wide taped screenshot, then three equal columns on a subgrid so headings, text and screenshots line up, with a `gutter` (3.75rem) between them.
-- **Phone remote:** a taped phone screenshot (18.75rem at most) and text, two equal columns. The screenshot is on the left; at 900px and below it follows the text.
-- **Listener:** text and a drawing, two equal columns.
-- **Also included:** one wide sheet with a three-column list.
-- **Privacy:** the yellow gel field, two columns of items.
+- **Fast and light:** four figures in a row (two by two at 1100px and below, one column on a phone), then one line on where they come from.
+- **Features:** three equal columns on a subgrid so headings, text and screenshots line up, with a `gutter` (3.75rem) between them. Then the **phone remote**, a taped phone screenshot (18.75rem at most) on the left and text on the right; the **Listener**, text and a drawing; and **Also included**, one wide sheet with a named group of features in each of three columns, then a ghost button to the page with every feature.
+- **Bibles:** three numbered steps, then the quick links beside a drawing of the row to look for.
+- **Every computer:** three short items.
+- **Privacy:** a wide sheet, two columns of points.
 - **Install:** three numbered steps in equal columns, then the download button.
 - **Help:** one line, the wide sheet with a three-column list, then a normal (not big) button to the problem form.
 
 Breakpoints are viewport widths:
-- **900px and below:** every grid becomes one column. The headline sheet and the hymn sheet run wider than the text column. The mark's sheet shrinks and overlaps the bottom right corner of the headline sheet. The list sheet loses its acetate and becomes plain text. Bottom tape is removed. Download buttons fill the width.
-- **560px to 900px:** the list goes to two columns, each feature sets its screenshot beside its text, download buttons return to their own width.
-- **Below 560px:** the GitHub nav link is left out, so the links stay on one row (the footer has it too).
+- **900px and below:** every grid but the hero's becomes one column. The hymn sheet runs wider than the text column and the mark's sheet shrinks. The list sheets lose their acetate and become plain text. Bottom tape is removed.
+- **700px and below:** the hero is one column without the mark's sheet, the headline sheet runs wider than the text column, the app picture is a crop of the slide list, and the big download button fills the width.
+- **560px to 900px:** the lists and points go to two columns, each feature sets its screenshot beside its text, download buttons return to their own width.
+- **Below 560px:** the nav keeps Free, Features, Bibles and Install on one row. The footer has Privacy, Help and GitHub at every width.
 - **479px and below:** nav links and the logo shrink.
-- **360px and below:** nav links shrink again so they stay on one row, and the mark's sheet is smaller.
+- **380px and below:** nav links shrink again so they stay on one row.
 
 `html` and `body` clip horizontal overflow, because gels and tilted sheets reach past the column. Touch targets are at least 44px high (nav links), 54px for buttons and 68px for the big button.
 
@@ -253,29 +264,29 @@ Depth is a sheet lying on lit glass. Each sheet casts one soft warm shadow strai
 ### Named Rules
 **The Flat On Glass Rule.** Every shadow has an x offset of 0 and uses the one shade colour. Gels, tape, the ghost button and a disabled button cast none.
 
-**The Laid Down Rule.** Motion is a sheet being put on the glass. On load the two hero sheets settle from 1.4rem high and three times their tilt (0.8s, the second 0.14s later) and the gels fade in (0.9s after 0.3s). In the demo a verse settles 5px (0.34s) and the tracing paper slips down 0.6rem (0.5s). Buttons rise 2px on hover (0.2s). All of it uses one ease, `cubic-bezier(.16, 1, .3, 1)`, and all of it sits behind `prefers-reduced-motion: no-preference`. Nothing loops and nothing pulses.
+**The Laid Down Rule.** Motion is a sheet being put on the glass. On load the two hero sheets settle from 1.4rem high and three times their tilt (0.8s, the second 0.14s later) and the gels fade in (0.9s after 0.3s). The app window settles 1rem without fading, because it is the largest paint and must show at once. A chosen look fades in (0.3s). In the demo a verse settles 5px (0.34s) and the tracing paper slips down 0.6rem (0.5s). Buttons rise 2px on hover (0.2s). All of it uses one ease, `cubic-bezier(.16, 1, .3, 1)`, and all of it sits behind `prefers-reduced-motion: no-preference`. Nothing loops and nothing pulses.
 
 ## Shapes
 
 Corners are small: 2px for tracing paper, 3px for code chips, 4px for the highlighter and the focus ring, 6px for gels and screenshots, 8px for the gel field, 10px for sheets and buttons. Tape is square-cut. Two shapes are round: the LIVE ring (an ellipse, 50%) and the speech bubble (1.5rem corners with a drawn tail).
 
-Tilt is part of the shape. Each sheet, screenshot and piece of tape carries its own angle in `--rot` (or `--tilt` for tape): the headline sheet -1.4deg, the mark 2.2deg, the hymn 0.9deg, the tracing paper -2.1deg, screenshots between -1.2deg and 0.9deg, the wide list -0.35deg. Angles are halved or less at 900px and below.
+Tilt is part of the shape. Each sheet, screenshot and piece of tape carries its own angle in `--rot` (or `--tilt` for tape): the headline sheet -1.2deg, the mark 2.2deg, the hymn 0.9deg, the tracing paper -2.1deg, screenshots between -1.2deg and 0.9deg, the wide list -0.35deg. Angles are halved or less at 900px and below.
 
-Lines are drawn by hand or not drawn at all. The red underline, the arrow and the bubble's tail are inline SVG strokes with round caps. A dashed outline means disabled.
+Lines are drawn by hand or not drawn at all. The red underline, the arrows and the bubble's tail are inline SVG strokes with round caps. A dashed outline means disabled.
 
 ## Components
 
 ### Buttons
 A block of blue marker with a typed white label. Every button on the page is one.
 - **Shape:** 10px corners, 3.375rem minimum height, padding 0.75rem 1.75rem, a 2.5px blue border, small lift.
-- **Big:** 4.25rem, padding 1rem 2.5rem. Used only for Download, once in the hero and once at the end.
-- **Ghost:** no fill and no shadow, blue label and blue border. Used for Previous. Hover tints it with blue at 8%.
+- **Big:** 4.25rem, padding 1rem 2.5rem. Used only for Download free, once in the hero and once at the end.
+- **Ghost:** no fill and no shadow, blue label and blue border. Used for Previous and Browse all features. Hover tints it with blue at 8%.
 - **Hover:** rises 2px, fill goes to pressed blue, raised shadow. **Active:** drops 1px, pressed shadow.
 - **Disabled:** no fill, `disabled` text, a 2.5px dashed `disabled-edge` border, no shadow, no movement, `not-allowed` cursor.
 - **Focus:** the global ring, 3px solid red at 3px offset.
 
 ### Acetate sheet
-`.sheet`: white at 88%, a 1.5px edge of ink at 14%, 10px corners, lift shadow, tilted by `--rot`. It holds the headline, the mark, the hymn, the drawing and the wide list. A sheet never sits inside another sheet.
+`.sheet`: white at 88%, a 1.5px edge of ink at 14%, 10px corners, lift shadow, tilted by `--rot`. It holds the headline, the mark, the hymn, the drawings and the wide lists. A sheet never sits inside another sheet.
 
 ### Hymn sheet and tracing paper (signature component)
 The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
@@ -286,20 +297,29 @@ The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
 ### Taped screenshot
 `.taped`: a real screenshot with 6px corners and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones and the phone have one strip across the top. One caption line below in the hand. No device frame and no glow.
 
+### Look switch
+Real radio buttons, each lying invisible over its own label: a small picture (8:5, 6px corners) and its name in the hand. The chosen one has a 3px blue outline on a white sheet, the focused one the red focus ring. Below them one taped window shows the chosen look through CSS `:checked`, without script. A window that isn't chosen has no box, so its lazy picture is fetched only when chosen, and the dark window lies under the others while they load.
+
+### Bible links
+A list of links two columns wide, each at least 3.75rem high: the language in the hand, the Bible's name underlined in blue under it. Each opens the Bible's page on eBible.org, never the file.
+
 ### Gels
-`.gel`: an absolutely placed rectangle with 6px corners in cyan, yellow or pink, multiplied over the page. Three in the hero, one behind the drawing. Decorative, `aria-hidden`, no pointer events.
+`.gel`: an absolutely placed rectangle with 6px corners in cyan, yellow or pink, multiplied over the page. Three in the hero, one behind each drawing. Decorative, `aria-hidden`, no pointer events.
 
 ### Yellow gel field
-`.gel-field`: the privacy section lies on one sheet of yellow gel, 8px corners, tilted -0.5deg, running 1.25rem past the column on each side. Heading in marker, item titles in bold type, all in ink. It appears once.
+`.gel-field`: the Free section lies on one sheet of yellow gel, 8px corners, tilted -0.5deg, running 1.25rem past the column on each side. Heading in marker, item titles in bold type, all in ink. It appears once.
 
 ### Said and heard drawing
 On a sheet: a speech bubble in ink (4px outline, 1.5rem corners, Kalam 700), a red drawn arrow, and the Bible reference in blue marker on a yellow highlighter stroke. The caption, in green, says it is a drawing and not a screenshot.
 
+### Row to look for
+On a sheet: three rows of eBible.org's table of formats in the hand, in pencil. The USFX row is ink on a highlighter stroke, with a red drawn arrow and "This one". Its caption says it is a drawing too.
+
 ### Dense list
-A three-column `dl` on one wide sheet, used for *Also included* and for what to put in a problem report. Terms are in the hand at 700, in blue, red and green in turn. Descriptions are body type at 1.0625rem. No icons.
+A `dl` on one wide sheet, used for *Also included* (three groups side by side, each with a marker heading in red, green or blue and its terms in ink) and for what to put in a problem report (three columns, terms in red, green and blue). Terms are in the hand at 700. Descriptions are body type at 1.0625rem. No icons.
 
 ### Step numerals
-Install steps are numbered in marker at 5.25rem: red, green, blue.
+The Bible and install steps are numbered in marker at 5.25rem: red, green, blue.
 
 ### Code and key chips
 `code` and `kbd`: system monospace at 0.9em, ink on yellow highlighter (50%), 3px corners, padding 0.1em 0.35em, never wrapped.

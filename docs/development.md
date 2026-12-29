@@ -77,11 +77,17 @@ The commands above work unchanged. Debian/Ubuntu names first, then Arch.
 
 `site/` is one HTML file with inline CSS and script, and fonts and images in `site/public/`. No build step, and the Rust gates don't cover it.
 
-- **Files carry their content hash in their name**, because `site/public/_headers` caches `fonts/` and `img/` for a year. After changing a font, an image or the inline CSS or script, run `python3 -I site/assets.py`: it renames the files, rewrites their references in `index.html` and `README.md`, and refreshes the CSP hashes (without them `default-src 'self'` blocks the inline code). `--check` reports what is stale and changes nothing.
+- **Files carry their content hash in their name**, because `site/public/_headers` caches `fonts/` and `img/` for a year. After changing a font, an image or the inline CSS or script, run `python3 -I site/assets.py`: it renames the files, rewrites their references in `index.html`, `banner.html` and `README.md`, and refreshes the CSP hashes (without them `default-src 'self'` blocks the inline code). `--check` reports what is stale and changes nothing.
 - **Fonts are subsets.** `site/fonts/` keeps the full files (not deployed); `python3 -I site/assets.py --fonts` (macOS, Homebrew's `harfbuzz` and `brotli`) cuts them to the characters the page uses. New page text with a new non-ASCII character needs `--fonts` again.
 - **No third-party requests:** fonts and images are self-hosted; no analytics, embeds or CDN links.
 - Screenshots come from the real app on a scratch library with public-domain content only.
-- The link preview `site/public/img/social-banner.<hash>.png` (1200×630) is exported from the Penpot file `worship-badi`, board *Banner 1 — Hero sheet (chosen)*. Its board still says "For Mac and Windows" (the PNG was fixed by hand): fix the board before exporting again. The `og:*` tags need absolute URLs.
+- The link preview `site/public/img/social-banner.<hash>.png` (1200×630) is a picture of `site/banner.html`, which is not deployed. After changing it, or the window picture in it, run this from the repository root, then `site/assets.py` again. The `og:*` tags need absolute URLs.
+
+  ```sh
+  rm site/public/img/social-banner.*
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --allow-file-access-from-files \
+    --window-size=1200,630 --virtual-time-budget=3000 --screenshot="$PWD/site/public/img/social-banner.png" "file://$PWD/site/banner.html"
+  ```
 - *Something went wrong?* on the page, *Report a problem* in `README.md` and `.github/ISSUE_TEMPLATE/problem.yml` must agree.
 - Preview with `python3 -I -m http.server --directory site/public` (the font preload fails on `file://`).
 - Deploy with `npx wrangler deploy` from `site/`, by hand and only when the user asks; a push never deploys.
