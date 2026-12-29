@@ -14,7 +14,7 @@ back. It never connects to the internet and needs no account. Built with Rust an
 
 See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump to [Install](#install).
 
-![The Worship Badi window during the song Amazing Grace: the tabs and the controls along the top, the service order on the left, the song's slides in the middle with verse 2 larger, outlined and marked Live and verse 3 Next, and the live and next slides on the right.](site/public/img/window-dark-1280.f62ed6bc.webp)
+![The Worship Badi window: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right.](site/public/img/window-dark-1280.b19c09f3.webp)
 
 ## Contents
 
