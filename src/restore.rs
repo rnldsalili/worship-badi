@@ -121,12 +121,13 @@ impl Restore {
     /// Quits, and starts the app again once this process has gone, keeping `WORSHIP_BADI_DB`
     /// (`platform::relaunch`).
     fn relaunch(&self, window: &mut Window, cx: &mut App) {
-        crate::qa::relaunching();
         if let Err(e) = crate::platform::relaunch(cx) {
             let error = anyhow::Error::new(e).context(UserError(
                 t!("Worship Badi couldn't restart by itself. Quit and reopen it to finish the restore.").into_owned(),
             ));
             self.report::<()>(Err(error), window, cx);
+        } else {
+            crate::qa::relaunching();
         }
     }
 

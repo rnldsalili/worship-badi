@@ -211,7 +211,9 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     let mut next = std::process::Command::new(std::env::current_exe()?);
     next.args([AFTER, &std::process::id().to_string()]);
     // On another thread: starting a process may handle this thread's window messages, and GPUI is in the middle of one.
-    std::thread::spawn(move || next.spawn()).join().map_err(|_| std::io::Error::other("the thread starting it panicked"))??;
+    let next = std::thread::spawn(move || next.spawn()).join().map_err(|_| std::io::Error::other("the thread starting it panicked"))??;
+    // Else it opens behind the window that comes to the front as ours close. SAFETY: a plain process id.
+    _ = unsafe { AllowSetForegroundWindow(next.id()) };
     cx.quit();
     Ok(())
 }

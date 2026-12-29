@@ -105,15 +105,16 @@ def born(pid: int) -> str | None:
         # Typed: ctypes' default int cuts a 64-bit handle short.
         k.OpenProcess.restype = wintypes.HANDLE
         k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
         k.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
         k.CloseHandle.argtypes = (wintypes.HANDLE,)
-        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = k.OpenProcess(0x101000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION and SYNCHRONIZE
         if not handle:
             return None
         try:
-            code, times = wintypes.DWORD(), [wintypes.FILETIME() for _ in range(4)]
-            if not k.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+            times = [wintypes.FILETIME() for _ in range(4)]
+            # Not its exit code: it has one a moment before its instance pipe is gone.
+            if k.WaitForSingleObject(handle, 0) != 0x102:  # WAIT_TIMEOUT
                 return None
             if not k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
                 return None
