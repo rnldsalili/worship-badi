@@ -125,6 +125,7 @@ features = [
   { heading = "Recently deleted", line = "Restore songs you deleted, merged or overwrote in the last 30 days." },
   { heading = "Export songs", line = "Export every song in your library as OpenLyrics XML or ChordPro chord sheets." },
   { heading = "Back up and restore", line = "Keep daily automatic backups and restore songs, Bibles, themes and media from zip.", picture = "feature-library-backup", alt = "The backup settings: a daily automatic backup, its folder, how many to keep, and buttons to back up and to restore." },
+  { heading = "If your library doesn't open", name = "Recover a damaged library", line = "Restore a backup from the start screen when the library file is damaged." },
   { heading = "Go back to an earlier version", name = "Roll back an update", line = "Return to an earlier app version using the automatic pre-update library copy." },
   { heading = "Song usage", name = "Song usage report", line = "Export a CCLI song usage CSV for any dates, skipping rehearsal days optionally." },
 ]

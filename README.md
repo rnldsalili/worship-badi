@@ -1435,7 +1435,8 @@ puts the old words back, and the newer ones take their place in the list.
 - *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
   output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-  version of Worship Badi are refused. Theme backgrounds come back too, even on another computer. If the
+  version of Worship Badi are refused. If a backup looks damaged but can still be read, the question says so,
+  and you decide. Theme backgrounds come back too, even on another computer. If the
   backup holds no media files, the ones you have now stay in place.
 - *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
   while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
@@ -1453,7 +1454,25 @@ puts the old words back, and the newer ones take their place in the list.
     are missing or damaged there, the restore names them before you confirm and brings back everything
     else.
   - If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
+  - Before each automatic backup Worship Badi checks whether the library file is damaged. If it is, you get one
+    warning each time you run the app, and no older automatic backup is deleted while the damage is there. The new
+    backup is still made if the library can be copied, so it may hold the damage too. The check finds a broken
+    file, not a wrong word in a song.
   - Automatic backups made by earlier versions hold their media themselves and still restore.
+
+#### If your library doesn't open
+
+If the library file is damaged, Worship Badi says at the start that it can't open your library:
+
+1. Restart the computer and open Worship Badi again.
+2. If it still doesn't open, choose *Restore from backup…* and pick a backup. The message names the folder of the
+   automatic backups on this computer, if there are any, and on a Mac the file picker starts there. On Windows,
+   paste that path into the picker's *File name* box.
+3. Choose *Restore and restart*. The damaged library is kept in a `before-restore-…` folder next to
+   `library.db`.
+
+The button isn't there when a backup wouldn't help: a newer version of Worship Badi saved the library, another
+program is using it, the disk is full, or the app may not open the file.
 
 #### Go back to an earlier version
 
