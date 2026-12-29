@@ -1826,7 +1826,7 @@ def s_theme_pictures(t: Run) -> None:
     t.do('theme_background/rose', wait={'theme_picture_chosen': 'rose'}, theme_pictures=presets)
     # Leaving a choice open ends with *Revert*.
     t.do('theme_background/colour', 'theme_background/image', theme_picture_chosen=None)
-    t.do('click/left/829/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
+    t.do('click/left/829/28' if sys.platform == 'darwin' else 'click/left/698/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
     # The live theme's picture is gone: the included one of that name brings it back.
     app.stop()
     edit_song_theme(app, background={'Image': 'dusk.jpg'})
