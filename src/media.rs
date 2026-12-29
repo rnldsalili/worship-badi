@@ -537,12 +537,7 @@ impl Pictures {
 
 /// Blocks: run it off the main thread.
 fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::RgbaImage, (u32, u32))> {
-    let picture = open_upright(path)?;
-    let size = (picture.width(), picture.height());
-    let own = size.0.max(size.1);
-    let side = stepped(needed(size, px, cover), own);
-    let picture = if side < own { picture.thumbnail(side, side) } else { picture };
-    let mut pixels = picture.into_rgba8();
+    let (mut pixels, size) = open_upright(path, |size| stepped(needed(size, px, cover), size.0.max(size.1)))?;
     // GPUI draws BGRA, as its own decoder makes it.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
@@ -550,17 +545,36 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
     Ok((pixels, size))
 }
 
-/// Turned as its EXIF orientation says, as GPUI turns an `img`.
-pub fn open_upright(path: &Path) -> Result<image::DynamicImage> {
+/// Turned as its EXIF orientation says, as GPUI turns an `img`, with its longest side at most what `side` gives for its
+/// own size (upright), which comes with it. Blocks: run it off the main thread.
+pub fn open_upright(path: &Path, side: impl FnOnce((u32, u32)) -> u32) -> Result<(image::RgbaImage, (u32, u32))> {
+    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    if reader.format().is_none() {
-        return Ok(crate::platform::read_picture(path)?.into());
+    let format = reader.format();
+    if format.is_none() {
+        let size = crate::platform::picture_size(path).unwrap_or_default();
+        let side = side(size);
+        let picture = crate::platform::read_picture(path, (side < size.0.max(size.1)).then_some(side))?;
+        return Ok((picture, size));
     }
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
+    let (w, h) = decoder.dimensions();
+    let size = if matches!(orientation, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH) { (h, w) } else { (w, h) };
+    let side = side(size);
+    let smaller = side < w.max(h);
+    if smaller
+        && format == Some(image::ImageFormat::Jpeg)
+        && let Some(picture) = crate::platform::small_jpeg(path, side)
+    {
+        return Ok((picture, size));
+    }
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    if smaller {
+        picture = picture.thumbnail(side, side);
+    }
     picture.apply_orientation(orientation);
-    Ok(picture)
+    Ok((picture.into_rgba8(), size))
 }
 
 const FULL: (f32, f32) = (1920., 1080.);
@@ -648,7 +662,7 @@ fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
 }
 
 /// `<cache>/worship-badi/<folder>/<stem>-<hash>` for what is made from `file`, keyed by its path,
-/// size and modification time, so a changed file is made again. Nothing removes it when the file is deleted.
+/// size and modification time, so a changed file is made again. Only old decks are ever removed (`prune`).
 fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let meta = std::fs::metadata(file).with_context(|| format!("can't read {}", file.display()))?;
@@ -659,11 +673,33 @@ fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
 }
 
+/// A deck shown after longer than this is drawn again.
+const UNUSED: Duration = Duration::from_secs(90 * 24 * 3600);
+
+/// Deletes the decks in `folder` last opened `UNUSED` ago: one of 60 slides is tens of MB, more with photos, and nothing
+/// else removes it when its file is deleted or changed.
+fn prune(folder: &Path, now: std::time::SystemTime) {
+    for deck in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        // Written when a deck is made and each time it is opened. One cut short has only its folder's time.
+        let used = std::fs::metadata(deck.path().join("pages")).or_else(|_| deck.metadata()).and_then(|meta| meta.modified());
+        if used.is_ok_and(|used| now.duration_since(used).is_ok_and(|unused| unused > UNUSED))
+            && let Err(e) = std::fs::remove_dir_all(deck.path())
+        {
+            log::warn!("can't delete the old slides in {}: {e}", deck.path().display());
+        }
+    }
+}
+
 fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
         landed(&dir, n);
+        // Says it is in use (`prune`).
+        _ = std::fs::write(dir.join("pages"), n.to_string());
         return Ok(());
+    }
+    if let Some(folder) = dir.parent() {
+        prune(folder, std::time::SystemTime::now());
     }
     let n = render_pages(pdf, &dir, &mut |page| landed(&dir, page))?;
     // Written last: a render cut short is done again.
@@ -671,15 +707,40 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     Ok(())
 }
 
+/// Saved on a few threads while the next page is drawn, as making a PNG takes longer than drawing most pages; they land
+/// in order all the same.
 fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
-    crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
-        std::fs::create_dir_all(dir)?;
-        let page = image::DynamicImage::from(page);
-        page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
-        page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
-        landed(number);
-        Ok(())
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let most = cores.saturating_sub(1).clamp(1, SAVERS);
+    std::thread::scope(|scope| {
+        let mut saving: VecDeque<(u32, std::thread::ScopedJoinHandle<Result<()>>)> = VecDeque::new();
+        let mut land = |(number, saved): (u32, std::thread::ScopedJoinHandle<Result<()>>)| -> Result<()> {
+            saved.join().map_err(|_| anyhow::anyhow!("saving page {number} failed"))??;
+            landed(number);
+            Ok(())
+        };
+        let count = crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
+            while saving.len() >= most || saving.front().is_some_and(|(_, saved)| saved.is_finished()) {
+                saving.pop_front().map_or(Ok(()), &mut land)?;
+            }
+            saving.push_back((number, scope.spawn(move || save_page(page, dir, number))));
+            Ok(())
+        });
+        // Those drawn before a page that failed still land.
+        saving.into_iter().try_for_each(land)?;
+        count
     })
+}
+
+/// Each holds a page, 8 MB.
+const SAVERS: usize = 4;
+
+fn save_page(page: image::RgbaImage, dir: &Path, number: u32) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let page = image::DynamicImage::from(page);
+    page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
+    page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
+    Ok(())
 }
 
 /// The media list's thumbnails fit this (px): twice its 80×45 frame, so sharp on a Retina screen.
@@ -823,7 +884,9 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
 }
 
 fn small(path: &Path) -> Result<image::RgbaImage> {
-    Ok(open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8())
+    let (wide, tall) = IMAGE_THUMB;
+    let side = |(w, h): (u32, u32)| if w * tall >= h * wide { wide } else { tall * w.max(h) / h.max(1) };
+    Ok(open_upright(path, |size| side(size).min(size.0.max(size.1)))?.0)
 }
 
 #[cfg(test)]
@@ -1001,6 +1064,29 @@ mod tests {
         Ok(())
     }
 
+    /// As before it was decoded small: a photo's own colour profile is not applied.
+    #[test]
+    fn a_photo_decoded_small_keeps_the_colour_values_of_its_file() -> anyhow::Result<()> {
+        use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
+        let dir = std::env::temp_dir().join(format!("worship-badi-profile-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let photo = image::RgbImage::from_pixel(1200, 600, image::Rgb([220, 60, 40]));
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 95);
+        // A Mac's; elsewhere the photo has none.
+        if let Ok(profile) = std::fs::read("/System/Library/ColorSync/Profiles/Display P3.icc") {
+            encoder.set_icc_profile(profile)?;
+        }
+        encoder.write_image(&photo, 1200, 600, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("photo.jpg"), jpeg)?;
+        let (pixels, size) = scaled_picture(&dir.join("photo.jpg"), (500., 500.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((512, 256), (1200, 600)));
+        let bgr = pixels.get_pixel(100, 100).0;
+        assert!(bgr.iter().zip([40u8, 60, 220, 255]).all(|(is, was)| is.abs_diff(was) <= 3), "{bgr:?}");
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
     #[test]
     fn kinds_by_extension() {
         assert_eq!(MediaKind::of(Path::new("/a/Sunrise.JPG")), Some(MediaKind::Image));
@@ -1134,6 +1220,29 @@ mod tests {
         }
         pdf.extend(format!("trailer\n<</Size {size}/Root 1 0 R{trailer}>>\nstartxref\n{xref}\n%%EOF\n").bytes());
         pdf
+    }
+
+    #[test]
+    fn a_deck_long_unused_is_deleted() -> anyhow::Result<()> {
+        let folder = std::env::temp_dir().join(format!("worship-badi-prune-test-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        for deck in ["old", "used", "cut short"] {
+            std::fs::create_dir_all(folder.join(deck))?;
+            std::fs::write(folder.join(deck).join("1.png"), "a page")?;
+        }
+        let now = std::time::SystemTime::now();
+        for (deck, at) in [("old", now), ("used", now + super::UNUSED)] {
+            std::fs::write(folder.join(deck).join("pages"), "1")?;
+            std::fs::File::options().write(true).open(folder.join(deck).join("pages"))?.set_modified(at)?;
+        }
+        super::prune(&folder, now + super::UNUSED / 2);
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 3, "none is old enough yet");
+        super::prune(&folder, now + super::UNUSED + super::TRY_AGAIN);
+        let left: Vec<_> = std::fs::read_dir(&folder)?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>()?;
+        assert_eq!(left, ["used"]);
+        super::prune(&folder.join("missing"), now);
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
     }
 
     #[test]

@@ -785,8 +785,16 @@ fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     Ok(image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)?.into_rgba8())
 }
 
-pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+pub fn read_picture(path: &Path, _side: Option<u32>) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
+}
+
+pub fn small_jpeg(_path: &Path, _side: u32) -> Option<image::RgbaImage> {
+    None
+}
+
+pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
+    None
 }
 
 #[cfg(test)]

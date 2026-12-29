@@ -5,8 +5,8 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument,
-    CGPDFPage, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGColorSpaceModel, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox,
+    CGPDFDocument, CGPDFPage, kCGColorSpaceSRGB,
 };
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{
@@ -568,44 +568,88 @@ fn open_pdf(path: &Path) -> Result<CFRetained<CGPDFDocument>> {
 unsafe extern "C" {
     fn CGImageSourceCreateWithURL(url: &CFURL, options: *const std::ffi::c_void) -> *mut CFType;
     fn CGImageSourceCreateThumbnailAtIndex(source: &CFType, index: usize, options: *const std::ffi::c_void) -> *mut CGImage;
+    fn CGImageSourceCopyPropertiesAtIndex(source: &CFType, index: usize, options: *const std::ffi::c_void) -> *mut std::ffi::c_void;
     static kCGImageSourceCreateThumbnailFromImageAlways: &'static CFString;
     static kCGImageSourceCreateThumbnailWithTransform: &'static CFString;
+    static kCGImageSourceThumbnailMaxPixelSize: &'static CFString;
 }
 
-/// Blocks while it decodes.
-pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
-    use objc2_foundation::{NSDictionary, NSNumber};
-    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
-    let yes = NSNumber::new_bool(true);
-    // SAFETY: the keys are immutable static CFStrings, toll-free bridged to NSString; a source and
-    // image ImageIO creates are returned retained (the Create rule), so CFRetained releases them.
-    let image = unsafe {
-        let keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform]
-            .map(|key| &*(key as *const CFString).cast::<NSString>());
-        // A "thumbnail" with no size limit is the whole picture, turned upright.
-        let options = NSDictionary::from_slices(&keys, &[&*yes, &*yes]);
-        let options = Retained::as_ptr(&options).cast();
-        let source = std::ptr::NonNull::new(CGImageSourceCreateWithURL(&url, std::ptr::null()))
-            .with_context(|| format!("can't open {}", path.display()))?;
-        let source = CFRetained::from_raw(source);
-        let image = std::ptr::NonNull::new(CGImageSourceCreateThumbnailAtIndex(&source, 0, options))
-            .with_context(|| format!("{} isn't a picture macOS can read", path.display()))?;
-        CFRetained::from_raw(image)
-    };
-    let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
-    bitmap(w, h, |cg| CGContext::draw_image(Some(cg), CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)), Some(&image)))
-}
-
-fn bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
-    let mut pixels = vec![0u8; w * h * 4];
+/// Upright, its longest side at most `side` px (None: whole). Blocks while it decodes.
+pub fn read_picture(path: &Path, side: Option<u32>) -> Result<image::RgbaImage> {
+    let source = source(path)?;
+    let image = upright(&source, side).with_context(|| format!("{} isn't a picture macOS can read", path.display()))?;
     // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    draw_image(&image, space.as_deref())
+}
+
+/// A JPEG upright, its longest side at most `side` px, decoded at about that size: a photo takes a fraction of the time and
+/// memory of decoding it whole. Its colour values as the file has them, as `image` gives them. None: not one of
+/// ordinary colours, or macOS can't read it. Blocks while it decodes.
+pub fn small_jpeg(path: &Path, side: u32) -> Option<image::RgbaImage> {
+    let source = source(path).ok()?;
+    let image = upright(&source, Some(side))?;
+    let space = CGImage::color_space(Some(&image)).filter(|space| CGColorSpace::model(Some(space)) == CGColorSpaceModel::RGB)?;
+    draw_image(&image, Some(&space)).ok()
+}
+
+/// Upright, in px. Reads the file's header only.
+pub fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    use objc2_foundation::{NSDictionary, NSNumber};
+    let source = source(path).ok()?;
+    // SAFETY: the source is valid; the properties are returned retained (the Create rule), a CFDictionary with string
+    // keys, toll-free bridged to NSDictionary, whose values for these three are numbers.
+    unsafe {
+        let properties = CGImageSourceCopyPropertiesAtIndex(&source, 0, std::ptr::null());
+        let properties = Retained::from_raw(properties.cast::<NSDictionary<NSString, NSNumber>>())?;
+        let number = |key| properties.objectForKey(key).map(|n| n.as_u32());
+        let (w, h) = (number(ns_string!("PixelWidth"))?, number(ns_string!("PixelHeight"))?);
+        // EXIF orientations 5 to 8 are turned a quarter.
+        Some(if number(ns_string!("Orientation")).is_some_and(|o| o >= 5) { (h, w) } else { (w, h) })
+    }
+}
+
+fn source(path: &Path) -> Result<CFRetained<CFType>> {
+    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
+    // SAFETY: a valid URL and no options; what ImageIO creates is returned retained (the Create rule).
+    let source = unsafe { std::ptr::NonNull::new(CGImageSourceCreateWithURL(&url, std::ptr::null())).map(|s| CFRetained::from_raw(s)) };
+    source.with_context(|| format!("can't open {}", path.display()))
+}
+
+fn upright(source: &CFType, side: Option<u32>) -> Option<CFRetained<CGImage>> {
+    use objc2_foundation::{NSDictionary, NSNumber};
+    let yes = NSNumber::new_bool(true);
+    // A "thumbnail" with no size limit is the whole picture.
+    let (side, given) = (NSNumber::new_u32(side.unwrap_or(0)), if side.is_some() { 3 } else { 2 });
+    // SAFETY: the keys are immutable static CFStrings, toll-free bridged to NSString; what ImageIO creates is returned
+    // retained (the Create rule).
+    unsafe {
+        let keys = [
+            kCGImageSourceCreateThumbnailFromImageAlways,
+            kCGImageSourceCreateThumbnailWithTransform,
+            kCGImageSourceThumbnailMaxPixelSize,
+        ]
+        .map(|key| &*(key as *const CFString).cast::<NSString>());
+        let options = NSDictionary::from_slices(&keys[..given], &[&*yes, &*yes, &*side][..given]);
+        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, Retained::as_ptr(&options).cast());
+        std::ptr::NonNull::new(image).map(|image| CFRetained::from_raw(image))
+    }
+}
+
+fn draw_image(image: &CGImage, space: Option<&CGColorSpace>) -> Result<image::RgbaImage> {
+    let (w, h) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    let all = CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64));
+    bitmap(w, h, space, |cg| CGContext::draw_image(Some(cg), all, Some(image)))
+}
+
+fn bitmap(w: usize, h: usize, space: Option<&CGColorSpace>, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
+    let mut pixels = vec![0u8; w * h * 4];
     // RGBA bytes in memory, as `image` wants them; premultiplied, which is plain for what is opaque.
     let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
     {
         // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
         // of this block.
-        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
+        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space, info) }
             .context("can't make a bitmap to draw in")?;
         draw(&cg);
     }
@@ -621,7 +665,9 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     }
     let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
     let (w, h) = ((pw * scale).round().max(1.) as usize, (ph * scale).round().max(1.) as usize);
-    bitmap(w, h, |cg| {
+    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    bitmap(w, h, space.as_deref(), |cg| {
         let cg = Some(cg);
         CGContext::set_rgb_fill_color(cg, 1., 1., 1., 1.);
         CGContext::fill_rect(cg, CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)));
