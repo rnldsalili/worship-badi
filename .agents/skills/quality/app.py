@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target')  # as qa.py: an absolute CARGO_TARGET_DIR replaces ROOT
 HOME = TARGET / 'qa' / 'app'
 # Fields that change on their own (frames drawn) or with every line: left out of a diff.
-NOISE = ('seq', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
+NOISE = ('seq', 'line_ms', 'draws_ms', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms', 'transition_gaps_ms',
          'renders', 'key_operator_ms', 'key_render_ms', 'key_present_ms')
 # Window titles, which `shot` picks by. The driver starts the app in English (`ui_language`).
 TITLES = {'operator': 'Worship Badi', 'settings': 'Settings', 'stage': 'Stage display', 'output': 'QA Output'}
