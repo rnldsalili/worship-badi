@@ -1273,7 +1273,7 @@ def s_black_clear(t: Run) -> None:
 def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show: Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
-    output layer redraws the toolbar, not the centre. In front: a covered window draws no slide change to its end."""
+    output layer redraws the toolbar, not the centre; the seconds to a slide loop's next slide the preview. In front: a covered window draws no slide change to its end."""
     app = t.start('songs', front=True)
     # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
     settled_renders(app)
@@ -1291,6 +1291,15 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+    # Slides that advance by themselves count down under LIVE: each second is the preview's alone.
+    import_service(t, 'Loop', [{**custom('Notices', 'One\n\nTwo'), 'advance': 60}])
+    t.do('item/1', 'next', text='One')
+    time.sleep(1.0)
+    before = settled_renders(t.app, 'center')
+    time.sleep(2.5)
+    drawn = counted(before, t.app.state())
+    t.check(drawn['preview'] >= 2, f'the time to the next slide stands still: {drawn}')
+    t.check(drawn['center'] == 0 and drawn['toolbar'] == 0, f'each second to the next slide redrew more than the preview: {drawn}')
 
 
 @alone
