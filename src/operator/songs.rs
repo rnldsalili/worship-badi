@@ -279,10 +279,13 @@ impl Operator {
             done(self, found, cx);
             return None;
         };
-        let reader = self.reader.clone();
+        let (reader, words) = (self.reader.clone(), self.db.shared_song_words());
         let found = cx.background_spawn(async move {
             let reader = reader.get_or_init(|| {
-                let reader = Db::open_read_only(&file);
+                let reader = Db::open_read_only(&file).map(|mut reader| {
+                    reader.share_song_words(words);
+                    reader
+                });
                 reader.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok().map(std::sync::Mutex::new)
             });
             match reader {
@@ -1830,13 +1833,12 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Item, ShownToday, Song, SongHead, alike, copyright_line, slide_with, song_slides};
-    use crate::db::Db;
+    use crate::db::{Db, SongRow};
 
     #[test]
     fn songs_of_one_title_and_writer_are_alike() {
-        let head = |id, title: &str, author: &str| SongHead {
-            id, title: title.into(), author: author.into(), key: String::new(), tags: String::new(), in_lyrics: false,
-        };
+        let row = |id, title: &str, author: &str| SongRow { id, title: title.into(), author: author.into(), ..SongRow::default() };
+        let head = |id, title: &str, author: &str| SongHead { row: row(id, title, author).into(), in_lyrics: false };
         let songs = [head(1, "Grace", ""), head(2, "Grace", "Newton"), head(3, "Grace", ""), head(4, "Joy", "")];
         assert_eq!(alike(&songs), [1, 3]);
         assert!(alike(&songs[..2]).is_empty());
