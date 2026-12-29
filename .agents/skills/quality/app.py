@@ -5177,12 +5177,14 @@ def s_window_picture(t: Run) -> None:
     # Read for a while: what is chosen meanwhile stays, and closing Settings doesn't lose it.
     large = app.dir / 'Large.png'
     large.write_bytes(png(6000, 4000, (60, 90, 140)))
-    t.do(f'general/add/{large}', 'general/backdrop/mist', wait={'window_pictures': ['Hills', 'Field', 'Large'], 'window_settled': True},
-         window_background='mist')
+    t.do(f'general/add/{large}', 'general/backdrop/mist')
+    # A slow PC reads it for 10 s in a debug build.
+    app.wait({'window_pictures': ['Hills', 'Field', 'Large'], 'window_settled': True}, timeout=30)
+    t.expect(window_background='mist')
     t.do('general/remove/Large', wait={'window_pictures': ['Hills', 'Field']})
     t.do('general/backdrop/own:2', wait={'window_background': 'own:2'})
     t.do(f'general/add/{large}', 'window/settings', 'key/secondary-w', wait={'settings_open': False})
-    app.wait({'window_pictures': ['Hills', 'Field', 'Large'], 'window_background': 'own:4', 'window_settled': True})
+    app.wait({'window_pictures': ['Hills', 'Field', 'Large'], 'window_background': 'own:4', 'window_settled': True}, timeout=30)
     t.do('key/secondary-,', wait={'settings_open': True})
     t.do('general/remove/Large', wait={'window_pictures': ['Hills', 'Field']}, window_background='indigo')
     t.do('general/backdrop/own:2', wait={'window_background': 'own:2', 'window_settled': True})
