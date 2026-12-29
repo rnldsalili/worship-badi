@@ -210,7 +210,7 @@ impl Operator {
             stage: width(&t!("Stage")),
             icons: 1 + self.listener.listening() as usize + self.has_inbox(cx) as usize,
             message: self.layers(cx).message.map(|m| [width(&t!("Message:")), width(&m.text), width(&t!("Hide"))]),
-            sides: f32::from(left_side(window, frame)) + frame.margin + window_buttons(),
+            sides: f32::from(left_side(window, frame)) + frame.margin + window_buttons(window),
         };
         let room = f32::from(window.viewport_size().width);
         let words = WORDS.into_iter().find(|&words| measured.need(words, frame, k) <= room).unwrap_or(WORDS[WORDS.len() - 1]);
@@ -292,7 +292,7 @@ impl Operator {
             .size_full()
             // The kit's own buttons come after the bar, ours lie over it.
             .when(!crate::platform::MAC_CONVENTIONS, |bar| {
-                bar.pr(px(frame.margin + if crate::platform::DRAWS_WINDOW_BUTTONS { window_buttons() } else { 0. }))
+                bar.pr(px(frame.margin + if crate::platform::DRAWS_WINDOW_BUTTONS { window_buttons(window) } else { 0. }))
             })
             .gap(px(PILL_GAP))
             // A button of it has the focus: its keys are the slides' only without an editor (`SLIDE_KEYS`).
@@ -302,7 +302,7 @@ impl Operator {
             .children(self.render_message_pill(words.message, spare, frame, cx))
             .child(live_pill)
             .child(output_pill.children(crate::qa::on().then(|| {
-                let end = f32::from(window.viewport_size().width) - frame.margin - window_buttons();
+                let end = f32::from(window.viewport_size().width) - frame.margin - window_buttons(window);
                 canvas(move |bounds, _, _| crate::qa::title_bar(f32::from(bounds.right()) - end), |_, _, _, _| {}).absolute().inset_0()
             })))
     }
@@ -600,11 +600,12 @@ impl Status {
     }
 }
 
-/// The room the window's own buttons take at the right of the title bar.
-fn window_buttons() -> f32 {
+/// The room the window's own buttons take at the right of the title bar: none where the desktop draws a bar of its own.
+fn window_buttons(window: &Window) -> f32 {
     match crate::platform::MAC_CONVENTIONS {
         true => 0.,
         false if crate::platform::DRAWS_WINDOW_BUTTONS => parts::WINDOW_BUTTONS_W,
+        false if matches!(window.window_decorations(), Decorations::Server) => 0.,
         false => 3. * f32::from(gpui_kit::component::TITLE_BAR_HEIGHT),
     }
 }
