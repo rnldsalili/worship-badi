@@ -8,6 +8,7 @@ mod outputs;
 mod overlay;
 mod remote;
 mod themes;
+mod tiles;
 mod usage;
 
 use crate::look::notice::Notice;
@@ -219,6 +220,18 @@ pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, Option<usize
     });
     let over = widest.fold(px(0.), Pixels::max) - (nav_w(cx) - px(2. * (10. + 13.) + 16. + 12. + 2.));
     Some((page, tab, f32::from(over).max(0.)))
+}
+
+/// The pictures the theme editor offers, by name, and the one chosen.
+pub fn qa_theme_pictures(cx: &App) -> Option<(Vec<String>, Option<String>)> {
+    let view = view(cx)?.read(cx);
+    view.themes.as_ref().filter(|_| matches!(view.page, Section::Themes(_)))?.read(cx).qa_pictures(cx)
+}
+
+pub fn qa_theme_background(value: &str, cx: &mut App) -> bool {
+    let Some(themes) = view(cx).and_then(|view| view.read(cx).themes.clone()) else { return false };
+    let set = window(cx).and_then(|w| w.update(cx, |_, window, cx| themes.update(cx, |page, cx| page.qa_background(value, window, cx))).ok());
+    set.flatten().is_some()
 }
 
 pub fn qa_general(row: &str, value: &str, cx: &mut App) -> bool {
@@ -497,6 +510,7 @@ pub struct SettingsView {
     overlay: Option<Entity<overlay::OverlayGroup>>,
     captions: Option<Entity<captions::CaptionsGroup>>,
     background: Option<background::Background>,
+    tiles: Entity<tiles::Tiles>,
     /// Read once, not at every render: only this window changes these settings.
     appearance: Appearance,
     text_size: TextSize,
@@ -576,6 +590,7 @@ impl SettingsView {
             themes: None,
             overlay: None,
             background: None,
+            tiles: cx.new(tiles::Tiles::new),
             captions: None,
             appearance: Appearance::load(cx),
             text_size: TextSize::load(cx),
@@ -595,7 +610,7 @@ impl SettingsView {
         self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
         match section {
             Section::Themes(id) => {
-                let themes = self.themes.get_or_insert_with(|| cx.new(|cx| ThemesPage::new(window, cx)));
+                let themes = self.themes.get_or_insert_with(|| cx.new(|cx| ThemesPage::new(self.tiles.clone(), window, cx)));
                 themes.update(cx, |page, cx| match id {
                     Some(id) => page.open(id, window, cx),
                     None => page.close(window, cx),
@@ -605,7 +620,7 @@ impl SettingsView {
             Section::Listener if self.captions.is_none() => {
                 self.captions = Some(cx.new(|cx| captions::CaptionsGroup::new(window, cx)));
             }
-            Section::General if self.background.is_none() => self.background = Some(background::Background::new(window, cx)),
+            Section::General if self.background.is_none() => self.background = Some(background::Background::new(self.tiles.clone(), window, cx)),
             _ => {}
         }
         cx.notify();

@@ -14,6 +14,7 @@ use gpui_kit::*;
 pub use palette::{Palette, Tone};
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -85,6 +86,11 @@ impl Preset {
             Preset::Ember => include_bytes!("../../assets/backdrops/ember.jpg"),
             Preset::Graphite => include_bytes!("../../assets/backdrops/graphite.jpg"),
         }
+    }
+
+    /// The one this file is a copy of, whatever its name. Reads the file.
+    pub fn in_file(file: &Path) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|preset| crate::db::holds(file, preset.jpeg()))
     }
 }
 

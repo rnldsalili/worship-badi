@@ -753,6 +753,10 @@ every song that has no theme of its own (*Default*). A theme chosen for a song i
 gives it to every passage. While a slide with the theme is on the screen, a line there says so: changes show straight away.
 Deleting a theme says which one takes its place, and *Undo* brings it back to everything that used it.
 
+**Background.** In a theme's *Background* tab, choose a plain *Colour*, an *Image* or a *Video*. *Image* shows the eight
+pictures that come with Worship Badi, and *Add…* for a picture of your own. The theme stays as it is until you pick one.
+*Dim* makes the picture darker behind the words.
+
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
 Turn on *One size per song* to keep the text from changing size between slides: they all take the

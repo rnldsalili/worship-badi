@@ -75,9 +75,9 @@ The app downloads a Bible when you ask for it; none is in the app itself.
 | [Church Hymnal](https://archive.org/details/churchhymnal00menn) (Scottdale, Pennsylvania: Mennonite Publishing House, 1927) | It Is Well with My Soul |
 | [Great Songs of the Church](https://archive.org/details/greatsonchur00jorg) (Louisville: Word and Work, 1921) | Nothing but the Blood |
 
-## Pictures behind the app's windows
+## Included pictures
 
-The eight pictures in [assets/backdrops](assets/backdrops/) were drawn for Worship Badi by a program of our own. They are part of the app and under its licence.
+The eight pictures in [assets/backdrops](assets/backdrops/) were drawn for Worship Badi by a program of our own. They are for the background of the app's own windows and of themes. They are part of the app and under its licence.
 
 ## Manrope
 

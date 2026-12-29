@@ -457,6 +457,8 @@ impl Operator {
         let line = "Hide output 0123456789";
         let width = |weight| text_width(line, 1., FontWeight(weight), window, cx);
         state.font_widths = *WIDTHS.get_or_init(|| [400., 500., 600., 700., 800.].map(width));
+        (state.theme_pictures, state.theme_picture_chosen) =
+            crate::settings::qa_theme_pictures(cx).map_or((None, None), |(all, chosen)| (Some(all), chosen));
         if let Some((page, tab, over)) = crate::settings::qa_pages(window, cx) {
             (state.settings_page, state.settings_tab, state.settings_names_over) = (Some(page), tab, over);
         }

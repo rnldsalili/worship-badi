@@ -295,6 +295,10 @@ impl Operator {
         (state.caption, state.footer) = (live.caption.to_string(), live.footer.to_string());
         (state.black, state.test_pattern) = (live.black, live.test_pattern);
         (state.theme_id, state.theme_name) = (live.theme.id, live.theme.name.clone());
+        state.theme_picture = match &live.theme.background {
+            crate::theme::Background::Image(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()),
+            _ => None,
+        };
         use crate::media::Source::{Audio, Image, Page, Video};
         state.media = live.media.as_ref().map(|shown| match &shown.source {
             Image(path) | Page(path, _) | Video(path) | Audio(path) => path.display().to_string(),
