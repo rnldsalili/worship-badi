@@ -33,6 +33,14 @@ pub fn print_font_files() -> Vec<std::path::PathBuf> {
     vec![]
 }
 
+/// The connection to the window server and the graphics devices, asked for while the system answers GPUI's first question,
+/// the keyboard layout: 30 ms on the main thread, the only one that may ask it. macOS keeps both for the process.
+pub fn warm_up() {
+    std::thread::spawn(|| _ = objc2_core_graphics::CGMainDisplayID());
+    // As GPUI asks: the system's default device would switch a Mac with two GPUs to the fast one.
+    std::thread::spawn(|| _ = objc2_metal::MTLCopyAllDevices());
+}
+
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
     tk!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.");
