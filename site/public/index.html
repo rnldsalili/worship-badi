@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worship Badi: free lyrics and Bible slides for your church</title>
+<title>Worship Badi: free church projection software</title>
 <meta name="description" content="Free, fast church presentation app for Mac, Windows and Linux. Project song lyrics and Bible verses offline, with no account and nothing held back.">
 <link rel="canonical" href="https://worship.tellbadi.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Worship Badi">
 <meta property="og:url" content="https://worship.tellbadi.com/">
-<meta property="og:title" content="Worship Badi: free lyrics and Bible slides for your church">
+<meta property="og:title" content="Worship Badi: free church projection software">
 <meta property="og:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.4aaa7d45.png">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.6fb5a5d7.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. Modern slides for your church, fast and free, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta property="og:image:alt" content="Worship Badi. Free, fast and beautiful church projection software, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Worship Badi: free lyrics and Bible slides for your church">
+<meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-UCd2F4PjjJyk3RqPxkZW98bTciSF1bYhhaukQ3lweJU='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-V6RCqyaRnfS8RBQHmiFA4/ylF9/Wc6i1bJrjg8Ba2PM='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
@@ -103,7 +103,8 @@ body::before {
 
 h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
 /* Sized against its sheet (cqi), so the longest line always fits on one row. */
-h1 { font-size: clamp(1.5rem, 10.6cqi, 4.625rem); line-height: 1.08; color: var(--blue); }
+h1 { font-size: clamp(1.25rem, 7.4cqi, 3.75rem); line-height: 1.08; color: var(--blue); }
+h1 .free { font-size: 2em; line-height: 1; }
 h1 .line { white-space: nowrap; }
 h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
 h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
@@ -170,6 +171,12 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .lead { --rot: -1.2deg; padding: clamp(1.1rem, 3vw, 2.25rem) clamp(1.1rem, 4vw, 3.25rem) clamp(3.25rem, 6vw, 4.75rem); }
 .lead-in { container-type: inline-size; }
 .swash { display: block; width: 100%; height: .24em; margin-top: .02em; overflow: visible; }
+/* An svg has a width of its own: without this it widens the line it underlines. */
+h1 .swash { width: 0; min-width: 100%; height: .16em; }
+@container (max-width: 34rem) {
+  h1 { font-size: clamp(1.25rem, 11cqi, 3.75rem); }
+  h1 .last { display: block; }
+}
 .red.line { width: fit-content; }
 .lede { margin-top: clamp(.9rem, 1.6vw, 1.25rem); font-size: clamp(1.1875rem, 1.05rem + .4vw, 1.375rem); line-height: 1.45; max-width: 35em; }
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin-top: clamp(1.25rem, 2vw, 1.6rem); }
@@ -479,11 +486,11 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
   <span class="gel cyan" aria-hidden="true"></span>
   <span class="gel yellow" aria-hidden="true"></span>
   <div class="sheet lead">
-    <div class="lead-in"><h1><span class="line">Modern slides</span> <span class="line">for your church,</span> <span class="line red">fast and free<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span></h1></div>
-    <p class="lede">Project song lyrics and Bible verses from one clean window. It opens in a blink, comes packed with Sunday tools, and is free on Mac, Windows and Linux with nothing held back.</p>
+    <div class="lead-in"><h1><span class="line red free">Free,<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span> <span class="line">fast and beautiful</span> <span class="line">church projection <span class="last">software</span></span></h1></div>
+    <p class="lede">Project song lyrics and Bible verses from one clean window. It opens in a blink, comes packed with Sunday tools, and runs on Mac, Windows and Linux.</p>
     <div class="get">
       <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
-      <p class="fine">Mac, Windows and Linux. Under 30&nbsp;MB. No&nbsp;account.</p>
+      <p class="fine">No subscription, no trial, no&nbsp;account. Under&nbsp;30&nbsp;MB.</p>
     </div>
   </div>
   <div class="sheet emblem" aria-hidden="true">
@@ -511,7 +518,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-
 
 <section class="gel-field" id="free" aria-labelledby="free-h">
   <h2 id="free-h">Free, with nothing held back</h2>
-  <p>A church of thirty gets the exact same app as a church of three thousand. No paid tier hides the good parts, no trial runs out, and nothing renews next year.</p>
+  <p>No church should have to choose between a subscription it can’t afford and risky cracked software. A church of thirty gets the exact same app as a church of three thousand, and it’s free to install and keep.</p>
   <ul class="points">
     <li><strong>No paid version</strong> Every feature on this page comes in one download, from stage displays to phone control.</li>
     <li><strong>Every church computer</strong> Put it in the booth, on the spare machine, and on volunteers’ own laptops at home.</li>

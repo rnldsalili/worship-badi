@@ -26,7 +26,7 @@ colors:
 typography:
   display:
     fontFamily: "Permanent Marker, Marker Felt, cursive"
-    fontSize: "clamp(1.5rem, 10.6cqi, 4.625rem)"
+    fontSize: "clamp(1.25rem, 7.4cqi, 3.75rem)"
     fontWeight: 400
     lineHeight: 1.08
   headline:
@@ -204,7 +204,7 @@ A warm white glass, black ink, three marker colours and three gels.
 All three web fonts are self-hosted in `fonts/`. The page loads nothing from anyone else.
 
 ### Hierarchy
-- **Display** (400, clamp(1.5rem, 10.6cqi, 4.625rem), line-height 1.08, blue): the one `h1`. It is sized in `cqi` against its sheet, and its three `.line` spans never wrap, so the longest line always fits. The last line is red with a drawn underline.
+- **Display** (400, clamp(1.25rem, 7.4cqi, 3.75rem), line-height 1.08, blue): the one `h1`. It is sized in `cqi` against its sheet, and its `.line` spans never wrap, so the longest line always fits; on a narrow sheet the last word takes its own line and the type grows. The first line, *Free,*, is twice the size, red, with a drawn underline.
 - **Headline** (400, clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem), line-height 1.12, ink, balanced wrap): each section's `h2`. The Free section's is the biggest: clamp(2.5rem, 1.3rem + 4.4vw, 5rem), line-height 1.05.
 - **Title** (400, clamp(1.7rem, 1.5rem + .5vw, 2rem), line-height 1.1): `h3`, in red, green and blue in turn. The group headings on the wide sheet are 1.6rem.
 - **Body** (400, clamp(1.125rem, 1rem + .35vw, 1.25rem), line-height 1.55, measure 62ch): all running text. The lede is clamp(1.1875rem, 1.05rem + .4vw, 1.375rem) on a 35em measure.

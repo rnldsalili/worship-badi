@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Modern slides for your church, fast and free.**
+**Free, fast and beautiful church projection software.**
 
 Worship Badi projects song lyrics and Bible verses from one clean window on **macOS, Windows and Linux**.
 It opens in a blink, comes packed with Sunday tools, and gives every church the full app with nothing held
