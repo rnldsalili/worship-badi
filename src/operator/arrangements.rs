@@ -155,7 +155,7 @@ impl Operator {
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[shown.theme_id, prefs.song_theme]);
         let footer: SharedString = copyright_line(&shown, &prefs.ccli_licence).into();
-        let renders: Vec<Div> = slides
+        let cards: Vec<_> = slides
             .iter()
             .enumerate()
             .map(|(ix, s)| {
@@ -167,7 +167,7 @@ impl Operator {
                     theme: slide_theme.clone(),
                     ..Live::default()
                 };
-                render_rounded(&live, card, Motion::Still, parts::PICTURE, window, cx)
+                (s.label.clone(), live)
             })
             .collect();
 
@@ -225,8 +225,7 @@ impl Operator {
             })
             .child(hint(t!("These apply in this service only: the song itself, and loading it from Songs, stay as they are."), cx))
             .children(self.item_editor.as_ref().map(|ed| self.render_asides(ed, cx)));
-        let slides = slides.into_iter().map(|s| s.label).zip(renders).collect::<Vec<_>>();
-        let preview = preview_column("song-options-preview", card, slides.into_iter(), &[], cx);
+        let preview = preview_column("song-options-preview", card, cards, &[], cx);
         let body = editor_body("song-options-body", under, small, &view, form, Some(preview));
         let header = editor_header(t!("Options for this service"), Some(song.title.into()), small, None, true, cx);
         div().size_full().child(v_flex().size_full().child(header).child(body))
