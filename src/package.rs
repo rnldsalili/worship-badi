@@ -470,16 +470,11 @@ pub fn import_prepared(
     if Here::of(db)? != prepared.here {
         return Ok(None);
     }
-    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?, other, words));
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, other, words));
     if imported.is_ok() {
         prepared.copied.clear();
     }
     imported.map(Some)
-}
-
-/// Inside the caller's transaction.
-pub fn import_plain(db: &Db, package: &Package, name: &str, songs: HashMap<(String, String), i64>) -> Result<(i64, Summary)> {
-    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs, &[], Words::Mine)
 }
 
 /// An existing id is still valid: `import_prepared` checked the library is as `prepare` read it.
@@ -488,16 +483,17 @@ fn saved_ids<T>(planned: &HashMap<i64, i64>, new: &[T], save: impl FnMut(&T) -> 
     Ok(planned.iter().map(|(&packed, &id)| (packed, usize::try_from(-id - 1).map_or(id, |ix| saved[ix]))).collect())
 }
 
+/// Inside the caller's transaction.
 fn import_into(
     db: &Db,
     package: &Package,
     prepared: &Prepared,
     name: &str,
-    mut keys: HashMap<(String, String), i64>,
     other: &[OtherWords],
     words: Words,
 ) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
+    let mut keys = db.song_keys()?;
     let mut summary = Summary { missing_translations: vec![], songs_changed: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;
@@ -1441,62 +1437,5 @@ mod tests {
         assert_eq!(file_name("Who? \"Youth\"", "2026-12-13"), "Who Youth 2026-12-13.wbservice");
         assert!(is_package(Path::new("/x/Sunday.WBSERVICE")) && !is_package(Path::new("/x/Sunday.zip")));
         assert!(is_iso_date("2026-12-13") && !is_iso_date("2026-12-1x") && !is_iso_date("13.12.2026"));
-    }
-
-    /// The files `scripts/starter.py` builds.
-    #[test]
-    fn the_starter_pack_is_sound() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/starter");
-        let kjv = crate::bible::parse_bible(&crate::bible::unzipped(crate::download::tests::file()).unwrap(), "").unwrap();
-        assert_eq!((kjv.name.as_str(), kjv.books.len(), kjv.verses.len()), ("King James Version", 66, 31_102));
-        let names: Vec<&str> = kjv.books.iter().map(|b| b.name.as_str()).collect();
-        assert_eq!(names, crate::bible::STANDARD_BOOKS);
-        let text = |book, chapter, verse| {
-            kjv.verses.iter().find(|v| (v.book, v.chapter, v.verse) == (book, chapter, verse)).unwrap().text.as_str()
-        };
-        // No psalm title, no paragraph mark; a word in italics is in its place.
-        assert_eq!(text(19, 23, 1), "The LORD is my shepherd; I shall not want.");
-        assert!(text(1, 1, 2).ends_with("and darkness was upon the face of the deep. And the Spirit of God moved upon the face of the waters."));
-        assert!(!kjv.verses.iter().any(|v| v.text.contains(['¶', '[', '<', '\u{fffd}'])));
-
-        let package = read(&dir.join("sample.wbservice")).unwrap();
-        let db = Db::open_in_memory().unwrap();
-        let bible = db.import_bible(&kjv).unwrap();
-        let (id, summary) = import(&db, &package, package.name()).unwrap();
-        let songs = db.search_songs("").unwrap();
-        assert_eq!(summary, Summary { songs_added: 17, ..Summary::default() });
-        assert_eq!(songs.len(), 17);
-        for song in &songs {
-            assert!(!song.author.is_empty() && song.notes.contains("Link: https://"), "{}", song.title);
-            assert_eq!((song.copyright.as_str(), song.tags.as_str()), ("Public domain", "Sample"), "{}", song.title);
-            assert_eq!(crate::song::arrangement_problems(&song.lyrics, &song.arrangement), [""; 0], "{}", song.title);
-            let slides = crate::song::parse_slides(&song.lyrics, &song.arrangement, 0);
-            assert!(!slides.is_empty() && slides.iter().all(|s| !s.label.is_empty() && s.text.lines().count() <= 4), "{}", song.title);
-        }
-        // An edited hymn needs the script run again.
-        let mut sources = 0;
-        for file in std::fs::read_dir(dir.join("hymns")).unwrap() {
-            let source = std::fs::read_to_string(file.unwrap().path()).unwrap();
-            let (head, lyrics) = source.split_once("\n\n").unwrap();
-            assert!(songs.iter().any(|s| head.starts_with(&format!("Title: {}\n", s.title)) && s.lyrics == lyrics.trim()), "{head}");
-            sources += 1;
-        }
-        assert_eq!(sources, 17);
-
-        let items = db.service_items(id).unwrap();
-        assert_eq!(items.len(), 7);
-        let item_songs: Vec<Song> = items
-            .iter()
-            .filter_map(|i| if let Item::Song { song_id, .. } = i.item { db.song(song_id).unwrap() } else { None })
-            .collect();
-        assert_eq!(item_songs.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Holy, Holy, Holy", "Amazing Grace"]);
-        let short = item_songs[1].named_arrangement("short").unwrap();
-        let slides = crate::song::parse_slides(&item_songs[1].lyrics, short, 0);
-        assert_eq!(slides.len(), 3);
-        assert_eq!(slides[0].text.lines().next(), Some("Amazing grace! how sweet the sound,"));
-        assert!(slides[0].chords.starts_with("A[G]mazing"));
-        let Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } = items[5].item else { panic!("{:?}", items[5]) };
-        assert_eq!((bible_id, book, chapter, verse_start, verse_end), (bible, 43, 3, Some(16), Some(17)));
-        assert_eq!(package.content.passages[0].verses, [(16, text(43, 3, 16).into()), (17, text(43, 3, 17).into())]);
     }
 }

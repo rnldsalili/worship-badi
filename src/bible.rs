@@ -474,8 +474,8 @@ fn read_capped(from: impl std::io::Read, max: u64) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// A Bible file's text, unpacked when it is gzip: the form Worship Badi's own site has one in.
-pub fn unzipped(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+/// A Bible file's text, unpacked when it is gzip.
+fn unzipped(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
     if bytes.starts_with(&[0x1f, 0x8b]) { read_capped(flate2::read::GzDecoder::new(&bytes[..]), MAX_BIBLE) } else { Ok(bytes) }
 }
 

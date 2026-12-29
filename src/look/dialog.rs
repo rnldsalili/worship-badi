@@ -3,7 +3,7 @@
 //! `open` shows a `Dialog`, `ask` a question whose act can be taken back, `ask_final` one whose act can't, and `ask_text`
 //! a single field.
 use super::double_click;
-use super::parts::{self, Type, Typed, words};
+use super::parts::{self, Type, Typed};
 use crate::settings::scaled_px;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::{Root, RootPlugin};
@@ -240,8 +240,6 @@ pub struct Question {
     leave: SharedString,
     main: SharedString,
     variant: ButtonVariant,
-    width: f32,
-    small_print: Option<SharedString>,
     on_leave: Option<Act>,
     other: Option<(SharedString, Act)>,
 }
@@ -251,7 +249,7 @@ impl Question {
     pub fn new(title: impl Into<SharedString>, text: impl Into<SharedString>, main: impl Into<SharedString>) -> Self {
         let (title, text, main) = (title.into(), text.into(), main.into());
         let (leave, variant) = (t!("Cancel").into(), ButtonVariant::Danger);
-        Question { title, text, leave, main, variant, width: 420., small_print: None, on_leave: None, other: None }
+        Question { title, text, leave, main, variant, on_leave: None, other: None }
     }
 
     /// Nothing is lost by it.
@@ -270,10 +268,6 @@ impl Question {
     /// A third answer, at the left of the footer.
     pub fn other(self, label: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         Question { other: Some((label.into(), Rc::new(act))), ..self }
-    }
-
-    pub fn small_print(self, text: impl Into<SharedString>) -> Self {
-        Question { small_print: Some(text.into()), width: 480., ..self }
     }
 }
 
@@ -305,8 +299,7 @@ fn open_question(
             .gap_2()
             .typed(Type::Body)
             .text_color(quiet)
-            .child(LiveRegion::new("question", question.text.clone()))
-            .children(question.small_print.clone().map(|text| div().typed(Type::Small).child(words(text))));
+            .child(LiveRegion::new("question", question.text.clone()));
         // Gone before it acts, which may open another.
         let answer = |act: Act| {
             let own = own.clone();
@@ -318,7 +311,7 @@ fn open_question(
             }
         };
         let mut dialog = Dialog::new(question.title.clone(), body)
-            .width(question.width)
+            .width(420.)
             .leave(question.leave.clone())
             .stays_when_pressed_beside()
             .main(question.main.clone(), answer(act.clone()));

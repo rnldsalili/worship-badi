@@ -533,25 +533,47 @@ fn perf_bible_import() {
     assert_eq!(db.bibles().unwrap().len(), 2);
 }
 
-/// The real text, whose words the made-up Bible has not: at each letter of a verse typed into ⌘K, with three
-/// translations.
+/// Like a real translation: 12,000 different words, most of them in a verse or two and a few in nearly all, and
+/// `TYPED` at Psalm 23:1.
+fn varied_bible() -> ParsedBible {
+    const SYLLABLES: [&str; 16] = ["bar", "ce", "dun", "fo", "gil", "ha", "jo", "kem", "li", "mo", "nar", "pe", "ros", "ta", "vi", "zu"];
+    const WORDS: usize = 12_000;
+    let s = |n: usize| SYLLABLES[n % SYLLABLES.len()];
+    let made_up = (BIBLE_WORDS.len()..WORDS).map(|n| [s(n), s(n / 16), s(n / 256), s(n / 4096)].concat());
+    let words: Vec<String> = BIBLE_WORDS.iter().map(|w| w.to_string()).chain(made_up).collect();
+    let mut rng = Rng(23);
+    let mut varied = BIBLE.clone();
+    for verse in &mut varied.verses {
+        let count = 12 + rng.below(27);
+        // The nth word of the list comes about 1/n as often as the first.
+        let mut word = || words[((WORDS as f64).powf(rng.below(1_000_000) as f64 / 1e6) as usize).min(WORDS) - 1].as_str();
+        verse.text = match (verse.book, verse.chapter, verse.verse) {
+            (19, 23, 1) => TYPED.into(),
+            _ => (0..count).map(|_| word()).collect::<Vec<_>>().join(" "),
+        };
+    }
+    varied
+}
+
+const TYPED: &str = "the king is my lanternkeeper i shall wait";
+
+/// At each letter of a verse typed into ⌘K, with three translations.
 #[test]
 #[ignore]
 fn perf_bible_typing() {
     calibrate("bible_typing");
-    const VERSE: &str = "the lord is my shepherd i shall";
-    let kjv = bible::parse_bible(&bible::unzipped(crate::download::tests::file()).unwrap(), "").unwrap();
+    let bible = varied_bible();
     let db = Db::open_in_memory().unwrap();
     for name in ["First", "Second", "Third"] {
-        db.import_bible(&ParsedBible { name: name.into(), ..kjv.clone() }).unwrap();
+        db.import_bible(&ParsedBible { name: name.into(), ..bible.clone() }).unwrap();
     }
     let id = db.bibles().unwrap()[1].0;
     let found = bench("bible_search_typing_3_bibles", "ms", || {
-        (3..=VERSE.len()).map(|to| db.search_verses(id, &VERSE[..to], 8).unwrap()).last().unwrap()
+        (3..=TYPED.len()).map(|to| db.search_verses(id, &TYPED[..to], 8).unwrap()).last().unwrap()
     });
     assert_eq!((found[0].book, found[0].chapter, found[0].verse), (19, 23, 1));
     // Misspelled: the closest verses, off the main thread. A last word of one letter begins thousands of words.
-    let queries = ["the lord is my shephard", "the lord is my shephard i s", "shephards abidding feilds nihgt"];
+    let queries = ["the king is my lanternkeepr", "the king is my lanternkeepr i s", "lanternkeeprs abidding feilds nihgt"];
     for (name, query) in ["bible_search_close_3_bibles", "bible_search_close_letter_3_bibles", "bible_search_close_none_3_bibles"].into_iter().zip(queries) {
         let found = bench(name, "ms", || db.close_verses(id, query, 8).unwrap());
         assert_eq!(found.is_some(), query.starts_with("the"), "{query}");

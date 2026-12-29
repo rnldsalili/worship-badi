@@ -273,9 +273,6 @@ impl Operator {
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
-        let download = cx.try_global::<crate::download::Download>();
-        state.bible_download = download.map_or("idle", |download| download.name());
-        state.bible_download_name = download.and_then(|download| download.bible()).map_or("", |place| crate::download::BIBLES[place].name);
         state.verse_hits = self.verse_hits.len();
         state.verse_hits_for = self.hits_for.as_ref().filter(|_| !self.verse_hits.is_empty()).map(|words| words.to_string());
         (state.palette_guess, state.palette_again) = self.palette_guess().unzip();
@@ -354,12 +351,13 @@ mod tests {
     fn a_dropped_gzip_file_is_a_bible_or_nothing() {
         use std::io::Write as _;
         let dir = crate::package::TempDir::new("dropped").unwrap();
-        let bible = dir.join("kjv.xml.gz");
-        std::fs::write(&bible, crate::download::tests::file()).unwrap();
-        assert_eq!(dropped(&bible), Dropped::Bible);
-        let mut song = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-        song.write_all(b"Amazing Grace\n\nVerse 1\nAmazing grace").unwrap();
-        std::fs::write(dir.join("song.txt.gz"), song.finish().unwrap()).unwrap();
-        assert_eq!(dropped(&dir.join("song.txt.gz")), Dropped::Other);
+        let drop = |name: &str, content: &str| {
+            let mut file = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+            file.write_all(content.as_bytes()).unwrap();
+            std::fs::write(dir.join(name), file.finish().unwrap()).unwrap();
+            dropped(&dir.join(name))
+        };
+        assert_eq!(drop("bible.xml.gz", "<?xml version=\"1.0\"?>\n<XMLBIBLE biblename=\"Test\">"), Dropped::Bible);
+        assert_eq!(drop("song.txt.gz", "Amazing Grace\n\nVerse 1\nAmazing grace"), Dropped::Other);
     }
 }

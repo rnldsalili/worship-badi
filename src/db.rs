@@ -284,7 +284,6 @@ pub type ServiceRow = (i64, String, Option<String>, Option<u32>);
 pub struct DeletedService {
     pub row: ServiceRow,
     pub items: Vec<ServiceItem>,
-    sample: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1332,25 +1331,9 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn deleted_copy(&self, song: &Song) -> Result<Option<i64>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
-             ORDER BY id DESC",
-        )?;
-        let rows = stmt.query_map([&song.title], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
-        let rows = rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
-        let same = |data: &str| serde_json::from_str::<Song>(data).is_ok_and(|s| Song { id: song.id, ..s } == *song);
-        Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(row, _)| row))
-    }
-
     /// Under its old id, so its service items and usage fit again. If the song is here, the two swap.
     pub fn restore_song(&self, row: i64) -> Result<Song> {
-        self.in_transaction(|| self.put_back(row))
-    }
-
-    /// Inside the caller's transaction.
-    pub fn put_back(&self, row: i64) -> Result<Song> {
-        let tx = &self.conn;
+        let tx = write_tx(&self.conn)?;
         let (id, data): (i64, String) = tx
             .query_row("SELECT song_id, data FROM deleted_songs WHERE id = ?1 AND data != '{}'", [row], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -1366,6 +1349,7 @@ impl Db {
         self.write_arrangements(id, &song.arrangements)?;
         tx.execute("UPDATE songs SET changed = ?2 ->> 'changed' WHERE id = ?1", params![id, data])?;
         tx.execute("DELETE FROM deleted_songs WHERE id = ?1", [row])?;
+        tx.commit()?;
         self.wrote_songs();
         Ok(song)
     }
@@ -1439,8 +1423,6 @@ impl Db {
                 report.items += 1;
             }
         }
-        // The church's song too from now on, whatever it was before.
-        crate::samples::keep_song(self, keep)?;
         // Saved only when it gained something: `songs.changed` says when its text last changed.
         if !report.filled.is_empty() || !report.arrangements.is_empty() {
             self.save_song(&kept)?;
@@ -2142,17 +2124,12 @@ impl Db {
     pub fn delete_service(&self, id: i64) -> Result<DeletedService> {
         self.in_transaction(|| {
             let row = self.services()?.into_iter().find(|s| s.0 == id).with_context(|| format!("service {id} not found"))?;
-            Ok(DeletedService { row, items: self.service_items(id)?, sample: self.drop_service(id)? })
+            let items = self.service_items(id)?;
+            self.mark_items(id)?;
+            self.mark_id("services", id)?;
+            self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
+            Ok(DeletedService { row, items })
         })
-    }
-
-    /// Whether it was the sample service. Inside the caller's transaction.
-    pub fn drop_service(&self, id: i64) -> Result<bool> {
-        let sample = crate::samples::forget_service(self, id)?;
-        self.mark_items(id)?;
-        self.mark_id("services", id)?;
-        self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
-        Ok(sample)
     }
 
     /// With the ids it and its items had, which nothing has taken since (`mark_id`).
@@ -2161,7 +2138,7 @@ impl Db {
             let (id, name, date, start) = &gone.row;
             self.conn.execute("INSERT INTO services (id, name, date, start) VALUES (?1, ?2, ?3, ?4)", params![id, name, date, start])?;
             self.write_service_items(*id, &gone.items)?;
-            if gone.sample { crate::samples::remember_service(self, *id) } else { Ok(()) }
+            Ok(())
         })
     }
 

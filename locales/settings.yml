@@ -1040,14 +1040,6 @@ _version: 2
   pt-BR: "Apagadas recentemente"
   ko: "최근 삭제된 곡"
   id: "Baru dihapus"
-"Bibles":
-  en: "Bibles"
-  fil: "Mga Bibliya"
-  es: "Biblias"
-  pt-BR: "Bíblias"
-  ko: "성경"
-  id: "Alkitab"
-
 "Deleted %{day}":
   en: "Deleted %{day}"
   fil: "Na-delete noong %{day}"
@@ -2663,38 +2655,6 @@ _version: 2
   pt-BR: "%{connected}. Ao desativar, todos são desconectados de uma vez."
   ko: "%{connected}. 끄면 모두 한꺼번에 연결이 끊깁니다."
   id: "%{connected}. Jika dimatikan, semuanya langsung terputus."
-# The samples (src/settings/library.rs)
-
-"Samples":
-  en: "Samples"
-  fil: "Mga sample"
-  es: "Ejemplos"
-  pt-BR: "Exemplos"
-  ko: "샘플"
-  id: "Contoh"
-"Sample service":
-  en: "Sample service"
-  fil: "Sample na serbisyo"
-  es: "Culto de ejemplo"
-  pt-BR: "Culto de exemplo"
-  ko: "샘플 예배"
-  id: "Contoh ibadah"
-"A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use in another service.":
-  en: "A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use in another service."
-  fil: "Isang maikling serbisyo at 17 himno, para masubukan ang app. Inaalis sila ng Alisin, pero hindi ang anumang binago mo o ginagamit mo sa ibang serbisyo."
-  es: "Un culto corto y 17 himnos, para probar la app. Quitar los elimina, pero nada que hayas cambiado o uses en otro culto."
-  pt-BR: "Um culto curto e 17 hinos, para experimentar o app. Remover tira tudo isso, mas nada que você alterou ou usa em outro culto."
-  ko: "앱을 사용해 볼 수 있는 짧은 예배와 찬송가 17곡입니다. 제거를 누르면 모두 제거되지만, 변경했거나 다른 예배에서 사용하는 것은 그대로 남습니다."
-  id: "Ibadah singkat dan 17 himne untuk mencoba aplikasi. Hapus mengeluarkannya, tetapi bukan yang Anda ubah atau gunakan di ibadah lain."
-
-
-"In your library":
-  en: "In your library"
-  fil: "Nasa library mo"
-  es: "En tu biblioteca"
-  pt-BR: "Na sua biblioteca"
-  ko: "라이브러리에 있음"
-  id: "Ada di pustaka Anda"
 
 "%{name}, as it was before %{day}":
   en: "%{name}, as it was before %{day}"
@@ -2823,22 +2783,6 @@ _version: 2
   pt-BR: "Mesclar em \"%{title}\"?"
   ko: "\"%{title}\"에 합칠까요?"
   id: "Gabung ke \"%{title}\"?"
-
-"Add the sample service":
-  en: "Add the sample service"
-  fil: "Idagdag ang sample na serbisyo"
-  es: "Agregar el culto de ejemplo"
-  pt-BR: "Adicionar o culto de exemplo"
-  ko: "샘플 예배 추가"
-  id: "Tambah contoh ibadah"
-
-"Remove the sample service":
-  en: "Remove the sample service"
-  fil: "Alisin ang sample na serbisyo"
-  es: "Quitar el culto de ejemplo"
-  pt-BR: "Remover o culto de exemplo"
-  ko: "샘플 예배 제거"
-  id: "Hapus contoh ibadah"
 
 "Choose folder…":
   en: "Choose folder…"

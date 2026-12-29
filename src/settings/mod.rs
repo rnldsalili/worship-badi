@@ -531,7 +531,6 @@ impl SettingsView {
                 }
             }),
             cx.observe_global_in::<crate::remote::Status>(window, |_, _, cx| cx.notify()),
-            cx.observe_global_in::<crate::download::Download>(window, |_, _, cx| cx.notify()),
             cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     library::save_keep(&input.read(cx).value(), window, cx);
@@ -1088,7 +1087,7 @@ fn slider_least(cx: &App) -> Pixels {
     px(76. + 12.) + scaled_px(54., cx)
 }
 
-pub(crate) fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let border = cx.theme().border;
     v_flex()
         .rounded(parts::GROUP)

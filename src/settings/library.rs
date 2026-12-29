@@ -6,9 +6,9 @@ use crate::library::{ChangedSongs, OperatorWindow};
 use crate::look::dialog::{self, Dialog, Question, ask_final};
 use crate::look::double_click::{self, repeated};
 use crate::look::parts::{self, Type, Typed, number, pill, switch, words};
-use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples, bible_rows};
+use crate::operator::Operator;
 use crate::songfile::{self, Imported};
-use crate::{backup, download, samples};
+use crate::backup;
 use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
@@ -133,45 +133,14 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                     cx,
                 ),
             )),
-            Some(section(t!("Bibles"), bibles(cx))),
             Some(section(t!("Backup"), group(auto_backup_rows(keep, cx).into_iter().chain(by_hand), cx))),
             Some(section(t!("Inbox"), inbox_rows(cx))),
             deleted_rows(cx).map(|rows| section(t!("Recently deleted"), rows)),
-            Some(section(t!("Samples"), sample_rows(cx))),
         ]
         .into_iter()
         .flatten(),
         cx,
     )
-}
-
-fn bibles(cx: &App) -> Div {
-    let here = library(cx).0.bibles().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
-    // The rows are the Bible tab's too, where they have less room.
-    let rows = bible_rows(&here, cx).into_iter().map(|row| div().px_2().py_2().child(row).into_any_element());
-    group([about(download::about(), cx)].into_iter().chain(rows), cx)
-}
-
-fn sample_rows(cx: &App) -> Div {
-    let adding = adding_samples(cx);
-    let button = |id: &'static str, label: Cow<'static, str>| pill(Button::new(id), true).label(label);
-    let buttons = h_flex()
-        .gap_2()
-        .child(
-            button("add-samples", t!("Add"))
-                .accessibility_label(t!("Add the sample service"))
-                .loading(adding)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(AddSamples), cx)),
-        )
-        .child(
-            button("remove-samples", t!("Remove"))
-                .accessibility_label(t!("Remove the sample service"))
-                .disabled(adding || !samples::added(&library(cx).0))
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(RemoveSamples), cx)),
-        );
-    let help = t!("A short service and 17 hymns, to try the app with. Remove takes them out, but nothing you changed or use \
-        in another service.");
-    group([setting_row(t!("Sample service"), help, buttons, cx).into_any_element()], cx)
 }
 
 /// None while nothing is there.

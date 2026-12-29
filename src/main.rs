@@ -14,7 +14,6 @@ mod chords;
 mod command_url;
 mod db;
 mod diag;
-mod download;
 mod duplicates;
 mod find;
 mod inbox;
@@ -34,7 +33,6 @@ mod perf;
 mod platform;
 mod qa;
 mod remote;
-mod samples;
 mod settings;
 mod song;
 mod songfile;
@@ -56,7 +54,7 @@ actions!(app, [Quit]);
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
-        CircleStop, Clock, Download, Ear, FileUp, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
+        CircleStop, Clock, Ear, FileUp, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
         ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSmartphone,
         MonitorSpeaker, Music, Pencil, Presentation, Save, Sparkles, StickyNote, Timer, TimerReset, Trash, Volume2, X,
     ]

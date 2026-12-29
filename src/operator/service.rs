@@ -2478,7 +2478,7 @@ fn copy_name(name: &str, date: i64, next: i64, label: impl Fn(i64) -> String) ->
     }
 }
 
-pub(crate) fn unique_name(name: &str, services: &[Service]) -> String {
+pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
     let taken = |n: &str| services.iter().any(|s| s.1 == n);
     if !taken(name) {
         return name.to_string();

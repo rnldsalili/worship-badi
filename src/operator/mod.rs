@@ -2,7 +2,6 @@ mod arrangements;
 mod chord_chart;
 mod commands;
 mod controls;
-mod download;
 mod frame;
 mod glide;
 mod intel_mac;
@@ -20,7 +19,6 @@ mod print;
 mod readiness;
 mod remote;
 mod row_menu;
-mod samples;
 mod scripture;
 mod sermon;
 mod service;
@@ -29,12 +27,9 @@ mod slides;
 mod songs;
 mod stage;
 
-pub use download::{CancelDownload, DownloadBible, ShowBibleList, bible_rows, press_download};
 pub use menu_bar::menus;
 pub use remote::ConnectDevices;
 pub use shortcuts::ShowShortcuts;
-pub use samples::{AddSamples, RemoveSamples, adding_samples};
-pub(crate) use service::unique_name;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
@@ -390,22 +385,6 @@ impl Operator {
             cx.stop_propagation();
             cx.defer(quit.clone())
         });
-        // Settings' buttons for the samples and the Bible. Deferred: they are pressed while its window is being updated.
-        let add = Self::from_outside(window, cx, Self::add_samples);
-        let remove = Self::from_outside(window, cx, Self::remove_samples);
-        App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
-        App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
-        let (handle, operator) = (window.window_handle(), cx.entity().downgrade());
-        App::on_action(cx, move |&DownloadBible(place), cx| {
-            let operator = operator.clone();
-            cx.defer(move |cx| {
-                _ = handle.update(cx, |_, window, cx| operator.update(cx, |this, cx| this.download_bible(place, window, cx)));
-            });
-        });
-        let cancel = Self::from_outside(window, cx, Self::cancel_download);
-        let list = Self::from_outside(window, cx, Self::show_bible_list);
-        App::on_action(cx, move |_: &CancelDownload, cx| cx.defer(cancel.clone()));
-        App::on_action(cx, move |_: &ShowBibleList, cx| cx.defer(list.clone()));
         // The window's close button: it never closes by itself, `ask_quit` quits.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
@@ -639,7 +618,6 @@ impl Operator {
         cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
-        cx.observe_global::<crate::download::Download>(|this, cx| this.redraw([Some(&this.panes.library)], cx)).detach();
         // The text size is the theme's: every row may have another height, and a virtual list keeps the heights it
         // measured, so each one is measured again here.
         cx.observe_global::<UiTheme>(|this, cx| {
@@ -1469,8 +1447,8 @@ impl Operator {
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
-            let body = t!("Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove \
-                later. Or bring in your own songs and Bible: drop their files on this window.");
+            let body = t!("Import the songs and the Bible you have, or write a new song. You can also drop their files on this window.");
+            let action = |id: &'static str, icon, label| parts::pill(Button::new(id), true).icon(icon).label(label);
             empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
                 .flex_1()
                 .justify_center()
@@ -1481,23 +1459,18 @@ impl Operator {
                         .gap_2()
                         .pt_2()
                         .child(
-                            parts::pill(Button::new("welcome-samples"), true)
+                            action("welcome-songs", IconName::FileUp, t!("Import songs…"))
                                 .primary()
-                                .icon(IconName::Presentation)
-                                .label(t!("Try a sample service"))
-                                .tooltip(t!("The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}.",
-                                    name = crate::download::BIBLE, size = crate::download::BIBLES[0].size(), site = crate::download::SITE))
-                                .loading(adding_samples(cx))
-                                .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
+                                .on_click(|_, window, cx| settings::import_songs(window, cx)),
                         )
-                        .when(self.tab != 1, |d| {
-                            d.child(
-                                parts::pill(Button::new("welcome-bible"), true)
-                                    .icon(IconName::BookOpen)
-                                    .label(t!("Get a Bible"))
-                                    .on_click(cx.listener(|this, _, window, cx| this.set_tab(1, window, cx))),
-                            )
-                        }),
+                        .child(
+                            action("welcome-bible", IconName::BookOpen, t!("Import Bible…"))
+                                .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
+                        )
+                        .child(
+                            action("welcome-new-song", IconName::Plus, t!("New song"))
+                                .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
+                        ),
                 )
                 .into_any_element()
         } else if self.slides.is_empty() {

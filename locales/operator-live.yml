@@ -2670,36 +2670,13 @@ _version: 2
   pt-BR: "Boas-vindas ao Worship Badi"
   ko: "Worship Badi에 오신 것을 환영합니다"
   id: "Selamat datang di Worship Badi"
-"Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window.":
-  en: "Try it with a sample service: hymns, a Bible passage and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window."
-  fil: "Subukan ito gamit ang sample na serbisyo: mga himno, isang sipi sa Bibliya at isang maikling plano, na madaling alisin sa ibang pagkakataon. O dalhin ang sarili mong mga kanta at Bibliya: i-drop ang kanilang mga file sa window na ito."
-  es: "Pruébala con un culto de ejemplo: himnos, un pasaje de la Biblia y un plan corto, fácil de quitar después. O trae tus propias canciones y tu Biblia: suelta sus archivos en esta ventana."
-  pt-BR: "Experimente com um culto de exemplo: hinos, uma passagem da Bíblia e um plano curto, fácil de remover depois. Ou traga suas próprias músicas e Bíblia: solte os arquivos nesta janela."
-  ko: "샘플 예배로 먼저 사용해 보세요. 찬송가, 성경 본문, 짧은 순서가 들어 있고 나중에 쉽게 제거할 수 있습니다. 또는 가지고 있는 곡과 성경 파일을 이 창에 끌어다 놓으세요."
-  id: "Cobalah dengan contoh ibadah: himne, satu bacaan Alkitab, dan rencana singkat, mudah dihapus nanti. Atau masukkan lagu dan Alkitab Anda sendiri: letakkan filenya di jendela ini."
-"The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}.":
-  en: "The %{name} isn't part of it: the Bible tab downloads it, %{size} from %{site}."
-  fil: "Hindi kasama rito ang %{name}: dina-download ito ng tab na Bibliya, %{size} mula sa %{site}."
-  es: "No incluye la %{name}: se descarga en la pestaña Biblia, %{size} desde %{site}."
-  pt-BR: "Não inclui a %{name}: ela é baixada na aba Bíblia, %{size} de %{site}."
-  ko: "%{name}은 들어 있지 않습니다. 성경 탭에서 다운로드합니다(%{site}에서 %{size})."
-  id: "%{name} tidak termasuk: tab Alkitab mengunduhnya, %{size} dari %{site}."
-"Try a sample service":
-  en: "Try a sample service"
-  fil: "Subukan ang sample na serbisyo"
-  es: "Probar un culto de ejemplo"
-  pt-BR: "Experimentar um culto de exemplo"
-  ko: "샘플 예배 사용해 보기"
-  id: "Coba contoh ibadah"
-
-"Get a Bible":
-  en: "Get a Bible"
-  fil: "Kumuha ng Bibliya"
-  es: "Obtener una Biblia"
-  pt-BR: "Obter uma Bíblia"
-  ko: "성경 받기"
-  id: "Dapatkan Alkitab"
-
+"Import the songs and the Bible you have, or write a new song. You can also drop their files on this window.":
+  en: "Import the songs and the Bible you have, or write a new song. You can also drop their files on this window."
+  fil: "I-import ang mga kanta at Bibliyang mayroon ka, o sumulat ng bagong kanta. Puwede mo ring i-drop ang mga file nila sa window na ito."
+  es: "Importa las canciones y la Biblia que tengas, o escribe una canción nueva. También puedes soltar sus archivos en esta ventana."
+  pt-BR: "Importe as músicas e a Bíblia que você tem ou escreva uma música nova. Você também pode soltar os arquivos nesta janela."
+  ko: "가지고 있는 곡과 성경을 가져오거나 새 곡을 작성하세요. 파일을 이 창에 끌어다 놓아도 됩니다."
+  id: "Impor lagu dan Alkitab yang Anda punya, atau tulis lagu baru. Anda juga bisa meletakkan filenya di jendela ini."
 "Rename media":
   en: "Rename media"
   fil: "I-rename ang media"
@@ -2867,44 +2844,6 @@ _version: 2
   pt-BR: "Esta é a versão do Worship Badi para Intel. Neste Mac, que tem um chip da Apple, ela deixará de funcionar depois do macOS 27. Quando tiver tempo, instale no lugar dela o arquivo que termina em %{file}. Sua biblioteca continua como está."
   ko: "Intel용 Worship Badi입니다. Apple 칩이 탑재된 이 Mac에서는 macOS 27 이후 버전부터 작동하지 않습니다. 시간이 있을 때 이름이 %{file}로 끝나는 파일을 대신 설치하세요. 라이브러리는 그대로 남습니다."
   id: "Ini versi Worship Badi untuk Intel. Di Mac ini, yang memakai chip Apple, versi ini berhenti berfungsi setelah macOS 27. Saat Anda sempat, pasang file yang berakhiran %{file} sebagai gantinya. Pustaka Anda tetap ada."
-
-# The samples (src/operator/samples.rs)
-
-"The sample service is ready. To remove it later: Settings → Library → Samples.":
-  en: "The sample service is ready. To remove it later: Settings → Library → Samples."
-  fil: "Handa na ang sample na serbisyo. Para alisin ito sa ibang pagkakataon: Mga Setting → Library → Mga sample."
-  es: "El culto de ejemplo está listo. Para quitarlo después: Ajustes → Biblioteca → Ejemplos."
-  pt-BR: "O culto de exemplo está pronto. Para removê-lo depois: Ajustes → Biblioteca → Exemplos."
-  ko: "샘플 예배가 준비되었습니다. 나중에 제거하려면: 설정 → 라이브러리 → 샘플."
-  id: "Contoh ibadah sudah siap. Untuk menghapusnya nanti: Pengaturan → Pustaka → Contoh."
-"The samples are already in your library.":
-  en: "The samples are already in your library."
-  fil: "Nasa library mo na ang mga sample."
-  es: "Los ejemplos ya están en tu biblioteca."
-  pt-BR: "Os exemplos já estão na sua biblioteca."
-  ko: "샘플이 이미 라이브러리에 있습니다."
-  id: "Contoh sudah ada di pustaka Anda."
-"The samples were removed.":
-  en: "The samples were removed."
-  fil: "Inalis ang mga sample."
-  es: "Se quitaron los ejemplos."
-  pt-BR: "Os exemplos foram removidos."
-  ko: "샘플을 제거했습니다."
-  id: "Contoh telah dihapus."
-"The samples were removed, except what you changed or use in a service.":
-  en: "The samples were removed, except what you changed or use in a service."
-  fil: "Inalis ang mga sample, maliban sa mga binago mo o ginagamit mo sa isang serbisyo."
-  es: "Se quitaron los ejemplos, excepto lo que cambiaste o usas en un culto."
-  pt-BR: "Os exemplos foram removidos, exceto o que você alterou ou usa em um culto."
-  ko: "변경했거나 예배에서 사용 중인 것을 제외하고 샘플을 제거했습니다."
-  id: "Contoh telah dihapus, kecuali yang Anda ubah atau gunakan dalam ibadah."
-"Nothing was removed: you changed the samples that are left, or use them in a service.":
-  en: "Nothing was removed: you changed the samples that are left, or use them in a service."
-  fil: "Walang inalis: binago mo ang mga natitirang sample, o ginagamit mo sila sa isang serbisyo."
-  es: "No se quitó nada: cambiaste los ejemplos que quedan o los usas en un culto."
-  pt-BR: "Nada foi removido: você alterou os exemplos que restam ou os usa em um culto."
-  ko: "제거한 것이 없습니다. 남은 샘플은 변경했거나 예배에서 사용 중입니다."
-  id: "Tidak ada yang dihapus: contoh yang tersisa sudah Anda ubah atau digunakan dalam ibadah."
 
 # Practice mode (operator/practice.rs); "PRACTICE" also on the stage displays, its sentence on phones.
 "PRACTICE":

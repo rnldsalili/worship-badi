@@ -8758,7 +8758,6 @@ dependencies = [
  "rust-i18n",
  "serde",
  "serde_json",
- "sha2",
  "smol",
  "wayland-client",
  "windows 0.62.2",
