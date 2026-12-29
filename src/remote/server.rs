@@ -36,7 +36,7 @@ const _: () = assert!(PER_TRUSTED >= 9 * 2 + 3);
 /// People's phones following the words (`Kind::Reader`), counted apart from the connections above: a full room takes
 /// no place from the screens and the signed-in phones. Not limited by address, since a whole room may come through one
 /// router; when they are all taken, see `place`.
-const MAX_READERS: usize = 256;
+const MAX_READERS: usize = 400;
 /// Connections from addresses not signed in that are still sending their head.
 const MAX_READING: usize = 48;
 /// Past it, one more is closed with nothing said.

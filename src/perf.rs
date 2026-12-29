@@ -891,7 +891,7 @@ fn perf_remote_readers() {
     });
     taps("remote_tap_next_200_readers");
     assert_eq!(server.counts().readers, READERS, "a reader was dropped");
-    let more: Vec<_> = (READERS..256).map(|_| server_tests::stream_at(port, "/events?for=words")).collect();
+    let more: Vec<_> = (READERS..400).map(|_| server_tests::stream_at(port, "/events?for=words")).collect();
     let full = server_tests::get(&server, "/events?for=words");
     assert!(full.starts_with("HTTP/1.1 503 "), "{full}");
     drop((server_tests::phone_stream(port), server_tests::stream(port), more));
