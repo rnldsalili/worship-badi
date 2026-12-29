@@ -5776,10 +5776,10 @@ def s_intel_notice(t: Run) -> None:
 
 def s_bad_command(t: Run) -> None:
     """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
-    t.start('songs')
+    before = t.start('songs').state()['seq']
     t.do('song/Amazing Grace', 'next', bad=0, last_bad=None, text=VERSE[0])
     t.do('jump', allow_bad=True, bad=1, last_bad='jump', text=VERSE[0], live_ix=0)
-    t.do('next/1', 'window/stage', 'key/', 'action/no::SuchAction', 'import/not/absolute', '', allow_bad=True, bad=6, seq=10)
+    t.do('next/1', 'window/stage', 'key/', 'action/no::SuchAction', 'import/not/absolute', '', allow_bad=True, bad=6, seq=before + 9)
     t.do('next', bad=6, live_ix=1, text=VERSE[1])
     t.expected_log = ['No song matches "No Such Song"']
     t.do('song/No Such Song', bad=6, item_title='Amazing Grace', live_ix=1)
