@@ -702,15 +702,40 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     Ok(())
 }
 
+/// Saved on a few threads while the next page is drawn, as making a PNG takes longer than drawing most pages; they land
+/// in order all the same.
 fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
-    crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
-        std::fs::create_dir_all(dir)?;
-        let page = image::DynamicImage::from(page);
-        page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
-        page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
-        landed(number);
-        Ok(())
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let most = cores.saturating_sub(1).clamp(1, SAVERS);
+    std::thread::scope(|scope| {
+        let mut saving: VecDeque<(u32, std::thread::ScopedJoinHandle<Result<()>>)> = VecDeque::new();
+        let mut land = |(number, saved): (u32, std::thread::ScopedJoinHandle<Result<()>>)| -> Result<()> {
+            saved.join().map_err(|_| anyhow::anyhow!("saving page {number} failed"))??;
+            landed(number);
+            Ok(())
+        };
+        let count = crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
+            while saving.len() >= most || saving.front().is_some_and(|(_, saved)| saved.is_finished()) {
+                saving.pop_front().map_or(Ok(()), &mut land)?;
+            }
+            saving.push_back((number, scope.spawn(move || save_page(page, dir, number))));
+            Ok(())
+        });
+        // Those drawn before a page that failed still land.
+        saving.into_iter().try_for_each(land)?;
+        count
     })
+}
+
+/// Each holds a page, 8 MB.
+const SAVERS: usize = 4;
+
+fn save_page(page: image::RgbaImage, dir: &Path, number: u32) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let page = image::DynamicImage::from(page);
+    page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
+    page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
+    Ok(())
 }
 
 /// The media list's thumbnails fit this (px): twice its 80×45 frame, so sharp on a Retina screen.
