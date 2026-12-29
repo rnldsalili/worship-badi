@@ -1,9 +1,12 @@
 use anyhow::{Context as _, Result, bail};
-use image::ImageDecoder as _;
+use image::codecs::{jpeg::JpegDecoder, png::{PngDecoder, PngEncoder}};
+use image::{ImageDecoder as _, ImageFormat, metadata::Orientation};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{BufWriter, Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -547,15 +550,29 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
 
 /// Turned as its EXIF orientation says, as GPUI turns an `img`.
 pub fn open_upright(path: &Path) -> Result<image::DynamicImage> {
-    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    if reader.format().is_none() {
+    let bytes = std::fs::read(path)?;
+    let Ok(format) = image::guess_format(&bytes) else {
         return Ok(crate::platform::read_picture(path)?.into());
-    }
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let mut picture = image::DynamicImage::from_decoder(decoder)?;
-    picture.apply_orientation(orientation);
+    };
+    // Not `ImageReader` or `load_from_memory_with_format`: the app would hold a second copy of every decoder `image` has.
+    let turned = match format {
+        ImageFormat::Jpeg => JpegDecoder::new(Cursor::new(&bytes))?.orientation()?,
+        ImageFormat::Png => PngDecoder::new(Cursor::new(&bytes))?.orientation()?,
+        _ => Orientation::NoTransforms,
+    };
+    let mut picture = image::load_from_memory(&bytes)?;
+    picture.apply_orientation(turned);
     Ok(picture)
+}
+
+/// Not `save` or `save_with_format`, which bring an encoder for every format `image` has.
+pub fn write_png<P>(picture: &image::ImageBuffer<P, Vec<u8>>, png: &Path) -> Result<()>
+where
+    P: image::PixelWithColorType<Subpixel = u8>,
+{
+    let mut file = BufWriter::new(File::create(png)?);
+    picture.write_with_encoder(PngEncoder::new(&mut file))?;
+    Ok(file.flush()?)
 }
 
 const FULL: (f32, f32) = (1920., 1080.);
@@ -669,9 +686,9 @@ fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
 fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
     crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
         std::fs::create_dir_all(dir)?;
-        let page = image::DynamicImage::from(page);
-        page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
-        page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
+        write_png(&page, &page_file(dir, number, false))?;
+        let page = image::DynamicImage::from(page).thumbnail(THUMB.0 as u32, THUMB.1 as u32);
+        write_png(&page.into_rgba8(), &page_file(dir, number, true))?;
         landed(number);
         Ok(())
     })
@@ -853,7 +870,7 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
     }
     // Renamed into place once whole, so one cut short is made again.
     let partial = png.with_extension("partial");
-    thumb.save_with_format(&partial, image::ImageFormat::Png)?;
+    write_png(thumb, &partial)?;
     Ok(std::fs::rename(&partial, png)?)
 }
 
