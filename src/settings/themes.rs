@@ -466,8 +466,10 @@ pub struct ThemesPage {
     font: Entity<SelectState<SearchableVec<SharedString>>>,
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
-    /// What is being copied into the library, and its name.
+    /// The file of the user's own that is being copied into the library, and its name.
     copying: Option<(Media, String)>,
+    /// Counts the choices of a background: an earlier one that lands late gives way.
+    choice: u32,
     tiles: Entity<Tiles>,
     /// *Image* was pressed and no picture is chosen yet: the theme is as it was.
     picking: bool,
@@ -551,6 +553,7 @@ impl ThemesPage {
             sliders,
             colors,
             copying: None,
+            choice: 0,
             tiles,
             picking: false,
             seen: None,
@@ -682,6 +685,7 @@ impl ThemesPage {
 
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(original) = self.original.clone() else { return };
+        self.picking = false;
         save(original, window, cx);
         self.load_widgets(window, cx);
     }
@@ -716,6 +720,7 @@ impl ThemesPage {
         if self.copying.is_some() {
             return;
         }
+        self.choice += 1;
         let has = self.theme(cx).and_then(|t| Media::of(&t.background).map(|(kind, _)| kind));
         let picked = std::mem::replace(&mut self.picking, ix == 1 && has != Some(Media::Image));
         cx.notify();
@@ -762,34 +767,54 @@ impl ThemesPage {
         }
         // A video can be big.
         let (dir, src) = (library(cx).0.media_dir(), path.to_path_buf());
-        self.set_media(kind, file_name(path), window, cx, move || crate::db::import_media(&dir, &src));
+        if self.copying.is_some() {
+            return;
+        }
+        self.copying = Some((kind, file_name(path)));
+        self.set_media(kind, window, cx, move || Ok((crate::db::import_media(&dir, &src)?, true)));
     }
 
     fn use_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
+        if self.copying.is_some() {
+            return;
+        }
+        if self.theme(cx).and_then(|t| self.chosen_picture(&t)) == Some(Picture::Included(preset)) {
+            self.picking = false;
+            self.choice += 1;
+            return cx.notify();
+        }
         let dir = library(cx).0.media_dir();
-        self.set_media(Media::Image, preset.label().into_owned(), window, cx, move || {
+        self.set_media(Media::Image, window, cx, move || {
             crate::db::keep_media(&dir, preset.key(), ".jpg", preset.jpeg())
         });
     }
 
-    /// `copy` puts the file in the media folder, off the main thread; the Db stays on it.
+    /// `copy` puts the file in the media folder, off the main thread, and says whether it is new; the Db stays on it.
     fn set_media(
         &mut self,
         kind: Media,
-        name: String,
         window: &mut Window,
         cx: &mut Context<Self>,
-        copy: impl FnOnce() -> anyhow::Result<PathBuf> + Send + 'static,
+        copy: impl FnOnce() -> anyhow::Result<(PathBuf, bool)> + Send + 'static,
     ) {
-        let Some(id) = self.selected.filter(|_| self.copying.is_none()) else { return };
-        self.copying = Some((kind, name));
+        let Some(id) = self.selected else { return };
+        self.choice += 1;
+        let choice = self.choice;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let copied = cx.background_spawn(async move { copy() }).await;
             _ = this.update_in(cx, |this, window, cx| {
-                this.copying = None;
+                if this.choice == choice {
+                    this.copying = None;
+                }
                 cx.notify();
-                let Some(copy) = report(copied, window, cx) else { return };
+                let Some((copy, new)) = report(copied, window, cx) else { return };
+                if new {
+                    crate::media::written(&copy, cx);
+                }
+                if this.choice != choice && this.selected == Some(id) {
+                    return;
+                }
                 // To the theme it was chosen for, even if another is selected now.
                 let Some(theme) = library(cx).1.read(cx).themes.iter().find(|t| t.id == id).cloned() else { return };
                 save(Theme { background: kind.background(copy), ..(*theme).clone() }, window, cx);
@@ -869,6 +894,7 @@ impl ThemesPage {
             let name = SharedString::from(preset.label());
             let id = ("theme-picture", preset as usize);
             let tile = tiles::button(id, name.clone(), shown(preset.key()), height, chosen == Some(Picture::Included(preset)), cx)
+                .disabled(self.copying.is_some())
                 .on_click(cx.listener(move |this, _, window, cx| this.use_preset(preset, window, cx)));
             pictures.push(tiles::named(tile, name));
         }
@@ -878,6 +904,7 @@ impl ThemesPage {
             let own = path.to_path_buf();
             let tile = tiles::button("theme-own-picture", name.clone(), shown(&tile_key(path)), height, chosen == Some(Picture::Own), cx)
                 .tooltip(name.clone())
+                .disabled(self.copying.is_some())
                 .on_click(cx.listener(move |this, _, window, cx| this.use_own_again(own.clone(), window, cx)));
             // All of a missing one's name, on more lines if need be: "(missing)" is its end.
             pictures.push(if found { tiles::named(tile, name) } else { tiles::named_in_full(tile, name) });
@@ -893,6 +920,12 @@ impl ThemesPage {
     fn use_own_again(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if self.copying.is_none() {
             self.picking = false;
+            self.choice += 1;
+            // Deleted since it was last chosen: it is not offered any more.
+            if !path.exists() {
+                self.own = None;
+                return cx.notify();
+            }
             self.toggle(window, cx, |t| t.background = Background::Image(path));
             if let Some(theme) = self.theme(cx) {
                 self.see_picture(&theme, cx);

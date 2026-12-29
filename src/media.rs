@@ -496,13 +496,18 @@ fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
     }
 }
 
-/// Spares what the outputs show and what is cued. The copy just decoded is the newest, so it stays.
-fn evict_pictures(cx: &mut App) {
-    let pictures = cx.global::<Pictures>();
+/// What the outputs show and what is cued.
+fn kept_pictures(cx: &App) -> HashSet<PathBuf> {
+    let Some(pictures) = cx.try_global::<Pictures>() else { return HashSet::new() };
     let on_air = || pictures.on_air.values().flatten();
     let media = on_air().filter_map(|shown| picture_path(shown.media.as_ref()?, cx));
     let behind = on_air().filter_map(|shown| shown.behind.clone());
-    let kept: HashSet<PathBuf> = media.chain(behind).chain(pictures.cued.iter().cloned()).collect();
+    media.chain(behind).chain(pictures.cued.iter().cloned()).collect()
+}
+
+/// The copy just decoded is the newest, so it stays.
+fn evict_pictures(cx: &mut App) {
+    let kept = kept_pictures(cx);
     for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);
     }
@@ -725,9 +730,29 @@ pub fn video_still(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf
     made(path, cached_poster, window, cx).filter(|still| still != path)
 }
 
-/// Forgets what was made from `path`, so a new file imported under its name gets its own.
+/// Forgets what was made from `path`, a deleted file, so a new one under its name gets its own. An output that shows it
+/// keeps it.
 pub fn forget(path: &Path, cx: &mut App) {
     cx.default_global::<Thumbs>().made.remove(path);
+    if !kept_pictures(cx).contains(path) {
+        drop_picture(path, cx);
+    }
+}
+
+/// `path` is a new file: what draws an older one of that name, or waits for it, draws this one.
+pub fn written(path: &Path, cx: &mut App) {
+    cx.default_global::<Thumbs>().made.remove(path);
+    drop_picture(path, cx);
+}
+
+fn drop_picture(path: &Path, cx: &mut App) {
+    let pictures = cx.default_global::<Pictures>();
+    let Some(picture) = pictures.files.remove(path) else { return };
+    for (image, _) in picture.copies {
+        cx.global_mut::<Pictures>().bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+        cx.drop_image(image, None);
+    }
+    picture.views.into_iter().for_each(|view| cx.notify(view));
 }
 
 fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBuf> {

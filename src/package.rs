@@ -829,7 +829,7 @@ mod tests {
     fn an_included_picture_is_known_after_an_import_renamed_it() {
         use crate::look::Preset;
         let a = Db::open_in_memory().unwrap();
-        let kept = db::keep_media(&a.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap();
+        let (kept, _) = db::keep_media(&a.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap();
         let evening = theme(&a, "Evening", 0xffffff, Background::Image(kept));
         let service = a.create_service("Sunday").unwrap();
         let welcome = Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(evening), advance: None };
@@ -843,7 +843,7 @@ mod tests {
         let Background::Image(copy) = &themes.iter().find(|t| t.name == "Evening").unwrap().background else { panic!("no picture") };
         assert_eq!(copy, &b.media_dir().join("dusk-2.jpg"));
         assert_eq!(Preset::in_file(copy), Some(Preset::Dusk));
-        assert_eq!(&db::keep_media(&b.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap(), copy);
+        assert_eq!(db::keep_media(&b.media_dir(), "dusk", ".jpg", Preset::Dusk.jpeg()).unwrap(), (copy.clone(), false));
     }
 
     #[test]

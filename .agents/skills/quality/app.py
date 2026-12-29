@@ -1765,12 +1765,16 @@ def s_theme_pictures(t: Run) -> None:
     t.check(backgrounds() == before and not files(), f'a theme left without a choice changed, or there are files: {files()}')
     t.do('theme_background/image', 'theme_background/dusk', wait={'theme_picture': 'dusk.jpg', 'theme_picture_chosen': 'dusk'})
     t.check(files() == ['dusk.jpg'], f'the media folder has {files()}')
-    if PIXELS:
-        def evening() -> bool:
-            row = grab(app, 'theme-pictures')[4]  # the evening sky, dark blue at its top
+
+    def sky(what: str) -> None:
+        def blue_at_its_top() -> bool:
+            row = grab(app, 'theme-pictures')[4]
             blue, green, red = row[len(row) // 2 // 3 * 3:][:3]
             return blue > red and blue > green
-        t.eventually(evening, 'the output does not show the evening sky')
+        if PIXELS:
+            t.eventually(blue_at_its_top, f'the output does not show {what}')
+
+    sky('the evening sky')
     t.do('theme_background/sea', wait={'theme_picture': 'sea.jpg', 'theme_picture_chosen': 'sea'})
     t.do('theme_background/dusk', wait={'theme_picture': 'dusk.jpg', 'theme_picture_chosen': 'dusk'})
     t.do(ALL_THEMES, 'click/left/590/140', settings_tab=4)
@@ -1801,6 +1805,32 @@ def s_theme_pictures(t: Run) -> None:
     (media / 'Hills.png').unlink()
     t.do('resize/960/680', wait={'theme_picture_chosen': missing})
     t.do('theme_background/rose', wait={'theme_picture_chosen': 'rose'}, theme_pictures=presets)
+    # Leaving a choice open ends with *Revert*.
+    t.do('theme_background/colour', 'theme_background/image', theme_picture_chosen=None)
+    t.do('click/left/829/28', wait={'theme_picture_chosen': 'Hills.png (missing)'})
+    # The live theme's picture is gone: the included one of that name brings it back.
+    app.stop()
+    edit_song_theme(app, background={'Image': 'dusk.jpg'})
+    app.launch()
+    t.step = 'with the picture gone'
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], theme_picture='dusk.jpg')
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/123', FIRST_THEME, background, 'resize/970/680',
+         wait={'theme_picture_chosen': 'dusk.jpg (missing)'})
+    t.do('theme_background/dusk', wait={'theme_picture_chosen': 'dusk'}, theme_pictures=presets)
+    sky('the picture that is back')
+    # An included one that takes the name of a file that is gone is not drawn as that file.
+    green = app.dir / 'night.jpg'
+    green.write_bytes(png(2400, 1350, (90, 140, 60)))
+    t.do(f'theme_background/{green}', wait={'theme_picture_chosen': 'night.jpg'}, theme_picture='night.jpg')
+    if PIXELS:
+        t.eventually(lambda: grab(app, 'theme-pictures')[4][1] > 100, 'the output does not show the own, green picture')
+    t.do('theme_background/dusk', wait={'theme_picture_chosen': 'dusk'})
+    (media / 'night.jpg').unlink()
+    t.do('theme_background/own', theme_pictures=presets, theme_picture_chosen='dusk')
+    t.do('theme_background/night', wait={'theme_picture_chosen': 'night'}, theme_picture='night.jpg')
+    sky('the night sky')
 
 
 @alone

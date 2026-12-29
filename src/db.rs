@@ -2641,15 +2641,16 @@ fn numbered(stem: &str, ext: &str, n: usize) -> String {
     if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") }
 }
 
-/// Puts a file of the app's own in the media folder, unless one of its names there already holds these bytes.
-pub fn keep_media(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+/// Puts a file of the app's own in the media folder, unless one of its names there already holds these bytes. True for a
+/// new file.
+pub fn keep_media(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<(PathBuf, bool)> {
     use std::io::{ErrorKind, Write as _};
     for n in 1.. {
         let path = dir.join(numbered(stem, ext, n));
         let failed = || format!("can't write {}", path.display());
         let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && holds(&path, bytes) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && holds(&path, bytes) => return Ok((path, false)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e).with_context(failed),
         };
@@ -2658,7 +2659,7 @@ pub fn keep_media(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<Pat
             _ = std::fs::remove_file(&path);
             return Err(e).with_context(failed);
         }
-        return Ok(path);
+        return Ok((path, true));
     }
     unreachable!()
 }
@@ -4837,15 +4838,15 @@ mod tests {
         let keep = |bytes: &[u8]| keep_media(&dir, "dusk", ".jpg", bytes);
         // The user's own, as long as the app's.
         std::fs::write(dir.join("dusk.jpg"), b"mine")?;
-        let kept = keep(b"dusk")?;
-        assert_eq!(kept, dir.join("dusk-2.jpg"));
-        assert_eq!(keep(b"dusk")?, kept);
-        assert_eq!(keep(b"dusk, drawn again")?, dir.join("dusk-3.jpg"));
-        assert_eq!(keep(b"dusk")?, kept);
+        let kept = dir.join("dusk-2.jpg");
+        assert_eq!(keep(b"dusk")?, (kept.clone(), true));
+        assert_eq!(keep(b"dusk")?, (kept.clone(), false));
+        assert_eq!(keep(b"dusk, drawn again")?, (dir.join("dusk-3.jpg"), true));
+        assert_eq!(keep(b"dusk")?, (kept.clone(), false));
         assert_eq!(std::fs::read(dir.join("dusk.jpg"))?, b"mine");
         assert_eq!(std::fs::read(&kept)?, b"dusk");
         std::fs::remove_file(&kept)?;
-        assert_eq!(keep(b"dusk")?, kept);
+        assert_eq!(keep(b"dusk")?, (kept, true));
         assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
         assert!(keep_media(&dir.join("gone"), "dusk", ".jpg", b"dusk").is_err());
         std::fs::remove_dir_all(dir)?;
