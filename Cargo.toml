@@ -137,3 +137,5 @@ accesskit.opt-level = "s"
 accesskit_consumer.opt-level = "s"
 accesskit_macos.opt-level = "s"
 jiff.opt-level = "s"
+# SQLite: the searches take as long as at 3, in 0.2 MB less.
+libsqlite3-sys.opt-level = 2
