@@ -25,7 +25,7 @@ pub fn new_pin() -> String {
     format!("{:06}", random() % 1_000_000)
 }
 
-fn new_key() -> String {
+pub fn new_key() -> String {
     format!("{:016x}{:016x}", random(), random())
 }
 

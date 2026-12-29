@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <title>{{title}}</title>
 <link rel="icon" href="/icon.svg?v={{v}}" type="image/svg+xml">
-<link rel="stylesheet" href="/words.css?v={{v}}">
+<style nonce="{{nonce}}">{{css}}</style>
 </head>
 <body class="words">
 <div id="message" role="status" hidden></div>
@@ -29,6 +29,6 @@
   <button id="captions-on" type="button" {{no_captions}}></button>
 </div>
 <script type="application/json" id="config">{{config}}</script>
-<script src="/words.js?v={{v}}"></script>
+<script nonce="{{nonce}}">{{js}}</script>
 </body>
 </html>
