@@ -533,14 +533,19 @@ fn perf_bible_import() {
     assert_eq!(db.bibles().unwrap().len(), 2);
 }
 
+/// `BIBLE_WORDS`, then made-up ones.
+fn varied_words(count: usize) -> Vec<String> {
+    const SYLLABLES: [&str; 16] = ["bar", "ce", "dun", "fo", "gil", "ha", "jo", "kem", "li", "mo", "nar", "pe", "ros", "ta", "vi", "zu"];
+    let s = |n: usize| SYLLABLES[n % SYLLABLES.len()];
+    let made_up = (BIBLE_WORDS.len()..count).map(|n| [s(n), s(n / 16), s(n / 256), s(n / 4096)].concat());
+    BIBLE_WORDS.iter().map(|w| w.to_string()).chain(made_up).collect()
+}
+
 /// Like a real translation: 12,000 different words, most of them in a verse or two and a few in nearly all, and
 /// `TYPED` at Psalm 23:1.
 fn varied_bible() -> ParsedBible {
-    const SYLLABLES: [&str; 16] = ["bar", "ce", "dun", "fo", "gil", "ha", "jo", "kem", "li", "mo", "nar", "pe", "ros", "ta", "vi", "zu"];
     const WORDS: usize = 12_000;
-    let s = |n: usize| SYLLABLES[n % SYLLABLES.len()];
-    let made_up = (BIBLE_WORDS.len()..WORDS).map(|n| [s(n), s(n / 16), s(n / 256), s(n / 4096)].concat());
-    let words: Vec<String> = BIBLE_WORDS.iter().map(|w| w.to_string()).chain(made_up).collect();
+    let words = varied_words(WORDS);
     let mut rng = Rng(23);
     let mut varied = BIBLE.clone();
     for verse in &mut varied.verses {
@@ -1299,4 +1304,152 @@ fn migrated_libraries_search_as_before() {
         assert_eq!(song_ids(&db), song_ids(&new), "edited after migrating from version {version}");
         song_index_is_sound(&db);
     }
+}
+
+/// A big church's library: 20,000 songs, five Bibles, 1,000 media files, 500 services of 15 items and ten years of
+/// use, in a file.
+struct BigLibrary {
+    db: Db,
+    path: PathBuf,
+    songs: Vec<Song>,
+    services: Vec<i64>,
+}
+
+const BIG_SONGS: usize = 20_000;
+
+fn big_songs() -> Vec<Song> {
+    let mut rng = Rng(29);
+    let words = varied_words(30_000);
+    let mut songs: Vec<Song> = (0..BIG_SONGS).map(|n| song(&mut rng, n)).collect();
+    for (n, song) in songs.iter_mut().enumerate() {
+        let line: Vec<&str> = (0..6).map(|_| words[80 + rng.below(words.len() - 80)].as_str()).collect();
+        song.lyrics.push_str(&format!("\n{}", line.join(" ")));
+        if n >= 60 && n.is_multiple_of(50) {
+            song.title = format!("{} {}", song.title, n / 600);
+        }
+    }
+    songs
+}
+
+fn big_library(dir: &Path) -> BigLibrary {
+    let path = dir.join("library").join("library.db");
+    let db = Db::open(&path).unwrap();
+    let songs = big_songs();
+    db.add_songs(&songs).unwrap();
+    let varied = varied_bible();
+    for n in 1..=5 {
+        db.import_bible(&ParsedBible { name: format!("Bible {n}"), ..varied.clone() }).unwrap();
+    }
+    let ids = db.song_ids().unwrap();
+    let media_dir = db.media_dir();
+    let services = db
+        .in_transaction(|| {
+            for n in 0..1000 {
+                let path = media_dir.join(format!("picture-{n}.jpg"));
+                std::fs::write(&path, b"x")?;
+                db.add_media(&Media { id: 0, name: format!("Picture {n}"), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() })?;
+            }
+            (0..500).map(|n| db.create_service(&format!("Service {n}"))).collect::<anyhow::Result<Vec<_>>>()
+        })
+        .unwrap();
+    for (n, &service) in services.iter().enumerate() {
+        let item = |i: usize| match i % 5 {
+            0 => Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None, advance: None },
+            1 => Item::Media { ids: vec![(n * 15 + i) as i64 % 1000 + 1], name: "Picture".into(), fill: false, advance: None, repeat: false },
+            _ => Item::song(ids[(n * 97 + i * 13) % ids.len()], "Song".into()),
+        };
+        db.save_service_items(service, &(0..15).map(|i| ServiceItem::new(item(i))).collect::<Vec<_>>()).unwrap();
+        db.set_service_date(service, Some("2025-01-05")).unwrap();
+    }
+    db.conn()
+        .execute(
+            "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
+             SELECT s.id, date('2016-01-03', (n.value * 7) || ' days'), s.title, s.author, s.copyright, s.ccli
+             FROM json_each(?1) n JOIN songs s ON s.id % 520 = n.value % 520 AND s.id < 6000",
+            [serde_json::to_string(&(0..520).collect::<Vec<_>>()).unwrap()],
+        )
+        .unwrap();
+    BigLibrary { db, path, songs, services }
+}
+
+/// Quick: a median and minimum of at least 5 runs and 80 ms, in microseconds, not a `PERF` record.
+fn look<R>(name: &str, mut run: impl FnMut() -> R) -> R {
+    let (mut times, mut last) = (vec![], black_box(run()));
+    let start = Instant::now();
+    while times.len() < 5 || start.elapsed() < Duration::from_millis(80) {
+        let from = Instant::now();
+        let out = black_box(run());
+        times.push(from.elapsed());
+        last = out;
+    }
+    times.sort_unstable();
+    println!("SCALE {name:40} {:>10.1} {:>10.1}", times[times.len() / 2].as_secs_f64() * 1e6, times[0].as_secs_f64() * 1e6);
+    last
+}
+
+/// What the main thread asks of a big library, and what its imports hold it for.
+#[test]
+#[ignore]
+fn scale_library() {
+    let dir = TempDir::new("scale");
+    let BigLibrary { db, path, songs, services } = big_library(&dir.0);
+    println!("library.db {} MB", std::fs::metadata(&path).unwrap().len() >> 20);
+    let heads = |name: &str, query: &str, limit: usize| look(&format!("{name} [{query}]"), || db.search_song_heads(query, limit).unwrap()).len();
+    for query in ["", "g", "gr", "grace", "carry me home", "great is your mercy", "the lord", "zebra"] {
+        heads("list", query, usize::MAX);
+    }
+    for query in ["g", "gr", "grace", "the", "great is your mercy", "you the and"] {
+        heads("palette", query, 8);
+    }
+    for query in ["grcae", "great is your mxxxcy", "hallelujha", "qqqq"] {
+        look(&format!("close [{query}]"), || db.close_song_heads(query, 8).unwrap());
+    }
+    look("song_tags", || db.song_tags().unwrap());
+    println!("used {}", look("last_shown", || db.last_shown().unwrap()).len());
+    let mut n = 0;
+    look("save_song", || {
+        n += 1;
+        let mut song = db.song(100).unwrap().unwrap();
+        song.notes = format!("{n}");
+        db.save_song(&song).unwrap()
+    });
+    look("delete_and_restore_song", || db.restore_song(db.delete_song(200).unwrap().unwrap()).unwrap());
+    look("merge_dry_run", || db.merge_songs(300, &[301], false).unwrap());
+    look("services", || db.services().unwrap());
+    look("service_items", || db.service_items(services[7]).unwrap());
+    let items = db.service_items(services[7]).unwrap();
+    look("save_service_items", || db.save_service_items(services[7], &items).unwrap());
+    look("song_services", || db.song_services().unwrap());
+    look("media", || db.media().unwrap());
+    look("media_users", || db.media_users(500).unwrap());
+    look("usage_csv", || db.song_usage_csv().unwrap());
+    let span = crate::db::UsageSpan { from: "2016-01-01".into(), to: "2027-01-01".into(), service_days: true };
+    look("usage_days", || db.usage_days(&span).unwrap());
+    look("usage_report", || db.song_usage_report(&span).unwrap());
+    look("songs_by_tag", || db.songs_by_tag().unwrap());
+    look("song_ids", || db.song_ids().unwrap());
+    let ids = db.song_ids().unwrap();
+    look("set_song_themes_all", || db.set_song_themes(&ids, Some(1)).unwrap());
+    look("songs_by_theme_all", || db.songs_by_theme(&ids).unwrap());
+    look("themes", || db.themes().unwrap());
+    look("bibles", || db.bibles().unwrap());
+    let bible = db.bibles().unwrap()[4].0;
+    for query in ["the", "the lord", "the king is my lan", "lord of the", "a b c", "zebra"] {
+        look(&format!("verses [{query}]"), || db.search_verses(bible, query, 8).unwrap());
+    }
+    look("close_verses", || db.close_verses(bible, "the king is my lanternkeepr", 8).unwrap());
+    look("purge_deleted", || db.purge_deleted_songs().unwrap());
+    let all = db.all_songs().unwrap();
+    look("all_songs", || db.all_songs().unwrap());
+    look("duplicates_find", || crate::duplicates::find(&all));
+    look("sort_songs_5000_again", || db.sort_songs(&songs[..5000]).unwrap());
+    let fresh: Vec<Song> = songs[..5000].iter().map(|s| Song { title: format!("{} new", s.title), ..s.clone() }).collect();
+    look("sort_songs_5000_new", || db.sort_songs(&fresh).unwrap());
+    look("snapshot", || crate::backup::Snapshot::take(&db).unwrap());
+    drop(db);
+    look("reopen", || Db::open(&path).unwrap());
+    let start = Instant::now();
+    let db = Db::open(&path).unwrap();
+    db.add_songs(&fresh).unwrap();
+    println!("add_songs_5000 {:?}", start.elapsed());
 }
