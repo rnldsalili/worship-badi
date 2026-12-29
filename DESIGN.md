@@ -244,7 +244,7 @@ Breakpoints are viewport widths:
 - **900px and below:** every grid but the hero's becomes one column. The hymn sheet runs wider than the text column and the mark's sheet shrinks. The list sheets lose their acetate and become plain text. Bottom tape is removed.
 - **700px and below:** the hero is one column without the mark's sheet, the headline sheet runs wider than the text column, the app picture is a crop of the slide list, and the big download button fills the width.
 - **560px to 900px:** the lists and points go to two columns, each feature sets its screenshot beside its text, download buttons return to their own width.
-- **Below 560px:** the nav keeps Free, Features, Bibles and Install on one row. The footer has Privacy, Help and GitHub at every width.
+- **Below 560px:** the nav keeps Free, Features (*All features* on wider screens), Bibles and Install on one row. The footer has Privacy, Help and GitHub at every width.
 - **479px and below:** nav links and the logo shrink.
 - **380px and below:** nav links shrink again so they stay on one row.
 

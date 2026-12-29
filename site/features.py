@@ -318,8 +318,7 @@ def make() -> str:
     fill = {k: html.escape(v) for k, v in data.items() if isinstance(v, str)}
     fill |= {'links': moved(cut(r'<link rel="(?:icon|apple-touch-icon|preload)"[^>]*>')), 'social': cut(r'<meta property="og:image[^>]*>'),
              'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/'),
-             'header': moved(cut(r'<header class="top">.*?</header>')).replace('href="../#main"', 'href="../"')
-             .replace('href="../#what"', 'href="./" aria-current="page"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
+             'header': moved(cut(r'<header class="top">.*?</header>')).replace('href="../#main"', 'href="../"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
              'nav': nav, 'browse': browse, 'guide': guide}
     page = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m[1]], (SITE / 'features.html').read_text(encoding='utf-8'))
     # -I keeps this folder off the import path.
