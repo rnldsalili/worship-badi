@@ -66,27 +66,31 @@ mod powerpoint {
     }
 }
 
-/// What only the person at the computer can put right.
+/// Why PowerPoint made nothing, when the file isn't to blame or it can't be told.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PowerPointNeeds {
+pub enum PowerPointTrouble {
     /// The system doesn't let the app use it.
-    Permission,
-    /// It shows no window, and something in it waits for an answer.
-    Look,
+    NotAllowed,
+    /// Something in it waits for an answer, and it shows no window.
+    DidntOpen,
+    /// It closed, or never started.
+    Gone,
 }
 
-impl std::error::Error for PowerPointNeeds {}
+impl std::error::Error for PowerPointTrouble {}
 
-impl std::fmt::Display for PowerPointNeeds {
+impl std::fmt::Display for PowerPointTrouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            PowerPointNeeds::Permission => "the system doesn't let Worship Badi use PowerPoint",
-            PowerPointNeeds::Look => "PowerPoint didn't open the file",
+            PowerPointTrouble::NotAllowed => "the system doesn't let Worship Badi use PowerPoint",
+            PowerPointTrouble::DidntOpen => "PowerPoint didn't open the file",
+            PowerPointTrouble::Gone => "PowerPoint closed or didn't start",
         })
     }
 }
 
-/// Blocks until `pdf` is written, fails or is cancelled. The error's chain tells some failures apart: a `PowerPointNeeds`, or
+/// Blocks until `pdf` is written, fails or is cancelled. The error's chain tells some failures apart: a `PowerPointTrouble`, or
 /// an `io::Error`, `TimedOut` or `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private
 /// folder. `deck` has a name no other open presentation has.
 pub fn convert_deck(
@@ -102,7 +106,7 @@ pub fn convert_deck(
     }
 }
 
-/// The system's settings where `PowerPointNeeds::Permission` is given. macOS alone asks for one.
+/// The system's settings where `PowerPointTrouble::NotAllowed` is given. macOS alone asks for one.
 pub fn open_permissions() {
     #[cfg(target_os = "macos")]
     powerpoint::open_permissions();

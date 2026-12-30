@@ -1,11 +1,12 @@
 //! PowerPoint for Mac, asked in AppleScript. Only one runs at a time, so it may be the operator's own, with work in it that
 //! isn't saved: what this did not start or open, it leaves alone.
-use super::PowerPointNeeds;
+use super::PowerPointTrouble;
 use super::job::Job;
 use anyhow::{Context as _, Result, anyhow, bail};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSAppleEventDescriptor, NSBundle, NSString, ns_string};
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Error, ErrorKind};
@@ -27,7 +28,9 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(15);
 /// `open` returns only once a dialog about the file is answered, which nobody sees when PowerPoint is hidden.
 const OPENS_WITHIN: Duration = Duration::from_secs(60);
 const CLOSES_WITHIN: Duration = Duration::from_secs(10);
-/// The same after a cancel: quitting the app waits 2 s for all of it.
+/// How long the operator may take to answer the question that keeps the deck open in their PowerPoint.
+const GIVES_UP_AFTER: Duration = Duration::from_secs(30 * 60);
+/// The same as `CLOSES_WITHIN` after a cancel: quitting the app waits 2 s for all of it.
 const HURRIES_WITHIN: Duration = Duration::from_millis(700);
 const POLL: Duration = Duration::from_millis(20);
 
@@ -81,27 +84,40 @@ fn version() -> Option<u32> {
 pub fn convert(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
     let (deck, pdf) = (std::path::absolute(deck)?, std::path::absolute(pdf)?);
     let name = deck.file_name().context("the file has no name")?.to_owned();
-    let powerpoint = PowerPoint::take(cancel)?;
-    let made = powerpoint.make(&deck, &name, &pdf, cancel);
-    powerpoint.leave(&name, made.is_ok(), cancel);
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let mut powerpoint = PowerPoint::take(&cancelled)?;
+    let mut ready = powerpoint.ready(&cancelled);
+    // It was closing just then.
+    if ready.is_err() && !powerpoint.ours.get() && !powerpoint.runs() && !cancelled() {
+        powerpoint = PowerPoint::take(&cancelled)?;
+        ready = powerpoint.ready(&cancelled);
+    }
+    let made = ready.and_then(|()| powerpoint.make(&deck, &name, &pdf, &cancelled)).map_err(|e| match powerpoint.runs() || cancelled() {
+        true => e,
+        false => e.context(PowerPointTrouble::Gone),
+    });
+    powerpoint.leave(name, made.is_ok(), &cancelled);
     made
 }
 
 struct PowerPoint {
-    pid: libc::pid_t,
-    /// Started here, hidden, for the operator not to notice.
-    ours: bool,
-    hidden: bool,
+    pid: i32,
+    /// Started here, and since then not looked at by the operator, whose it is from then on.
+    ours: Cell<bool>,
+    hidden: Cell<bool>,
+    /// The deck was, or may have been.
+    opened: Cell<bool>,
 }
 
 fn running() -> Option<Retained<NSRunningApplication>> {
     NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(ID)).firstObject()
 }
 
-fn wait_for(within: Duration, cancel: &AtomicBool, there: impl Fn() -> bool) -> bool {
+/// Whether it was `there` in time.
+fn wait_for(within: Duration, stop: &dyn Fn() -> bool, there: impl Fn() -> bool) -> bool {
     let until = Instant::now() + within;
     while !there() {
-        if cancel.load(Ordering::Relaxed) || Instant::now() >= until {
+        if stop() || Instant::now() >= until {
             return false;
         }
         std::thread::sleep(POLL);
@@ -109,109 +125,190 @@ fn wait_for(within: Duration, cancel: &AtomicBool, there: impl Fn() -> bool) -> 
     true
 }
 
+/// Goes on a little after a cancel, to leave things tidy.
+fn hurried(cancelled: &dyn Fn() -> bool) -> impl Fn() -> bool {
+    let since = Cell::new(None);
+    move || {
+        if since.get().is_none() && cancelled() {
+            since.set(Some(Instant::now()));
+        }
+        since.get().is_some_and(|since| since.elapsed() >= HURRIES_WITHIN)
+    }
+}
+
+fn is_late(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Error>().is_some_and(|e| e.kind() == ErrorKind::TimedOut)
+}
+
+fn number_of(e: &anyhow::Error) -> Option<i32> {
+    e.downcast_ref::<Refused>().map(|refused| refused.number)
+}
+
 impl PowerPoint {
+    fn new(pid: i32, ours: bool) -> PowerPoint {
+        PowerPoint { pid, ours: Cell::new(ours), hidden: Cell::new(false), opened: Cell::new(false) }
+    }
+
     /// The one that runs, or a new one.
-    fn take(cancel: &AtomicBool) -> Result<PowerPoint> {
+    fn take(cancelled: &dyn Fn() -> bool) -> Result<PowerPoint> {
         if let Some(app) = running() {
-            return Ok(PowerPoint { pid: app.processIdentifier(), ours: false, hidden: false });
+            return Ok(PowerPoint::new(app.processIdentifier(), false));
         }
         let args = ["-g", "-j", "-b", ID].map(OsString::from);
-        // Not stopped by a cancel: what it starts would be left behind.
-        let (status, said) =
-            Job::start(Path::new("/usr/bin/open"), &args, Path::new("/"), &[])?.wait(Instant::now() + STARTS_WITHIN, &AtomicBool::new(false))?;
-        if !status.success() {
-            bail!("PowerPoint can't be started: {}", said.trim());
-        }
-        let app = running().context("PowerPoint closed as soon as it started")?;
-        let mut powerpoint = PowerPoint { pid: app.processIdentifier(), ours: true, hidden: false };
+        // Not stopped by a cancel, here and just below: what it starts would be left behind.
+        let opened = Job::start(Path::new("/usr/bin/open"), &args, Path::new("/"), &[])?.wait_unless(Instant::now() + ANSWERS_WITHIN, &|| false);
+        wait_for(HIDES_WITHIN, &|| false, || running().is_some());
+        let Some(app) = running() else {
+            let said = opened.map_or_else(|e| e.to_string(), |(_, said)| said.trim().to_owned());
+            return Err(anyhow!("open said: {said}").context(PowerPointTrouble::Gone));
+        };
+        let powerpoint = PowerPoint::new(app.processIdentifier(), true);
         // Asked for something earlier, it comes to the front.
-        let started = wait_for(STARTS_WITHIN, cancel, || running().is_none_or(|app| app.isFinishedLaunching()));
-        powerpoint.hidden = started && wait_for(HIDES_WITHIN, cancel, || running().is_none_or(|app| app.isHidden()));
+        let started = wait_for(STARTS_WITHIN, cancelled, || {
+            powerpoint.look();
+            powerpoint.app().is_none_or(|app| app.isFinishedLaunching())
+        });
+        if started && !wait_for(HIDES_WITHIN, cancelled, || !powerpoint.is_unseen() || powerpoint.hidden.get()) && !cancelled() {
+            _ = powerpoint.app().is_some_and(|app| app.hide());
+        }
         if !started || !powerpoint.runs() {
-            powerpoint.quit(HURRIES_WITHIN);
-            bail!("PowerPoint didn't start");
+            powerpoint.quit(HURRIES_WITHIN, cancelled);
+            return Err(PowerPointTrouble::Gone.into());
         }
         Ok(powerpoint)
+    }
+
+    fn app(&self) -> Option<Retained<NSRunningApplication>> {
+        running().filter(|app| app.processIdentifier() == self.pid)
     }
 
     /// The system may list it a moment longer than it runs, and the next file would take it for the operator's.
     fn runs(&self) -> bool {
         // SAFETY: signal 0 only asks whether the process is there.
-        unsafe { libc::kill(self.pid, 0) == 0 || running().is_some_and(|app| app.processIdentifier() == self.pid) }
+        unsafe { libc::kill(self.pid, 0) == 0 || self.app().is_some() }
     }
 
-    /// Started here, and since then not looked at by the operator, whose it would be then.
-    fn unseen(&self) -> bool {
-        self.ours && running().is_none_or(|app| !app.isActive() && (app.isHidden() || !self.hidden))
+    /// Called all the time, as the operator may use it and hide it again.
+    fn look(&self) {
+        if let Some(app) = self.app() {
+            self.saw(app.isActive(), app.isHidden());
+        }
     }
 
-    fn make(&self, deck: &Path, name: &OsString, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
-        allowed(cancel)?;
+    fn saw(&self, active: bool, hidden: bool) {
+        if active || self.hidden.get() && !hidden {
+            self.ours.set(false);
+        }
+        self.hidden.set(self.hidden.get() || hidden);
+    }
+
+    fn is_unseen(&self) -> bool {
+        self.look();
+        self.ours.get()
+    }
+
+    fn ask(&self, script: &str, args: &[OsString], within: Duration, stop: &dyn Fn() -> bool) -> Result<()> {
+        ask(script, args, within, &|| {
+            self.look();
+            stop()
+        })
+    }
+
+    /// Allowed, done with starting, and neither asking something nor showing slides.
+    fn ready(&self, cancelled: &dyn Fn() -> bool) -> Result<()> {
+        self.allowed(cancelled)?;
+        let (whose, within) = if self.is_unseen() { ("ours", STARTS_WITHIN) } else { ("theirs", ANSWERS_WITHIN) };
+        self.ask(READY, &[whose.into()], within, cancelled).map_err(|e| self.waits(e))
+    }
+
+    fn make(&self, deck: &Path, name: &OsString, pdf: &Path, cancelled: &dyn Fn() -> bool) -> Result<()> {
         let until = Instant::now() + LIMIT;
-        let whose = if self.ours { "ours" } else { "theirs" };
-        ask(READY, &[whose.into()], ANSWERS_WITHIN, cancel).map_err(|e| self.waits(e))?;
-        ask(OPEN, &[deck.into(), name.clone()], OPENS_WITHIN, cancel).map_err(|e| self.waits(e))?;
+        self.opened.set(true);
+        self.ask(OPEN, &[deck.into(), name.clone()], OPENS_WITHIN, cancelled).map_err(|e| self.waits(e))?;
         // Its sandbox lets it write only to a file that is there when it is asked to.
         File::create(pdf).with_context(|| format!("can't write {}", pdf.display()))?;
-        ask(SAVE, &[pdf.into(), name.clone()], until.saturating_duration_since(Instant::now()), cancel)
+        self.ask(SAVE, &[pdf.into(), name.clone()], until.saturating_duration_since(Instant::now()), cancelled)?;
+        // It answers that all went well, too, when it stops at a part it can't draw.
+        if !pdf.metadata().is_ok_and(|made| made.len() > 0) {
+            bail!("PowerPoint wrote no PDF");
+        }
+        Ok(())
     }
 
     /// Without an answer: the operator sees the question in their own PowerPoint, but not in the hidden one.
     fn waits(&self, e: anyhow::Error) -> anyhow::Error {
-        let silent = e.chain().any(|cause| cause.downcast_ref::<Error>().is_some_and(|e| e.kind() == ErrorKind::TimedOut));
-        match e.downcast_ref::<Refused>().map(|refused| refused.number) {
-            Some(NOT_OPEN) => e.context(PowerPointNeeds::Look),
+        match number_of(&e) {
+            Some(NOT_OPEN) => e.context(PowerPointTrouble::DidntOpen),
             Some(IN_A_SHOW) => Error::new(ErrorKind::ResourceBusy, "PowerPoint is showing slides").into(),
-            _ if silent && self.unseen() => anyhow!(PowerPointNeeds::Look),
-            _ if silent => Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer").into(),
+            _ if is_late(&e) && self.is_unseen() => e.context(PowerPointTrouble::DidntOpen),
+            _ if is_late(&e) => Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer").into(),
             _ => e,
         }
     }
 
     /// Closes the deck, and PowerPoint too if nobody else uses it.
-    fn leave(self, name: &OsString, made: bool, cancel: &AtomicBool) {
-        let within = if cancel.load(Ordering::Relaxed) || !made { HURRIES_WITHIN } else { CLOSES_WITHIN };
-        let closed = ask(CLOSE, std::slice::from_ref(name), within, &AtomicBool::new(false));
-        let others = closed.as_ref().err().and_then(|e| e.downcast_ref::<Refused>()).is_some_and(|refused| refused.number == OTHERS_OPEN);
-        if let Err(e) = closed && !others {
-            log::warn!("PowerPoint didn't close {}: {e:#}", name.display());
+    fn leave(self, name: OsString, made: bool, cancelled: &dyn Fn() -> bool) {
+        let within = if !made && self.is_unseen() { HURRIES_WITHIN } else { CLOSES_WITHIN };
+        if self.opened.get() && self.runs() {
+            let closed = self.ask(CLOSE, std::slice::from_ref(&name), within, &hurried(cancelled));
+            match closed.as_ref().err().map(number_of) {
+                None => {}
+                Some(Some(OTHERS_OPEN)) => return,
+                _ if !self.is_unseen() => return close_later(name),
+                _ => {}
+            }
         }
-        if !others {
-            self.quit(within);
-        }
+        self.quit(within, cancelled);
     }
 
-    fn quit(&self, within: Duration) {
-        if !self.unseen() {
+    fn quit(&self, within: Duration, cancelled: &dyn Fn() -> bool) {
+        if !self.is_unseen() || !self.hidden.get() {
             return;
         }
-        if let Some(app) = running() {
+        if let Some(app) = self.app() {
             app.terminate();
         }
-        if !wait_for(within, &AtomicBool::new(false), || !self.runs()) && self.unseen() {
+        if !wait_for(within, &hurried(cancelled), || !self.runs() || !self.is_unseen()) && self.is_unseen() {
             log::warn!("PowerPoint didn't quit, so it was ended");
             // Told to end in a kinder way, it shows an error report.
             // SAFETY: the process started here, still there a moment ago.
             unsafe { libc::kill(self.pid, libc::SIGKILL) };
-            wait_for(HURRIES_WITHIN, &AtomicBool::new(false), || !self.runs());
+            wait_for(HURRIES_WITHIN, &|| false, || !self.runs());
+        }
+    }
+
+    /// The system asks the operator the first time, and remembers the answer. PowerPoint must be running.
+    fn allowed(&self, cancelled: &dyn Fn() -> bool) -> Result<()> {
+        let (tx, answer) = mpsc::channel();
+        // It returns only once the question is answered.
+        std::thread::Builder::new().name("may-use-powerpoint".into()).spawn(move || _ = tx.send(permission()))?;
+        loop {
+            match answer.recv_timeout(POLL) {
+                Ok(0) => return Ok(()),
+                Ok(NOT_ALLOWED) => return Err(PowerPointTrouble::NotAllowed.into()),
+                Ok(status) => bail!("the system didn't say whether PowerPoint may be used ({status})"),
+                Err(RecvTimeoutError::Disconnected) => bail!("the thread that asks for PowerPoint ended early"),
+                Err(RecvTimeoutError::Timeout) if cancelled() => bail!("cancelled"),
+                Err(RecvTimeoutError::Timeout) => self.look(),
+            }
         }
     }
 }
 
-/// The system asks the operator the first time, and remembers the answer. PowerPoint must be running.
-fn allowed(cancel: &AtomicBool) -> Result<()> {
-    let (tx, answer) = mpsc::channel();
-    // It returns only once the question is answered.
-    std::thread::Builder::new().name("may-use-powerpoint".into()).spawn(move || _ = tx.send(permission()))?;
-    loop {
-        match answer.recv_timeout(POLL) {
-            Ok(0) => return Ok(()),
-            Ok(NOT_ALLOWED) => return Err(PowerPointNeeds::Permission.into()),
-            Ok(status) => bail!("the system didn't say whether PowerPoint may be used ({status})"),
-            Err(RecvTimeoutError::Disconnected) => bail!("the thread that asks for PowerPoint ended early"),
-            Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => bail!("cancelled"),
-            Err(RecvTimeoutError::Timeout) => {}
+/// In the operator's own PowerPoint, which is busy or asks them something: once it answers again.
+fn close_later(name: OsString) {
+    let closes = move || {
+        let until = Instant::now() + GIVES_UP_AFTER;
+        while running().is_some() && Instant::now() < until {
+            match ask(CLOSE, std::slice::from_ref(&name), LIMIT, &|| false) {
+                Err(e) if number_of(&e) != Some(OTHERS_OPEN) => log::warn!("{} is still open in PowerPoint: {e:#}", name.display()),
+                _ => return,
+            }
+            std::thread::sleep(ANSWERS_WITHIN);
         }
+    };
+    if let Err(e) = std::thread::Builder::new().name("close-in-powerpoint".into()).spawn(closes) {
+        log::error!("can't wait for PowerPoint: {e}");
     }
 }
 
@@ -254,15 +351,15 @@ impl Refused {
     }
 }
 
-fn ask(script: &str, args: &[OsString], within: Duration, cancel: &AtomicBool) -> Result<()> {
+fn ask(script: &str, args: &[OsString], within: Duration, stop: &dyn Fn() -> bool) -> Result<()> {
     let args: Vec<_> = [OsString::from("-e"), script.into()].into_iter().chain(args.iter().cloned()).collect();
-    let (status, said) = Job::start(Path::new("/usr/bin/osascript"), &args, Path::new("/"), &[])?.wait(Instant::now() + within, cancel)?;
+    let (status, said) = Job::start(Path::new("/usr/bin/osascript"), &args, Path::new("/"), &[])?.wait_unless(Instant::now() + within, stop)?;
     if status.success() {
         return Ok(());
     }
     let refused = Refused::new(&said);
     if refused.number == NOT_ALLOWED {
-        return Err(PowerPointNeeds::Permission.into());
+        return Err(PowerPointTrouble::NotAllowed.into());
     }
     Err(refused.into())
 }
@@ -272,7 +369,7 @@ mod tests {
     use super::*;
 
     fn script(text: &str, within: Duration) -> Result<()> {
-        ask(text, &["a \"name\" 한.pptx".into()], within, &AtomicBool::new(false))
+        ask(text, &["a \"name\" 한.pptx".into()], within, &|| false)
     }
 
     #[test]
@@ -282,7 +379,7 @@ mod tests {
         let refused = script("error \"No (2)\" number 1002", second).unwrap_err();
         assert_eq!(refused.downcast_ref::<Refused>().unwrap().number, NOT_OPEN);
         let denied = script("error number -1743", second).unwrap_err();
-        assert_eq!(denied.downcast_ref::<PowerPointNeeds>(), Some(&PowerPointNeeds::Permission));
+        assert_eq!(denied.downcast_ref::<PowerPointTrouble>(), Some(&PowerPointTrouble::NotAllowed));
         let late = script("delay 60", Duration::from_millis(300)).unwrap_err();
         assert_eq!(late.downcast_ref::<Error>().unwrap().kind(), ErrorKind::TimedOut);
     }
@@ -295,13 +392,41 @@ mod tests {
 
     #[test]
     fn a_silent_powerpoint_is_the_operators_to_answer_when_they_see_it() {
-        let theirs = PowerPoint { pid: 0, ours: false, hidden: false };
+        let theirs = PowerPoint::new(i32::MAX, false);
         let silent = || Error::from(ErrorKind::TimedOut).into();
         assert_eq!(theirs.waits(silent()).downcast_ref::<Error>().unwrap().kind(), ErrorKind::ResourceBusy);
         let refused = |number| anyhow::Error::from(Refused { number, said: String::new() });
         assert_eq!(theirs.waits(refused(IN_A_SHOW)).downcast_ref::<Error>().unwrap().kind(), ErrorKind::ResourceBusy);
-        assert_eq!(theirs.waits(refused(NOT_OPEN)).downcast_ref::<PowerPointNeeds>(), Some(&PowerPointNeeds::Look));
+        assert_eq!(theirs.waits(refused(NOT_OPEN)).downcast_ref::<PowerPointTrouble>(), Some(&PowerPointTrouble::DidntOpen));
         assert_eq!(theirs.waits(refused(5)).downcast_ref::<Refused>().unwrap().number, 5);
+    }
+
+    #[test]
+    fn once_the_operator_used_it_it_is_theirs() {
+        let starting = PowerPoint::new(i32::MAX, true);
+        starting.saw(false, false);
+        starting.saw(false, true);
+        assert!(starting.ours.get() && starting.hidden.get());
+        for (active, hidden) in [(true, false), (true, true), (false, false)] {
+            let powerpoint = PowerPoint::new(i32::MAX, true);
+            powerpoint.saw(false, true);
+            powerpoint.saw(active, hidden);
+            // Hidden by them.
+            powerpoint.saw(false, true);
+            assert!(!powerpoint.ours.get(), "{active} {hidden}");
+        }
+    }
+
+    #[test]
+    fn a_cancel_still_leaves_a_moment_to_tidy() {
+        let cancelled = Cell::new(false);
+        let asked = || cancelled.get();
+        let stop = hurried(&asked);
+        assert!(!stop());
+        cancelled.set(true);
+        assert!(!stop());
+        std::thread::sleep(HURRIES_WITHIN);
+        assert!(stop());
     }
 
     #[test]

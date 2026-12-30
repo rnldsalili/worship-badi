@@ -1,7 +1,7 @@
 //! A presentation as still slides: PowerPoint or LibreOffice writes it as a PDF on this computer, and Media takes that.
 mod links;
 
-use crate::platform::{DeckConverter, PowerPointNeeds};
+use crate::platform::{DeckConverter, PowerPointTrouble};
 use crate::songimport::office;
 use anyhow::{Context as _, anyhow};
 use std::fs::File;
@@ -49,7 +49,7 @@ pub enum Problem {
     PowerPointWaits,
     /// It is open, with a question of its own that nobody has answered.
     PowerPointAsks,
-    PowerPointNeeds(PowerPointNeeds),
+    PowerPoint(PowerPointTrouble),
     Locked,
     TooLarge,
     NoSlides,
@@ -153,7 +153,7 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
             Err(why) => {
                 log::error!("{with:?} made no slides of {}: {why}", src.display());
                 // It may take the file once that is done.
-                if !matches!(problem, Problem::PowerPointAsks | Problem::PowerPointNeeds(_)) {
+                if !matches!(problem, Problem::PowerPointAsks | Problem::PowerPoint(_)) {
                     problem = why;
                 }
             }
@@ -166,8 +166,8 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
 }
 
 fn told_apart(e: anyhow::Error) -> Problem {
-    if let Some(needs) = e.downcast_ref::<PowerPointNeeds>() {
-        Problem::PowerPointNeeds(*needs)
+    if let Some(trouble) = e.downcast_ref::<PowerPointTrouble>() {
+        Problem::PowerPoint(*trouble)
     } else if is_io(&e, ErrorKind::TimedOut) {
         Problem::TookTooLong
     } else if is_io(&e, ErrorKind::ResourceBusy) {
@@ -452,12 +452,12 @@ mod tests {
             LibreOffice => bail!("it failed"),
         }).1;
         assert!(matches!(made, Err(Problem::PowerPointAsks)));
-        for needs in [PowerPointNeeds::Permission, PowerPointNeeds::Look] {
+        for trouble in [PowerPointTrouble::NotAllowed, PowerPointTrouble::DidntOpen, PowerPointTrouble::Gone] {
             let made = bench.slides(&deck, &both, false, &|with, _, _, _, _| match with {
-                PowerPoint => Err(anyhow!("it said no").context(needs)),
+                PowerPoint => Err(anyhow!("it said no").context(trouble)),
                 LibreOffice => bail!("it failed"),
             }).1;
-            assert!(matches!(made, Err(Problem::PowerPointNeeds(told)) if told == needs));
+            assert!(matches!(made, Err(Problem::PowerPoint(told)) if told == trouble));
         }
     }
 
