@@ -172,6 +172,10 @@ pub fn pdf_pages(_path: &Path) -> Result<u32> {
     bail!("PDF pages can't be read on this system")
 }
 
+pub fn find_office() -> Option<std::path::PathBuf> {
+    None
+}
+
 pub fn render_pdf(_path: &Path, _fits: &[(f32, f32)], _save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
     bail!("PDF pages can't be drawn on this system")
 }

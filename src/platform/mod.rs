@@ -26,6 +26,11 @@ pub use other::*;
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod instance;
 
+#[allow(dead_code)]
+mod job;
+#[allow(dead_code)]
+mod libreoffice;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateStyle {
     /// "13 Dec 2026"

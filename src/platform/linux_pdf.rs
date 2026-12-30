@@ -110,7 +110,7 @@ fn tool(name: &str) -> Result<PathBuf> {
 }
 
 /// Relative folders are skipped: they would name a different file depending on the working folder.
-fn find_tool(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+pub fn find_tool(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
     std::env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
