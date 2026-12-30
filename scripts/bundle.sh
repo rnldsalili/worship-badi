@@ -100,6 +100,7 @@ cat >"$APP/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © $HOLDER. GNU GPL, version 3.</string>
   <key>NSMicrophoneUsageDescription</key><string>The Sermon Listener listens for the Bible references the preacher says. Audio is recognized on this Mac only; nothing is recorded or sent.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Worship Badi uses PowerPoint on this Mac to make slides from the presentations you add. Nothing is sent anywhere.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>The Sermon Listener turns the sermon into text on this Mac to find Bible references. Recognition runs on the device; nothing is recorded or sent.</string>
   <key>CFBundleURLTypes</key>
   <array>

@@ -28,7 +28,8 @@ mod instance;
 
 mod job;
 mod libreoffice;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "powerpoint_mac.rs")]
 mod powerpoint;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +55,7 @@ pub fn deck_converters(ext: &str) -> Vec<DeckConverter> {
     powerpoint.into_iter().chain(libreoffice::find().map(|_| DeckConverter::LibreOffice)).collect()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod powerpoint {
     pub fn find(_ext: &str) -> bool {
         false
@@ -65,8 +66,29 @@ mod powerpoint {
     }
 }
 
-/// Blocks until `pdf` is written, fails or is cancelled. An `io::Error` in the chain tells two failures apart: `TimedOut`,
-/// and `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private folder.
+/// What only the person at the computer can put right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerPointNeeds {
+    /// The system doesn't let the app use it.
+    Permission,
+    /// It shows no window, and something in it waits for an answer.
+    Look,
+}
+
+impl std::error::Error for PowerPointNeeds {}
+
+impl std::fmt::Display for PowerPointNeeds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PowerPointNeeds::Permission => "the system doesn't let Worship Badi use PowerPoint",
+            PowerPointNeeds::Look => "PowerPoint didn't open the file",
+        })
+    }
+}
+
+/// Blocks until `pdf` is written, fails or is cancelled. The error's chain tells some failures apart: a `PowerPointNeeds`, or
+/// an `io::Error`, `TimedOut` or `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private
+/// folder. `deck` has a name no other open presentation has.
 pub fn convert_deck(
     with: DeckConverter,
     deck: &std::path::Path,
@@ -80,8 +102,14 @@ pub fn convert_deck(
     }
 }
 
+/// The system's settings where `PowerPointNeeds::Permission` is given. macOS alone asks for one.
+pub fn open_permissions() {
+    #[cfg(target_os = "macos")]
+    powerpoint::open_permissions();
+}
+
 /// Presentations are made into slides by PowerPoint too, where it is installed.
-pub const POWERPOINT: bool = cfg!(target_os = "windows");
+pub const POWERPOINT: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 #[cfg(not(target_os = "linux"))]
 pub fn video_plays() -> bool {

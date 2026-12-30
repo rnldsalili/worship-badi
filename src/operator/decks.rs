@@ -4,6 +4,7 @@ use super::*;
 use crate::db::Media;
 use crate::deck::{self, Problem};
 use crate::media::MediaKind;
+use crate::platform::PowerPointNeeds;
 use anyhow::anyhow;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -150,10 +151,24 @@ fn why(job: &Job, problem: &Problem) -> Option<String> {
         ),
         Problem::PowerPointAsks => {
             let then = match replaces {
-                true => t!("Answer its question or close it, then choose Replace file… again."),
-                false => t!("Answer its question or close it, then add the file again."),
+                true => t!("Answer its question or end its slide show, then choose Replace file… again."),
+                false => t!("Answer its question or end its slide show, then add the file again."),
             };
-            (t!("Couldn't add \"%{name}\": PowerPoint is open and waiting for an answer.", name = name), then)
+            (t!("Couldn't add \"%{name}\": PowerPoint is busy.", name = name), then)
+        }
+        Problem::PowerPointNeeds(PowerPointNeeds::Permission) => {
+            let then = match replaces {
+                true => t!("In System Settings → Privacy & Security → Automation, turn on Microsoft PowerPoint under Worship Badi. Then choose Replace file… again."),
+                false => t!("In System Settings → Privacy & Security → Automation, turn on Microsoft PowerPoint under Worship Badi. Then add the file again."),
+            };
+            (t!("Couldn't add \"%{name}\": Worship Badi isn't allowed to use PowerPoint yet.", name = name), then)
+        }
+        Problem::PowerPointNeeds(PowerPointNeeds::Look) => {
+            let then = match replaces {
+                true => t!("Open the file in PowerPoint to see what it asks, then choose Replace file… again."),
+                false => t!("Open the file in PowerPoint to see what it asks, then add the file again."),
+            };
+            (t!("Couldn't add \"%{name}\": PowerPoint couldn't open it.", name = name), then)
         }
         Problem::Locked => {
             let then = match replaces {
@@ -329,6 +344,8 @@ impl Operator {
             note = note.action(t!("Try again"), move |window, cx| {
                 _ = this.update(cx, |this, cx| this.add_jobs([job.clone()], window, cx));
             });
+        } else if matches!(problem, Problem::PowerPointNeeds(PowerPointNeeds::Permission)) {
+            note = note.action(t!("Open System Settings"), |_, cx| cx.background_spawn(async { crate::platform::open_permissions() }).detach());
         } else {
             note = note.stays();
         }
@@ -351,6 +368,7 @@ impl Operator {
             };
             let one_program = jobs.iter().all(only_libreoffice);
             let needs = match one_program {
+                true if crate::platform::POWERPOINT => t!("Worship Badi needs LibreOffice (free) to add OpenDocument slides, even if you have PowerPoint."),
                 true => t!("Worship Badi needs LibreOffice (free) to add these slides."),
                 false => t!("Worship Badi needs PowerPoint or LibreOffice (free) to add PowerPoint files."),
             };
@@ -491,6 +509,7 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
+    use crate::platform::PowerPointNeeds;
     use super::{Added, Job, Problem, told, why};
 
     fn added(name: &str, slides: u32, told: bool) -> Added {
@@ -519,12 +538,19 @@ mod tests {
     }
 
     #[test]
-    fn a_powerpoint_that_asks_something_is_told() {
+    fn what_powerpoint_needs_is_told() {
         let new = Job { src: "A.ppt".into(), into: None, told: false };
         let replaces = Job { into: Some((1, "Talk".into())), ..new.clone() };
-        let said = |then: &str| Some(format!("Couldn't add \"A.ppt\": PowerPoint is open and waiting for an answer. Answer its question or close it, then {then}"));
-        assert_eq!(why(&new, &Problem::PowerPointAsks), said("add the file again."));
-        assert_eq!(why(&replaces, &Problem::PowerPointAsks), said("choose Replace file… again."));
+        for (problem, says) in [
+            (Problem::PowerPointAsks, "PowerPoint is busy. Answer its question or end its slide show, then"),
+            (Problem::PowerPointNeeds(PowerPointNeeds::Look), "PowerPoint couldn't open it. Open the file in PowerPoint to see what it asks, then"),
+        ] {
+            assert_eq!(why(&new, &problem).unwrap(), format!("Couldn't add \"A.ppt\": {says} add the file again."));
+            assert_eq!(why(&replaces, &problem).unwrap(), format!("Couldn't add \"A.ppt\": {says} choose Replace file… again."));
+        }
+        let allow = Problem::PowerPointNeeds(PowerPointNeeds::Permission);
+        assert!(why(&new, &allow).unwrap().ends_with("turn on Microsoft PowerPoint under Worship Badi. Then add the file again."));
+        assert!(why(&replaces, &allow).unwrap().ends_with("under Worship Badi. Then choose Replace file… again."));
     }
 
     #[test]
