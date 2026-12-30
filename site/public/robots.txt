@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://worship.tellbadi.com/sitemap.xml
