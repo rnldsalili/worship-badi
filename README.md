@@ -749,6 +749,8 @@ any system, makes a PDF of it on your computer, and that PDF is added to *Media*
   from its website instead.
 - Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint
   or LibreOffice is stopped if it isn't done after two minutes.
+- PowerPoint may be open meanwhile: what you have open in it stays as it is. If it is waiting for an answer, such as
+  *Save changes?*, answer it first, or Worship Badi gives up on PowerPoint after 15 seconds.
 - **While you're live, PowerPoint isn't opened**, as it could cover your screen. LibreOffice still is.
 - Save `.pptm`, `.ppsm`, `.potm` and Keynote `.key` files as a PDF, and drop the PDF.
 

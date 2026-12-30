@@ -145,7 +145,10 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
             }
         }
     }
-    Err(problem)
+    match problem {
+        Problem::Failed(_) if locked(&deck, &ext) => Err(Problem::Locked),
+        problem => Err(problem),
+    }
 }
 
 fn told_apart(e: anyhow::Error) -> Problem {
@@ -226,6 +229,25 @@ fn check(deck: &Path, ext: &str) -> Result<Count, Problem> {
         (visible, _) if visible > MAX_PAGES => Err(Problem::TooManySlides),
         count => Ok(Some(count)),
     }
+}
+
+/// Also only against changes: LibreOffice may still take such a file, but PowerPoint saves nothing of it.
+fn locked(deck: &Path, ext: &str) -> bool {
+    if OLD.contains(&ext) {
+        return std::fs::read(deck).is_ok_and(|bytes| old_and_locked(&bytes));
+    }
+    let main = || -> anyhow::Result<String> {
+        let mut text = String::new();
+        ZipArchive::new(File::open(deck)?)?.by_name("ppt/presentation.xml")?.take(office::MAX_UNPACKED).read_to_string(&mut text)?;
+        Ok(text)
+    };
+    main().is_ok_and(|text| text.contains(":modifyVerifier "))
+}
+
+/// Its CurrentUserAtom says so (MS-PPT 2.3.2). The parts of such a file start at whole 64 bytes.
+fn old_and_locked(bytes: &[u8]) -> bool {
+    let locked = |part: &[u8]| part.starts_with(b"\0\0\xf6\x0f") && part[8..].starts_with(b"\x14\0\0\0\xdf\xc4\xd1\xf3");
+    bytes.as_chunks::<64>().0.iter().any(|part| locked(part))
 }
 
 fn holds_utf16(bytes: &[u8], text: &str) -> bool {
@@ -503,6 +525,23 @@ mod tests {
         let locked = write(&[("content.xml", "\u{1}"), ("META-INF/manifest.xml", "<m:encryption-data/>")]);
         let (tried, made) = bench.slides(&locked, &[LibreOffice], false, &writes(1));
         assert!(tried.is_empty() && matches!(made, Err(Problem::Locked)));
+    }
+
+    #[test]
+    fn a_locked_file_no_program_takes_is_told_as_that() {
+        let bench = Bench::new();
+        let user = |token: &[u8]| [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1".as_slice(), &[0; 504], b"\0\0\xf6\x0f\x1d\0\0\0\x14\0\0\0", token, &[0; 48]].concat();
+        let (locked, open) = (bench.file("a.ppt", &user(b"\xdf\xc4\xd1\xf3")), bench.file("b.ppt", &user(b"\x5f\xc0\x91\xe3")));
+        let fails = |src: &Path| bench.slides(src, &[PowerPoint], false, &|_, _, _, _, _| bail!("it can't save")).1.unwrap_err();
+        assert!(matches!(fails(&locked), Problem::Locked) && matches!(fails(&open), Problem::Failed(_)));
+        assert!(bench.slides(&locked, &[LibreOffice], false, &writes(1)).1.is_ok(), "locked against changes alone");
+        let deck = bench.deck("c.pptx", &[true]);
+        assert!(matches!(fails(&deck), Problem::Failed(_)));
+        let main = bench.0.join("c.pptx-src/ppt/presentation.xml");
+        let text = std::fs::read_to_string(&main).unwrap().replace("</p:presentation>", "<p:modifyVerifier spinCount=\"1\"/></p:presentation>");
+        std::fs::write(&main, text).unwrap();
+        crate::backup::zip_dir(&bench.0.join("c.pptx-src"), false, &deck).unwrap();
+        assert!(matches!(fails(&deck), Problem::Locked));
     }
 
     #[test]

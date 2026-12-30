@@ -28,6 +28,8 @@ mod instance;
 
 mod job;
 mod libreoffice;
+#[cfg(target_os = "windows")]
+mod powerpoint;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateStyle {
@@ -47,12 +49,24 @@ pub enum DeckConverter {
 }
 
 /// Those on this computer that take `ext`, best first. Starts none of them.
-pub fn deck_converters(_ext: &str) -> Vec<DeckConverter> {
-    libreoffice::find().map(|_| DeckConverter::LibreOffice).into_iter().collect()
+pub fn deck_converters(ext: &str) -> Vec<DeckConverter> {
+    let powerpoint = powerpoint::find(ext).then_some(DeckConverter::PowerPoint);
+    powerpoint.into_iter().chain(libreoffice::find().map(|_| DeckConverter::LibreOffice)).collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+mod powerpoint {
+    pub fn find(_ext: &str) -> bool {
+        false
+    }
+
+    pub fn convert(_deck: &std::path::Path, _pdf: &std::path::Path, _cancel: &std::sync::atomic::AtomicBool) -> anyhow::Result<()> {
+        anyhow::bail!("PowerPoint can't be run on this system")
+    }
 }
 
 /// Blocks until `pdf` is written, fails or is cancelled. An `io::Error` in the chain tells two failures apart: `TimedOut`,
-/// and `ResourceBusy` for a PowerPoint that is open and waits for an answer to a question of its own. `work` is an empty private folder.
+/// and `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private folder.
 pub fn convert_deck(
     with: DeckConverter,
     deck: &std::path::Path,
@@ -61,7 +75,7 @@ pub fn convert_deck(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> anyhow::Result<()> {
     match with {
-        DeckConverter::PowerPoint => anyhow::bail!("PowerPoint can't be run on this system"),
+        DeckConverter::PowerPoint => powerpoint::convert(deck, pdf, cancel),
         DeckConverter::LibreOffice => libreoffice::convert(deck, pdf, work, cancel),
     }
 }
