@@ -5668,10 +5668,14 @@ def media_files(app: App) -> list[str]:
     return sorted(path.name for path in (app.dir / 'media').glob('*')) if (app.dir / 'media').is_dir() else []
 
 
+# Where the app makes slides, beside its library.
+DECKS = 'worship-badi-decks'
+
+
 def nothing_left(t: Run, *files: str) -> None:
     """These files alone are in Media, and the folder where slides are made is gone."""
     t.check(media_files(t.app) == sorted(files), f'the media folder holds {media_files(t.app)}')
-    t.check(not (t.app.dir / 'decks').exists(), 'the folder where slides are made is still there')
+    t.check(not (t.app.dir / DECKS).exists(), 'the folder where slides are made is still there')
 
 
 # *Cancel* beside the file being added, at the foot of the library panel of a window of 1280×800 with nothing waiting.
@@ -5769,12 +5773,12 @@ def s_slides_quit(t: Run) -> None:
     app = t.start('songs')
     path = old_presentation(app.dir / 'seed' / 'Slow.ppt')
     t.do('deck_converter/slow', f'import/{path}', f'import/{path}', wait={'adding': 'Adding "Slow.ppt"…', 'adding_waiting': 1})
-    t.check((app.dir / 'decks').is_dir(), 'the slides are not made beside the library')
+    t.check((app.dir / DECKS).is_dir(), 'the slides are not made beside the library')
     t.step = 'quit while a file is added'
     result = app.stop()
     t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'quit ended with {result}')
     nothing_left(t)
-    left = app.dir / 'decks' / '1-0' / 'work-0'
+    left = app.dir / DECKS / '1-0' / 'work-0'
     left.mkdir(parents=True)
     (left / 'deck.pdf').write_bytes(b'%PDF-')
     app.launch()

@@ -741,6 +741,8 @@ computer makes a PDF of it, and that PDF is added to *Media*, a slide per page.
   choose *Slides as they look*. Several at once, or a folder, are imported as songs; add them with *+* to get
   their slides.
 - The slides are pictures: animations, video and sound don't play, and you can't change their words.
+- In a `.pptx`, `.ppsx` or `.odp` file, a picture that is only linked to and not in the file itself is left out: insert it
+  without a link.
 - **You need PowerPoint or [LibreOffice](https://www.libreoffice.org/download/)**, which is free. Without either,
   save the slides as a PDF and drop the PDF.
 - Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint

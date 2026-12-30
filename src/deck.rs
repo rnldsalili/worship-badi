@@ -1,4 +1,6 @@
 //! A presentation as still slides: PowerPoint or LibreOffice writes it as a PDF on this computer, and Media takes that.
+mod links;
+
 use crate::platform::DeckConverter;
 use crate::songimport::office;
 use anyhow::{Context as _, anyhow};
@@ -16,6 +18,7 @@ const ONLY_AS_PDF: [&str; 4] = ["pptm", "ppsm", "potm", "key"];
 
 const MAX_SIZE: u64 = 512 << 20;
 const MAX_PAGES: u32 = 1000;
+const MAX_MANIFEST: u64 = 16 << 20;
 
 fn extension(path: &Path) -> String {
     path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -106,6 +109,9 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
     let deck = folder.0.join(format!("deck.{ext}"));
     copy(src, &deck)?;
     let count = check(&deck, &ext)?;
+    if ZIPPED.contains(&ext.as_str()) {
+        links::cut(&deck, ext == "odp")?;
+    }
     let found = (computer.programs)(&ext);
     if found.is_empty() {
         return Err(Problem::NoProgram);
@@ -182,12 +188,20 @@ fn check(deck: &Path, ext: &str) -> Result<Count, Problem> {
         return Err(Problem::Failed(anyhow!("not a zip file")));
     }
     let mut zip = ZipArchive::new(BufReader::new(open()?)).context("not a readable zip file")?;
-    if zip.len() > office::MAX_ENTRIES || zip.decompressed_size().is_none_or(|size| size > office::MAX_UNPACKED.into()) {
+    // `decompressed_size` is None for a file written in one go, as LibreOffice writes its own.
+    let parts = zip.len();
+    let sizes = (0..parts).map(|i| zip.by_index_raw(i).map_or(u64::MAX, |part| part.size()));
+    if parts > office::MAX_ENTRIES || sizes.fold(0, u64::saturating_add) > office::MAX_UNPACKED {
         return Err(Problem::TooLarge);
     }
     crate::backup::checked(&mut zip, office::MAX_UNPACKED, office::MAX_ENTRIES)?;
     if ext == "odp" {
-        return Ok(None);
+        let manifest = zip.by_name("META-INF/manifest.xml").map(|manifest| {
+            let mut text = vec![];
+            _ = manifest.take(MAX_MANIFEST).read_to_end(&mut text);
+            String::from_utf8_lossy(&text).contains("encryption-data")
+        });
+        return if manifest.unwrap_or(false) { Err(Problem::Locked) } else { Ok(None) };
     }
     match office::count_slides(&mut zip)? {
         (_, 0) => Err(Problem::NoSlides),
@@ -433,6 +447,32 @@ mod tests {
         let huge = bench.file("huge.ppt", OLE);
         File::options().write(true).open(&huge).unwrap().set_len(MAX_SIZE + 1).unwrap();
         assert!(matches!(refused(&huge), Problem::TooLarge));
+    }
+
+    #[test]
+    fn an_open_document_written_in_one_go_is_taken_and_its_outside_links_are_cut() {
+        let bench = Bench::new();
+        let write = |parts: &[(&str, &str)]| {
+            let mut zip = zip::ZipWriter::new_stream(File::create(bench.0.join("a.odp")).unwrap());
+            for (name, text) in parts {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            bench.0.join("a.odp")
+        };
+        let linked = write(&[("mimetype", "a"), ("content.xml", r#"<a href="http://a"/>"#), ("META-INF/manifest.xml", "<m/>")]);
+        let (_, made) = bench.slides(&linked, &[LibreOffice], false, &|with, deck, pdf, work, cancel| {
+            let mut zip = ZipArchive::new(File::open(deck)?)?;
+            let names: Vec<_> = (0..zip.len()).map(|i| zip.by_index_raw(i).unwrap().name().unwrap().into_owned()).collect();
+            assert_eq!(names, ["mimetype", "content.xml", "META-INF/manifest.xml"]);
+            assert_eq!(std::io::read_to_string(zip.by_name("content.xml")?)?, r#"<a href=""/>"#);
+            writes(3)(with, deck, pdf, work, cancel)
+        });
+        assert_eq!(made.unwrap().1, 3);
+        let locked = write(&[("content.xml", "\u{1}"), ("META-INF/manifest.xml", "<m:encryption-data/>")]);
+        let (tried, made) = bench.slides(&locked, &[LibreOffice], false, &writes(1));
+        assert!(tried.is_empty() && matches!(made, Err(Problem::Locked)));
     }
 
     #[test]
