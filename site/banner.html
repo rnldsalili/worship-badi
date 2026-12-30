@@ -1,43 +1,21 @@
 <!doctype html>
+<!-- The source of public/img/social-banner.<hash>.png, the link preview. Not deployed: docs/development.md, "Landing page". -->
 <html lang="en">
-<head>
 <meta charset="utf-8">
-<title>Link preview, 1200 × 630</title>
 <style>
-@font-face { font-family: "Permanent Marker"; src: url("public/fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2"); }
-@font-face { font-family: "Kalam"; font-weight: 700; src: url("public/fonts/kalam-700-latin.cd0a8761.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 600; src: url("public/fonts/manrope-600-latin.8195f72a.woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 700; src: url("public/fonts/manrope-700-latin.cd47fa68.woff2"); }
 * { box-sizing: border-box; }
-body {
-  position: relative; width: 1200px; height: 630px; margin: 0; overflow: hidden; color: #1b1b1f;
-  background: repeating-radial-gradient(circle at 50% 300px, transparent 0 128.5px, rgba(138, 123, 85, .12) 128.5px 130px), #fbf9f2;
-}
-body > * { position: absolute; }
-.gel { border-radius: 6px; mix-blend-mode: multiply; }
-.cyan { left: 560px; top: -30px; width: 420px; height: 270px; background: rgba(57, 184, 242, .34); rotate: 5deg; }
-.yellow { left: -40px; bottom: -40px; width: 330px; height: 240px; background: rgba(255, 210, 63, .6); rotate: -6deg; }
-.logo { left: 54px; top: 26px; height: 62px; }
-.sheet {
-  left: 44px; top: 112px; width: 700px; height: 452px; padding: 40px 44px; background: rgba(255, 255, 255, .92);
-  border: 1.5px solid rgba(27, 27, 31, .14); border-radius: 10px; rotate: -1.2deg;
-  box-shadow: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16);
-}
-h1 { margin: 0; font: 400 62px/1.12 "Permanent Marker"; color: #1d3fb8; white-space: nowrap; }
-h1 span { display: block; width: fit-content; }
-h1 .red { color: #d7332a; font-size: 112px; line-height: 1; }
-svg { display: block; width: 0; min-width: 100%; height: 18px; overflow: visible; }
-p { margin: 20px 0 0; font: 700 34px/1.2 "Kalam"; }
-.app { left: 716px; top: 150px; width: 1010px; rotate: 1.4deg; border-radius: 8px; box-shadow: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .2); }
-.tape { left: 676px; top: 146px; width: 96px; height: 34px; background: rgba(233, 217, 166, .9); rotate: -38deg; }
+body { position: relative; width: 1200px; height: 630px; margin: 0; padding: 48px 64px; overflow: hidden; background: #14162f; color: #f1f0f7; font: 600 28px/1.4 "Manrope"; }
+.sky { position: absolute; left: 0; bottom: -170px; width: 1200px; height: 675px; mask-image: linear-gradient(transparent, #000 35%); }
+.logo { position: relative; display: block; height: 62px; margin-left: -4px; }
+h1 { position: relative; margin: 28px 0 14px; font: 700 68px/1.06 "Manrope"; letter-spacing: -.035em; }
+p { position: relative; margin: 0; }
+.window { position: absolute; left: 64px; top: 392px; width: 1072px; border-radius: 21px; box-shadow: 0 24px 64px -12px rgba(0, 0, 0, .65); }
 </style>
-</head>
-<body>
-<span class="gel cyan"></span><span class="gel yellow"></span>
-<img class="logo" src="public/img/logo-light.871aca74.webp" alt="">
-<div class="sheet">
-  <h1><span class="red">Free,<svg viewBox="0 0 640 24" preserveAspectRatio="none"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span><span>fast and beautiful</span><span>church projection</span><span>software</span></h1>
-  <p>For Mac, Windows and Linux</p>
-</div>
-<img class="app" src="public/img/window-dark.5d9ab34b.webp" alt="">
-<span class="tape"></span>
-</body>
+<img class="sky" src="public/img/sky-dusk.a33d00bb.webp" alt="">
+<img class="logo" src="../assets/logo/logo-dark.png" alt="">
+<h1>Church projection<br>built for calm Sundays.</h1>
+<p>Light, fast and free, for Mac, Windows and Linux.</p>
+<img class="window" src="public/img/window-hero.23bdc302.webp" alt="">
 </html>

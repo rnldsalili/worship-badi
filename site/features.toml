@@ -1,7 +1,7 @@
 # What README.md's guide cannot say about itself, for site/features.py: the groups of the features page, their order,
 # and each feature's one line. `heading` is the README heading; `name` replaces it on the page; `with` prints more
 # headings inside the feature; `intro` puts a heading's own text under the group's name; `mac` marks a Mac-only feature.
-# `picture = "feature-x"` shows public/img/feature-x.<hash>.webp (and its .avif), with `alt` unless the landing page shows
+# `picture = "feature-x"` shows public/img/feature-x.<hash>.webp (and its .avif), with `alt` unless the home page shows
 # the same picture, and `caption` if it helps.
 
 title = "Worship Badi features: browse everything the app does"
@@ -26,7 +26,7 @@ features = [
   { heading = "Clean up pasted lyrics", line = "Convert pasted headings, chord lines and CCLI footers into clean song sections." },
   { heading = "Arrangements", line = "Save named section orders for a song without copying its lyrics.", picture = "feature-arrangements", alt = "The details of Amazing Grace: an arrangement called \"Ends with verse 1\" with the order V1 V2 V3 V4 V5 V1, and the theme, key, tempo and tags." },
   { heading = "Translation", name = "Song translations", line = "Display a second language line by line under each sung lyric." },
-  { heading = "Find a song", line = "Search songs by title, writer, tag, lyrics or closest spelling match.", picture = "panel-songs" },
+  { heading = "Find a song", line = "Search songs by title, writer, tag, lyrics or closest spelling match.", picture = "panel-songs", alt = "Searching the songs for “grace” lists Amazing Grace, Come, Thou Fount, and All Hail the Power of Jesus’ Name, found by a line of its words." },
 ]
 
 [[group]]
@@ -35,7 +35,7 @@ intro = "Bible"
 features = [
   { heading = "Import a translation", line = "Download a free Bible from eBible.org and import it, or use a file you have." },
   { heading = "Give a Bible a short name", line = "Shorten the name that shows under every verse on screen." },
-  { heading = "Look up a passage", line = "Type a reference such as jn 3:16-18, or click a book and chapter.", picture = "panel-bible" },
+  { heading = "Look up a passage", line = "Type a reference such as jn 3:16-18, or click a book and chapter.", picture = "panel-bible", alt = "The Bible tab with jn 3:16-18 typed: the app has understood John 3:16–18 and shows its first words, over the chapters of John." },
   { heading = "Search the text", line = "Find a verse by its words, even with a spelling mistake." },
   { heading = "Read on", name = "Next and previous chapter", line = "Load the chapter before or after the passage, ready to show." },
   { heading = "Go back to a passage", line = "Reopen a passage that was on screen earlier, ready to show." },
@@ -45,7 +45,7 @@ features = [
 [[group]]
 name = "Plan the service"
 features = [
-  { heading = "Service", name = "Service order", line = "Build, date, duplicate and reorder a service with songs, passages, countdowns and notices.", picture = "panel-service", with = ["Create and manage services", "Add items", "Reorder, edit and remove"] },
+  { heading = "Service", name = "Service order", line = "Build, date, duplicate and reorder a service with songs, passages, countdowns and notices.", picture = "panel-service", alt = "An order of service with planned times: a countdown at 10:45, then the hymns Holy, Holy, Holy and Amazing Grace, which is marked live.", with = ["Create and manage services", "Add items", "Reorder, edit and remove"] },
   { heading = "Service from a list", line = "Paste a plain text order of service to match songs and verses automatically." },
   { heading = "Sermon notes to slides", line = "Drop a Word or PowerPoint file to split sermon notes into slides." },
   { heading = "Options for one service", line = "Change a song's arrangement, theme, lines or translation for one service only." },
@@ -65,7 +65,7 @@ name = "Run it live"
 features = [
   { heading = "Run the service", line = "Step through slides and items while keeping live edits safe during a service.", picture = "feature-grid", alt = "The Worship Badi window with the five verses of Amazing Grace as a grid of slide pictures, verse 2 marked live and verse 3 marked next." },
   { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room's screen stays empty.", picture = "feature-practice", alt = "Practice mode: a bar says the audience sees nothing while the operator steps through the verses of Amazing Grace." },
-  { heading = "Output", name = "Main output", line = "Project slides onto your display while previewing what is live and what comes next.", with = ["Open it"], picture = "output" },
+  { heading = "Output", name = "Main output", line = "Project slides onto your display while previewing what is live and what comes next.", with = ["Open it"], picture = "output", alt = "What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk." },
   { heading = "Clear, Black, Logo and Lock", line = "Hide text, fade to black, show your logo or lock the live output." },
   { heading = "Quick text", line = "Type a single line and show it on screen at once without saving." },
   { heading = "Message for the audience", line = "Display a saved or typed notice banner over any slide, static or scrolling.", picture = "feature-message", alt = "Writing a message for the audience, \"The car with licence plate AB 123 has its lights on\", with two saved messages below." },
@@ -96,7 +96,7 @@ features = [
 [[group]]
 name = "Phones and tablets"
 features = [
-  { heading = "Phone remote", line = "Run slides, service order, search, timers and stage cues from any phone browser.", picture = "phone-remote" },
+  { heading = "Phone remote", line = "Run slides, service order, search, timers and stage cues from any phone browser.", picture = "phone-remote", alt = "The remote on a phone: verse 2 of Amazing Grace marked live, buttons for Black, Clear and Logo, and large Previous and Next buttons." },
   { heading = "Words on people's phones", line = "Let up to 400 people on your Wi-Fi read live slides in their browser.", picture = "feature-phone-words", alt = "The words of Amazing Grace on a phone in large white letters on black, with buttons for text size, light colours and captions." },
 ]
 
@@ -110,7 +110,7 @@ features = [
 [[group]]
 name = "Look and themes"
 features = [
-  { heading = "Slides and themes", line = "Style fonts, colours, sizing and image or video backgrounds with live preview.", picture = "theme-editor-1280" },
+  { heading = "Slides and themes", line = "Style fonts, colours, sizing and image or video backgrounds with live preview.", picture = "theme-editor-1280", alt = "The theme editor: a large preview of Amazing Grace over hills at dusk, and beside it the included background pictures to choose from and a slider that darkens them." },
   { heading = "Transitions", name = "Slide transitions", line = "Animate slide changes with fade, cut, slide, zoom or line-by-line rise effects." },
   { heading = "Settings", line = "Set appearance, six interface languages, CCLI details, outputs, phones, listener and version info.", with = ["About"] },
   { heading = "Window background", line = "Choose from eight window backgrounds or your own photo, hidden from the room.", picture = "feature-background", alt = "Eight backgrounds for the app's windows, Indigo, Dusk, Mist, Sea, Night, Rose, Ember and Graphite, and a button to add your own." },

@@ -2,8 +2,9 @@
 
     python3 -I site/assets.py            names every file in public/fonts/ and public/img/ after its content
                                          and refreshes the CSP hashes of each page's inline style and script
-    python3 -I site/assets.py --fonts    first subsets site/fonts/*.woff2 into public/fonts/ (macOS: Core Text
-                                         reads WOFF2; needs Homebrew's harfbuzz and brotli)
+    python3 -I site/assets.py --fonts    first subsets site/fonts/*.woff2 and the app's interface font into
+                                         public/fonts/ (macOS: Core Text reads WOFF2; needs Homebrew's harfbuzz
+                                         and brotli)
     python3 -I site/assets.py --avif     first makes the AVIF of each screenshot again from its WebP, which stays
                                          for older browsers (needs Homebrew's ffmpeg)
     python3 -I site/assets.py --check    changes nothing; exits 1 if a name or a hash is stale
@@ -18,9 +19,14 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent
 PUBLIC, PAGE = SITE / 'public', SITE / 'public' / 'index.html'
 REFERRERS = [PAGE, SITE / 'banner.html', SITE.parent / 'README.md']
+# The app's interface font, Manrope, for headings and buttons.
+APP_FONTS = {'manrope-600-latin': 'SemiBold.ttf', 'manrope-700-latin': 'Bold.ttf'}
 # The fonts keep ASCII, the no-break space and the typographic marks English text uses, plus anything else
 # index.html holds: new page text in another script or with accents needs `--fonts` again.
 KEEP = {*range(0x20, 0x7f), 0xa0, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2026}
+# The home page's pictures that aren't named like the features page's.
+HOME_PICTURES = ('sky-', 'slide-', 'practice', 'stage-tablet', 'check-service', 'lock', 'projector-lost', 'resume', 'search', 'two-languages', 'bible',
+                 'listener', 'inbox-package', 'clip-')
 HASHED = re.compile(r'^(?P<stem>.+?)(?:\.[0-9a-f]{8})?(?P<ext>\.[a-z0-9]+)$')
 # Their names, their CSP and the characters of the fonts are kept true for every page.
 PAGES = [PAGE, *sorted(PUBLIC.glob('*/index.html'))]
@@ -137,8 +143,10 @@ def subset_fonts(pages: str) -> None:
     text = html.unescape(re.sub(r'<[^>]+>', ' ', pages))
     keep = KEEP | {ord(c) for c in text if ord(c) > 0x7e}
     unicodes = ','.join(f'{c:x}' for c in sorted(keep))
-    for src in sorted((SITE / 'fonts').glob('*.woff2')):
-        tables = decode(src.read_bytes())
+    sources = {src.stem: (src, decode) for src in sorted((SITE / 'fonts').glob('*.woff2'))}
+    sources |= {stem: (SITE.parent / 'assets' / 'font' / name, tables_of) for stem, name in APP_FONTS.items()}
+    for stem, (src, read) in sources.items():
+        tables = read(src.read_bytes())
         # hb-subset cannot cut an old-style kern table (Permanent Marker's only kerning) and drops it: keep the
         # glyph ids instead, so the whole table still points at the right glyphs.
         kern = ['--retain-gids'] if 'kern' in tables else []
@@ -154,9 +162,9 @@ def subset_fonts(pages: str) -> None:
         # Decoders recompute head.checkSumAdjustment (bytes 8-11) for the font they rebuild; the rest must match.
         same = lambda t: {k: v[:8] + v[12:] if k == 'head' else v for k, v in t.items()}
         assert same(decode(out)) == same(tables_of(ttf)), f'{src.name}: the WOFF2 does not read back to its tables'
-        for old in (PUBLIC / 'fonts').glob(f'{src.stem}.*woff2'):
+        for old in (PUBLIC / 'fonts').glob(f'{stem}.*woff2'):
             old.unlink()
-        (PUBLIC / 'fonts' / f'{src.stem}.woff2').write_bytes(out)
+        (PUBLIC / 'fonts' / f'{stem}.woff2').write_bytes(out)
         print(f'{src.name}: {src.stat().st_size:,} → {len(out):,} B')
 
 
@@ -165,7 +173,7 @@ def make_avifs() -> None:
         old.unlink()
     for src in sorted((PUBLIC / 'img').glob('*.webp')):
         stem = HASHED.match(src.name)['stem']
-        if stem.startswith(('window-', 'theme-', 'output', 'panel-', 'phone-', 'feature-')):
+        if stem.startswith(('window-', 'theme-', 'output', 'panel-', 'phone-', 'feature-', *HOME_PICTURES)):
             subprocess.run(['ffmpeg', '-v', 'error', '-i', str(src), '-c:v', 'libsvtav1', '-preset', '4', '-crf', '32',
                             '-svtav1-params', 'lp=1:avif=1', '-pix_fmt', 'yuv420p10le', '-frames:v', '1',
                             str(src.with_name(f'{stem}.avif'))],

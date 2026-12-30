@@ -4,22 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worship Badi: free church projection software</title>
-<meta name="description" content="Free, fast church presentation app for Mac, Windows and Linux. Project song lyrics and Bible verses offline, with no account and nothing held back.">
+<meta name="description" content="Light, fast and free church presentation software for Mac, Windows and Linux. Song lyrics and Bible verses on every screen, offline, with no account.">
 <link rel="canonical" href="https://worship.tellbadi.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Worship Badi">
 <meta property="og:url" content="https://worship.tellbadi.com/">
 <meta property="og:title" content="Worship Badi: free church projection software">
-<meta property="og:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.6fb5a5d7.png">
+<meta property="og:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.7310b2e2.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. Free, fast and beautiful church projection software, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
-<meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-P+Whp+9dyUJQAI7J99ViSVaAGFH6vX1y5c9PVTLE1zg='; script-src 'sha256-DU3D66RhADsyyZEOEz+eTot2K98CIQh9+1/EbuCbADc=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#fbf9f2">
+<meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-QwFEJzl8TooVyFqH1vlwybx++alqvuRMFAkw2a3H5lA='; script-src 'sha256-Krft42XpKzYu3nVc5I7dw633Gftzheu0bsPPIOKII1c=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -33,10 +33,10 @@
       "@type": "SoftwareApplication",
       "name": "Worship Badi",
       "url": "https://worship.tellbadi.com/",
-      "description": "Free church presentation app that projects song lyrics and Bible verses offline.",
+      "description": "Free church projection software built for calm Sundays: song lyrics and Bible verses on every screen, offline and free.",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "macOS, Windows, Linux",
-      "downloadUrl": "https://github.com/rnldsalili/worship-badi/releases/latest",
+      "downloadUrl": "https://worship.tellbadi.com/start/#install",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
     }
@@ -45,28 +45,21 @@
 </script>
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
-<link rel="preload" href="fonts/permanent-marker-400-latin.27c672f6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/manrope-700-latin.cd47fa68.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/manrope-600-latin.8195f72a.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/kalam-700-latin.cd0a8761.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/kalam-400-latin.8eaca793.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face {
-  font-family: "Permanent Marker";
-  font-weight: 400;
+  font-family: "Manrope";
+  font-weight: 600;
   font-display: swap;
-  src: url("fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2");
+  src: url("fonts/manrope-600-latin.8195f72a.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Kalam";
-  font-weight: 400;
-  font-display: swap;
-  src: url("fonts/kalam-400-latin.8eaca793.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Kalam";
+  font-family: "Manrope";
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/kalam-700-latin.cd0a8761.woff2") format("woff2");
+  src: url("fonts/manrope-700-latin.cd47fa68.woff2") format("woff2");
 }
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
@@ -75,853 +68,911 @@
   src: url("fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2") format("woff2");
 }
 
+/* The app's own colours, from src/look/palette.rs. Red is only ever what the room sees. */
 :root {
-  --glass: #fbf9f2;
-  --ink: #1b1b1f;
-  --blue: #1d3fb8;
-  --blue-press: #17338f;
-  --red: #d7332a;
-  --green: #197a41;
-  --pencil: #36457c;
-  --sheet: rgba(255, 255, 255, .88);
-  --edge: rgba(27, 27, 31, .14);
-  --tape: rgba(233, 217, 166, .85);
-  --trace: rgba(243, 237, 221, .93);
-  --gel-cyan: rgba(57, 184, 242, .34);
-  --gel-yellow: rgba(255, 210, 63, .6);
-  --gel-pink: rgba(255, 111, 174, .36);
-  --marker: "Permanent Marker", "Marker Felt", cursive;
-  --hand: "Kalam", "Bradley Hand", cursive;
+  color-scheme: light dark;
+  --ground: #faf7fb;
+  --panel: #ffffff;
+  --ink: #1c1430;
+  --quiet: #574f69;
+  --line: #e2dbe8;
+  --muted: #c5bcd2;
+  --primary: #1c1430;
+  --primary-over: #3a3050;
+  --primary-ink: #ffffff;
+  --live: #c01f1f;
+  --live-tag: #d92a2a;
+  --sky: #14162f;
+  --hills: #110d23;
+  --shadow: 0 1px 2px rgba(28, 20, 48, .12), 0 18px 48px -12px rgba(28, 20, 48, .28);
+  --head: "Manrope", system-ui, sans-serif;
   --body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
-  --ease: cubic-bezier(.16, 1, .3, 1);
-  --pad: clamp(1.375rem, 7.6vw, 6.875rem);
-  --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16);
-  --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18);
+  /* The app's screens and web pages use the system's font. */
+  --screen: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --pad: clamp(1.25rem, 5vw, 4rem);
+  --gap: clamp(5.5rem, 11vw, 9.5rem);
+  --round: 1.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1b1924;
+    --panel: #282633;
+    --ink: #eeedf3;
+    --quiet: #bab6c8;
+    --line: #373444;
+    --muted: #5d586e;
+    --primary: #dedbea;
+    --primary-over: #ffffff;
+    --primary-ink: #25222f;
+    --live: #ff6b62;
+    --live-tag: #c9403b;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 48px -12px rgba(0, 0, 0, .6);
+  }
+}
+/* The opening, the demo and the end are dark for everyone. */
+.dusk {
+  color-scheme: dark;
+  --ground: var(--sky);
+  --panel: #282a48;
+  --ink: #f1f0f7;
+  --quiet: #c3c1d8;
+  --line: #34365a;
+  --muted: #5b5d84;
+  --primary: #dedbea;
+  --primary-over: #ffffff;
+  --primary-ink: #25222f;
+  --live: #ff6b62;
+  --live-tag: #c9403b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 24px 64px -12px rgba(0, 0, 0, .65);
+  background: var(--ground);
+  color: var(--ink);
 }
 
 * { box-sizing: border-box; }
-html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
-  position: relative;
   margin: 0;
-  overflow-x: clip;
-  background: var(--glass);
+  background: var(--ground);
   color: var(--ink);
-  font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body);
+  font: 400 clamp(1.125rem, 1.08rem + .2vw, 1.25rem)/1.5 var(--body);
+  overflow-wrap: break-word;
 }
-/* The projector's stage: Fresnel rings around the lamp, fading out down the page. */
-body::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none;
-  background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px);
-  mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem);
-}
-::selection { background: #ffd23f; color: var(--ink); }
-:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
-[id] { scroll-margin-top: 2rem; }
-
-.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+h1, h2, h3 { margin: 0; font-family: var(--head); font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(2.25rem, 1.1rem + 5vw, 5.25rem); line-height: 1.06; letter-spacing: -.035em; }
+h2 { font-size: clamp(2rem, 1.45rem + 2.3vw, 3.5rem); line-height: 1.1; letter-spacing: -.03em; }
+h3 { font-size: clamp(1.375rem, 1.25rem + .5vw, 1.625rem); line-height: 1.25; letter-spacing: -.015em; }
+p { margin: 0; max-width: 36em; text-wrap: pretty; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: 2px; }
+code, kbd { font: 600 .9em var(--head); white-space: nowrap; }
+kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radius: .45em; background: color-mix(in srgb, var(--ink) 11%, transparent); text-align: center; }
+::selection { background: var(--primary); color: var(--primary-ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: .5rem; }
+[id] { scroll-margin-top: 1.5rem; }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { max-width: 88rem; margin: 0 auto; padding: 0 var(--pad); }
+.skip { position: absolute; left: 1rem; top: -5rem; z-index: 5; padding: .75rem 1.25rem; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); }
 .skip:focus { top: 1rem; }
 
-.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
-
-h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
-/* Sized against its sheet (cqi), so the longest line always fits on one row. */
-h1 { font-size: clamp(1.25rem, 7.4cqi, 3.75rem); line-height: 1.08; color: var(--blue); }
-h1 .free { font-size: 2em; line-height: 1; }
-h1 .line { white-space: nowrap; }
-h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
-h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
-.line { display: block; }
-.red { color: var(--red); }
-
-p { margin: 0; max-width: 62ch; }
-a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
-/* Typed words picked out with a highlighter. */
-code, kbd {
-  font: .9em ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: rgba(255, 210, 63, .5); color: var(--ink);
-  padding: .1em .35em; border-radius: 3px; white-space: nowrap;
-}
-section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
-
-/* Acetate: a clear sheet laid on the glass, a degree or two off true. */
-.sheet {
-  position: relative; z-index: 1;
-  background: var(--sheet);
-  border: 1.5px solid var(--edge); border-radius: 10px;
-  box-shadow: var(--lift);
-  rotate: var(--rot, 0deg);
-}
-/* Gels: coloured film that darkens whatever it lies over. */
-.gel { position: absolute; border-radius: 6px; mix-blend-mode: multiply; pointer-events: none; }
-.gel.cyan { background: var(--gel-cyan); }
-.gel.yellow { background: var(--gel-yellow); }
-.gel.pink { background: var(--gel-pink); }
-
-/* Every control is a block of blue marker with a typed label. */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 3.375rem; padding: .75rem 1.75rem;
-  background: var(--blue); color: #fff;
-  font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap;
-  border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small);
-  cursor: pointer;
-  transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease);
+  display: inline-flex; align-items: center; justify-content: center; gap: .6em;
+  min-height: 3.5rem; padding: .5rem 1.75rem; border: 0; border-radius: 99px;
+  background: var(--primary); color: var(--primary-ink);
+  font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer;
+  transition: background-color .15s;
 }
-.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
-.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
-.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
-.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
-.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
-.btn:disabled, .btn:disabled:hover {
-  background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4;
-  box-shadow: none; translate: none; cursor: not-allowed;
+.btn:hover { background: var(--primary-over); }
+.btn:focus-visible { border-radius: 99px; }
+.btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
+
+.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+.name { display: block; margin-right: auto; }
+.name img { display: block; width: auto; height: 3rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 clamp(1.1rem, 2.4vw, 2rem); }
+.top nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1rem var(--head); text-decoration: none; }
+.top nav a:hover, .top nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+
+footer { padding-bottom: 2.5rem; font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+footer p { color: var(--quiet); }
+
+/* ---- Below: the home page only. ---- */
+section { position: relative; margin-top: var(--gap); }
+.lede { margin-top: 1.25rem; color: var(--quiet); font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+h3 + p { margin-top: .6rem; color: var(--quiet); }
+p + p { margin-top: .9rem; }
+.fine { color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+figure { margin: 0; }
+.shot { container-type: inline-size; }
+.shot img, .shot video { display: block; width: 100%; height: auto; background: #2d2840; box-shadow: var(--shadow); }
+/* The corners are the window's and the dialogs' own, as a share of the picture's width. */
+.window img { border-radius: 1.95cqi; }
+.dialog img { border-radius: 3.75cqi; }
+.slide img { border-radius: .6rem; }
+.hero .sky { bottom: clamp(5rem, 13vw, 15rem); }
+figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; max-width: 44em; }
+
+.hero { margin: 0; padding: clamp(1.5rem, 4.5vw, 4.5rem) 0 clamp(3rem, 6.5vw, 6rem); overflow: clip; }
+.hero { background: linear-gradient(var(--sky) 50%, var(--hills) 0); }
+.sky { position: absolute; inset: auto 0 0; pointer-events: none; mask-image: linear-gradient(transparent, #000 35%); }
+.sky img { display: block; width: 100%; height: clamp(26rem, 56.25vw, 62rem); object-fit: cover; object-position: 50% 100%; }
+.hero > .wrap { position: relative; }
+.hero .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.75rem 3rem; margin-top: clamp(1.25rem, 2.4vw, 2rem); }
+.hero .lede { margin: 0; color: var(--ink); max-width: 24em; }
+.hero .fine { color: #dcdaea; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+.get .btn { min-width: 15.5rem; }
+.hero .shot { margin-top: clamp(2.25rem, 4.4vw, 4rem); animation: rise .9s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes rise { from { transform: translateY(2.5rem); } }
+
+.light .halves { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem clamp(3rem, 7vw, 7rem); align-items: start; }
+.sizes { list-style: none; margin: 0; padding: 0; }
+.sizes li + li { margin-top: 1.1rem; }
+.sizes .app { display: block; font: 600 1.0625rem/1.3 var(--head); }
+.sizes .app small { color: var(--quiet); font-size: .9375rem; }
+.sizes .row { display: flex; align-items: center; gap: .75rem; margin-top: .3rem; }
+/* Each bar is its size as a share of the largest, 301.3 MB; 5.5rem is the room for the number. */
+.sizes .bar { height: 1.25rem; border-radius: 0 4px 4px 0; background: var(--muted); }
+.sizes .badi .bar { background: var(--primary); width: calc((100% - 5.5rem) * .04149); }
+.sizes .freeshow .bar { width: calc((100% - 5.5rem) * .40757); }
+.sizes .praisenter .bar { width: calc((100% - 5.5rem) * .65184); }
+.sizes .quelea .bar { width: calc(100% - 5.5rem); }
+.sizes .size { white-space: nowrap; font: 600 1.0625rem/1 var(--head); font-feature-settings: "tnum"; }
+.sizes .badi .size { font-weight: 700; }
+.sizes + .fine { margin-top: 1.5rem; }
+.speed { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 3rem clamp(2.5rem, 5vw, 5rem); align-items: center; margin-top: clamp(3.5rem, 7vw, 6rem); }
+.numbers { margin: 0; }
+.numbers div { padding: 1rem 0; border-top: 1px solid var(--line); }
+.numbers div:first-child { padding-top: 0; border-top: 0; }
+.numbers dt { font: 700 1.625rem/1.2 var(--head); letter-spacing: -.02em; }
+.numbers dd { margin: .15rem 0 0; color: var(--quiet); }
+
+.clip { position: relative; }
+.clip .pause {
+  position: absolute; right: .75rem; top: .75rem; display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.1rem;
+  border: 0; border-radius: 99px; background: rgba(18, 16, 28, .86); color: #f1f0f7; font: 600 1rem var(--head); cursor: pointer;
 }
+.clip .pause:hover { background: #12101c; }
 
-/* Top. */
-.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
-.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
-.name img { display: block; height: 2.75rem; width: auto; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
-.top nav a {
-  display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem;
-  font: 700 1.5rem/1 var(--hand); text-decoration: none;
+.ready .shot.wide, .wrong .shot { margin-top: clamp(2.5rem, 5vw, 4rem); }
+.guards { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 4rem clamp(2.5rem, 5vw, 5rem); margin-top: clamp(4rem, 7vw, 6rem); }
+.guards .shot { margin-top: 1.75rem; }
+.guards .stack { display: grid; gap: 4rem; align-content: space-between; }
+
+.wrong ul { list-style: none; margin: clamp(2.5rem, 5vw, 4rem) 0 0; padding: 0; }
+.wrong li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.75rem clamp(2.5rem, 6vw, 6rem); align-items: center; padding: clamp(2.5rem, 4.5vw, 4rem) 0; border-top: 1px solid var(--line); }
+.wrong li:last-child { padding-bottom: 0; }
+.wrong li .shot { margin: 0; }
+/* Without a picture, the heading stands beside its text. */
+@media (min-width: 901px) {
+  .wrong li:not(:has(.shot)) { row-gap: 0; align-items: start; padding: clamp(2rem, 3vw, 2.75rem) 0; }
+  .wrong li:not(:has(.shot)) > div { display: contents; }
+  .wrong li:not(:has(.shot)) p { grid-column: 2; margin-top: .15rem; }
+  .wrong li:not(:has(.shot)) .fine { margin-top: .75rem; }
 }
-.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+.wrong .fine { margin-top: 1rem; }
 
-/* Hero: one big sheet, the mark on a small one, three gels, and the app itself taped over the sheet's lower edge. */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) 14.5rem; gap: 0 clamp(2rem, 6vw, 5.5rem); align-items: start; margin-top: clamp(1.25rem, 2vw, 1.75rem); }
-.lead { --rot: -1.2deg; padding: clamp(1.1rem, 3vw, 2.25rem) clamp(1.1rem, 4vw, 3.25rem) clamp(3.25rem, 6vw, 4.75rem); }
-.lead-in { container-type: inline-size; }
-.swash { display: block; width: 100%; height: .24em; margin-top: .02em; overflow: visible; }
-/* An svg has a width of its own: without this it widens the line it underlines. */
-h1 .swash { width: 0; min-width: 100%; height: .16em; }
-@container (max-width: 34rem) {
-  h1 { font-size: clamp(1.25rem, 11cqi, 3.75rem); }
-  h1 .last { display: block; }
-}
-.red.line { width: fit-content; }
-.lede { margin-top: clamp(.9rem, 1.6vw, 1.25rem); font-size: clamp(1.1875rem, 1.05rem + .4vw, 1.375rem); line-height: 1.45; max-width: 35em; }
-.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin-top: clamp(1.25rem, 2vw, 1.6rem); }
-.fine { font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.25 var(--hand); max-width: 15em; }
-.emblem { --rot: 2.2deg; margin-top: 3.25rem; padding: 15% 14% 20%; }
-.emblem svg { display: block; width: 100%; height: auto; mix-blend-mode: multiply; opacity: .85; }
-.hero > .gel.cyan { left: 58%; top: -1rem; width: 32%; height: 17rem; rotate: 5deg; }
-.hero > .gel.yellow { left: -4%; top: 24rem; width: 28%; height: 17rem; rotate: -6deg; }
-.hero > .gel.pink { right: -4%; top: 24rem; width: 21%; height: 14rem; rotate: -4deg; }
-.hero .app { --rot: .4deg; z-index: 2; grid-column: 1 / -1; margin-top: -2.5rem; }
+.finds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(3rem, 5vw, 4.5rem); align-items: start; margin-top: clamp(2.5rem, 5vw, 4rem); }
+.finds.second { grid-template-columns: minmax(0, 7fr) minmax(0, 3.2fr); margin-top: clamp(4rem, 7vw, 6rem); }
+.finds .shot { margin-top: 1.75rem; }
+.tag { display: inline-block; margin-left: .4em; padding: .2em .65em; border: 1px solid currentColor; border-radius: 99px; font: 600 .9375rem/1.3 var(--head); letter-spacing: 0; vertical-align: .15em; white-space: nowrap; }
 
-/* The demo: a hymn on acetate, and tracing paper over what is next. */
-.try { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 71fr); grid-template-areas: "words stage" "controls stage"; grid-template-rows: auto 1fr; gap: 2rem clamp(2.5rem, 7vw, 5.5rem); }
-.try .words { grid-area: words; }
-.hymn {
-  --rot: .9deg; grid-area: stage; container-type: inline-size;
-  padding: 4.5% 7.5% 0; margin-bottom: 1.5rem;
-}
-.hymn:focus-visible { outline-offset: 10px; }
-.song { font: 700 max(1.1rem, 4cqi)/1.2 var(--hand); }
-.live-tag {
-  position: absolute; right: 6.5%; top: 4.2cqi;
-  padding: .8cqi 3.2cqi .5cqi; border: max(3px, .55cqi) solid var(--red); border-radius: 50%;
-  font: 400 max(1rem, 4.2cqi)/1.2 var(--marker); text-transform: uppercase; color: var(--red); rotate: -4deg;
-}
-.verse { max-width: none; white-space: pre-line; font: 700 5.6cqi/1.42 var(--hand); }
-#live { margin-top: 3.4cqi; padding-bottom: 5cqi; color: var(--blue); min-height: 6.4em; }
-.cover {
-  position: relative;
-  margin: 0 -14cqi -1.5rem -14.5cqi; padding: 4.5cqi 14cqi 3cqi 14.5cqi;
-  background: var(--trace); border: 1px solid rgba(185, 174, 144, .6); border-radius: 2px;
-  box-shadow: 0 6px 14px rgba(59, 47, 18, .2);
-  rotate: -2.1deg;
-}
-#next { font-size: 5.1cqi; color: var(--pencil); min-height: 5.9em; }
-.cover.empty #next { color: var(--green); }
-.note { margin-top: 2.2cqi; max-width: none; font: 400 max(1.06rem, 3.6cqi)/1.3 var(--hand); color: var(--green); }
-.note b { margin-right: .5em; font: 400 1.15em/1 var(--marker); text-transform: uppercase; }
-.controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; align-self: start; }
-.count { margin-left: .5rem; font: 700 1.6rem/1 var(--hand); font-variant-numeric: tabular-nums; }
+.carry .halves { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); align-items: center; }
+.bring { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.25rem clamp(2.5rem, 6vw, 6rem); margin-top: clamp(4rem, 7vw, 6rem); }
+.bring .fine { margin-top: 1.25rem; font-size: 1.0625rem; }
+.bring ul { list-style: none; margin: 0; padding: 0; font: 600 clamp(1.25rem, 1.1rem + .8vw, 1.75rem)/1.5 var(--head); letter-spacing: -.015em; }
+.bring li { display: inline; }
+.bring li:not(:last-child)::after { content: ", "; }
 
-/* Screenshots: taped to the glass with masking tape, one handwritten line under each. */
-.taped { position: relative; z-index: 1; margin: 0; rotate: var(--rot, 0deg); }
-.taped img { display: block; width: 100%; height: auto; border-radius: 6px; background: #0a0a0a; box-shadow: var(--lift); }
-.taped figcaption { margin-top: .9rem; padding-left: .4rem; font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.3 var(--hand); }
-.tape { position: absolute; z-index: 1; width: 5.25rem; height: 1.9rem; background: var(--tape); }
-.tape.tl { left: -1.7rem; top: .1rem; rotate: -38deg; }
-.tape.tr { right: -1.7rem; top: .1rem; rotate: 40deg; }
-.tape.bl { left: -1.6rem; bottom: 3.5rem; rotate: 34deg; }
-.tape.br { right: -1.6rem; bottom: 3.5rem; rotate: -36deg; }
-.tape.top { left: 50%; top: -.9rem; translate: -50% 0; rotate: var(--tilt, -3deg); }
-.taped.wide { --rot: -.5deg; max-width: 68.75rem; margin: 2.75rem auto 0; }
-.app figcaption, .taped.wide figcaption, .captions p { color: var(--green); }
-.film .screen { position: relative; }
-.film video { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--glass); box-shadow: var(--lift); }
-.play {
-  position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; place-items: center;
-  width: clamp(4.25rem, 9vw, 6.5rem); aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px;
-  background: var(--blue); color: #fff; box-shadow: var(--lift); cursor: pointer;
-}
-.play[hidden] { display: none; }
-.play:hover { background: var(--blue-press); }
-.play svg { width: 56%; }
-/* The look: radio buttons drawn as swatches, and the window they change. Each button lies over its own label. */
-.switch { display: grid; grid-template-columns: 1fr repeat(5, minmax(0, 10rem)) 1fr; gap: 0 1.25rem; max-width: 68.75rem; margin: 2.25rem auto 0; padding: 0; border: 0; }
-.switch legend { float: left; grid-column: 1 / -1; margin-bottom: .9rem; padding: 0; text-align: center; font: 700 clamp(1.3rem, 1.2rem + .4vw, 1.5rem)/1.25 var(--hand); }
-.switch input { grid-row: 2; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.switch label { grid-row: 2; padding: .4rem .4rem .3rem; border: 3px solid transparent; border-radius: 10px; text-align: center; font: 700 1.25rem/1.3 var(--hand); }
-.switch label img { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; margin-bottom: .3rem; border-radius: 6px; background: #0a0a0a; box-shadow: var(--lift-small); }
-.switch input:hover + label { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; text-underline-offset: .15em; }
-.switch input:checked + label { border-color: var(--blue); color: var(--blue); background: var(--sheet); }
-.switch input:focus-visible + label { outline: 3px solid var(--red); outline-offset: 3px; }
-.switch label:nth-of-type(1), .switch input:nth-of-type(1) { grid-column: 2; }
-.switch label:nth-of-type(2), .switch input:nth-of-type(2) { grid-column: 3; }
-.switch label:nth-of-type(3), .switch input:nth-of-type(3) { grid-column: 4; }
-.switch label:nth-of-type(4), .switch input:nth-of-type(4) { grid-column: 5; }
-.switch label:nth-of-type(5), .switch input:nth-of-type(5) { grid-column: 6; }
-.windows { --rot: -.5deg; position: relative; grid-row: 3; grid-column: 1 / -1; margin-top: 2rem; rotate: var(--rot); }
-.held { position: relative; }
-.held .tape.bl, .held .tape.br { bottom: .1rem; }
-.pane { position: relative; aspect-ratio: 2560 / 1600; border-radius: 6px; overflow: hidden; background: #0a0a0a; box-shadow: var(--lift); }
-.pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* A window that isn't chosen has no box, so its lazy picture isn't fetched. */
-.windows .view { display: none; }
-#look-light:checked ~ .windows .light,
-#look-dark:checked ~ .windows .dark,
-#look-mist:checked ~ .windows .mist,
-#look-rose:checked ~ .windows .rose,
-#look-sea:checked ~ .windows .sea { display: block; }
-.captions p { min-height: 2.6em; margin-top: .9rem; padding-left: .4rem; font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.3 var(--hand); }
-.pair { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: 2.75rem; align-items: center; max-width: 68.75rem; margin: 3.5rem auto 0; }
-.pair > :first-child { --rot: .6deg; }
-.pair > :last-child { --rot: -1deg; --tilt: 3deg; }
-/* The window's own corners are transparent: these are cut a little rounder. */
-.app img, .pane { border-radius: 2.1% / 3.36%; }
-.pair > :first-child img { border-radius: 2.6% / 4.1%; }
+.free { margin-bottom: 0; padding-top: clamp(5rem, 9vw, 8rem); overflow: clip; }
+.free > .wrap { position: relative; }
+.free .big { margin-top: 1.5rem; max-width: 26em; font-size: clamp(1.25rem, 1.1rem + .8vw, 1.75rem); line-height: 1.4; }
+.vows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem clamp(2.5rem, 6vw, 6rem); max-width: 62rem; margin: clamp(2.5rem, 5vw, 4rem) 0 0; }
+.vows dt { font: 700 1.25rem/1.3 var(--head); letter-spacing: -.01em; }
+.vows dd { margin: .35rem 0 0; color: var(--quiet); }
+.free .get, .honest { scroll-margin-top: 40vh; }
+.free .get { margin-top: clamp(2.75rem, 5vw, 4rem); }
+.honest { margin-top: 2rem; max-width: 40em; color: #dcdaea; }
+.free .sky { opacity: .8; mask-image: linear-gradient(transparent, #000 45%); }
+.free footer { position: relative; margin-top: clamp(8rem, 15vw, 16rem); padding-top: 6rem; background: linear-gradient(transparent, #060a1a 7rem); }
 
-.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 0 3.75rem; margin-top: 4.5rem; }
-.three > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
-.three .taped { margin-top: 2.5rem; align-self: start; max-width: 21.25rem; }
-.three figcaption { font-size: 1.19rem; }
-.three > div:nth-child(1) h3 { color: var(--red); }
-.three > div:nth-child(2) h3 { color: var(--green); }
-.three > div:nth-child(3) h3 { color: var(--blue); }
-.three > div:nth-child(1) .taped { --rot: -1.2deg; --tilt: -4deg; }
-.three > div:nth-child(2) .taped { --rot: .9deg; --tilt: 3deg; }
-.three > div:nth-child(3) .taped { --rot: -.6deg; --tilt: -2deg; }
+/* ---- The live demo: the app's four screens, drawn. ---- */
+.room { padding: clamp(4.5rem, 8vw, 7.5rem) 0 clamp(4.5rem, 8vw, 7rem); --ground: #0f0e18; --panel: #1f1d2b; --line: #2f2c40; }
+.booth { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, .68fr); grid-template-areas: "room band phone" "room stream phone" "keys stream phone"; gap: 1.75rem; align-items: start; margin-top: clamp(2.25rem, 4vw, 3.25rem); outline: 0; }
+.screens { display: contents; }
+.booth figcaption { margin-top: .7rem; font-size: 1rem; line-height: 1.4; }
+.booth figcaption b { color: var(--ink); font: 600 1rem var(--head); }
+.f-room { grid-area: room; } .f-band { grid-area: band; } .f-stream { grid-area: stream; } .f-phone { grid-area: phone; }
+.screen { position: relative; container-type: inline-size; overflow: hidden; background: #000; color: #fff; font-family: var(--screen); border-radius: .4rem; box-shadow: 0 0 0 1px #393650; user-select: none; -webkit-user-select: none; }
+.screen p { max-width: none; margin: 0; text-wrap: nowrap; }
+.wall, .band, .stream { aspect-ratio: 16 / 9; }
+.wall img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .45s; }
+.wall img.on { opacity: 1; }
+.wall .lyric { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-weight: 700; font-size: 4.97cqi; line-height: 1.32; text-shadow: .06em .06em .1em rgba(0, 0, 0, .55); }
+.wall > .credit { position: absolute; inset: auto 0 4%; text-align: center; font-weight: 600; font-size: 1.75cqi; text-shadow: .06em .06em .1em rgba(0, 0, 0, .55); }
+.wall .shade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .45s; }
+.black .wall .shade { opacity: 1; }
+sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 
-/* Sermon Listener: what is said, and what is heard. */
-.listen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 2.5rem clamp(2.5rem, 8vw, 6.5rem); }
-.heard { position: relative; margin: 0; max-width: 32.5rem; }
-.heard .gel { right: -3rem; bottom: -1.25rem; width: 58%; height: 12.5rem; rotate: 6deg; }
-.heard .sheet { --rot: 1.3deg; display: grid; justify-items: center; gap: 1.5rem; padding: 2.25rem 1.5rem 1.75rem; }
-.pieces { display: grid; justify-items: center; gap: 1.1rem; }
-.pieces svg { height: 5.25rem; color: var(--red); }
-.said {
-  position: relative; padding: .7rem 1.6rem .5rem; margin-bottom: .6rem;
-  border: 4px solid var(--ink); border-radius: 1.5rem;
-  font: 700 clamp(1.3rem, 1rem + 1.4vw, 2rem)/1.2 var(--hand); white-space: nowrap;
-}
-/* The bubble's tail, drawn over the outline. */
-.said .tail { position: absolute; left: 2.2rem; top: calc(100% - 3px); width: 1.75rem; height: 1.4rem; color: var(--ink); overflow: visible; }
-.said .tail path { fill: #fdfdfb; }
-.ref { position: relative; z-index: 0; padding: 0 1.1rem; font: 400 clamp(2.6rem, 2rem + 2vw, 3.5rem)/1.25 var(--marker); color: var(--blue); }
-.ref::before { content: ""; position: absolute; inset: .12em 0 .1em; z-index: -1; background: rgba(255, 210, 63, .75); border-radius: 4px; rotate: -1.5deg; }
-.heard figcaption { max-width: 22em; text-align: center; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
+.band .bar { display: flex; gap: 2.5cqi; align-items: center; padding: 1.7cqi 2.2cqi 0; font-size: 3.7cqi; line-height: 1.3; white-space: nowrap; }
+.band .title { margin-right: auto; overflow: hidden; text-overflow: ellipsis; }
+.band .badge { display: none; padding: 0 1.6cqi; border-radius: .8cqi; background: #525252; font-weight: 700; }
+.black .band .badge { display: block; }
+.band .part { display: grid; place-content: center; }
+.band .part.now { height: 29cqi; font-weight: 700; font-size: 4.6cqi; line-height: 1.22; }
+.band .part.then { height: 15.5cqi; color: #a3a3a3; font-size: 3.1cqi; line-height: 1.22; }
+.band .cue { display: flex; gap: 1.6cqi; margin: 0; padding: .7cqi 2.2cqi 0; border-top: 1px solid #404040; color: #a3a3a3; font-size: 3.1cqi; line-height: 1.3; }
+.band .line { display: flex; align-items: flex-end; justify-content: center; white-space: pre; }
+.band .chord { display: block; min-height: 1.15em; padding-right: .4em; color: #7dd3fc; font-size: .66em; line-height: 1.15; font-weight: 700; }
 
-/* Phone remote: the Listener's two columns, the other way round. */
-.phone .taped { --rot: -1.2deg; justify-self: center; width: 100%; max-width: 18.75rem; }
-.phone .tape.top { top: -1.3rem; } /* clear of the tabs */
-@media (min-width: 901px) { .phone .taped { order: -1; } }
+.stream { background: #4a4644; }
+.stream svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stream .lyric { position: absolute; inset: auto 0 7%; text-align: center; font-weight: 700; font-size: 4.6cqi; line-height: 1.3; text-shadow: .06em .06em .12em rgba(0, 0, 0, .8); transition: opacity .3s; }
+.lyric .credit { position: static; margin-top: .5em; font-size: .5em; font-weight: 600; }
+.black .stream .lyric { opacity: 0; }
 
-/* The dense lists, typed on one wide sheet. */
-.also { --rot: -.35deg; padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 4.4vw, 3.75rem); }
-.also dl { margin: 0; }
-.help dl, .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem 3.75rem; }
-.groups dl > div + div { margin-top: 1.5rem; }
-.also h3 { margin-bottom: 1.1rem; font-size: 1.6rem; }
-.also dt { font: 700 clamp(1.45rem, 1.3rem + .4vw, 1.625rem)/1.25 var(--hand); }
-.help dl > :nth-child(1) dt, .trio > :nth-child(1) h3, .groups > :nth-child(1) h3 { color: var(--red); }
-.help dl > :nth-child(2) dt, .trio > :nth-child(2) h3, .groups > :nth-child(2) h3 { color: var(--green); }
-.help dl > :nth-child(3) dt, .trio > :nth-child(3) h3, .groups > :nth-child(3) h3 { color: var(--blue); }
-.also dd { margin: .3rem 0 0; font-size: 1.0625rem; line-height: 1.5; }
+.phone { aspect-ratio: 9 / 17.6; background: #0a0a0a; border-radius: 1.5rem; box-shadow: 0 0 0 1px #4a465f, 0 0 0 .4rem #1c1a26, 0 0 0 calc(.4rem + 1px) #4a465f; line-height: 1.3; }
+.phone > * { font-size: 5.9cqi; }
+.f-phone .phone { margin: .4rem; }
+.phone > .tabs { display: flex; justify-content: space-between; padding: 5.5cqi 5cqi 0; border-bottom: 1px solid #2e2e2e; color: #a3a3a3; font-weight: 600; font-size: 4.9cqi; }
+.phone .tabs span { padding: 0 0 2.4cqi; border-bottom: .9cqi solid transparent; }
+.phone .tabs .on { color: #f5f5f5; border-color: #7b5cff; }
+.phone .body { padding: 2.5cqi 3cqi 0; }
+.phone .card, .phone .item { border-radius: 3cqi; background: #171717; }
+.phone .card { padding: 2.4cqi 3.5cqi; }
+.phone .dim { color: #a3a3a3; font-size: 4.7cqi; }
+.phone .card .words { font-weight: 600; }
+.phone .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2cqi; margin: 2cqi 0; }
+.phone .trio span, .phone .go span { display: grid; place-items: center; height: 14cqi; border-radius: 3cqi; background: #171717; font-weight: 600; }
+.black .phone .p-black { background: #f5f5f5; color: #0a0a0a; }
+.phone .item { margin-top: 1.6cqi; padding: 2cqi 3cqi; border: .7cqi solid transparent; }
+.phone p { text-wrap: wrap; }
+.phone .song { padding: .6cqi 1cqi 0; font-weight: 700; }
+.phone .item .words { margin-top: .8cqi; }
+.phone .item.now { border-color: #ff9d96; background: #3f1a18; }
+.black .phone .now { border-color: #6b6b6b; background: #171717; }
+.phone .item.then { border: .7cqi dashed #f5f5f5; }
+.phone .mark:empty { display: none; }
+.phone .mark { display: inline-block; margin-right: 1.5cqi; padding: 0 1.8cqi; border-radius: 1.8cqi; font-weight: 800; font-size: 4.3cqi; color: #fff; background: #c9403b; }
+.phone .then .mark { background: #f5f5f5; color: #0a0a0a; }
+.black .phone .now .mark { background: #525252; }
+.phone .go { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: 1fr 1.7fr; gap: 2cqi; padding: 2.5cqi 3cqi 5cqi; border-top: 1px solid #2e2e2e; background: #0a0a0a; }
+.phone .go span { height: 17cqi; font-weight: 700; font-size: 5.6cqi; }
+.phone .go .p-next { background: #7454ff; color: #fff; }
+.live-js .phone :is(.p-next, .p-prev, .p-black) { cursor: pointer; }
 
-/* Four measured figures, written large. */
-.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2rem 2.75rem; margin: 2.75rem 0 2rem; }
-.figures dt { font: 400 clamp(3.25rem, 2.6rem + 1.3vw, 3.75rem)/1 var(--marker); white-space: nowrap; }
-.figures dt small { display: block; font: 700 1.5rem/1.2 var(--hand); }
-.figures > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: end; gap: .6rem; }
-.figures > :nth-child(1) dt { color: var(--red); }
-.figures > :nth-child(2) dt { color: var(--green); }
-.figures > :nth-child(3) dt { color: var(--blue); }
-.figures dd { align-self: start; margin: 0; font: 400 clamp(1.25rem, 1.15rem + .3vw, 1.4375rem)/1.3 var(--hand); }
-.small { font-size: 1.0625rem; }
+.keys { grid-area: keys; }
+.keys .row { display: flex; align-items: center; gap: .75rem; }
+.keys button { min-height: 4rem; border: 0; border-radius: 99px; background: var(--panel); color: var(--ink); font: 600 1.125rem var(--head); cursor: pointer; transition: background-color .15s; }
+.keys button:hover { background: #312e42; }
+.keys button:focus-visible { border-radius: 99px; }
+.keys .prev { flex: none; width: 4rem; display: grid; place-items: center; }
+.keys .prev[aria-disabled=true] { opacity: .45; cursor: default; }
+.keys .next { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: .7rem; background: #dedbea; color: #25222f; }
+.keys .next:hover { background: #fff; }
+.keys .blackout { flex: none; padding: 0 1.75rem; }
+.keys .blackout[aria-pressed=true] { background: #000; box-shadow: inset 0 0 0 2px #dedbea; }
+.keys svg { width: 1.375rem; height: 1.375rem; flex: none; }
+.keys .state { margin-top: .9rem; color: var(--quiet); min-height: 2.9em; font-size: 1rem; line-height: 1.45; }
+.keys .state b { color: var(--ink); font: 600 1rem var(--head); }
+.put { animation: put .45s ease-out; }
+@keyframes put { from { opacity: .15; } }
+.booth + .drawn { margin-top: 1.75rem; max-width: 48em; }
+.more { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, .606fr); gap: 2.5rem clamp(2rem, 4vw, 3.5rem); align-items: center; margin-top: clamp(4rem, 7vw, 6rem); }
+.more p + h3 { margin-top: 2rem; }
+.more .shot img { border: 1px solid #4a465f; }
+.more .hand img { border-radius: 9cqi; }
+.whole { white-space: nowrap; }
+.file { max-width: 36rem; }
 
-/* Free: one sheet of yellow gel, and the biggest heading after the first. */
-.gel-field { padding: clamp(2rem, 4vw, 3.25rem) clamp(1.5rem, 4vw, 3.1rem) clamp(2.25rem, 4.4vw, 3.5rem); }
-.gel-field::before { content: ""; position: absolute; inset: 0 -1.25rem; z-index: -1; background: var(--gel-yellow); border-radius: 8px; rotate: -.5deg; mix-blend-mode: multiply; }
-.gel-field h2 { font-size: clamp(2.5rem, 1.3rem + 4.4vw, 5rem); line-height: 1.05; }
-.gel-field > p { font-size: clamp(1.25rem, 1.1rem + .6vw, 1.5rem); line-height: 1.45; max-width: 40em; }
-.points { list-style: none; margin: 2.25rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 4.4rem; }
-.points li { font-size: 1.125rem; line-height: 1.45; }
-.points strong { display: block; margin-bottom: .25rem; font-size: 1.3125rem; }
-.also .points { margin-top: 0; }
-
-/* Every computer. */
-.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; margin-top: 2.25rem; }
-
-/* Bibles: the links as a list to tap, and a drawing of the row to look for. */
-.find { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 2.5rem clamp(2.5rem, 6vw, 5rem); align-items: center; }
-.links { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 2rem; margin: 1rem 0 0; padding: 0; }
-.links a { display: flex; flex-direction: column; justify-content: center; min-height: 3.75rem; padding: .3rem 0; font-size: 1.0625rem; line-height: 1.35; text-decoration: none; }
-.links b { font: 700 1.375rem/1.2 var(--hand); color: var(--ink); }
-.links span { text-decoration: underline; text-decoration-thickness: 2px; }
-.links a:hover span { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-.row { position: relative; margin: 0; max-width: 32.5rem; justify-self: center; width: 100%; }
-.row .gel { left: -2rem; top: -1.25rem; width: 52%; height: 11rem; rotate: -5deg; }
-.row .sheet { --rot: 1deg; padding: 1.75rem clamp(1.1rem, 2.4vw, 2rem) 1.5rem; }
-.rows { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.5rem; font: 400 clamp(1.19rem, 1rem + .6vw, 1.4375rem)/1.3 var(--hand); color: var(--pencil); }
-.rows > * { padding: .15rem 0; }
-.rows .hit { position: relative; z-index: 0; font-weight: 700; color: var(--ink); }
-.rows .hit::before { content: ""; position: absolute; inset: 0 -.6rem; z-index: -1; background: rgba(255, 210, 63, .75); }
-.rows .hit.first::before { right: -1.5rem; border-radius: 4px 0 0 4px; }
-.rows .hit.last::before { left: -.1rem; border-radius: 0 4px 4px 0; }
-.this { grid-column: 2; display: flex; align-items: center; gap: .6rem; margin-top: -.3rem; font: 400 1.25rem/1 var(--marker); color: var(--red); }
-.this svg { height: 2.4rem; }
-.row figcaption { margin-top: 1.2rem; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
-.after { display: grid; gap: .5rem; margin-top: 2.25rem; }
-
-/* Reporting a problem. */
-.help > p { max-width: 62ch; margin-bottom: 2.25rem; }
-.also + .get, .help .get { margin-top: 2.5rem; }
-.help .fine { max-width: 24em; }
-
-/* Numbered steps: getting a Bible, and installing. */
-.steps { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; }
-.steps li { display: flex; gap: 1.1rem; align-items: flex-start; font-size: 1.125rem; }
-.steps li > div { min-width: 0; padding-top: .9rem; }
-.steps p + p { margin-top: .6rem; }
-.num { flex: none; min-width: 2.9rem; font: 400 5.25rem/1 var(--marker); }
-.steps li:nth-child(1) .num { color: var(--red); }
-.steps li:nth-child(2) .num { color: var(--green); }
-.steps li:nth-child(3) .num { color: var(--blue); }
-.install .fine { max-width: 24em; }
-
-footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
-footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
-footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
-.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
-
-@media (max-width: 1100px) {
-  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1180px) {
+  .booth { display: block; }
+  .screens { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 2.1fr) minmax(0, 1.9fr); grid-template-areas: "room room phone" "band stream phone"; gap: 1.5rem; align-items: start; }
+  .keys { position: sticky; bottom: .75rem; z-index: 2; margin: 1.5rem -.5rem 0; padding: .75rem; border-radius: 1.75rem; background: #1a1826; box-shadow: 0 0 0 1px #393650, 0 10px 30px rgba(0, 0, 0, .5); }
+  .keys .state { min-height: 0; margin: .5rem .75rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .keys button { background: #312e42; }
+  .keys button:hover { background: #423e57; }
+  .keys .state .hint { display: none; }
 }
 @media (max-width: 900px) {
-  .try, .listen, .find { grid-template-columns: minmax(0, 1fr); }
-  .try { grid-template-areas: "words" "stage" "controls"; grid-template-rows: none; }
-  .hero { grid-template-columns: minmax(0, 1fr) 9.5rem; }
-  .hero .app { margin-top: -2rem; }
-  .hymn { --rot: .5deg; width: calc(100% + var(--pad) * .9); max-width: 34rem; margin: .5rem calc(var(--pad) * -.45) 1.5rem; padding: 1.25rem 1rem 0; }
-  .cover { margin: 0 -7cqi -1.5rem; padding: 4.5cqi 7cqi 3cqi; rotate: -1.3deg; }
-  .three { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 3.25rem; margin-top: 3.25rem; }
-  .three > div { grid-row: auto; grid-template-rows: none; }
-  .three .taped { margin-top: 1.9rem; }
-  .tape.tl, .tape.tr { top: -.3rem; width: 4rem; height: 1.5rem; }
-  .tape.bl, .tape.br { display: none; }
-  .tape.tl { left: -1rem; } .tape.tr { right: -1rem; }
-  .heard { max-width: 26rem; }
-  .heard .gel { right: -1.5rem; }
-  .row { justify-self: start; }
-  .row .gel { left: -1rem; }
-  .also { background: none; border: 0; box-shadow: none; padding: 0; rotate: none; }
-  .help dl, .groups, .points, .steps, .trio { grid-template-columns: minmax(0, 1fr); }
-  .help dl, .points { gap: 1.4rem; }
-  .groups { gap: 2.75rem; }
-  .gel-field::before { inset: 0 calc(var(--pad) * -.55); }
-  .steps { gap: 1.75rem; }
-  .install .btn.big { width: 100%; }
-  .pair { grid-template-columns: minmax(0, 1fr); }
+  .light .halves, .speed, .guards, .wrong li, .finds, .finds.second, .carry .halves, .bring { grid-template-columns: minmax(0, 1fr); }
+  .speed { gap: 2.5rem; }
+  .numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
+  .numbers div:nth-child(2) { padding-top: 0; border-top: 0; }
+  .listener .shot { max-width: 22rem; }
+  .more { grid-template-columns: minmax(0, 1.75fr) minmax(0, .606fr); }
+  .more > div { grid-column: 1 / -1; }
+  .guards .stack .shot { max-width: 32rem; }
 }
+@media (max-width: 860px) { .top .btn { display: none; } }
 @media (max-width: 700px) {
-  .hero { grid-template-columns: minmax(0, 1fr); }
-  .emblem { display: none; }
-  .lead { --rot: -.6deg; margin: 0 calc(var(--pad) * -.45); }
-  .lead .btn.big { width: 100%; }
-  .hero > .gel.cyan { left: 52%; width: 56%; height: 9.4rem; rotate: 6deg; }
-  .hero > .gel.yellow { left: -14%; top: auto; bottom: 12rem; width: 52%; height: 12rem; }
-  .hero > .gel.pink { right: -8%; top: auto; bottom: -1rem; width: 40%; height: 9rem; rotate: -5deg; }
-  .switch { grid-template-columns: 0 repeat(5, minmax(0, 1fr)) 0; gap: 0 .25rem; margin-inline: calc(var(--pad) * -.45); }
-  .switch label { padding: .25rem .15rem .15rem; font-size: 1.19rem; }
-  .windows { margin-top: 1.5rem; }
+  .top .wrap { padding-top: .9rem; padding-bottom: .25rem; }
+  .name img { height: 2.75rem; }
+  .top nav { order: 3; width: 100%; justify-content: space-between; gap: 0 .5rem; }
+  .top nav a { font-size: .9375rem; }
+  .hero .get, .hero .get .btn, .free .get .btn { width: 100%; }
+  .phone-crop img { border-radius: .75rem; }
+  .sky img { height: 24rem; }
+  .hero .sky { bottom: 1.5rem; }
+  .hero h1 { text-wrap: wrap; }
+  .screens { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "room room" "band band" "stream phone"; gap: 1.1rem 1rem; }
+  .room .wrap { padding: 0 1rem; }
+  .f-room figcaption span, .f-band figcaption span { display: none; }
+  .booth figcaption { margin-top: .4rem; font-size: .9375rem; }
+  .keys button { min-height: 3.25rem; }
+  .keys .prev { width: 3.25rem; }
+  .keys .blackout { padding: 0 1.25rem; }
+  .vows, .numbers { grid-template-columns: minmax(0, 1fr); }
+  .vows { gap: 1.5rem; }
+  .numbers div, .numbers div:nth-child(2) { padding: .8rem 0; border-top: 1px solid var(--line); }
+  .numbers div:first-child { padding-top: 0; border-top: 0; }
 }
-@media (min-width: 560px) and (max-width: 900px) {
-  .help dl, .points, .groups dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; }
-  .groups dl > div + div { margin-top: 0; }
-  .three > div { grid-template-columns: minmax(0, 1fr) minmax(0, 19rem); column-gap: 2.5rem; align-content: start; }
-  .three .taped { grid-column: 2; grid-row: 1 / span 3; margin-top: .5rem; }
-  .lead .btn.big, .install .btn.big { width: auto; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .hero .shot, .put { animation: none; }
+  .wall img, .wall .shade, .stream .lyric { transition: none; }
 }
-@media (max-width: 559px) {
-  /* One row of links: the footer has the others. */
-  .top nav .more { display: none; }
-  .figures { grid-template-columns: minmax(0, 1fr); }
-  .figures dt { font-size: 4.25rem; }
+@media (forced-colors: active) {
+  .sizes .bar { background: CanvasText; forced-color-adjust: none; }
+  .btn, .keys button { border: 1px solid ButtonText; }
 }
-@media (max-width: 479px) {
-  .top nav a { font-size: 1.375rem; padding: 0 .5rem; }
-  .top nav { margin-left: -.5rem; gap: 0 .2rem; }
-  .name img { height: 2.3rem; }
-  .links { gap: .5rem 1.25rem; }
-}
-@media (max-width: 380px) {
-  .top nav a { font-size: 1.25rem; padding: 0 .35rem; }
-  .top nav { margin-left: -.35rem; }
-}
-
-/* A sheet is laid on the glass and settles; a verse is put down. Nothing glows or loops. */
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-  .hero .sheet { animation: lay .8s var(--ease) backwards; }
-  .hero .emblem { animation-delay: .14s; }
-  .hero .gel { animation: tint .9s var(--ease) .3s backwards; }
-  .hero .app { animation: settle .8s var(--ease) .1s backwards; }
-  .switch .view { animation: tint .3s var(--ease); }
-  .verse.put { animation: put .34s var(--ease); }
-  .cover.put { animation: slip .5s var(--ease); }
-}
-@keyframes lay {
-  from { opacity: 0; translate: 0 -1.4rem; rotate: calc(var(--rot, 0deg) * 3.2); box-shadow: 0 3rem 4rem rgba(59, 47, 18, .1); }
-}
-/* The picture is the page's largest paint: it moves but never starts invisible. */
-@keyframes settle { from { translate: 0 -1rem; rotate: calc(var(--rot, 0deg) * 3); } }
-@keyframes tint { from { opacity: 0; } }
-@keyframes put { from { opacity: 0; translate: 0 5px; } }
-@keyframes slip { from { translate: 0 -.6rem; } }
+@media print { .sky, .top nav, .keys, .clip .pause { display: none; } }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="page">
 
-<header class="top">
-  <a class="name" href="#main"><img src="img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
-  <nav aria-label="Page">
-    <a href="#free">Free</a>
-    <a href="features/"><span class="more">All&nbsp;</span>Features</a>
-    <a href="#bibles">Bibles</a>
-    <a class="more" href="#privacy">Privacy</a>
-    <a href="#install">Install</a>
-    <a class="more" href="#help">Help</a>
-    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
+<header class="top dusk">
+  <div class="wrap">
+    <a class="name" href="#main"><img src="img/logo-dark.005b5697.webp" alt="Worship Badi" width="462" height="132"></a>
+    <nav aria-label="Site">
+      <a href="features/">Features</a>
+      <a href="church-presentation-software/">Compare</a>
+      <a href="start/">Getting started</a>
+      <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+    </nav>
+    <a class="btn small" href="start/#install">Download</a>
+  </div>
 </header>
 
 <main id="main">
 
-<section class="hero">
-  <span class="gel cyan" aria-hidden="true"></span>
-  <span class="gel yellow" aria-hidden="true"></span>
-  <div class="sheet lead">
-    <div class="lead-in"><h1><span class="line red free">Free,<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span> <span class="line">fast and beautiful</span> <span class="line">church projection <span class="last">software</span></span></h1></div>
-    <p class="lede">Project song lyrics and Bible verses from one clean window. It opens in a blink, comes packed with Sunday tools, and runs on Mac, Windows and Linux.</p>
-    <div class="get">
-      <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
-      <p class="fine">No subscription, no trial, no&nbsp;account. Under&nbsp;30&nbsp;MB.</p>
-    </div>
-  </div>
-  <div class="sheet emblem" aria-hidden="true">
-    <svg viewBox="9.6 0 80.8 100">
-      <defs><linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6fae"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs>
-      <rect x="9.615" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
-      <rect x="26.923" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
-      <rect x="44.231" y="0" width="11.538" height="100" rx="5.769" fill="url(#bar)"/>
-      <rect x="61.538" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
-      <rect x="78.846" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
-    </svg>
-  </div>
-  <span class="gel pink" aria-hidden="true"></span>
-  <figure class="taped app">
-    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
+<section class="hero dusk">
+  <div class="sky" aria-hidden="true">
     <picture>
-      <source type="image/avif" media="(max-width: 700px)" srcset="img/panel-slides.691c7987.avif" width="1015" height="782">
-      <source media="(max-width: 700px)" srcset="img/panel-slides.c5816829.webp" width="1015" height="782">
-      <source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1440px) 1220px, 85vw">
-      <img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1440px) 1220px, 85vw" width="2560" height="1600" fetchpriority="high" alt="The Worship Badi window during Amazing Grace. Verse 2 is larger, outlined and marked Live, and verse 3 is marked Next. On wide screens the whole window shows: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right.">
+      <source type="image/avif" srcset="img/sky-dusk-1000.f3c40f49.avif 1000w, img/sky-dusk.b11a988a.avif 1920w" sizes="max(100vw, 53rem)">
+      <img src="img/sky-dusk.a33d00bb.webp" srcset="img/sky-dusk-1000.c777e9f3.webp 1000w, img/sky-dusk.a33d00bb.webp 1920w" sizes="max(100vw, 53rem)" alt="" width="1920" height="1080">
     </picture>
-    <figcaption>One calm window: verse 2 outlined live, verse 3 ready right below.</figcaption>
-  </figure>
-</section>
-
-<section id="film" aria-labelledby="film-h">
-  <h2 id="film-h">See it in 44 seconds</h2>
-  <figure class="taped wide film">
-    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span>
-    <div class="screen">
-    <video id="promo" controls playsinline preload="none" width="1920" height="1080" poster="img/promo-poster.055d1e91.webp" aria-label="A 44-second tour of Worship Badi, with a narrator and music">
-      <source src="img/promo.141b340c.mp4" type="video/mp4">
-      <track kind="captions" srclang="en" label="English" src="img/promo-captions.3facd407.vtt">
-      <a href="img/promo.141b340c.mp4">Download the video</a>
-    </video>
-    <button class="play" id="play" type="button" hidden aria-label="Play the video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg></button>
-    </div>
-    <figcaption>Every screen you see is from the real app. Voice: elevenlabs.io</figcaption>
-  </figure>
-</section>
-
-<section class="gel-field" id="free" aria-labelledby="free-h">
-  <h2 id="free-h">Free, with nothing held back</h2>
-  <p>No church should have to choose between a subscription it can’t afford and risky cracked software. A church of thirty gets the exact same app as a church of three thousand, and it’s free to install and keep.</p>
-  <ul class="points">
-    <li><strong>No paid version</strong> Every feature on this page comes in one download, from stage displays to phone control.</li>
-    <li><strong>Every church computer</strong> Put it in the booth, on the spare machine, and on volunteers’ own laptops at home.</li>
-    <li><strong>Nothing to renew</strong> No trial that runs out, no account to make, and no card asked for.</li>
-    <li><strong>Open source code</strong> Released under the GNU GPL, version 3, so the code stays open and cannot be taken away.</li>
-  </ul>
-</section>
-
-<section id="look" aria-labelledby="look-h">
-  <h2 id="look-h">Easy on the eyes</h2>
-  <p>Never squint to see where you are. The live slide is larger and outlined, the next one sits right under it, and the list glides along as you press Next. Pick light or dark, one of eight backgrounds, or your own photo. The room only ever sees the slides.</p>
-  <fieldset class="switch">
-    <legend>Pick a look, and the window changes</legend>
-    <input type="radio" name="look" id="look-light" checked><label for="look-light"><img src="img/swatch-light.b36f2022.webp" width="240" height="150" loading="lazy" alt="">Light</label>
-    <input type="radio" name="look" id="look-dark"><label for="look-dark"><img src="img/swatch-dark.019383aa.webp" width="240" height="150" loading="lazy" alt="">Dark</label>
-    <input type="radio" name="look" id="look-mist"><label for="look-mist"><img src="img/swatch-mist.cb3e4e66.webp" width="240" height="150" loading="lazy" alt="">Mist</label>
-    <input type="radio" name="look" id="look-rose"><label for="look-rose"><img src="img/swatch-rose.cf04d0ad.webp" width="240" height="150" loading="lazy" alt="">Rose</label>
-    <input type="radio" name="look" id="look-sea"><label for="look-sea"><img src="img/swatch-sea.bff11743.webp" width="240" height="150" loading="lazy" alt="">Sea</label>
-    <div class="windows">
-      <div class="held">
-      <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
-      <div class="pane">
-        <picture><source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt=""></picture>
-        <div class="view light"><picture><source type="image/avif" srcset="img/window-light-1280.24eaf439.avif 1280w, img/window-light.04cd8802.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-light-1280.ed17ba8b.webp" srcset="img/window-light-1280.ed17ba8b.webp 1280w, img/window-light.0d97dd3c.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in its light appearance: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
-        <div class="view dark"><picture><source type="image/avif" srcset="img/window-dark-1280.4291e06b.avif 1280w, img/window-dark.45a7698b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-dark-1280.b19c09f3.webp" srcset="img/window-dark-1280.b19c09f3.webp 1280w, img/window-dark.5d9ab34b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in its dark appearance: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
-        <div class="view mist"><picture><source type="image/avif" srcset="img/window-mist-light-1280.98e78a59.avif 1280w, img/window-mist-light.300ffec6.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-mist-light-1280.f2853347.webp" srcset="img/window-mist-light-1280.f2853347.webp 1280w, img/window-mist-light.e1cb108e.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in pale green and white: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
-        <div class="view rose"><picture><source type="image/avif" srcset="img/window-rose-light-1280.8bf75a39.avif 1280w, img/window-rose-light.4014ef7b.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-rose-light-1280.fb2231ea.webp" srcset="img/window-rose-light-1280.fb2231ea.webp 1280w, img/window-rose-light.b696142b.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in soft pink: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
-        <div class="view sea"><picture><source type="image/avif" srcset="img/window-sea-dark-1280.6adfc11d.avif 1280w, img/window-sea-dark.da704833.avif 2560w" sizes="(min-width: 1296px) 1100px, 85vw"><img src="img/window-sea-dark-1280.6562d86c.webp" srcset="img/window-sea-dark-1280.6562d86c.webp 1280w, img/window-sea-dark.593f3513.webp 2560w" sizes="(min-width: 1296px) 1100px, 85vw" width="2560" height="1600" loading="lazy" decoding="async" alt="The Worship Badi window in deep blue: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right."></picture></div>
-      </div>
-      </div>
-      <div class="captions">
-        <p class="view light">Light mode for a bright room, with the same clear layout.</p>
-        <p class="view dark">Dark mode for a dim booth. Same window, same layout.</p>
-        <p class="view mist">Mist, one of eight window backgrounds, here with less blur. Only you see it.</p>
-        <p class="view rose">Rose, here with less blur. You can also use a photo of your own.</p>
-        <p class="view sea">Sea in dark mode, here with less blur. Only you see it.</p>
+  </div>
+  <div class="wrap">
+    <h1>Church projection built for calm&nbsp;Sundays.</h1>
+    <div class="offer">
+      <p class="lede">Light, fast and free, for Mac, Windows and Linux.</p>
+      <div class="get">
+        <a class="btn" data-download href="start/#install">Download free</a>
+        <p class="fine">Under 15&nbsp;MB. Opens in under a second.<br>No account. Works offline.</p>
       </div>
     </div>
-  </fieldset>
-  <div class="pair">
-    <figure class="taped">
-      <span class="tape top" aria-hidden="true"></span>
-      <picture><source type="image/avif" srcset="img/theme-editor-1280.f93144e7.avif 1280w, img/theme-editor.23a59ad2.avif 2080w" sizes="(min-width: 1440px) 560px, (min-width: 901px) 43vw, 85vw"><img src="img/theme-editor-1280.eff48d86.webp" srcset="img/theme-editor-1280.eff48d86.webp 1280w, img/theme-editor.1a02cc8e.webp 2080w" sizes="(min-width: 1440px) 560px, (min-width: 901px) 43vw, 85vw" width="2080" height="1320" loading="lazy" decoding="async" alt="The theme editor: a large preview of Amazing Grace over hills at dusk, and beside it the included background pictures to choose from and a slider that darkens them."></picture>
-      <figcaption>Pick fonts, colours, and a picture or video behind the words.</figcaption>
-    </figure>
-    <figure class="taped">
-      <span class="tape top" aria-hidden="true"></span>
-      <picture><source type="image/avif" srcset="img/output.37a8c993.avif"><img src="img/output.f338ffff.webp" width="1280" height="720" loading="lazy" decoding="async" alt="What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk."></picture>
-      <figcaption>And this is all the room sees.</figcaption>
+    <figure class="shot window phone-crop">
+      <picture>
+        <source type="image/avif" media="(max-width: 700px)" srcset="img/window-hero-phone.816bcbde.avif" width="1100" height="884">
+        <source media="(max-width: 700px)" srcset="img/window-hero-phone.10059cad.webp" width="1100" height="884">
+        <source type="image/avif" srcset="img/window-hero-1000.f01197c9.avif 1000w, img/window-hero-1600.bff3e8ae.avif 1600w, img/window-hero.72dc063a.avif 2400w" sizes="(min-width: 88rem) 80rem, 90vw">
+        <img src="img/window-hero-1600.9586424c.webp" srcset="img/window-hero-1000.816e060d.webp 1000w, img/window-hero-1600.9586424c.webp 1600w, img/window-hero.23bdc302.webp 2400w" sizes="(min-width: 88rem) 80rem, 90vw" width="2400" height="1500" fetchpriority="high" alt="The Worship Badi window during a song. The verse on the screen is larger, outlined and marked Live, and the one after it is marked Next. On wide screens the whole window shows: the order of service at left, the words in the middle, and at right the slide on the screen, the next one and a large Next button.">
+      </picture>
     </figure>
   </div>
 </section>
 
-<section class="try" aria-labelledby="try-h">
-  <div class="words">
-    <h2 id="try-h"><span class="line">Press Next.</span> <span class="line">The room keeps singing.</span></h2>
-    <p>You always see what is live and what comes next. Try it here with Amazing Grace. Press Next, or click the sheet and use your arrow keys, as in the app.</p>
-  </div>
-  <div class="sheet hymn" id="demo" role="group" aria-label="Slide demo: Amazing Grace" tabindex="0">
-    <p class="song">Amazing Grace</p>
-    <span class="live-tag">Live</span>
-    <p class="verse" id="live" aria-live="polite">Amazing grace, how sweet the sound,
-That saved a wretch like me!
-I once was lost, but now am found,
-Was blind, but now I see.</p>
-    <div class="cover">
-      <p class="verse" id="next">'Twas grace that taught my heart to fear,
-And grace my fears relieved;
-How precious did that grace appear
-The hour I first believed!</p>
-      <p class="note"><b>Next</b> only you can see through the paper</p>
-    </div>
-  </div>
-  <div class="controls">
-    <button class="btn ghost" id="prev" type="button" disabled>Previous</button>
-    <button class="btn" id="step" type="button">Next</button>
-    <span class="count" id="count">1 / 5</span>
-  </div>
-</section>
-
-<section id="fast" aria-labelledby="fast-h">
-  <h2 id="fast-h">Built fast, stays light</h2>
-  <p>Worship Badi is a native Rust app, not a web page in a window. It opens in a blink, draws the next slide straight away, and asks little of your computer’s memory or disk.</p>
-  <dl class="figures">
-    <div><dt><small>Under</small> 1 s</dt><dd>To open, with 3,000 songs in the library.</dd></div>
-    <div><dt><small>Under</small> 0.1 s</dt><dd>From pressing Next to the new slide being drawn.</dd></div>
-    <div><dt><small>Under</small> 200 MB</dt><dd>Of memory while it waits for you.</dd></div>
-    <div><dt><small>Under</small> 30 MB</dt><dd>To download, on every system.</dd></div>
-  </dl>
-  <p class="small">From our own tests on Mac, Windows and Linux, rounded up.</p>
-</section>
-
-<section id="what" aria-labelledby="what-h">
-  <h2 id="what-h">Everything for Sunday</h2>
-  <div class="three">
-    <div>
-      <h3>Songs</h3>
-      <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> to make slides. Keep chords for the band, put a translation under each line, and find any song by a phrase in its lyrics.</p>
-      <figure class="taped">
-        <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-songs.3036255b.avif"><img src="img/panel-songs.aa237a63.webp" width="600" height="520" loading="lazy" alt="Searching the songs for “grace” lists Amazing Grace, Come, Thou Fount, and All Hail the Power of Jesus’ Name, found by a line of its words."></picture>
-        <figcaption>Searching “grace” finds titles and lines inside the lyrics.</figcaption>
-      </figure>
-    </div>
-    <div>
-      <h3>Bible</h3>
-      <p>Type <code>jn 3:16-18</code> and press Enter, or search words inside a verse. Show a second translation under each verse. The app comes without a Bible: <a href="#bibles">here is how to get one free</a>.</p>
-      <figure class="taped">
-        <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-bible.37cfab87.avif"><img src="img/panel-bible.bc730b55.webp" width="600" height="520" loading="lazy" alt="The Bible tab with jn 3:16-18 typed: the app has understood John 3:16–18 and shows its first words, over the chapters of John."></picture>
-        <figcaption>Type a reference, or pick the book and chapter.</figcaption>
-      </figure>
-    </div>
-    <div>
-      <h3>Service</h3>
-      <p>Line up songs, readings, countdowns and notices ahead of time, or paste an order of service as a list. Run <em>Check service</em> to catch missing files or screens before Sunday.</p>
-      <figure class="taped">
-        <span class="tape top" aria-hidden="true"></span>
-        <picture><source type="image/avif" srcset="img/panel-service.9fb919ff.avif"><img src="img/panel-service.cc151784.webp" width="600" height="520" loading="lazy" alt="An order of service with planned times: a countdown at 10:45, then the hymns Holy, Holy, Holy and Amazing Grace, which is marked live."></picture>
-        <figcaption>Sunday’s order, with start times and what is live.</figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
-
-<section class="listen phone" aria-labelledby="phone-h">
-  <div class="words">
-    <h2 id="phone-h">Run it from your phone</h2>
-    <p>Scan a code and your phone’s browser becomes the remote: Next, Previous, Black, Clear, the service order, and song or Bible search. Nothing to install. It works on your own Wi-Fi with a PIN, and stays off until you turn it on.</p>
-  </div>
-  <figure class="taped">
-    <span class="tape top" aria-hidden="true"></span>
-    <picture><source type="image/avif" srcset="img/phone-remote.1c7ddd7b.avif"><img src="img/phone-remote.a513596c.webp" width="780" height="1200" loading="lazy" alt="The remote on a phone: verse 2 of Amazing Grace marked live, buttons for Black, Clear and Logo, and large Previous and Next buttons."></picture>
-    <figcaption>Verse 2 is live, with Next under your thumb.</figcaption>
-  </figure>
-</section>
-
-<section class="listen" aria-labelledby="listen-h">
-  <div class="words">
-    <h2 id="listen-h">It listens for the verse</h2>
-    <p>When the preacher says a Bible reference out loud, it waits in your Listen tab, ready to show with one click. It needs a Mac, which does the listening on the device. Audio and text are never saved or sent.</p>
-  </div>
-  <figure class="heard">
-    <span class="gel cyan" aria-hidden="true"></span>
-    <div class="sheet">
-      <div class="pieces" role="img" aria-label="The spoken words John three sixteen become the reference John 3:16.">
-        <span class="said">“John three sixteen”<svg class="tail" viewBox="0 0 28 22" aria-hidden="true"><path d="M25 2 3 20 11 2" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
-        <svg viewBox="0 0 44 84" aria-hidden="true"><path d="M22 4C18 30 26 50 22 74M6 58l16 20 16-20" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span class="ref">John 3:16</span>
+<section class="light" aria-labelledby="light-h">
+  <div class="wrap">
+    <div class="halves">
+      <div>
+        <h2 id="light-h">Tiny download. Instant slides.</h2>
+        <p class="lede">Worship Badi is free church projection software made to be light. It fits the computer your church already has, and it keeps up when the band skips ahead.</p>
       </div>
-      <figcaption>A drawing, not a screenshot: what is spoken, and what it hears.</figcaption>
+      <div>
+        <h3 class="vh">Size of the Windows installer</h3>
+        <ul class="sizes">
+          <li class="badi"><span class="app">Worship Badi <small>0.3.2</small></span><span class="row"><span class="bar"></span><span class="size">12.5 MB</span></span></li>
+          <li class="freeshow"><span class="app">FreeShow <small>1.6.8</small></span><span class="row"><span class="bar"></span><span class="size">122.8 MB</span></span></li>
+          <li class="praisenter"><span class="app">Praisenter <small>3.1.15</small></span><span class="row"><span class="bar"></span><span class="size">196.4 MB</span></span></li>
+          <li class="quelea"><span class="app">Quelea <small>2027.0</small></span><span class="row"><span class="bar"></span><span class="size">301.3 MB</span></span></li>
+        </ul>
+        <p class="fine">Size of the Windows installer in each app’s latest release on GitHub, read on December&nbsp;31,&nbsp;2026.</p>
+      </div>
     </div>
-  </figure>
-</section>
-
-<section aria-labelledby="also-h">
-  <h2 id="also-h">Also included</h2>
-  <div class="sheet also groups">
-    <div>
-      <h3>During the service</h3>
-      <dl>
-        <div><dt>Live controls</dt><dd>Clear the text, fade to black, show your logo, lock the screen, flash a quick line, post a message for the room, or run live captions on a Mac.</dd></div>
-        <div><dt>Media</dt><dd>Show pictures, videos, PDFs and PowerPoint slides as they look (made by PowerPoint on Windows or a Mac, or LibreOffice on any system), play audio, and start a backing track with a song.</dd></div>
-        <div><dt>Practice mode</dt><dd>Rehearse a full service or train a new volunteer while the room’s screen stays empty.</dd></div>
-        <div><dt>Shortcuts and Stream Deck</dt><dd>Search everything with <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows and Linux), and press Next from a Stream Deck with <code>worshipbadi://</code> links.</dd></div>
-      </dl>
+    <div class="speed">
+      <!-- Waits for clip-open.mp4: this picture stands in for it. -->
+      <figure class="shot window">
+        <picture>
+          <source type="image/avif" srcset="img/window-light-1000.be0e7d31.avif 1000w, img/window-light.0da73a08.avif 2000w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+          <img src="img/window-light.aca99beb.webp" srcset="img/window-light-1000.e2b49325.webp 1000w, img/window-light.aca99beb.webp 2000w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="2000" height="1250" loading="lazy" decoding="async" alt="The Worship Badi window in its light look, with a whole service at left, a Bible passage in the middle and the live slide at right.">
+        </picture>
+      </figure>
+      <div>
+        <dl class="numbers">
+          <div><dt>Under 1 second</dt><dd>to open, with 3,000 songs</dd></div>
+          <div><dt>Under 0.02 seconds</dt><dd>to draw the next slide</dd></div>
+          <div><dt>Under 200 MB</dt><dd>of memory at rest</dd></div>
+          <div><dt>About 1%</dt><dd>of the processor with a slide showing</dd></div>
+        </dl>
+        <p class="fine">From our own tests on Mac, Windows and Linux, rounded up.</p>
+      </div>
     </div>
-    <div>
-      <h3>Band, room and stream</h3>
-      <dl>
-        <div><dt>Stage display</dt><dd>Show the band the live slide, the next one, chords and timers, on a screen or wirelessly on any tablet or TV.</dd></div>
-        <div><dt>Several outputs</dt><dd>Drive a projector, a lobby TV, and an OBS lower third or green screen at once, each with its own look.</dd></div>
-        <div><dt>Words on phones</dt><dd>Turn it on so people on your Wi-Fi can read along in their browser, or send clean lower-third lyrics straight to OBS.</dd></div>
-        <div><dt>Print</dt><dd>Run sheets, lyric sheets with chords for the band, a song index and a one-page guide for new volunteers, on paper or as PDF.</dd></div>
-      </dl>
-    </div>
-    <div>
-      <h3>Prep and switching</h3>
-      <dl>
-        <div><dt>Service packages</dt><dd>Plan at home, export one <code>.wbservice</code> file with all songs and media, and import it in a click at church.</dd></div>
-        <div><dt>Inbox folder</dt><dd>Point Worship Badi at a shared folder like iCloud Drive, Dropbox or Syncthing, so new services, songs and Bibles arrive ready to import.</dd></div>
-        <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect, OpenLyrics, ChordPro, OnSong, PowerPoint and Word. See how to move from <a href="easyworship-alternative/">EasyWorship</a> or <a href="propresenter-alternative/">ProPresenter</a>.</dd></div>
-        <div><dt>Six languages</dt><dd>Switch the app’s menus between English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
-      </dl>
-    </div>
-  </div>
-  <div class="get">
-    <a class="btn ghost" href="features/">Browse all features</a>
   </div>
 </section>
 
-<section id="bibles" aria-labelledby="bibles-h">
-  <h2 id="bibles-h">Get a free Bible</h2>
-  <p>Worship Badi comes with no songs and no Bibles. Type your songs in, or import them from the app you use now. For a Bible, eBible.org gives away files in over a thousand languages. It is a separate site, and you download from it in your browser.</p>
-  <ol class="steps">
-    <li><span class="num" aria-hidden="true">1</span><div><p><strong>Pick a Bible.</strong> Browse <a href="https://ebible.org/Scriptures/">the full list on eBible.org</a>, or use one of the quick links below.</p></div></li>
-    <li><span class="num" aria-hidden="true">2</span><div><p><strong>Download the USFX file.</strong> On that Bible’s page, find the row <em>USFX</em> in the table of formats and click the file ending in <code>_usfx.zip</code>. Do not open or unzip it. Read the Bible’s licence on the same page before showing it in church.</p></div></li>
-    <li><span class="num" aria-hidden="true">3</span><div><p><strong>Import it into Worship Badi.</strong> Open the <em>Bible</em> tab, click <em>Import Bible…</em> and pick the file in Downloads. The first time, that is the big button in the empty Bible tab. If Safari already unpacked the file, drag the folder onto the Worship Badi window.</p></div></li>
-  </ol>
-  <div class="find">
-    <div>
-      <h3 id="links-h">Quick links</h3>
-      <p>Each one opens that Bible’s page on eBible.org.</p>
-      <ul class="links" aria-labelledby="links-h">
-        <li><a href="https://ebible.org/details.php?id=engwebp"><b>English</b> <span>World English Bible</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=eng-kjv2006"><b>English</b> <span>King James Version</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=tglulb"><b>Tagalog</b> <span>Unlocked Literal Bible</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=cebulb"><b>Cebuano</b> <span>Unlocked Literal Bible</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=spaRV1909"><b>Spanish</b> <span lang="es">Reina Valera 1909</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=porbr2018"><b>Portuguese</b> <span lang="pt">Bíblia Livre</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=kor"><b>Korean</b> <span>Korean Bible 1910</span></a></li>
-        <li><a href="https://ebible.org/details.php?id=indayt"><b>Indonesian</b> <span lang="id">Alkitab Yang Terbuka</span></a></li>
-      </ul>
-    </div>
-    <figure class="row">
-      <span class="gel cyan" aria-hidden="true"></span>
-      <div class="sheet">
-        <div class="rows" role="img" aria-label="In the table of formats, the row to look for says USFX, and its file is named engwebp_usfx.zip. The row under it, USFM, is a different file.">
-          <span>PDF</span><span>PDF file list</span>
-          <span class="hit first">USFX</span><span class="hit last">engwebp_usfx.zip</span>
-          <span class="this"><svg viewBox="0 0 40 44" aria-hidden="true"><path d="M36 38C20 38 14 26 15 6M5 17 15 5l11 10" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg> This one</span>
-          <span>USFM</span><span>engwebp_usfm.zip</span>
+<section class="ready" aria-labelledby="ready-h">
+  <div class="wrap">
+    <h2 id="ready-h">Nothing hits the screen until you’re ready</h2>
+    <p class="lede">Open the next song or look up a verse, and it only gets ready. The room keeps seeing the last slide until you press Next.</p>
+    <!-- Waits for clip-cue.mp4: this picture stands in for it. -->
+    <figure class="shot window wide">
+      <picture>
+        <source type="image/avif" srcset="img/window-cued-1000.f8b776e2.avif 1000w, img/window-cued.ec0f28d1.avif 2000w" sizes="(min-width: 88rem) 80rem, 90vw">
+        <img src="img/window-cued.1d62eb77.webp" srcset="img/window-cued-1000.7988a8c8.webp 1000w, img/window-cued.1d62eb77.webp 2000w" sizes="(min-width: 88rem) 80rem, 90vw" width="2000" height="1361" loading="lazy" decoding="async" alt="The Worship Badi window: one song is on the screen and marked live, while the operator has opened the next one.">
+      </picture>
+    </figure>
+    <div class="guards">
+      <div>
+        <h3>Practice mode</h3>
+        <p>Run the whole service on Saturday, or teach a new volunteer. Everything works, and the room’s screen stays empty.</p>
+        <figure class="shot window">
+          <picture>
+            <source type="image/avif" media="(max-width: 600px)" srcset="img/practice-phone.0f4b07f8.avif" width="704" height="880">
+            <source media="(max-width: 600px)" srcset="img/practice-phone.746cec4d.webp" width="704" height="880">
+            <source type="image/avif" srcset="img/practice-900.7ebed493.avif 900w, img/practice.2385c3c3.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+            <img src="img/practice.a4822711.webp" srcset="img/practice-900.e5b3bde2.webp 900w, img/practice.a4822711.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1075" loading="lazy" decoding="async" alt="Practice mode: the app shows a live slide to the operator and says that the room sees nothing.">
+          </picture>
+        </figure>
+      </div>
+      <div class="stack">
+        <div>
+          <h3>Check service</h3>
+          <p>One click lists what would go wrong, before it does: a missing file, a missing font, a screen that isn’t connected.</p>
+          <figure class="shot dialog">
+            <picture>
+              <source type="image/avif" srcset="img/check-service.cac970da.avif">
+              <img src="img/check-service.8876e977.webp" width="959" height="651" loading="lazy" decoding="async" alt="Check service lists a screen that isn’t connected, a missing video and songs without a copyright line, each with a button to fix it.">
+            </picture>
+          </figure>
         </div>
-        <figcaption>A drawing, not a screenshot: the row to look for, here for the World English Bible.</figcaption>
+        <div>
+          <h3>Lock</h3>
+          <p>Lock the screen, and nothing but Black changes what the room sees. You can still search, open and edit.</p>
+          <figure class="shot slide">
+            <picture>
+              <source type="image/avif" media="(max-width: 600px)" srcset="img/lock-phone.8dca94ef.avif" width="900" height="700">
+              <source media="(max-width: 600px)" srcset="img/lock-phone.ba1e112a.webp" width="900" height="700">
+              <source type="image/avif" srcset="img/lock-900.77d2ac9e.avif 900w, img/lock.9dbb18bd.avif 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
+              <img src="img/lock.2af2fd7a.webp" srcset="img/lock-900.cac6d403.webp 900w, img/lock.2af2fd7a.webp 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1484" height="700" loading="lazy" decoding="async" alt="The Lock button is lit, the live slide is marked Locked, and the Next button has become Unlock.">
+            </picture>
+          </figure>
+        </div>
       </div>
-    </figure>
-  </div>
-  <div class="after">
-    <p>If you already have a Bible file, Zefania, OSIS, Beblia and OpenSong files work too.</p>
-    <p>Many modern translations belong to publishers and are not available as free files.</p>
+    </div>
   </div>
 </section>
 
-<section id="systems" aria-labelledby="systems-h">
-  <h2 id="systems-h">Mac, Windows and Linux</h2>
-  <p>Same app, same service file. Plan Sunday on a Windows laptop at home, send one <code>.wbservice</code> file, and run it on the church Mac, or the other way round.</p>
-  <div class="trio">
-    <div><h3>Mac</h3><p>Needs macOS 12 or later. There are separate downloads for Apple silicon and Intel Macs.</p></div>
-    <div><h3>Windows</h3><p>Needs 64-bit Windows 10 or later. The installer needs no administrator password.</p></div>
-    <div><h3>Linux</h3><p>Needs a 64-bit PC (x86_64) or ARM computer (arm64). The Linux version is new, so try it with your projector before a service.</p></div>
+<section class="room dusk" id="screens" aria-labelledby="screens-h">
+  <div class="wrap">
+    <h2 id="screens-h">Press Next. Every screen follows.</h2>
+    <p class="lede">The room, the band, the livestream and the phone in your hand change at the same moment. Try it here.</p>
+    <div class="booth" id="demo" role="group" aria-label="Live demo: one Next button and four screens" tabindex="-1">
+      <div class="screens">
+        <figure class="f-room">
+          <div class="screen wall" id="wall" aria-hidden="true">
+            <picture><source type="image/avif" srcset="img/slide-rose.67938d0b.avif"><img class="on" data-look="rose" src="img/slide-rose.32e6803e.webp" alt="" width="1000" height="563" loading="lazy" decoding="async"></picture>
+            <picture><source type="image/avif" srcset="img/slide-sea.a7a259ac.avif"><img data-look="sea" src="img/slide-sea.e4ae4ead.webp" alt="" width="1000" height="563" loading="lazy" decoding="async"></picture>
+            <picture><source type="image/avif" srcset="img/slide-night.ba4c3a58.avif"><img data-look="night" src="img/slide-night.a32ff1d7.webp" alt="" width="1000" height="563" loading="lazy" decoding="async"></picture>
+            <div class="lyric"><p>Come, Thou Fount of every blessing,</p><p>Tune my heart to sing Thy grace;</p></div>
+            <p class="credit">Come, Thou Fount · Robert Robinson · Public domain</p>
+            <div class="shade"></div>
+          </div>
+          <figcaption><b>Projector</b> <span>What the room sees.</span></figcaption>
+        </figure>
+        <figure class="f-band">
+          <div class="screen band" id="band" aria-hidden="true">
+            <div class="bar"><span class="title">Come, Thou Fount · Verse 1</span><span class="badge">BLACK</span><b>10:52</b></div>
+            <div class="part now">
+              <div class="line"><span><span class="chord">D</span>Come, Thou </span><span><span class="chord">A</span>Fount of </span><span><span class="chord">G</span>every </span><span><span class="chord">D</span>blessing,</span></div>
+              <div class="line"><span><span class="chord"></span>Tune my heart to </span><span><span class="chord">A</span>sing Thy </span><span><span class="chord">D</span>grace;</span></div>
+            </div>
+            <p class="cue"><b>NEXT</b> <span class="upcoming">Verse 1</span></p>
+            <div class="part then">
+              <div class="line"><span><span class="chord">D</span>Streams of </span><span><span class="chord">A</span>mercy, </span><span><span class="chord">G</span>never </span><span><span class="chord">D</span>ceasing,</span></div>
+              <div class="line"><span><span class="chord"></span>Call for songs of </span><span><span class="chord">A</span>loudest </span><span><span class="chord">D</span>praise.</span></div>
+            </div>
+          </div>
+          <figcaption><b>Band</b> <span>Words with chords, on a screen or any tablet.</span></figcaption>
+        </figure>
+        <figure class="f-stream">
+          <div class="screen stream" id="stream" aria-hidden="true">
+            <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="cam-wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3735"/><stop offset=".62" stop-color="#6d655f"/><stop offset=".72" stop-color="#4c4541"/><stop offset="1" stop-color="#2a2624"/></linearGradient>
+                <radialGradient id="cam-light"><stop offset="0" stop-color="#e8d9c4" stop-opacity=".5"/><stop offset="1" stop-color="#e8d9c4" stop-opacity="0"/></radialGradient>
+                <filter id="cam-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.2"/></filter>
+              </defs>
+              <rect width="320" height="180" fill="url(#cam-wall)"/>
+              <ellipse cx="66" cy="60" rx="70" ry="88" fill="url(#cam-light)"/><ellipse cx="206" cy="52" rx="96" ry="98" fill="url(#cam-light)"/>
+              <g filter="url(#cam-soft)">
+                <rect x="38" y="96" width="42" height="4" fill="#2b2725"/><rect x="42" y="100" width="5" height="40" fill="#2b2725"/><rect x="71" y="100" width="5" height="40" fill="#2b2725"/>
+                <circle cx="203" cy="57" r="11" fill="#8a6a56"/><path d="M192 55a11 11 0 0 1 22 0l-3-5h-16Z" fill="#2c211c"/>
+                <path d="M180 128c0-34 6-55 23-55s24 21 24 55Z" fill="#34384a"/><path d="M199 74h9l-4 15Z" fill="#cfc8c0"/>
+                <path d="M172 104h62l-6 40h-50Z" fill="#40332b"/><rect x="168" y="100" width="70" height="6" fill="#57473c"/>
+              </g>
+            </svg>
+            <div class="lyric"><p>Come, Thou Fount of every blessing,</p><p>Tune my heart to sing Thy grace;</p></div>
+          </div>
+          <figcaption><b>Livestream</b> <span>Only the words, ready for OBS or vMix.</span></figcaption>
+        </figure>
+        <figure class="f-phone">
+          <div class="screen phone" id="phone" aria-hidden="true">
+            <div class="tabs"><span class="on">Live</span><span>Service</span><span>Bible</span><span>Songs</span></div>
+            <div class="body">
+              <div class="card"><p class="dim">Come, Thou Fount · Verse 1</p><p class="words">Come, Thou Fount of every blessing, Tune my heart to sing Thy grace;</p></div>
+              <div class="trio"><span class="p-black">Black</span><span>Clear</span><span>Logo</span></div>
+              <p class="song">Come, Thou Fount</p>
+              <div class="list">
+                <div class="item now"><p class="dim"><span class="mark">LIVE</span>Verse 1</p><p class="words">Come, Thou Fount of every blessing, Tune my heart to sing Thy grace;</p></div>
+                <div class="item then"><p class="dim"><span class="mark">NEXT</span>Verse 1</p><p class="words">Streams of mercy, never ceasing, Call for songs of loudest praise.</p></div>
+              </div>
+            </div>
+            <div class="go"><span class="p-prev">Previous</span><span class="p-next">Next</span></div>
+          </div>
+          <figcaption><b>Your phone</b> <span>Runs the slides from its browser.</span></figcaption>
+        </figure>
+      </div>
+      <div class="keys" hidden>
+        <div class="row">
+          <button type="button" class="prev" id="prev" aria-label="Previous slide" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+          <button type="button" class="next" id="next"><span>Next</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+          <button type="button" class="blackout" id="black" aria-pressed="false">Black</button>
+        </div>
+        <p class="state" id="state"></p>
+      </div>
+      <p class="vh" id="said" role="status"></p>
+    </div>
+    <p class="fine drawn">These four are drawn in your browser to look like the app’s own screens. In the app, a new song takes one more Next: the first gets it ready, the second shows it.</p>
+    <div class="more">
+      <div>
+        <h3>Every player has their own chords</h3>
+        <p>A tablet on the music stand shows the band’s screen in its browser. Pick a layout, or move the chords for a capo, and only that tablet changes.</p>
+        <h3>The words, in every hand</h3>
+        <p>People can read along on their own phones, up to 400 of them. It all runs over your <span class="whole">Wi-Fi</span>, with nothing to install.</p>
+      </div>
+      <figure class="shot slide">
+        <picture>
+          <source type="image/avif" srcset="img/stage-tablet-900.6e5f02f1.avif 900w, img/stage-tablet.4db0cdd3.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+          <img src="img/stage-tablet.529b9b19.webp" srcset="img/stage-tablet-900.b54f96ee.webp 900w, img/stage-tablet.529b9b19.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1199" loading="lazy" decoding="async" alt="The band’s page on a tablet: a whole song with chords, and choices for the layout, the chords with a capo, and the text size.">
+        </picture>
+      </figure>
+      <figure class="shot hand">
+        <picture>
+          <source type="image/avif" srcset="img/phone-words.73b14b55.avif">
+          <img src="img/phone-words.dfd61a27.webp" width="600" height="1298" loading="lazy" decoding="async" alt="The words of the song on a phone.">
+        </picture>
+      </figure>
+    </div>
   </div>
 </section>
 
-<section id="privacy" aria-labelledby="privacy-h">
-  <h2 id="privacy-h">Never goes online</h2>
-  <div class="sheet also">
-    <ul class="points">
-      <li><strong>Offline by design</strong> The app never connects to the internet: no account, no telemetry, no licence check. Local Wi-Fi features stay off until you turn them on.</li>
-      <li><strong>Never updates during a service</strong> It never updates itself. Replace the app when you choose, and your library stays put.</li>
-      <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer, with an automatic backup every day.</li>
-      <li><strong>This website is separate</strong> It counts visits with Cloudflare Web Analytics, without cookies or ads. The app itself reports nothing.</li>
+<section class="wrong" aria-labelledby="wrong-h">
+  <div class="wrap">
+    <h2 id="wrong-h">When Sunday goes wrong</h2>
+    <p class="lede">Cables come loose. Typos get through. Worship Badi is made for the moment after.</p>
+    <ul>
+      <li>
+        <div>
+          <h3>The projector gets unplugged</h3>
+          <p>Its window closes at once, so it never lands on your own screen. Plug the projector back in and the slides return to it, black, at the same place. Press Black when you want the room to see them.</p>
+          <p class="fine">On some Linux desktops you move the window back yourself. On Linux with X11, the app isn’t told about the cable.</p>
+        </div>
+        <figure class="shot slide">
+          <picture>
+            <source type="image/avif" media="(max-width: 600px)" srcset="img/projector-lost-phone.b184fb02.avif" width="708" height="556">
+            <source media="(max-width: 600px)" srcset="img/projector-lost-phone.0615d8d8.webp" width="708" height="556">
+            <source type="image/avif" srcset="img/projector-lost.6ad8eb3f.avif">
+            <img src="img/projector-lost.d7635fb0.webp" width="1500" height="796" loading="lazy" decoding="async" alt="The app says “Projector disconnected” and “The output comes back black when it reconnects”.">
+          </picture>
+        </figure>
+      </li>
+      <li>
+        <div>
+          <h3>There’s a typo on the screen</h3>
+          <p>Correct the word and save. The slide changes in place, and you never leave the verse you are on.</p>
+        </div>
+        <!-- Waits for clip-typo.mp4: this picture stands in for it. -->
+        <figure class="shot slide">
+          <picture>
+            <source type="image/avif" srcset="img/song-edit.e0d31f5e.avif">
+            <img src="img/song-edit.3be56c32.webp" width="1248" height="760" loading="lazy" decoding="async" alt="The song editor: the words of the song with a preview of its slides at right.">
+          </picture>
+        </figure>
+      </li>
+      <li>
+        <div>
+          <h3>The computer restarts</h3>
+          <p>Open the app again and it says where you were. Press Resume, and the same slide is ready. Then press Next.</p>
+        </div>
+        <!-- Waits for clip-resume.mp4: this picture stands in for it. -->
+        <figure class="shot slide">
+          <picture>
+            <source type="image/avif" media="(max-width: 600px)" srcset="img/resume-phone.f767ace8.avif" width="900" height="880">
+            <source media="(max-width: 600px)" srcset="img/resume-phone.58844aa1.webp" width="900" height="880">
+            <source type="image/avif" srcset="img/resume.f7d46b6b.avif">
+            <img src="img/resume.3f718f55.webp" width="1500" height="727" loading="lazy" decoding="async" alt="The app after a restart, with the message “You were at It Is Well, slide 3” and a Resume button.">
+          </picture>
+        </figure>
+      </li>
     </ul>
   </div>
 </section>
 
-<section class="install" id="install" aria-labelledby="install-h">
-  <h2 id="install-h">Put it on your computer</h2>
-  <ol class="steps">
-    <li><span class="num" aria-hidden="true">1</span><div><p><strong>Download the right file.</strong></p><p><b>Mac:</b> open the Apple menu and About This Mac. If it says Chip, take <code>apple-silicon</code>. If it says Processor, take <code>intel</code>.</p><p><b>Windows:</b> take the installer.</p><p><b>Linux:</b> take the <code>.deb</code> on Debian 12, Ubuntu 22.04, Linux Mint 21 or later, or the <code>.tar.xz</code> on other systems.</p></div></li>
-    <li><span class="num" aria-hidden="true">2</span><div><p><strong>Install it.</strong></p><p><b>Mac:</b> drag Worship Badi to Applications.</p><p><b>Windows:</b> run the installer.</p><p><b>Linux:</b> open the <code>.deb</code>, or unpack the <code>.tar.xz</code> and run <code>install.sh</code>.</p></div></li>
-    <li><span class="num" aria-hidden="true">3</span><div><p><strong>Allow it on first open.</strong> The app is not signed, so Mac and Windows warn you the first time.</p><p><b>Mac:</b> close the warning, open System Settings, then Privacy &amp; Security, and click Open Anyway.</p><p><b>Windows:</b> click More info, then Run anyway.</p></div></li>
-  </ol>
-  <div class="get">
-    <a class="btn big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
-    <p class="fine">To update later, back up your library, quit the app, and install the new version over the old one. Your library stays.</p>
+<section class="songs" id="bibles" aria-labelledby="songs-h">
+  <div class="wrap">
+    <h2 id="songs-h">Songs and Bible</h2>
+    <p class="lede">Find anything in the time it takes to sing a line.</p>
+    <div class="finds">
+      <div>
+        <h3>Half a line is enough</h3>
+        <p>Press <kbd>⌘K</kbd> on a Mac or <kbd>Ctrl+K</kbd> elsewhere, and type a title or a few words from the song. A small spelling mistake still finds it.</p>
+        <figure class="shot dialog">
+          <picture>
+            <source type="image/avif" srcset="img/search-760.e06c62a6.avif 760w, img/search.dbf669a8.avif 1280w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
+            <img src="img/search.600df219.webp" srcset="img/search-760.c5e2a485.webp 760w, img/search.600df219.webp 1280w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1280" height="375" loading="lazy" decoding="async" alt="The search box: “sorrows like sea” finds the song It Is Well by a line in its second half.">
+          </picture>
+        </figure>
+      </div>
+      <div>
+        <h3>Two languages on one slide</h3>
+        <p>Put a translation under each line of a song, or a second Bible under each verse.</p>
+        <figure class="shot slide">
+          <picture>
+            <source type="image/avif" srcset="img/two-languages-800.c18d3677.avif 800w, img/two-languages.89b48fb0.avif 1400w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
+            <img src="img/two-languages.06ff8b03.webp" srcset="img/two-languages-800.f1b96c6e.webp 800w, img/two-languages.06ff8b03.webp 1400w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1400" height="788" loading="lazy" decoding="async" alt="A slide with each line of a song in two languages.">
+          </picture>
+        </figure>
+      </div>
+    </div>
+    <div class="finds second">
+      <div>
+        <h3>Type <kbd>jn 3:16</kbd> and press Enter</h3>
+        <p>The whole chapter opens with your verse ready. You can also search for words in a verse, or show a second Bible under the first.</p>
+        <figure class="shot window">
+          <picture>
+            <source type="image/avif" media="(max-width: 600px)" srcset="img/bible-phone.72978282.avif" width="1000" height="916">
+            <source media="(max-width: 600px)" srcset="img/bible-phone.b9144b5d.webp" width="1000" height="916">
+            <source type="image/avif" srcset="img/bible-1000.8e78c835.avif 1000w, img/bible.51eeb4f0.avif 1800w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+            <img src="img/bible.f5b259f5.webp" srcset="img/bible-1000.882b8f9a.webp 1000w, img/bible.f5b259f5.webp 1800w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1800" height="1209" loading="lazy" decoding="async" alt="The Bible tab with Romans 8 open in English and Spanish, one verse on the screen and the next one ready.">
+          </picture>
+        </figure>
+      </div>
+      <div class="listener">
+        <h3>It hears the verse <span class="tag">Mac only</span></h3>
+        <p>The preacher says “John three sixteen”, and the verse is in your list, ready to open with a click. The Mac does the listening itself: nothing is recorded or sent.</p>
+        <figure class="shot slide">
+          <picture>
+            <source type="image/avif" srcset="img/listener.8eda96fd.avif">
+            <img src="img/listener.cc8f881f.webp" width="572" height="1130" loading="lazy" decoding="async" alt="The Listen tab with three verses it heard: Romans 8:28, Psalms 23:2 and John 3:16, each with an Open button.">
+          </picture>
+        </figure>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="help" id="help" aria-labelledby="help-h">
-  <h2 id="help-h">Something went wrong?</h2>
-  <p>Report it on GitHub, where the app is made. Include three things:</p>
-  <div class="sheet also">
-    <dl>
-      <div><dt>What happened</dt><dd>What you did, what you expected, and what you saw instead. A screenshot or a photo of the screen helps.</dd></div>
-      <div><dt>What you use</dt><dd>Your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app’s version, at the end of <em>Settings, General</em>. If the app doesn’t start, the number is in the name of the file you downloaded.</dd></div>
-      <div><dt>The logs</dt><dd>If the app closed by itself or showed an error, add <code>crash.log</code> and <code>errors.log</code>. <em>Open</em> beside <em>Problem reports</em>, at the end of <em>Settings, General</em>, takes you to them. If the app doesn’t start, the form says where they are.</dd></div>
+<section class="carry" aria-labelledby="carry-h">
+  <div class="wrap">
+    <div class="halves">
+      <div>
+        <h2 id="carry-h">Plan at home, run at&nbsp;church</h2>
+        <p class="lede">Save the service as one <code>.wbservice</code> file. Its songs, verses, pictures and videos are inside.</p>
+        <p class="lede">Open it on the church computer and it’s all there, whether that is a Mac, Windows or Linux.</p>
+      </div>
+      <figure class="shot slide file">
+        <picture>
+          <source type="image/avif" srcset="img/inbox-package.c7fd8a77.avif">
+          <img src="img/inbox-package.e5df694e.webp" width="776" height="640" loading="lazy" decoding="async" alt="A service file has arrived in the app’s inbox, one click from opening.">
+        </picture>
+      </figure>
+    </div>
+    <div class="bring">
+      <div>
+        <h3>Bring the songs you have</h3>
+        <p>Import them from the church presentation app or file you use now.</p>
+      </div>
+      <div>
+        <ul>
+          <li>ProPresenter</li><li>EasyWorship</li><li>OpenLP</li><li>FreeShow</li><li>VideoPsalm</li><li>FreeWorship</li><li>SongSelect</li><li>OpenLyrics</li><li>ChordPro</li><li>OnSong</li><li>PowerPoint</li><li>Word</li>
+        </ul>
+        <p class="fine">Coming from <a href="easyworship-alternative/">EasyWorship</a> or <a href="propresenter-alternative/">ProPresenter</a>? Those pages have the steps. Still choosing? <a href="church-presentation-software/">Compare nine church presentation apps</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="free dusk" aria-labelledby="free-h">
+  <div class="sky" aria-hidden="true">
+    <picture>
+      <source type="image/avif" srcset="img/sky-night-1000.016f93b2.avif 1000w, img/sky-night.6731d3e7.avif 1920w" sizes="max(100vw, 53rem)">
+      <img src="img/sky-night.611c4de7.webp" srcset="img/sky-night-1000.c1db6e61.webp 1000w, img/sky-night.611c4de7.webp 1920w" sizes="max(100vw, 53rem)" alt="" width="1920" height="1080" loading="lazy" decoding="async">
+    </picture>
+  </div>
+  <div class="wrap">
+    <h2 id="free-h">Free, with nothing held back</h2>
+    <p class="big">A church of thirty gets the same app as a church of three thousand. No paid tier, no trial.</p>
+    <dl class="vows" id="privacy">
+      <div><dt>No account</dt><dd>Download it, open it, start. We never ask who you are.</dd></div>
+      <div><dt>Offline</dt><dd>The app never connects to the internet. Your songs stay on your computer, with a backup every day.</dd></div>
+      <div><dt>Never updates itself</dt><dd>You choose when to install a new version, so Sunday brings no surprises.</dd></div>
+      <div><dt>Open source</dt><dd>Anyone can read the code and change it, under the GNU GPL, version 3.</dd></div>
     </dl>
+    <div class="get" id="install">
+      <a class="btn" data-download href="start/#install">Download free</a>
+      <p class="fine">Mac, Windows and Linux.<br>Under 15&nbsp;MB.</p>
+    </div>
+    <p class="honest" id="help">Two things to know first. The app isn’t signed, so Mac and Windows warn you the first time you open it. And it comes with no songs or Bibles: you bring your own. <a href="start/">Getting started</a> walks you through both, <a href="start/#bible">where to find a free Bible</a>, and <a href="start/#problems">what to do if something goes wrong</a>.</p>
   </div>
-  <div class="get">
-    <a class="btn" href="https://github.com/rnldsalili/worship-badi/issues/new?template=problem.yml">Report a problem</a>
-    <p class="fine">Opens a form on GitHub (free account needed). Reports are public, so leave out private details and never attach <code>library.db</code> or a backup.</p>
-  </div>
+  <footer>
+    <div class="wrap">
+      <nav aria-label="All pages">
+        <a href="features/">Features</a>
+        <a href="start/">Getting started</a>
+        <a href="church-presentation-software/">Compare church apps</a>
+        <a href="easyworship-alternative/">EasyWorship alternative</a>
+        <a href="propresenter-alternative/">ProPresenter alternative</a>
+        <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+      </nav>
+      <p class="fine">Made for the volunteer at the back of the room. This website counts visits with Cloudflare Web Analytics, without cookies or ads. The app itself reports nothing.</p>
+    </div>
+  </footer>
 </section>
 
 </main>
 
-<footer>
-  <p class="sign">Made for the volunteer at the back of the room.</p>
-  <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
-  <nav aria-label="More">
-    <a href="features/">All features</a>
-    <a href="church-presentation-software/">Compare apps</a>
-    <a href="#privacy">Privacy</a>
-    <a href="#help">Help</a>
-    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
-</footer>
-
-</div>
 <script>
-// The film's large play button. Without JavaScript the player's own controls do.
-const promo = document.getElementById('promo');
-const play = document.getElementById('play');
-play.hidden = false;
-promo.controls = false;
-play.addEventListener('click', () => { promo.play(); promo.focus(); });
-promo.addEventListener('play', () => { play.hidden = true; promo.controls = true; });
-promo.addEventListener('ended', () => { play.hidden = false; });
+// Names the visitor's own system on the download buttons. A phone or a tablet can't run the app.
+const ua = navigator.userAgent;
+const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || /Mac/.test(ua) && navigator.maxTouchPoints > 1;
+const system = handheld ? null : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'Mac' : /Linux|X11/.test(ua) && !/CrOS/.test(ua) ? 'Linux' : null;
+if (system) for (const b of document.querySelectorAll('[data-download]')) b.textContent = `Download for ${system}`;
 
-// Slide demo: the live verse on the hymn sheet and, under the tracing paper, the one that goes up next.
-const VERSES = [
-  'Amazing grace, how sweet the sound,\nThat saved a wretch like me!\nI once was lost, but now am found,\nWas blind, but now I see.',
-  "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed!",
-  "Through many dangers, toils and snares,\nI have already come;\n'Tis grace hath brought me safe thus far,\nAnd grace will lead me home.",
-  'The Lord has promised good to me,\nHis word my hope secures;\nHe will my shield and portion be\nAs long as life endures.',
-  "When we've been there ten thousand years,\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we first begun.",
-];
-const demo = document.getElementById('demo');
-const live = document.getElementById('live');
-const next = document.getElementById('next');
-const cover = next.parentElement;
-const count = document.getElementById('count');
-const prev = document.getElementById('prev');
-const step = document.getElementById('step');
-let at = 0;
-
-function show(to) {
-  if (to < 0 || to >= VERSES.length || to === at) return;
-  at = to;
-  live.textContent = VERSES[at];
-  next.textContent = VERSES[at + 1] ?? 'Nothing next';
-  cover.classList.toggle('empty', at + 1 === VERSES.length);
-  count.textContent = `${at + 1} / ${VERSES.length}`;
-  // A disabled button drops focus to the page, and the arrow keys would stop working: hand it to the sheet.
-  const held = document.activeElement;
-  prev.disabled = at === 0;
-  step.disabled = at === VERSES.length - 1;
-  if (held?.disabled) demo.focus();
-  for (const piece of [live, next, cover]) {
-    piece.classList.remove('put');
-    void piece.offsetWidth; // restart the animation
-    piece.classList.add('put');
+// Clips play while they are in view, until the visitor pauses one. Without script they have the browser's own controls.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const seen = 'IntersectionObserver' in window && new IntersectionObserver((entries) => {
+  for (const { target: clip, isIntersecting } of entries) {
+    if (isIntersecting && !clip.dataset.held && !calm.matches) clip.play().catch(() => {});
+    else if (!isIntersecting) clip.pause();
   }
+}, { threshold: .4 });
+for (const clip of document.querySelectorAll('.clip video')) {
+  const button = clip.parentElement.querySelector('.pause');
+  const label = () => { button.firstElementChild.textContent = clip.paused ? 'Play' : 'Pause'; };
+  clip.controls = false;
+  button.hidden = false;
+  clip.addEventListener('play', label);
+  clip.addEventListener('pause', label);
+  button.addEventListener('click', () => {
+    if (clip.paused) { delete clip.dataset.held; clip.play(); } else { clip.dataset.held = '1'; clip.pause(); }
+  });
+  label();
+  if (seen) seen.observe(clip);
 }
 
-prev.addEventListener('click', () => show(at - 1));
-step.addEventListener('click', () => show(at + 1));
-// The arrow keys work on the sheet and on its two buttons.
-demo.closest('section').addEventListener('keydown', (e) => {
-  const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!move) return;
-  e.preventDefault();
-  show(at + move);
+// The live demo. [G] stands before the syllable the chord is played on, as in the app's own songs.
+const FOUNT = { title: 'Come, Thou Fount', credit: 'Come, Thou Fount · Robert Robinson · Public domain', look: 'rose' };
+const WELL = { title: 'It Is Well', credit: 'It Is Well · Horatio Spafford, Philip Bliss · Public domain', look: 'sea' };
+const PSALM = { title: 'Psalms 46:10', credit: 'Psalms 46:10 (World English Bible)', look: 'night' };
+const SLIDES = [
+  { ...FOUNT, part: 'Verse 1', lines: ['[D]Come, Thou [A]Fount of [G]every [D]blessing,', 'Tune my heart to [A]sing Thy [D]grace;'] },
+  { ...FOUNT, part: 'Verse 1', lines: ['[D]Streams of [A]mercy, [G]never [D]ceasing,', 'Call for songs of [A]loudest [D]praise.'] },
+  { ...WELL, part: 'Verse 1', lines: ['When [C]peace, like a [F]river, at[G]tendeth my [C]way,', 'When [Am]sorrows like [D]sea billows [G]roll;'] },
+  { ...WELL, part: 'Verse 1', lines: ['What[C]ever my [F]lot, Thou hast [D]taught me to [G]say,', '“It is [C]well, it is [G]well with my [C]soul.”'] },
+  { ...WELL, part: 'Chorus', lines: ['[C]It is [G]well with my [C]soul,', 'It is [F]well, it is [G]well with my [C]soul.'] },
+  { ...PSALM, part: 'Verse 10', verse: '10', lines: ['“Be still, and know that I am God.', 'I will be exalted among the nations.', 'I will be exalted on the earth.”'] },
+];
+const $ = (id) => document.getElementById(id);
+const demo = $('demo');
+const plain = (line) => line.replace(/\[[^\]]+\]/g, '');
+const make = (tag, name, text = '') => Object.assign(document.createElement(tag), { className: name, textContent: text });
+let at = 0;
+let dark = false;
+
+function put(box, ...children) {
+  box.replaceChildren(...children);
+  box.classList.remove('put');
+  void box.offsetWidth; // restarts the fade
+  box.classList.add('put');
+}
+function words(slide) {
+  return slide.lines.map((line, i) => {
+    const p = make('p', '', plain(line));
+    if (!i && slide.verse) p.prepend(make('sup', '', slide.verse));
+    return p;
+  });
+}
+function chords(line) {
+  const row = make('div', 'line');
+  if (!line.includes('[')) { row.textContent = line; return row; }
+  for (const [, chord = '', text] of line.matchAll(/(?:\[([^\]]+)\])?([^[]+)/g)) {
+    const piece = make('span', '');
+    piece.append(make('span', 'chord', chord), text);
+    row.append(piece);
+  }
+  return row;
+}
+function show(to, quietly) {
+  at = to;
+  const now = SLIDES[at];
+  const then = SLIDES[at + 1];
+  for (const img of $('wall').querySelectorAll('img')) img.classList.toggle('on', img.dataset.look === now.look);
+  // As in the app, each slide is as large as its longest line lets it be; a verse has its reference under the words.
+  const longest = Math.max(...now.lines.map((line) => plain(line).length));
+  for (const [screen, most] of [['wall', 5.4], ['stream', 4.6]]) {
+    const box = $(screen).querySelector('.lyric');
+    box.style.fontSize = `${Math.min(most, 174 / longest).toFixed(2)}cqi`;
+    put(box, ...words(now), ...(now.verse ? [make('p', 'credit', now.credit)] : []));
+  }
+  $('wall').querySelector(':scope > .credit').textContent = now.verse ? '' : now.credit;
+
+  $('band').querySelector('.title').textContent = `${now.title} · ${now.part}`;
+  $('band').querySelector('.now').style.fontSize = `${Math.min(4.6, 182 / longest).toFixed(2)}cqi`;
+  $('band').querySelector('.now').replaceChildren(...now.lines.map(chords));
+  $('band').querySelector('.then').replaceChildren(...(then?.lines ?? []).map(chords));
+  $('band').querySelector('.upcoming').textContent = !then ? '' : then.title === now.title ? then.part : then.title;
+
+  // The phone lists the slides of what is open, as the app's remote does.
+  const phone = $('phone');
+  phone.querySelector('.card .dim').textContent = `${now.title} · ${now.part}`;
+  phone.querySelector('.card .words').textContent = now.lines.map(plain).join(' ');
+  phone.querySelector('.song').textContent = now.title;
+  phone.querySelector('.list').replaceChildren(...SLIDES.filter((slide) => slide.title === now.title).map((slide) => {
+    const item = make('div', `item${slide === now ? ' now' : slide === then ? ' then' : ''}`);
+    const head = make('p', 'dim');
+    head.append(make('span', 'mark', slide === now ? 'LIVE' : slide === then ? 'NEXT' : ''), slide.part);
+    item.append(head, make('p', 'words', slide.lines.map(plain).join(' ')));
+    return item;
+  }));
+  $('prev').setAttribute('aria-disabled', String(at === 0));
+  $('next').firstElementChild.textContent = then ? 'Next' : 'Start again';
+  tell(quietly);
+}
+function tell(quietly) {
+  const { title, part, lines } = SLIDES[at];
+  demo.classList.toggle('black', dark);
+  $('black').setAttribute('aria-pressed', String(dark));
+  $('phone').querySelector('.now .mark').textContent = dark ? 'BLACK' : 'LIVE';
+  $('state').replaceChildren(make('b', '', `${title}, ${at + 1} of ${SLIDES.length}. `),
+    dark ? 'The band still sees the words.' : make('span', 'hint', 'The arrow keys work here too.'));
+  if (!quietly) $('said').textContent = dark
+    ? `Black. The projector and the livestream are empty. The band and the phone still show ${title}, ${part}.`
+    : `On all four screens, ${at + 1} of ${SLIDES.length}: ${title}, ${part}. ${lines.map(plain).join(' ')}`;
+}
+const forward = () => show((at + 1) % SLIDES.length);
+const back = () => { if (at) show(at - 1); };
+const black = () => { dark = !dark; tell(); };
+$('next').addEventListener('click', forward);
+$('prev').addEventListener('click', back);
+$('black').addEventListener('click', black);
+$('phone').addEventListener('click', (e) => {
+  if (e.target.closest('.p-next')) forward();
+  else if (e.target.closest('.p-prev')) back();
+  else if (e.target.closest('.p-black')) black();
 });
+$('wall').addEventListener('click', forward);
+demo.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const act = { ArrowRight: forward, ArrowLeft: back, '.': black }[e.key];
+  if (act) { e.preventDefault(); act(); }
+});
+demo.classList.add('live-js');
+demo.querySelector('.keys').hidden = false;
+show(0, true);
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "812e648305094a5baa2df5820c4dbfcd"}'></script>
 </body>

@@ -16,8 +16,9 @@ SITE = Path(__file__).resolve().parent
 README, LANDING = SITE.parent / 'README.md', SITE / 'public' / 'index.html'
 REPO = 'https://github.com/rnldsalili/worship-badi'
 PARTS = ('User guide', 'Keys', 'Command URLs')
-# The landing page's style rules this page shares, by what each selector starts with.
-SHARED = re.compile(r'(\*|html|body|h[1-3]|p|a|code|kbd|footer|:root|::selection|:focus-visible|\[id\]|\.(skip|page|btn|top|name|sign|sheet))(?![\w-])')
+# The home page's style rules every page shares, by what each selector starts with. The header and the footer are cut
+# out of the home page with them: the header brings its own `.dusk`, the footer needs one around it.
+SHARED = re.compile(r'(\*|html|body|h[1-3]|p|a|code|kbd|footer|:root|::selection|:focus-visible|\[(id|hidden)\]|\.(dusk|wrap|skip|vh|btn|top|name|fine))(?![\w-])')
 ITEM = re.compile(r'(-|\d+\.) +(?=\S)')
 MODIFIERS = {'⌘': 'Ctrl', '⌃': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift'}
 # ⌘ before a full stop ends a sentence: no key of the app is ⌘ and a full stop.
@@ -314,11 +315,11 @@ def make() -> dict[str, str]:
         return '\n'.join(found) if found else stop(f'public/index.html has nothing like {pattern}')
 
     def moved(part):
-        return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
+        return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|start/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
     fill = {k: html.escape(v) for k, v in data.items() if isinstance(v, str)}
     fill |= {'links': moved(cut(r'<link rel="(?:icon|apple-touch-icon|preload)"[^>]*>')), 'social': cut(r'<meta property="og:image[^>]*>'),
              'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/'),
-             'header': moved(cut(r'<header class="top">.*?</header>')).replace('href="../#main"', 'href="../"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
+             'header': moved(cut(r'<header class="top dusk">.*?</header>')).replace('href="../#main"', 'href="../"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
              'analytics': cut(r'<script type="module"[^>]*></script>'),
              'nav': nav, 'browse': browse, 'guide': guide}
     # -I keeps this folder off the import path.

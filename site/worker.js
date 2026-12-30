@@ -1,5 +1,5 @@
-// Runs for the promo video alone (`run_worker_first` in wrangler.jsonc). Safari plays a video only from a server that
-// answers `Range` with 206, and Cloudflare's static assets always send the whole file.
+// Runs for the home page's clips and the promo video alone (`run_worker_first` in wrangler.jsonc). Safari plays a video
+// only from a server that answers `Range` with 206, and Cloudflare's static assets always send the whole file.
 export default {
   async fetch(request, env) {
     const whole = await env.ASSETS.fetch(request);
