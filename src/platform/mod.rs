@@ -26,9 +26,7 @@ pub use other::*;
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod instance;
 
-#[allow(dead_code)]
 mod job;
-#[allow(dead_code)]
 mod libreoffice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,19 +48,22 @@ pub enum DeckConverter {
 
 /// Those on this computer that take `ext`, best first. Starts none of them.
 pub fn deck_converters(_ext: &str) -> Vec<DeckConverter> {
-    vec![]
+    libreoffice::find().map(|_| DeckConverter::LibreOffice).into_iter().collect()
 }
 
 /// Blocks until `pdf` is written, fails, is cancelled or runs out of time (an `io::Error` of kind `TimedOut` in the
 /// chain). `work` is an empty private folder.
 pub fn convert_deck(
     with: DeckConverter,
-    _deck: &std::path::Path,
-    _pdf: &std::path::Path,
-    _work: &std::path::Path,
-    _cancel: &std::sync::atomic::AtomicBool,
+    deck: &std::path::Path,
+    pdf: &std::path::Path,
+    work: &std::path::Path,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> anyhow::Result<()> {
-    anyhow::bail!("{with:?} can't be run on this system")
+    match with {
+        DeckConverter::PowerPoint => anyhow::bail!("PowerPoint can't be run on this system"),
+        DeckConverter::LibreOffice => libreoffice::convert(deck, pdf, work, cancel),
+    }
 }
 
 /// The system has a store where people get programs like LibreOffice.

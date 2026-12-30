@@ -58,7 +58,7 @@ impl Job {
                 bail!("cancelled");
             }
             if Instant::now() >= until {
-                bail!("{} took too long", self.name);
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("{} took too long", self.name)).into());
             }
             std::thread::sleep(POLL);
         }

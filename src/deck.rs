@@ -142,7 +142,7 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
     Err(problem)
 }
 
-fn timed_out(e: &anyhow::Error) -> bool {
+pub fn timed_out(e: &anyhow::Error) -> bool {
     e.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == ErrorKind::TimedOut))
 }
 

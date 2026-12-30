@@ -238,7 +238,7 @@ mod tests {
         let hang = stand_in(&dir, "sleep 60 & wait");
         let started = Instant::now();
         let e = convert_with(&hang, &deck, &pdf, &work, &AtomicBool::new(false), Duration::from_millis(500)).unwrap_err();
-        assert!(format!("{e:#}").contains("took too long"), "{e:#}");
+        assert!(crate::deck::timed_out(&e), "{e:#}");
         let cancel = AtomicBool::new(false);
         let e = std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -319,7 +319,7 @@ mod tests {
         for wait in [50, 150] {
             let started = Instant::now();
             let e = convert_with(&office, &deck, &pdf, &work, &AtomicBool::new(false), Duration::from_millis(wait)).unwrap_err();
-            assert!(format!("{e:#}").contains("took too long"), "{e:#}");
+            assert!(crate::deck::timed_out(&e), "{e:#}");
             assert!(started.elapsed() < Duration::from_secs(3), "stopped only after {:?}", started.elapsed());
             std::fs::remove_dir_all(&work).unwrap();
         }
