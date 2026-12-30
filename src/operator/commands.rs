@@ -292,6 +292,7 @@ impl Operator {
         state.media = live.media.as_ref().map(|shown| match &shown.source {
             Image(path) | Page(path, _) | Video(path) | Audio(path) => path.display().to_string(),
         });
+        state.media_page = live.media.as_ref().and_then(|shown| shown.page());
         let layers = &live.layers;
         state.message = layers.message.as_ref().map(|m| m.text.to_string());
         (state.overlay, state.hide_background, state.captions) =

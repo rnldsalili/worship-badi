@@ -135,6 +135,14 @@ impl Shown {
         }
     }
 
+    /// The page of a PDF, from 1.
+    pub fn page(&self) -> Option<u32> {
+        match self.source {
+            Source::Page(_, page) => Some(page),
+            _ => None,
+        }
+    }
+
     pub fn is_video(&self) -> bool {
         matches!(self.source, Source::Video(_))
     }

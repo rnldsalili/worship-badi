@@ -5786,6 +5786,137 @@ def s_slides_quit(t: Run) -> None:
     nothing_left(t)
 
 
+def pages_pdf(count: int) -> bytes:
+    """Blank pages, as many as asked."""
+    kids = ' '.join(f'{n} 0 R' for n in range(3, 3 + count))
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', f'<</Type/Pages/Kids[{kids}]/Count {count}>>',
+               *['<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 225]/Resources<<>>>>'] * count]
+    out, table = '%PDF-1.4\n', ''
+    for n, body in enumerate(objects, 1):
+        table += f'{len(out):010} 00000 n \n'
+        out += f'{n} 0 obj\n{body}\nendobj\n'
+    size = len(objects) + 1
+    return f'{out}xref\n0 {size}\n0000000000 65535 f \n{table}trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF\n'.encode()
+
+
+def media_service(t: Run, items: list, **pages: int) -> dict:
+    """A service of media items, each given as its files' names and more fields; `pages` of the PDF of each name.
+    Returns the paths in the library, by name."""
+    ids = {name: n for n, name in enumerate(pages, 1)}
+    import_service(t, 'Media', [{'kind': 'media', 'ids': [ids[name] for name in names.split('+')], 'name': names, **more} for names, more in items],
+                   files={f'{name}.pdf': pages_pdf(count) for name, count in pages.items()},
+                   media=[{'id': ids[name], 'name': name, 'kind': 'pdf', 'file': f'{name}.pdf', 'pages': count} for name, count in pages.items()])
+    return {name: str(t.app.dir / 'media' / f'{name}.pdf') for name in pages}
+
+
+def new_pdf(t: Run, name: str, count: int) -> tuple[Path, str]:
+    """A PDF to pick, and its path once it is in Media."""
+    path = t.app.dir / 'seed' / f'{name}.pdf'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pages_pdf(count))
+    return path, str(t.app.dir / 'media' / f'{name}.pdf')
+
+
+def s_media_loop_after_another(t: Run) -> None:
+    """A media item that goes on by itself, loaded and shown by Next after another media item: its own slides go up, from
+    its first."""
+    t.start()
+    media = media_service(t, [('Notice', {}), ('Loop', {'advance': 1})], Notice=1, Loop=3)
+    t.do('item/1', 'next', live_item=1, media=media['Notice'])
+    t.do('next', item=2, live_item=1, media=media['Notice'])
+    t.do('next', live_item=2, live_ix=0, media=media['Loop'], media_page=1)
+    for page in (2, 3, 1):
+        t.app.wait({'media_page': page})
+        t.expect(live_item=2, live_ix=page - 1, media=media['Loop'])
+
+
+def s_replace_file_undo(t: Run) -> None:
+    """A page on screen keeps its place while its file is replaced and put back: Undo goes on from that page, locked,
+    behind another item or not. Past the end of a shorter file, Next shows the new last page before it leaves."""
+    t.start('logo')
+    media = media_service(t, [('Talk', {}), ('Next', {})], Talk=5, Next=2)
+    two, new = new_pdf(t, 'Two', 2)
+    old = dict(media=media['Talk'], media_page=4)
+    replace, undo = f'replace_file/Talk/{two}', 'key/secondary-z'
+    shorter, whole = {'media_details': ['PDF · 2 pages'] * 2}, {'media_details': ['PDF · 2 pages', 'PDF · 5 pages']}
+    show = ['item/1', 'first', *['next'] * 3]
+    t.do(*show, live_ix=3, **old)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=1, slides=2, **old)
+    t.do(undo, wait=whole, live_ix=3, cue_ix=None, slides=5, **old)
+    t.do('next', live_ix=4, media=media['Talk'], media_page=5)
+    # Under the logo.
+    t.do(*show, 'logo', logo=True)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=1)
+    t.do(undo, wait=whole, live_ix=3, cue_ix=None, logo=True)
+    t.do('logo', logo=False, **old)
+    t.do('next', live_ix=4, media_page=5)
+    # Locked: what is on the screen stays, and so does its place.
+    t.do(*show, 'lock', locked=True, **old)
+    t.do(replace, wait=shorter, live_ix=1, **old)
+    t.do('lock', locked=False, live_ix=1, cue_ix=1, **old)
+    t.do('lock', undo, wait=whole, live_ix=3, cue_ix=None, **old)
+    t.do('lock', 'next', live_ix=4, media_page=5)
+    # Another item is loaded: Previous goes back to the page on screen.
+    t.do(*show, 'item/2', item=2, live_item=1, **old)
+    t.do(replace, wait=shorter, item=2, live_item=1, **old)
+    t.do('previous', item=1, live_ix=1, cue_ix=1, **old)
+    t.do('next', item=1, live_ix=1, media_page=2, wait={'media': str(Path(new).with_name('Two-4.pdf'))})
+    t.do('next', item=2)
+    t.do(undo, *show, 'item/2', replace, wait=shorter, live_item=1, **old)
+    t.do(undo, wait=whole, item=2, live_item=1, **old)
+    t.do('previous', item=1, live_ix=3, cue_ix=None, **old)
+    t.do('next', live_ix=4, media_page=5)
+    # One wrong file after another: the page's place is not lost with the first.
+    t.do(*show, replace, wait=shorter, **old)
+    six, _ = new_pdf(t, 'Six', 6)
+    t.do(f'replace_file/Talk/{six}', wait={'media_details': ['PDF · 2 pages', 'PDF · 6 pages']}, live_ix=3, cue_ix=None, **old)
+    t.do('next', live_ix=4, media_page=5)
+
+
+def s_replace_file_of_many(t: Run) -> None:
+    """One file of several in an item is replaced: a page of another stays the one that is up, wherever it is now, and
+    a page past the end of the new file is followed by that file's last."""
+    t.start()
+    media = media_service(t, [('First+Second', {})], First=5, Second=3)
+    two, new = new_pdf(t, 'Two', 2)
+    shorter = {'media_details': ['PDF · 2 pages', 'PDF · 3 pages']}
+    up = dict(media=media['Second'], media_page=2)
+    t.do('item/1', *['next'] * 7, live_ix=6, slides=8, **up)
+    t.do(f'replace_file/First/{two}', wait=shorter, slides=5, live_ix=3, cue_ix=None, **up)
+    t.do('next', live_ix=4, media=media['Second'], media_page=3)
+    t.do('key/secondary-z', slides=8, live_ix=7, cue_ix=None, media_page=3)
+    t.do('first', 'next', 'next', 'next', live_ix=3, media=media['First'], media_page=4)
+    t.do(f'replace_file/First/{two}', wait=shorter, live_ix=1, cue_ix=1, media=media['First'], media_page=4)
+    t.do('next', live_ix=1, media_page=2, media=str(Path(new).with_name('Two-2.pdf')))
+    t.do('next', live_ix=2, media=media['Second'], media_page=1)
+
+
+def s_replace_file_loop(t: Run) -> None:
+    """A slide show goes on with the slides of the file that took its file's place, also when its options are changed
+    meanwhile or the output is locked: a page of the old file never comes round again."""
+    t.start()
+    media = media_service(t, [('Loop', {'advance': 3}), ('Other', {})], Loop=5, Other=1)
+    three, new = new_pdf(t, 'Three', 3)
+    shorter, whole = {'media_details': ['PDF · 3 pages', 'PDF · 1 page']}, {'media_details': ['PDF · 5 pages', 'PDF · 1 page']}
+    t.do('resize/1280/800', 'item/1', 'next', 'next', live_ix=1, media=media['Loop'], media_page=2)
+    t.do(f'replace_file/Loop/{three}', wait=shorter, live_ix=1, cue_ix=None, media=media['Loop'], media_page=2)
+    # Fill the screen, in the options in the header.
+    t.do('click/left/748/111', 'key/down', 'key/down', 'key/enter', live_ix=1, media=media['Loop'], media_page=2)
+    for page in (3, 1, 2):
+        t.app.wait({'media_page': page, 'media': new})
+        t.expect(live_ix=page - 1, cue_ix=None)
+    t.do('key/secondary-z', wait={'media': media['Loop']}, slides=5)
+    # Locked, the old pages go round until it is unlocked.
+    t.do('first', 'next', 'next', 'lock', locked=True, live_ix=2, media_page=3)
+    t.do(f'replace_file/Loop/{three}', wait=shorter, live_ix=2, media=media['Loop'], media_page=3)
+    t.app.wait({'media_page': 4})
+    t.expect(media=media['Loop'], live_ix=2, cue_ix=None)
+    t.do('key/secondary-z', wait=whole, live_ix=3, media_page=4, media=media['Loop'])
+    t.do('lock', locked=False, live_ix=3, cue_ix=None, media_page=4)
+    t.app.wait({'media_page': 5})
+    t.expect(live_ix=4, media=media['Loop'])
+
+
 def s_replace_file(t: Run) -> None:
     """*Replace file…* gives a PDF in Media, and every service that holds it, the slides of another file: the page on
     screen stays until the next one, a slide show goes on with the new slides, Undo brings the old ones back, and their

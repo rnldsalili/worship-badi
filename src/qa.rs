@@ -129,6 +129,7 @@
 //! | `startup_restore` | Null once the library is open. On the screen that says it can't be: whether a restore is offered |
 //! | `intel_notice` | The notice that this is the Intel version is up |
 //! | `theme_id`, `theme_name`, `theme_picture`, `media` | The live slide's theme, and its background picture's file name, or null; the live media file's path, or null |
+//! | `media_page` | The page of the PDF on the output, from 1, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, but in the first two 14 or 20 with Settings' *Text size* at *Small* or *Large*; null for a window that isn't open |
 //! | `song_row_height` | The height the first row of the song list was laid out at last, in points; null before it was, or when it is scrolled off |
@@ -982,6 +983,7 @@ pub struct State {
     pub rem_sizes: [Option<f32>; 4],
     pub song_row_height: Option<f32>,
     pub media: Option<String>,
+    pub media_page: Option<u32>,
     pub video_volume: Option<f32>,
     pub background_at: Option<f64>,
     pub media_details: Vec<String>,
@@ -1470,7 +1472,7 @@ mod tests {
             "seq", "bad", "last_bad", "pid", "startup_ms", "startup_restore", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "rows_focus", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
-            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "theme_picture", "text_size", "rem_sizes", "song_row_height", "media", "message",
+            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "theme_picture", "text_size", "rem_sizes", "song_row_height", "media", "media_page", "message",
             "video_volume", "background_at", "media_details", "media_times", "adding", "adding_waiting", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
             "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "theme_pictures", "theme_picture_chosen", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
