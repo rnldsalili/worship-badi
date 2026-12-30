@@ -52,16 +52,13 @@ fn class() -> windows::core::Result<GUID> {
 }
 
 fn server_of(class: &GUID) -> Option<PathBuf> {
-    use windows::Win32::System::Registry::{
-        HKEY_CLASSES_ROOT, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
-    };
+    use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW};
     let key = HSTRING::from(format!("CLSID\\{{{class:?}}}\\LocalServer32"));
     [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY].into_iter().find_map(|view| {
         let mut line = [0u16; 1024];
         let mut bytes = size_of_val(&line) as u32;
-        let kinds = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | view;
-        // SAFETY: it writes at most `bytes` bytes into `line`, and ends the text with a NUL.
-        let read = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &key, None, kinds, None, Some(line.as_mut_ptr().cast()), Some(&mut bytes)) };
+        // SAFETY: it writes at most `bytes` bytes into `line`, and ends the text with a NUL. Text with variables comes filled in.
+        let read = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &key, None, RRF_RT_REG_SZ | view, None, Some(line.as_mut_ptr().cast()), Some(&mut bytes)) };
         read.is_ok().then(|| program_in(String::from_utf16_lossy(&line).trim_end_matches('\0')))?
     })
 }
