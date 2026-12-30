@@ -55,7 +55,8 @@ def csp(page: str) -> str:
     def h(kind):
         return ' '.join(f"'sha256-{base64.b64encode(hashlib.sha256(b.encode()).digest()).decode()}'"
                         for b in re.findall(rf'<{kind}>(.*?)</{kind}>', page, re.S))
-    policy = f"default-src 'self'; style-src {h('style')}; script-src {h('script')}; base-uri 'none'; form-action 'none'"
+    policy = f"default-src 'self'; style-src {h('style')}; script-src {h('script')} https://static.cloudflareinsights.com; " \
+             "connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'"
     return re.sub(r'(<meta http-equiv="Content-Security-Policy" content=")[^"]*', lambda m: m[1] + policy, page)
 
 

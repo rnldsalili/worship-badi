@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Free, fast, offline church slides for Mac, Windows and Linux. Song lyrics, Bible verses, stage display and phone remote, with nothing held back.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-P+Whp+9dyUJQAI7J99ViSVaAGFH6vX1y5c9PVTLE1zg='; script-src 'sha256-DU3D66RhADsyyZEOEz+eTot2K98CIQh9+1/EbuCbADc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-P+Whp+9dyUJQAI7J99ViSVaAGFH6vX1y5c9PVTLE1zg='; script-src 'sha256-DU3D66RhADsyyZEOEz+eTot2K98CIQh9+1/EbuCbADc=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <script type="application/ld+json">
 {
@@ -818,7 +818,7 @@ The hour I first believed!</p>
       <li><strong>Offline by design</strong> The app never connects to the internet: no account, no telemetry, no licence check. Local Wi-Fi features stay off until you turn them on.</li>
       <li><strong>Never updates during a service</strong> It never updates itself. Replace the app when you choose, and your library stays put.</li>
       <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer, with an automatic backup every day.</li>
-      <li><strong>This page is the same</strong> No trackers, no cookies, and nothing loaded from anyone else.</li>
+      <li><strong>This website is separate</strong> It counts visits with Cloudflare Web Analytics, without cookies or ads. The app itself reports nothing.</li>
     </ul>
   </div>
 </section>
@@ -922,5 +922,6 @@ demo.closest('section').addEventListener('keydown', (e) => {
   show(at + move);
 });
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "812e648305094a5baa2df5820c4dbfcd"}'></script>
 </body>
 </html>
