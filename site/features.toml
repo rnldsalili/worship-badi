@@ -52,6 +52,7 @@ features = [
   { heading = "Timing", name = "Service timing", line = "Set a start time and item lengths to track whether you run on time." },
   { heading = "Check service", line = "Scan screens, fonts, backups and items for missing pieces before Sunday starts.", picture = "feature-check-service", alt = "A check of the service before it starts, warning that no backup has been made yet and that four songs have no CCLI number or copyright line." },
   { heading = "Media", line = "Show pictures, videos, PDFs and audio, or trim a video's start and end.", picture = "feature-media", alt = "The Media tab with pictures, a video, an audio file and a PDF, each with a small preview or icon." },
+  { heading = "PowerPoint slides as they look", line = "Add a PowerPoint file as still slides, made by PowerPoint or LibreOffice on your computer." },
   { heading = "Backing tracks", line = "Start a song's click track, pad or recording automatically on its first slide." },
   { heading = "Print", line = "Print or save PDF run sheets, chorded lyric sheets, song indexes and volunteer guides.", picture = "feature-print", alt = "The Print dialog: order of service, lyric sheets, this song, song index or one-page guide, with paper, margins and text size." },
   { heading = "Service packages", line = "Pack a whole service, its songs, themes and media into one `.wbservice` file." },

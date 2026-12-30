@@ -313,6 +313,7 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
 <li data-for="timing"><a href="#timing">Service timing</a><p>Set a start time and item lengths to track whether you run on time.</p></li>
 <li data-for="check-service"><a href="#check-service">Check service</a><p>Scan screens, fonts, backups and items for missing pieces before Sunday starts.</p></li>
 <li data-for="media"><a href="#media">Media</a><p>Show pictures, videos, PDFs and audio, or trim a video's start and end.</p></li>
+<li data-for="powerpoint-slides-as-they-look"><a href="#powerpoint-slides-as-they-look">PowerPoint slides as they look</a><p>Add a PowerPoint file as still slides, made by PowerPoint or LibreOffice on your computer.</p></li>
 <li data-for="backing-tracks"><a href="#backing-tracks">Backing tracks</a><p>Start a song's click track, pad or recording automatically on its first slide.</p></li>
 <li data-for="print"><a href="#print">Print</a><p>Print or save PDF run sheets, chorded lyric sheets, song indexes and volunteer guides.</p></li>
 <li data-for="service-packages"><a href="#service-packages">Service packages</a><p>Pack a whole service, its songs, themes and media into one <code>.wbservice</code> file.</p></li>
@@ -620,11 +621,11 @@ Was blind, but now I see
 </article>
 <article id="sermon-notes-to-slides">
 <div class="head"><h3>Sermon notes to slides</h3><a class="hash" href="#sermon-notes-to-slides" aria-label="Link to Sermon notes to slides">#</a></div>
-<p>Drop the preacher's Word or PowerPoint file on the window and choose <em>Sermon</em>. Its words open as a new custom slide, split so that no slide is too long to read. Change what you like, then <em>Save</em>.</p>
+<p>Drop the preacher's Word file on the window and choose <em>Sermon</em>, or a PowerPoint <code>.pptx</code> file and choose <em>Sermon text</em>. Its words open as a new custom slide, split so that no slide is too long to read. Change what you like, then <em>Save</em>.</p>
 <ul>
 <li>Bible passages in the notes are listed in a notice: <em>Add to service</em> puts them after the sermon.</li>
 <li><em>Split into slides</em> above the text does the same to notes you pasted. <kbd><b>⌘Z</b><i>Ctrl+Z</i></kbd> undoes it.</li>
-<li>Only the words are read. To show slides as they look, save them as PDF and drop the PDF.</li>
+<li>Only the words are read. To show a PowerPoint file's slides instead, choose <a href="#powerpoint-slides-as-they-look"><em>Slides as they look</em></a>.</li>
 </ul>
 </article>
 <article id="options-for-one-service">
@@ -678,12 +679,13 @@ Was blind, but now I see
 <article id="media">
 <div class="head"><h3>Media</h3><a class="hash" href="#media" aria-label="Link to Media">#</a></div>
 <figure><picture><source srcset="../img/feature-media.2200bb45.avif" type="image/avif"><img src="../img/feature-media.62217103.webp" alt="The Media tab with pictures, a video, an audio file and a PDF, each with a small preview or icon." width="288" height="464" loading="lazy" decoding="async"></picture></figure>
-<p>The <em>Media</em> tab is the fifth tab. It holds pictures, videos, audio and PDFs.</p>
+<p>The <em>Media</em> tab is the fifth tab. It holds pictures, videos, audio, PDFs and the slides of PowerPoint files.</p>
 <ul>
-<li><strong>Add files</strong> with <em>+</em> or by dropping them on the window. They are copied into the library. Pictures can be JPEG, PNG or GIF (on a Mac HEIC too), videos MP4, MOV or M4V, audio MP3, M4A, AAC, WAV or AIFF. A PDF locked with a password can't be added: remove the password first.</li>
+<li><strong>Add files</strong> with <em>+</em> or by dropping them on the window. They are copied into the library. Pictures can be JPEG, PNG or GIF (on a Mac HEIC too), videos MP4, MOV or M4V, audio MP3, M4A, AAC, WAV or AIFF. A PDF locked with a password can't be added: remove the password first. For PowerPoint files, see <a href="#powerpoint-slides-as-they-look">below</a>.</li>
 <li><strong>Find files</strong> by name. Each one shows a thumbnail and its length or page count.</li>
 <li><strong>Load</strong> one with a click (first slide ready). <kbd><b>⌘</b><i>Ctrl</i></kbd>-click several and <em>Open</em> or <em>Add to service</em> them as one slide show.</li>
 <li><strong>Right-click</strong> for <em>Open</em>, <em>Add to service</em>, <em>Rename…</em> and <em>Delete…</em>. A file that a theme, song or service still uses is kept, and the notice says where.</li>
+<li><strong>Replace the file</strong> of a PDF or of PowerPoint slides: right-click it and choose <em>Replace file…</em>, then a PDF or a PowerPoint file. Every service that holds it has the new slides. The old ones stay until the new ones are ready, and a slide on the screen stays until you show another. <em>Undo</em> brings the old ones back.</li>
 <li><strong>Play part of a video:</strong> right-click it and choose <em>Start and end…</em> (below).</li>
 </ul>
 <p>How each kind plays:</p>
@@ -702,6 +704,18 @@ Was blind, but now I see
 <li><em>Play again at the end</em>, for video and audio</li>
 </ul>
 <p>The time left, or the time to the next slide, shows under the live preview and on the stage display, which shows the file's name instead of words.</p>
+</article>
+<article id="powerpoint-slides-as-they-look">
+<div class="head"><h3>PowerPoint slides as they look</h3><a class="hash" href="#powerpoint-slides-as-they-look" aria-label="Link to PowerPoint slides as they look">#</a></div>
+<p>Drop a PowerPoint file on the window, or add it with <em>+</em> in the <em>Media</em> tab. PowerPoint or LibreOffice on your computer makes a PDF of it, and that PDF is added to <em>Media</em>, a slide per page.</p>
+<ul>
+<li><code>.pptx</code>, <code>.ppsx</code>, <code>.ppt</code>, <code>.pps</code> and OpenDocument <code>.odp</code> files can be added. A <code>.pptx</code> dropped alone asks first: choose <em>Slides as they look</em>. Several at once, or a folder, are imported as songs; add them with <em>+</em> to get their slides.</li>
+<li>The slides are pictures: animations, video and sound don't play, and you can't change their words.</li>
+<li><strong>You need PowerPoint or <a href="https://www.libreoffice.org/download/">LibreOffice</a></strong>, which is free. Without either, save the slides as a PDF and drop the PDF.</li>
+<li>Files are added one at a time, at the foot of the library panel, where <em>Cancel</em> stops the one being added. Each may take two minutes at most.</li>
+<li><strong>While you're live, PowerPoint isn't opened</strong>, as it could cover your screen. LibreOffice still is.</li>
+<li>Save <code>.pptm</code>, <code>.ppsm</code>, <code>.potm</code> and Keynote <code>.key</code> files as a PDF, and drop the PDF.</li>
+</ul>
 </article>
 <article id="backing-tracks">
 <div class="head"><h3>Backing tracks</h3><a class="hash" href="#backing-tracks" aria-label="Link to Backing tracks">#</a></div>
@@ -777,8 +791,10 @@ Was blind, but now I see
 <p>Drop files from Finder, File Explorer or your file manager onto the window to import them.</p>
 <table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">You drop</th><th role="columnheader" scope="col">What happens</th></tr></thead><tbody role="rowgroup">
 <tr role="row"><td role="cell">Song files, song folders, other apps' song libraries</td><td role="cell">The same import as <em>Settings → Library</em>. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed.</td></tr>
-<tr role="row"><td role="cell">One Word <code>.docx</code> or PowerPoint <code>.pptx</code> file</td><td role="cell">Asks what it is: a <a href="#sermon-notes-to-slides">sermon</a> or a song. Several at once, or a folder, are imported as songs.</td></tr>
-<tr role="row"><td role="cell">PowerPoint <code>.ppt</code>, Keynote <code>.key</code>, OpenDocument <code>.odp</code></td><td role="cell">Left alone. Save them as PDF and drop the PDF.</td></tr>
+<tr role="row"><td role="cell">One Word <code>.docx</code> file</td><td role="cell">Asks what it is: a <a href="#sermon-notes-to-slides">sermon</a> or a song. Several at once, or a folder, are imported as songs.</td></tr>
+<tr role="row"><td role="cell">One PowerPoint <code>.pptx</code> file</td><td role="cell">Asks how to add it: <a href="#powerpoint-slides-as-they-look">slides as they look</a>, <a href="#sermon-notes-to-slides">sermon text</a> or a song. Several at once, or a folder, are imported as songs.</td></tr>
+<tr role="row"><td role="cell">PowerPoint <code>.ppt</code>, <code>.pps</code> and <code>.ppsx</code>, OpenDocument <code>.odp</code></td><td role="cell">Added to <em>Media</em> as <a href="#powerpoint-slides-as-they-look">slides as they look</a>.</td></tr>
+<tr role="row"><td role="cell">PowerPoint <code>.pptm</code>, <code>.ppsm</code> and <code>.potm</code>, Keynote <code>.key</code></td><td role="cell">Left alone. Save them as a PDF and drop the PDF.</td></tr>
 <tr role="row"><td role="cell">A Bible file or an eBible.org zip</td><td role="cell">Imported like <em>Import Bible…</em> in the translation menu.</td></tr>
 <tr role="row"><td role="cell">A <code>.wbservice</code> file</td><td role="cell">Imported like <em>Import service…</em>.</td></tr>
 <tr role="row"><td role="cell">Pictures, videos, audio, PDFs</td><td role="cell">Added to <em>Media</em>.</td></tr>
@@ -1216,7 +1232,7 @@ Was blind, but now I see
 <tr role="row"><td role="cell">PowerPoint <code>.pptx</code></td><td role="cell">One song per file, a slide per slide. The file name is the title.</td></tr>
 <tr role="row"><td role="cell">Word <code>.docx</code></td><td role="cell">One song per file, read like a text file.</td></tr>
 </tbody></table>
-<p>Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's slides as they look, save it as PDF and add the PDF to <a href="#media">Media</a>.</p>
+<p>Pictures and formatting in PowerPoint and Word files are left behind. To show a PowerPoint file's slides as they look, add it to <a href="#powerpoint-slides-as-they-look">Media</a>.</p>
 <p>A song whose title and lyrics are already in the library is skipped. Files that can't be read are listed afterwards, each with the reason.</p>
 <p>When a song with the same title is already there with other words, such as a corrected verse, you are asked once for all of them. "(Live)" in the title makes it another song.</p>
 <ul>
