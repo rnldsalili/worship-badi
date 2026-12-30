@@ -112,7 +112,8 @@ def texts_of(name: str, license: str, folder: Path) -> list[str]:
         if (len(parts) > 1 and file not in known and LICENSE_FILE.match(file.name) and file.is_file()
                 and not UNUSED_DIRS.intersection(parts)):
             raise SystemExit(f'{name} holds {"/".join(parts)}: if that work is in the app, name the file in INSIDE')
-    texts = [read(f) for f in [*files, *sorted(known)]]
+    # As text: paths on Windows sort without regard to case, which gives another order.
+    texts = [read(f) for f in [*files, *sorted(known, key=Path.as_posix)]]
     if name == 'freetype-sys':
         texts = [t[:t.index('*/') + 2] if t.startswith('/* zlib.h') else t for t in texts]
     if name in PROTOCOLS:

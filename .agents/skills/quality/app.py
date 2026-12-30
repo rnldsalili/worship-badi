@@ -54,8 +54,10 @@ PIXELS = sys.platform in ('darwin', 'win32')
 # How many scenarios run at once. One where a new window comes over the others (Windows) or takes the keyboard (Linux).
 JOBS = max(1, min(4, (os.cpu_count() or 1) // 2)) if sys.platform == 'darwin' else 1
 
-# Seconds a slide of a loop stays up while its file is replaced: a debug build draws the new pages in 4 to 6 s there.
-OLD_SLIDE = 8 if sys.platform == 'win32' else 0
+# Seconds a slide of a loop stays up while its file is replaced: a debug build can take over 10 s to draw the new pages there.
+OLD_SLIDE = 18 if sys.platform == 'win32' else 0
+# Seconds a wait lasts: longer than such a slide.
+PATIENCE = 45 if sys.platform == 'win32' else 10
 
 class QaError(Exception):
     """The driver or the app failed; the message is what to print."""
@@ -728,7 +730,7 @@ class App:
                 raise QaError(why)
             time.sleep(0.01)
 
-    def send(self, *lines: str, wait: dict | list | None = None, timeout: float = 10, allow_bad: bool = False) -> dict:
+    def send(self, *lines: str, wait: dict | list | None = None, timeout: float = PATIENCE, allow_bad: bool = False) -> dict:
         """Appends command lines, waits until the app has taken them (the seq rule) and then for `wait`;
         returns the state. A line the app counted as bad raises, unless `allow_bad`."""
         if any('\n' in line for line in lines):
@@ -743,7 +745,7 @@ class App:
             raise QaError(f'the app counted {state["bad"] - before.get("bad", 0)} bad line(s); the last: {state["last_bad"]!r}')
         return self.wait(wait, timeout) if wait else state
 
-    def wait(self, expect: dict | list, timeout: float = 10) -> dict:
+    def wait(self, expect: dict | list, timeout: float = PATIENCE) -> dict:
         """Waits for fields to take values: {field: value}, or parse_condition's tuples."""
         conditions = conditions_of(expect) if isinstance(expect, dict) else expect
         return self._poll(lambda s: not unmet(conditions, s), timeout, lambda s: f'after {timeout:g} s ' + '; '.join(unmet(conditions, s or {})))
