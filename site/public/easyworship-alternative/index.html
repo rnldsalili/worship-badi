@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Made by site/features.py from site/compare.toml, site/compare.html and site/compare/: change those. -->
+<title>Free EasyWorship alternative: Worship Badi</title>
+<meta name="description" content="Worship Badi is a free, open source EasyWorship alternative for Mac, Windows and Linux. Compare the two, and see how to bring your songs over.">
+<link rel="canonical" href="https://worship.tellbadi.com/easyworship-alternative/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Worship Badi">
+<meta property="og:url" content="https://worship.tellbadi.com/easyworship-alternative/">
+<meta property="og:title" content="Free EasyWorship alternative: Worship Badi">
+<meta property="og:description" content="Worship Badi is a free, open source EasyWorship alternative for Mac, Windows and Linux. Compare the two, and see how to bring your songs over.">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.6fb5a5d7.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Worship Badi. Free, fast and beautiful church projection software, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-NhfwtGzplzVSuF9mBDgqXBpT03VkhDEJSsSUw2C31MQ='; script-src  https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#fbf9f2">
+<link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
+<link rel="preload" href="../fonts/permanent-marker-400-latin.27c672f6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/kalam-700-latin.cd0a8761.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/kalam-400-latin.8eaca793.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Permanent Marker"; font-weight: 400; font-display: swap; src: url("../fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url("../fonts/kalam-400-latin.8eaca793.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 700; font-display: swap; src: url("../fonts/kalam-700-latin.cd0a8761.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2") format("woff2"); }
+:root { --glass: #fbf9f2; --ink: #1b1b1f; --blue: #1d3fb8; --blue-press: #17338f; --red: #d7332a; --green: #197a41; --pencil: #36457c; --sheet: rgba(255, 255, 255, .88); --edge: rgba(27, 27, 31, .14); --tape: rgba(233, 217, 166, .85); --trace: rgba(243, 237, 221, .93); --gel-cyan: rgba(57, 184, 242, .34); --gel-yellow: rgba(255, 210, 63, .6); --gel-pink: rgba(255, 111, 174, .36); --marker: "Permanent Marker", "Marker Felt", cursive; --hand: "Kalam", "Bradley Hand", cursive; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --ease: cubic-bezier(.16, 1, .3, 1); --pad: clamp(1.375rem, 7.6vw, 6.875rem); --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16); --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18); }
+* { box-sizing: border-box; }
+html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
+body { position: relative; margin: 0; overflow-x: clip; background: var(--glass); color: var(--ink); font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body); }
+body::before { content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none; background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px); mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem); }
+::selection { background: #ffd23f; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
+[id] { scroll-margin-top: 2rem; }
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+.skip:focus { top: 1rem; }
+.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
+h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(1.25rem, 7.4cqi, 3.75rem); line-height: 1.08; color: var(--blue); }
+h1 .free { font-size: 2em; line-height: 1; }
+h1 .line { white-space: nowrap; }
+h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
+h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
+code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255, 210, 63, .5); color: var(--ink); padding: .1em .35em; border-radius: 3px; white-space: nowrap; }
+.sheet { position: relative; z-index: 1; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; box-shadow: var(--lift); rotate: var(--rot, 0deg); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3.375rem; padding: .75rem 1.75rem; background: var(--blue); color: #fff; font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap; border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small); cursor: pointer; transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease); }
+.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
+.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
+.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
+.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
+.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
+.btn:disabled, .btn:disabled:hover { background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4; box-shadow: none; translate: none; cursor: not-allowed; }
+.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
+.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
+.name img { display: block; height: 2.75rem; width: auto; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
+.top nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem; font: 700 1.5rem/1 var(--hand); text-decoration: none; }
+.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+h1 .swash { width: 0; min-width: 100%; height: .16em; }
+footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
+.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
+@media (max-width: 559px) {
+.top nav .more { display: none; }
+}
+@media (max-width: 479px) {
+.top nav a { font-size: 1.375rem; padding: 0 .5rem; }
+.top nav { margin-left: -.5rem; gap: 0 .2rem; }
+.name img { height: 2.3rem; }
+}
+@media (max-width: 380px) {
+.top nav a { font-size: 1.25rem; padding: 0 .35rem; }
+.top nav { margin-left: -.35rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+html { scroll-behavior: smooth; }
+}
+
+body { font-size: 1.125rem; }
+section { margin-top: clamp(3.5rem, 6vw, 5rem); }
+.intro { position: relative; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
+.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
+.intro p { margin: .9rem 0 1.6rem; max-width: 36em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
+h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
+.gain h2 { color: var(--green); }
+.lose h2 { color: var(--red); }
+.move h2 { color: var(--blue); }
+p + p, p + ul, ol + p, ul + p, table + p { margin-top: 1rem; }
+main li { max-width: 62ch; }
+main li + li { margin-top: .6rem; }
+main li::marker { color: var(--blue); font-weight: 700; }
+main :is(ul, ol) { margin: 0; padding-left: 1.5rem; }
+main p + ul { margin-top: 1rem; }
+table { width: 100%; max-width: 60rem; border-collapse: collapse; line-height: 1.45; }
+th, td { padding: .7rem 1.25rem .7rem .75rem; text-align: left; vertical-align: top; }
+thead th { font: 700 1.375rem/1.3 var(--hand); }
+tbody th { width: 22%; font-weight: 700; }
+tbody td { width: 39%; }
+.apps tbody th { width: 17%; }
+.apps tbody td { width: auto; }
+tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
+.note { font-size: 1.0625rem; }
+@media (max-width: 700px) {
+  .intro .btn { width: 100%; }
+  table { font-size: 1rem; }
+  th, td { padding: .6rem .5rem; }
+  tbody :is(th, td) { width: auto; }
+  thead th { font-size: 1.1875rem; }
+  /* Four columns do not fit: each app becomes a short block. */
+  .apps, .apps :is(tbody, tr, th, td) { display: block; width: auto; }
+  .apps thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .apps tr { padding: .7rem .75rem; }
+  .apps tbody :is(th, td) { padding: .1rem 0; }
+  .apps tbody th { width: auto; font-size: 1.125rem; }
+  .apps td:last-child::before { content: "Choose it if "; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<div class="page">
+
+<header class="top">
+  <a class="name" href="../"><img src="../img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
+  <nav aria-label="Page">
+    <a href="../#free">Free</a>
+    <a href="../features/"><span class="more">All&nbsp;</span>Features</a>
+    <a href="../#bibles">Bibles</a>
+    <a class="more" href="../#privacy">Privacy</a>
+    <a href="../#install">Install</a>
+    <a class="more" href="../#help">Help</a>
+    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="intro">
+  <h1>A free EasyWorship alternative</h1>
+  <p>Worship Badi is free, open source church projection software for Mac, Windows and Linux. It shows song lyrics, Bible verses, pictures, videos and PowerPoint slides, and it can import your songs from EasyWorship 6 and 7.</p>
+  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+</div>
+
+<section aria-labelledby="compare">
+<h2 id="compare">Side by side</h2>
+<table>
+<thead><tr><td></td><th scope="col">Worship Badi</th><th scope="col">EasyWorship 8</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price</th><td>Free, with every feature</td><td>Subscription, from $210 a year. The price goes by attendance.</td></tr>
+<tr><th scope="row">Mac</th><td>macOS 12 or later</td><td>macOS 14 or later</td></tr>
+<tr><th scope="row">Windows</th><td>64-bit Windows 10 or later</td><td>Windows 10 or 11</td></tr>
+<tr><th scope="row">Linux</th><td>Yes, though it is new</td><td>Not listed</td></tr>
+<tr><th scope="row">Without internet</th><td>Always. The app never goes online.</td><td>Yes, for presenting. SongSelect, streaming and updates need it.</td></tr>
+<tr><th scope="row">Songs</th><td>Type them in or import them</td><td>SongSelect is built in</td></tr>
+<tr><th scope="row">Bibles</th><td>Import your own files, many of them free</td><td>About 100 translations, some free and some paid</td></tr>
+<tr><th scope="row">Phone remote</th><td>In the phone’s browser</td><td>App for iPhone and Android</td></tr>
+<tr><th scope="row">Livestream</th><td>Lower thirds and green screen for OBS</td><td>NDI in and out, and alpha channel</td></tr>
+<tr><th scope="row">Source code</th><td>Open, under the GNU GPL, version 3</td><td>Closed</td></tr>
+</tbody>
+</table>
+<p class="note">EasyWorship details are from its own <a href="https://easyworship.com/pricing">pricing</a>, <a href="https://easyworship.com/software/requirements">requirements</a> and <a href="https://easyworship.com/software/features">features</a> pages, read on December 31, 2026.</p>
+</section>
+
+<section class="gain" aria-labelledby="gain">
+<h2 id="gain">Why churches might switch</h2>
+<ul>
+<li><strong>Nothing to renew.</strong> There is no paid version, no trial and no account. Put it on every church computer and on volunteers’ laptops.</li>
+<li><strong>It suits a modest computer.</strong> The download is under 30 MB, and the app uses under 200 MB of memory at rest.</li>
+<li><strong>One service file for every system.</strong> Plan on a Windows laptop, then run the service on a Mac or Linux computer.</li>
+<li><strong>Tools for the band and the room.</strong> <a href="../features/#stage-display">Stage display</a>, chords, <a href="../features/#phone-remote">phone remote</a> and <a href="../features/#words-on-peoples-phones">words on people’s phones</a> are all included.</li>
+</ul>
+</section>
+
+<section class="lose" aria-labelledby="lose">
+<h2 id="lose">When to stay with EasyWorship</h2>
+<ul>
+<li><strong>You need NDI or MIDI.</strong> Worship Badi has neither.</li>
+<li><strong>You use SongSelect inside the app.</strong> Worship Badi reads the lyric files you download from SongSelect, but it can’t search or download from it.</li>
+<li><strong>You rely on its ready-made backgrounds.</strong> Worship Badi has a few theme pictures, not a media library.</li>
+<li><strong>You want a support team to call.</strong> Help for Worship Badi is on GitHub.</li>
+</ul>
+</section>
+
+<section class="move" aria-labelledby="move">
+<h2 id="move">Bring your songs over</h2>
+<ol>
+<li><strong>Find your EasyWorship folder.</strong> In EasyWorship, open the Profiles menu, then Profiles Manager, and click the link to your profile’s location. In that folder, open <code>v6.1</code>, then <code>Databases</code>, then <code>Data</code>.</li>
+<li><strong>Copy the two song files.</strong> Quit EasyWorship, then copy <code>Songs.db</code> and <code>SongWords.db</code> into one new folder. The originals stay where they are.</li>
+<li><strong>Import them.</strong> In Worship Badi, go to Songs, choose Import songs… and pick your copy of <code>Songs.db</code>. The words are read from the file beside it.</li>
+<li><strong>Look through a few songs</strong> before Sunday, and keep EasyWorship until you have run a rehearsal.</li>
+</ol>
+<p>Titles, words, writers, copyright and section labels come over. Schedules, themes, backgrounds and Bibles don’t. We haven’t tested the import with an EasyWorship 8 library.</p>
+<p>For a Bible, <a href="../#bibles">see how to get a free one</a>. For everything else, <a href="../features/">browse all features</a>, or <a href="../church-presentation-software/">see how other apps compare</a>.</p>
+<p class="note">Worship Badi is not connected with EasyWorship, whose name belongs to its owner.</p>
+</section>
+</main>
+
+<footer>
+  <p class="sign">Made for the volunteer at the back of the room.</p>
+  <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
+  <nav aria-label="More">
+    <a href="../features/">All features</a>
+    <a href="../church-presentation-software/">Compare apps</a>
+    <a href="../#privacy">Privacy</a>
+    <a href="../#help">Help</a>
+    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+  </nav>
+</footer>
+
+</div>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "812e648305094a5baa2df5820c4dbfcd"}'></script>
+</body>
+</html>

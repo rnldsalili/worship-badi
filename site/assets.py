@@ -23,7 +23,7 @@ REFERRERS = [PAGE, SITE / 'banner.html', SITE.parent / 'README.md']
 KEEP = {*range(0x20, 0x7f), 0xa0, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2026}
 HASHED = re.compile(r'^(?P<stem>.+?)(?:\.[0-9a-f]{8})?(?P<ext>\.[a-z0-9]+)$')
 # Their names, their CSP and the characters of the fonts are kept true for every page.
-PAGES = [PAGE, PUBLIC / 'features' / 'index.html']
+PAGES = [PAGE, *sorted(PUBLIC.glob('*/index.html'))]
 
 
 def digest(data: bytes) -> str:

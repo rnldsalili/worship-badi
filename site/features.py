@@ -1,18 +1,19 @@
-"""Makes the website's features page out of README.md, so there is one guide.
+"""Makes the website's features page out of README.md, so there is one guide, and the pages that compare other apps.
 
-    python3 -I site/features.py           writes site/public/features/index.html
-    python3 -I site/features.py --check   changes nothing; exits 1 if the page is stale
+    python3 -I site/features.py           writes those pages in site/public/
+    python3 -I site/features.py --check   changes nothing; exits 1 if a page is stale
 
 The words are README.md's "User guide", "Keys" and "Command URLs"; features.toml groups them, features.html is the page
-around them, and the header, footer, fonts and shared style come from public/index.html. It reads only the Markdown the
-README uses and stops at anything else, at a guide heading features.toml doesn't name, and at a link that leads nowhere.
+around them, and the header, footer, fonts and shared style come from public/index.html. The pages in
+compare.toml are compare.html around their file in compare/, with the same parts. It reads only the Markdown the README
+uses and stops at anything else, at a guide heading features.toml doesn't name, and at a link that leads nowhere.
 """
 import html, importlib.util, re, struct, sys, tomllib
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # importing assets.py leaves no __pycache__
 SITE = Path(__file__).resolve().parent
-README, LANDING, OUT = SITE.parent / 'README.md', SITE / 'public' / 'index.html', SITE / 'public' / 'features' / 'index.html'
+README, LANDING = SITE.parent / 'README.md', SITE / 'public' / 'index.html'
 REPO = 'https://github.com/rnldsalili/worship-badi'
 PARTS = ('User guide', 'Keys', 'Command URLs')
 # The landing page's style rules this page shares, by what each selector starts with.
@@ -257,7 +258,7 @@ def figure(f: dict, landing: str) -> str:
             f'alt="{alt}" width="{w // 2}" height="{h // 2}" loading="lazy" decoding="async"></picture>{caption}</figure>\n')
 
 
-def make() -> str:
+def make() -> dict[str, str]:
     data = tomllib.loads((SITE / 'features.toml').read_text(encoding='utf-8'))
     landing = LANDING.read_text(encoding='utf-8')
     sections, anchors = read_guide(README.read_text(encoding='utf-8'), data['split'])
@@ -313,34 +314,43 @@ def make() -> str:
         return '\n'.join(found) if found else stop(f'public/index.html has nothing like {pattern}')
 
     def moved(part):
-        part = part.replace('href="features/"', 'href="./" aria-current="page"')
-        return re.sub(r'(href|src|srcset)="(#|img/|fonts/)', r'\1="../\2', part)
+        return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
     fill = {k: html.escape(v) for k, v in data.items() if isinstance(v, str)}
     fill |= {'links': moved(cut(r'<link rel="(?:icon|apple-touch-icon|preload)"[^>]*>')), 'social': cut(r'<meta property="og:image[^>]*>'),
              'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/'),
              'header': moved(cut(r'<header class="top">.*?</header>')).replace('href="../#main"', 'href="../"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
              'analytics': cut(r'<script type="module"[^>]*></script>'),
              'nav': nav, 'browse': browse, 'guide': guide}
-    page = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m[1]], (SITE / 'features.html').read_text(encoding='utf-8'))
     # -I keeps this folder off the import path.
     spec = importlib.util.spec_from_file_location('assets', SITE / 'assets.py')
     assets = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(assets)
-    return assets.csp(page)
+
+    def page(name, template, fill):
+        made = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m[1]], (SITE / template).read_text(encoding='utf-8'))
+        # In the header and the footer, a link to the page itself.
+        return assets.csp(made.replace(f'<a href="../{name}/">', '<a href="./" aria-current="page">'))
+    pages = {'features': page('features', 'features.html', fill)}
+    for name, about in tomllib.loads((SITE / 'compare.toml').read_text(encoding='utf-8')).items():
+        own = {k: html.escape(v) for k, v in about.items()} | {'slug': name, 'body': (SITE / 'compare' / f'{name}.html').read_text(encoding='utf-8')}
+        pages[name] = page(name, 'compare.html', fill | own)
+    return pages
 
 
 def main() -> int:
-    page = make()
-    old = OUT.read_text(encoding='utf-8') if OUT.exists() else ''
-    if page == old:
-        return 0
-    if '--check' in sys.argv:
-        print('stale: features/index.html (run python3 -I site/features.py)')
-        return 1
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(page, encoding='utf-8')
-    print('updated: features/index.html')
-    return 0
+    stale = False
+    for name, page in make().items():
+        out = SITE / 'public' / name / 'index.html'
+        if out.exists() and out.read_text(encoding='utf-8') == page:
+            continue
+        stale = True
+        if '--check' in sys.argv:
+            print(f'stale: {name}/index.html (run python3 -I site/features.py)')
+            continue
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(page, encoding='utf-8')
+        print(f'updated: {name}/index.html')
+    return int(stale and '--check' in sys.argv)
 
 
 if __name__ == '__main__':

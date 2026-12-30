@@ -1,0 +1,14 @@
+# The pages that compare Worship Badi with other apps, for site/features.py. Each table is the folder of the page's
+# address and the name of its file in compare/.
+
+[church-presentation-software]
+title = "Church presentation software compared: Worship Badi"
+description = "Nine church presentation apps compared by price, system and what each does best, from free ones like FreeShow and OpenLP to ProPresenter and EasyWorship."
+
+[easyworship-alternative]
+title = "Free EasyWorship alternative: Worship Badi"
+description = "Worship Badi is a free, open source EasyWorship alternative for Mac, Windows and Linux. Compare the two, and see how to bring your songs over."
+
+[propresenter-alternative]
+title = "Free ProPresenter alternative: Worship Badi"
+description = "Worship Badi is a free, open source ProPresenter alternative for Mac, Windows and Linux. Compare the two, and see how to bring your songs over."
