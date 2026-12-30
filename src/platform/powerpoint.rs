@@ -87,6 +87,7 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
     let run = Arc::new(Run {
         before: running()?.into_iter().map(|(pid, _)| pid).collect(),
         given_up: AtomicBool::new(false),
+        warned: AtomicBool::new(false),
         connected: AtomicBool::new(false),
         whose: Mutex::new(Whose::Unknown),
     });
@@ -135,6 +136,7 @@ struct Run {
     /// Those running before.
     before: Vec<u32>,
     given_up: AtomicBool,
+    warned: AtomicBool,
     connected: AtomicBool,
     whose: Mutex<Whose>,
 }
@@ -160,7 +162,8 @@ impl Run {
         {
             match Process::hold(pid) {
                 Ok(process) => *whose = Whose::Ours(process),
-                Err(e) => log::warn!("can't hold on to PowerPoint: {e:#}"),
+                Err(e) if !self.warned.swap(true, Ordering::Relaxed) => log::warn!("can't hold on to PowerPoint: {e:#}"),
+                Err(_) => {}
             }
         }
         if let Whose::Ours(process) = &*whose
