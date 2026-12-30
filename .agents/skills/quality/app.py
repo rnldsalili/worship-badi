@@ -5841,26 +5841,36 @@ def s_replace_file_undo(t: Run) -> None:
     shorter, whole = {'media_details': ['PDF · 2 pages'] * 2}, {'media_details': ['PDF · 2 pages', 'PDF · 5 pages']}
     show = ['item/1', 'first', *['next'] * 3]
     t.do(*show, live_ix=3, **old)
-    t.do(replace, wait=shorter, live_ix=1, cue_ix=1, slides=2, **old)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=None, slides=2, **old)
     t.do(undo, wait=whole, live_ix=3, cue_ix=None, slides=5, **old)
     t.do('next', live_ix=4, media=media['Talk'], media_page=5)
     # Under the logo.
     t.do(*show, 'logo', logo=True)
-    t.do(replace, wait=shorter, live_ix=1, cue_ix=1)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=None)
     t.do(undo, wait=whole, live_ix=3, cue_ix=None, logo=True)
     t.do('logo', logo=False, **old)
     t.do('next', live_ix=4, media_page=5)
+    # Cleared, under a quick text or the test pattern, also locked meanwhile or behind another item.
+    quick = ['key/secondary-t', 'type/Hello', 'key/enter']
+    for covered in (['key/escape'], quick, ['key/escape', 'action/operator::ShowTestPattern'], ['key/escape', 'lock'], ['key/escape', 'item/2']):
+        t.do(*show, *covered, media_page=None)
+        t.do(replace, wait=shorter)
+        t.do(undo, wait=whole)
+        if covered[-1] in ('lock', 'item/2'):
+            t.do({'lock': 'lock', 'item/2': 'previous'}[covered[-1]], item=1, live_ix=3)
+        t.do('key/escape')
+        t.do(*['key/escape'] * (t.app.state()['media_page'] is None), item=1, live_ix=3, cleared=False, **old)
     # Locked: what is on the screen stays, and so does its place.
     t.do(*show, 'lock', locked=True, **old)
     t.do(replace, wait=shorter, live_ix=1, **old)
-    t.do('lock', locked=False, live_ix=1, cue_ix=1, **old)
+    t.do('lock', locked=False, live_ix=1, cue_ix=None, **old)
     t.do('lock', undo, wait=whole, live_ix=3, cue_ix=None, **old)
     t.do('lock', 'next', live_ix=4, media_page=5)
     # Another item is loaded: Previous goes back to the page on screen.
     t.do(*show, 'item/2', item=2, live_item=1, **old)
     t.do(replace, wait=shorter, item=2, live_item=1, **old)
-    t.do('previous', item=1, live_ix=1, cue_ix=1, **old)
-    t.do('next', item=1, live_ix=1, media_page=2, wait={'media': str(Path(new).with_name('Two-4.pdf'))})
+    t.do('previous', item=1, live_ix=1, cue_ix=None, **old)
+    t.do('next', item=1, live_ix=1, media_page=2, wait={'media': str(Path(new).with_name('Two-9.pdf'))})
     t.do('next', item=2)
     t.do(undo, *show, 'item/2', replace, wait=shorter, live_item=1, **old)
     t.do(undo, wait=whole, item=2, live_item=1, **old)
@@ -5886,7 +5896,7 @@ def s_replace_file_of_many(t: Run) -> None:
     t.do('next', live_ix=4, media=media['Second'], media_page=3)
     t.do('key/secondary-z', slides=8, live_ix=7, cue_ix=None, media_page=3)
     t.do('first', 'next', 'next', 'next', live_ix=3, media=media['First'], media_page=4)
-    t.do(f'replace_file/First/{two}', wait=shorter, live_ix=1, cue_ix=1, media=media['First'], media_page=4)
+    t.do(f'replace_file/First/{two}', wait=shorter, live_ix=1, cue_ix=None, media=media['First'], media_page=4)
     t.do('next', live_ix=1, media_page=2, media=str(Path(new).with_name('Two-2.pdf')))
     t.do('next', live_ix=2, media=media['Second'], media_page=1)
 
@@ -5915,6 +5925,26 @@ def s_replace_file_loop(t: Run) -> None:
     t.do('lock', locked=False, live_ix=3, cue_ix=None, media_page=4)
     t.app.wait({'media_page': 5})
     t.expect(live_ix=4, media=media['Loop'])
+    # One page, which is all there is to show, and the old ones again.
+    one, single = new_pdf(t, 'One', 1)
+    t.do(f'replace_file/Loop/{one}', wait={'media': single, 'media_times': ''}, slides=1, live_ix=0)
+    t.do('key/secondary-z', wait={'media': media['Loop']}, slides=5)
+
+
+def s_replace_file_in_a_locked_loop(t: Run) -> None:
+    """A file replaced under the lock while a slide of another file of the loop is up: unlocked at a page of the old
+    file, the loop goes on, with the new one's."""
+    t.start()
+    media = media_service(t, [('Picture+Loop', {'advance': 2})], Picture=1, Loop=2)
+    three, new = new_pdf(t, 'Three', 3)
+    t.do('item/1', 'next', 'lock', live_ix=0, media=media['Picture'], locked=True)
+    t.do(f'replace_file/Loop/{three}', wait={'slides': 4}, media=media['Picture'])
+    t.app.wait({'media': media['Loop'], 'media_page': 1})
+    t.do('lock', locked=False, live_ix=1, media=media['Loop'], media_page=1)
+    for page in (2, 3):
+        t.app.wait({'media': new, 'media_page': page})
+    t.app.wait({'media': media['Picture']})
+    t.app.wait({'media': new, 'media_page': 1})
 
 
 def s_slides_quit_copying(t: Run) -> None:

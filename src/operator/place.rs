@@ -285,7 +285,6 @@ impl Operator {
         self.slides = slides;
         self.live_ix = Some(ix);
         self.build_slides(cx);
-        self.cue_new_last(cx);
         self.scroll_target = self.live_ix;
         cx.notify();
     }

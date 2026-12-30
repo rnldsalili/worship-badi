@@ -41,6 +41,8 @@ pub(super) struct Bin {
     copying: usize,
     /// The loaded media item's slides, beside `Operator.slides`; empty for any other item.
     pub(super) slides: Vec<Arc<Shown>>,
+    /// The media of the slide that went up last, also while it is cleared or something covers it. None for one without.
+    pub(super) up: Option<Arc<Shown>>,
     audio: Option<Audio>,
     video: Option<(PathBuf, Entity<SliderState>, Subscription)>,
     slideshow: Option<Slideshow>,
@@ -73,8 +75,6 @@ struct Slideshow {
     /// Where each of them is in the item as it is now: edited while the output is locked, it has other slides already.
     rows: Vec<usize>,
     at: usize,
-    /// The slide on screen, of a file that another took the place of: `slides` has the new one's.
-    replaced: Option<Live>,
     every: Duration,
     due: Instant,
     _tick: Task<()>,
@@ -106,6 +106,7 @@ impl Bin {
             picked: vec![],
             copying: 0,
             slides: vec![],
+            up: None,
             audio: None,
             video: None,
             slideshow: None,
@@ -178,10 +179,6 @@ pub(super) fn keep_take(new: &Option<Arc<Shown>>, old: &Option<Arc<Shown>>) -> O
 
 fn same_source(a: &Option<Arc<Shown>>, b: &Option<Arc<Shown>>) -> bool {
     a.as_ref().map(|m| &m.source) == b.as_ref().map(|m| &m.source)
-}
-
-fn same_slide(live: &Live, slide: &Live) -> bool {
-    live.text == slide.text && same_source(&live.media, &slide.media)
 }
 
 /// In ms, 0 = the file's own; `length_ms` 0 if unknown. Err: an English key with `%{length}`.
@@ -335,6 +332,7 @@ impl Operator {
             let repeat = matches!(self.custom, Some(Item::Media { repeat: true, .. }));
             self.play_audio(path, name, repeat, cx);
         }
+        self.bin.up = live.media.clone();
         self.restart_slideshow(ix, live.clone(), cx);
         live
     }
@@ -343,10 +341,11 @@ impl Operator {
         self.bin.slideshow = None;
         let Some(secs) = self.custom.as_ref().and_then(advances) else { return };
         let mut slides: Vec<Live> = (0..self.slides.len()).filter_map(|i| self.slide_live(i)).collect();
-        if let Some(slide) = slides.get_mut(ix) {
+        // One of a file that another took the place of doesn't come round again.
+        if let Some(slide) = slides.get_mut(ix).filter(|slide| same_source(&slide.media, &live.media)) {
             *slide = live;
-            self.run_slideshow(slides, ix, secs, cx);
         }
+        self.run_slideshow(slides, ix, secs, cx);
     }
 
     /// With `start` it starts if it isn't running.
@@ -377,15 +376,15 @@ impl Operator {
         if same || shown.is_empty() {
             return;
         }
-        let up = show.replaced.take().unwrap_or_else(|| show.slides[show.at].clone());
+        let look = show.slides[show.at].clone();
         (show.rows, show.at) = ((0..shown.len()).collect(), at.min(shown.len() - 1));
-        show.slides = shown.into_iter().map(|media| Live { media, ..up.clone() }).collect();
-        show.replaced = Some(up).filter(|up| !same_source(&up.media, &show.slides[show.at].media));
+        show.slides = shown.into_iter().map(|media| Live { media, ..look.clone() }).collect();
     }
 
+    /// Also with one slide, as its file may get more.
     fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
         self.bin.slideshow = None;
-        if slides.len() < 2 || ix >= slides.len() {
+        if ix >= slides.len() {
             return;
         }
         let every = Duration::from_secs(secs.into());
@@ -404,7 +403,7 @@ impl Operator {
             }
         });
         let due = Instant::now() + every;
-        self.bin.slideshow = Some(Slideshow { rows: (0..slides.len()).collect(), slides, at: ix, replaced: None, every, due, _tick: tick });
+        self.bin.slideshow = Some(Slideshow { rows: (0..slides.len()).collect(), slides, at: ix, every, due, _tick: tick });
     }
 
     pub(super) fn slides_edited(&mut self, to: impl Fn(usize) -> Option<usize>) {
@@ -416,7 +415,9 @@ impl Operator {
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
-        if self.cleared || self.over.is_some() || !same_slide(self.live.read(cx), show.replaced.as_ref().unwrap_or(&show.slides[show.at])) {
+        let live = self.live.read(cx);
+        let up = live.text == show.slides[show.at].text && same_source(&live.media, &self.bin.up);
+        if self.cleared || self.over.is_some() || !up {
             self.bin.slideshow = None;
             return cx.notify();
         }
@@ -424,19 +425,18 @@ impl Operator {
             // The time left under LIVE; the stage display and the phones' feed tick on their own.
             return self.redraw([Some(&self.panes.preview)], cx);
         };
-        (show.at, show.due) = (at, due);
-        if show.replaced.take().is_some() {
-            self.live_waits = false;
+        show.due = due;
+        // The only slide there is.
+        if at == show.at && same_source(&show.slides[at].media, &self.bin.up) {
+            return;
         }
+        show.at = at;
         let row = show.rows[at];
         let mut live = show.slides[at].clone();
         live.media = live.media.map(own_take);
         start_video(&live, cx);
         show.slides[at] = live.clone();
-        // The new file has one page.
-        if show.slides.len() == 1 {
-            self.bin.slideshow = None;
-        }
+        self.bin.up = live.media.clone();
         self.live.update(cx, |l, cx| {
             *l = Live { black: l.black, layers: l.layers.clone(), ..live };
             cx.notify();
@@ -444,6 +444,7 @@ impl Operator {
         // Also while another item is loaded.
         self.note_shown(row, cx);
         self.slide_moved(row);
+        self.media_waits();
         cx.notify();
     }
 
@@ -760,42 +761,36 @@ impl Operator {
     fn keep_place(&mut self, item: &Item, ix: usize, before: &[usize], cx: &mut Context<Self>) {
         let Item::Media { ids, .. } = item else { return };
         let after = self.file_slides(ids);
-        let place = |ix: usize, up: &Option<Arc<Shown>>| new_place(before, &after, ix, up.as_ref().and_then(|m| m.page()));
+        let place = |ix: usize, up: &Option<Arc<Shown>>| new_place(before, &after, ix, page(up));
         if let Some(show) = &mut self.bin.slideshow {
             show.rows.iter_mut().zip(&show.slides).for_each(|(row, slide)| *row = place(*row, &slide.media));
         }
-        let up = self.media_up(cx);
-        let (at, now) = (place(ix, &up), self.media_shown(item));
+        let at = place(ix, &self.bin.up);
         if self.live_ix.is_some() {
-            // A cue on the slide that is up is `cue_new_last`'s.
-            let cue = self.cue.filter(|cue| *cue != ix).map(|cue| place(cue, &None));
+            let cue = self.cue.map(|cue| place(cue, &None));
             self.build_slides(cx);
             (self.live_ix, self.cue) = (Some(at), cue);
-            self.cue_new_last(cx);
-        } else if let Some(on_air) = &mut self.places.on_air {
-            (on_air.slides, on_air.ix) = (slide_items(&now), at);
+        } else {
+            let slides = slide_items(&self.media_shown(item));
+            if let Some(on_air) = &mut self.places.on_air {
+                (on_air.slides, on_air.ix) = (slides, at);
+            }
         }
+        self.media_waits();
+    }
+
+    /// The slide that went up last waits for the next one if its item has another in its place by now.
+    fn media_waits(&mut self) {
+        let Some((item @ Item::Media { .. }, at)) = self.custom_on_screen() else { return };
         let looks = |m: &Arc<Shown>| (m.source.clone(), m.fill, m.repeat);
-        let there = now.get(at).filter(|m| !matches!(m.source, Source::Audio(_)));
-        self.live_waits = there.map(looks) != up.as_ref().map(looks);
+        let there = self.media_shown(item).get(at).filter(|m| !matches!(m.source, Source::Audio(_))).map(looks);
+        self.live_waits = there != self.bin.up.as_ref().map(looks);
     }
 
-    /// The media of the slide on screen, also under the logo.
-    fn media_up(&self, cx: &App) -> Option<Arc<Shown>> {
-        match &self.over {
-            Some(controls::Override::Logo { under, .. }) => under.media.clone(),
-            _ => self.live.read(cx).media.clone(),
-        }
-    }
-
-    /// The page on screen is past the end of the file that took its file's place: Next shows the new last one before it
-    /// leaves the item. A slide show goes on by itself.
-    pub(super) fn cue_new_last(&mut self, cx: &App) {
-        let page = |m: Option<&Arc<Shown>>| m.and_then(|m| m.page());
-        let last = self.live_ix.and_then(|ix| page(self.bin.slides.get(ix)));
-        if self.bin.slideshow.is_none() && last.is_some() && page(self.media_up(cx).as_ref()) > last {
-            self.cue = self.live_ix;
-        }
+    /// The page that went up last is past the end of the file that took its file's place, and its new last page is next.
+    pub(super) fn past_the_end(&self) -> bool {
+        let there = self.live_ix.and_then(|ix| page(&self.bin.slides.get(ix).cloned()));
+        there.is_some() && page(&self.bin.up) > there
     }
 
     /// The new file goes again when it takes no place.
@@ -962,7 +957,6 @@ impl Operator {
         {
             let live = self.live.read(cx).clone();
             self.restart_slideshow(ix, live, cx);
-            self.refresh_media_show();
         }
     }
 
@@ -1024,7 +1018,7 @@ impl Operator {
             // A live video counts as playing: the operator has no pause for one.
             clocks.push(MediaClock { text: tk!("Video %{time} left"), left: length - at, running: true });
         }
-        if let Some(show) = &self.bin.slideshow {
+        if let Some(show) = self.bin.slideshow.as_ref().filter(|show| show.slides.len() > 1) {
             let left = show.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil();
             clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: true });
         }
@@ -1462,6 +1456,10 @@ fn new_place(before: &[usize], after: &[usize], ix: usize, page: Option<u32>) ->
     start.saturating_sub(1)
 }
 
+fn page(m: &Option<Arc<Shown>>) -> Option<u32> {
+    m.as_ref().and_then(|m| m.page())
+}
+
 fn page_of(m: &Shown) -> Option<&PathBuf> {
     match &m.source {
         Source::Page(path, _) => Some(path),
@@ -1561,7 +1559,7 @@ pub(super) fn copy_in(dir: &std::path::Path, src: &std::path::Path, claimed: imp
 
 #[cfg(test)]
 mod tests {
-    use super::{advances, detail, plain_media_error, plain_probe_error, same_slide, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take, new_place};
+    use super::{advances, detail, plain_media_error, plain_probe_error, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take, new_place};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
@@ -1623,9 +1621,6 @@ mod tests {
         // Out of a package: never a loop without a pause.
         assert_eq!(advances(&custom(Some(0))), Some(1));
         assert_eq!(advances(&Item::song(1, "".into())), None);
-        // Two custom slides show no file: their words tell them apart.
-        let words = |text: &str| crate::output::Live { text: text.to_string().into(), ..Default::default() };
-        assert!(same_slide(&words("One"), &crate::output::Live { black: true, ..words("One") }) && !same_slide(&words("One"), &words("Two")));
     }
 
     #[test]

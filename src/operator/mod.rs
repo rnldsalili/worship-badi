@@ -761,6 +761,9 @@ impl Operator {
         if self.output_locked {
             return cx.notify();
         }
+        if let Some(slide) = &slide {
+            self.bin.up = slide.media.clone();
+        }
         let restyled = |l: &Live| match slide.clone() {
             // A playing video plays on.
             Some(slide) => Live { black: l.black, layers: l.layers.clone(), media: media::keep_take(&slide.media, &l.media), ..slide },
@@ -898,7 +901,7 @@ impl Operator {
         let at_edge = if delta > 0 { !went_back && self.at_item_end() } else { self.at_item_start() };
         let beside = at_edge.then(|| self.item_at(delta)).flatten();
         let way_back = self.places.on_air.is_some().then_some(if went_back { 1 } else { -1 });
-        match step_target(delta, self.cue, self.live_ix, self.cleared, beside, way_back) {
+        match step_target(delta, self.cue, self.live_ix, self.slide_due(), beside, way_back) {
             Step::Item(ix) if delta < 0 => self.load_at_end(ix, window, cx),
             Step::Item(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
@@ -922,6 +925,11 @@ impl Operator {
         up && self.over.is_none() && !self.audio_over(ix)
     }
 
+    /// Next and Previous show the live slide first: it is cleared, or a new one in its place.
+    pub(super) fn slide_due(&self) -> bool {
+        self.cleared || self.past_the_end()
+    }
+
     /// The loaded item was gone back to and hasn't shown anything: Previous shows its last slide, and Next returns to
     /// the item on air.
     fn went_back(&self) -> bool {
@@ -940,7 +948,7 @@ impl Operator {
     }
 
     fn next_target(&self) -> Next {
-        next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1))
+        next_target(self.cue, self.live_ix, self.slide_due(), self.at_item_end(), self.item_at(1))
     }
 
     /// Whether Next would do something: load an item, or show a slide that isn't up already (`step`).

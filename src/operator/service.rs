@@ -1066,7 +1066,7 @@ impl Operator {
         if !self.of_service(id) {
             return false;
         }
-        self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= self.last_of_item()))
+        self.slides.is_empty() || (!self.slide_due() && self.live_ix.is_some_and(|ix| ix >= self.last_of_item()))
     }
 
     /// Whether the loaded service item has nothing before what is up for Previous to show. A passage starts at its
