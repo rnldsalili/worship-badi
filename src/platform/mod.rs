@@ -36,6 +36,33 @@ pub enum DateStyle {
     Full,
 }
 
+/// A program that writes a presentation as a PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeckConverter {
+    PowerPoint,
+    LibreOffice,
+}
+
+/// Those on this computer that take `ext`, best first. Starts none of them.
+pub fn deck_converters(_ext: &str) -> Vec<DeckConverter> {
+    vec![]
+}
+
+/// Blocks until `pdf` is written, fails, is cancelled or runs out of time (an `io::Error` of kind `TimedOut` in the
+/// chain). `work` is an empty private folder.
+pub fn convert_deck(
+    with: DeckConverter,
+    _deck: &std::path::Path,
+    _pdf: &std::path::Path,
+    _work: &std::path::Path,
+    _cancel: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<()> {
+    anyhow::bail!("{with:?} can't be run on this system")
+}
+
+/// The system has a store where people get programs like LibreOffice.
+pub const SOFTWARE_STORE: bool = cfg!(target_os = "linux");
+
 #[cfg(not(target_os = "linux"))]
 pub fn video_plays() -> bool {
     VIDEO

@@ -47,6 +47,8 @@
 //! | `resize/<width>/<height>` | Makes the key window's content that many points large, no smaller than its user could (the operator window: 980×600) |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
+//! | `deck_converter/<none, ok, fail, slow, powerpoint or real>` | The programs that make slides of a presentation, as the app finds and runs them from now on: none (so it is at launch), LibreOffice that writes a PDF of blank pages, one that fails, one that goes on until this is changed or the file is cancelled, PowerPoint alone, or this computer's own |
+//! | `replace_file/<name>/<absolute path>` | *Replace file…* in the Media tab's row menu, for the PDF of exactly that name, with that file picked |
 //! | `slow_search/<ms>` | From now on a song search, or for the closest verses, running off the main thread, lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `reduce_motion/<on or off>` | The system's *Reduce motion* setting, as the app sees it from now on |
 //! | `solid/<on or off>` | The system's setting for more contrast or less see-through, as the app sees it from now on: solid panels |
@@ -134,6 +136,7 @@
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `media_details` | What each row of the Media tab says under its file's name, in the bin's order, whatever is searched for: `Video · 0:12–1:05 of 3:20` |
 //! | `media_times` | The line under LIVE: the live video's time left, the slide show's next slide, the audio's time left; empty with none |
+//! | `adding`, `adding_waiting` | What the foot of the library panel says of the presentation being added, or null; how many files wait behind it |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `audio_slider` | The middle of the audio's position slider as drawn last, for `click`: `[x, y]`; null with no audio |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
@@ -173,12 +176,14 @@
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
 use crate::operator::Operator;
+use crate::platform::DeckConverter;
 use crate::restore::Restore;
 use crate::theme::LongLines;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use std::io::{BufRead as _, Seek as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -214,6 +219,60 @@ pub fn on() -> bool {
 /// The channel is on and the app stays behind its user's windows: nothing of the app may ask for the keyboard.
 pub fn behind() -> bool {
     BEHIND.load(Ordering::Relaxed)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FakeConverter {
+    None,
+    Ok,
+    Fail,
+    Slow,
+    PowerPoint,
+    Real,
+}
+
+static CONVERTER: Mutex<FakeConverter> = Mutex::new(FakeConverter::None);
+
+fn converter() -> Option<FakeConverter> {
+    Some(*CONVERTER.lock().unwrap()).filter(|fake| on() && *fake != FakeConverter::Real)
+}
+
+/// In place of this computer's programs, so a driven app never starts its user's PowerPoint.
+pub fn deck_converters() -> Option<Vec<DeckConverter>> {
+    Some(match converter()? {
+        FakeConverter::None => vec![],
+        FakeConverter::PowerPoint => vec![DeckConverter::PowerPoint],
+        _ => vec![DeckConverter::LibreOffice],
+    })
+}
+
+pub fn convert_deck(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Option<anyhow::Result<()>> {
+    let mut fake = converter()?;
+    while fake == FakeConverter::Slow && !cancel.load(Ordering::Relaxed) {
+        std::thread::sleep(TICK);
+        fake = converter()?;
+    }
+    Some(match fake {
+        FakeConverter::Ok | FakeConverter::PowerPoint => blank_pdf(deck, pdf),
+        _ => Err(anyhow::anyhow!("the fake converter was told to fail")),
+    })
+}
+
+/// As many pages as slides show, or two when they aren't counted.
+fn blank_pdf(deck: &Path, pdf: &Path) -> anyhow::Result<()> {
+    let zip = zip::ZipArchive::new(std::fs::File::open(deck)?).ok();
+    let pages = zip.and_then(|mut zip| crate::songimport::office::count_slides(&mut zip).ok()).map_or(2, |(visible, _)| visible);
+    let kids: String = (0..pages).map(|n| format!("{} 0 R ", n + 3)).collect();
+    let mut objects = vec!["<</Type/Catalog/Pages 2 0 R>>".to_string(), format!("<</Type/Pages/Kids[{kids}]/Count {pages}>>")];
+    objects.extend((0..pages).map(|_| "<</Type/Page/Parent 2 0 R/MediaBox[0 0 960 540]/Resources<<>>>>".to_string()));
+    let (mut out, mut table) = ("%PDF-1.4\n".to_string(), String::new());
+    for (n, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out += &format!("{} 0 obj\n{object}\nendobj\n", n + 1);
+    }
+    let (size, at) = (objects.len() + 1, out.len());
+    out += &format!("xref\n0 {size}\n0000000000 65535 f \n{table}trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF\n");
+    Ok(std::fs::write(pdf, out)?)
 }
 
 /// The next process reads the commands from the top.
@@ -361,6 +420,8 @@ enum Command {
     Resize(Size<Pixels>),
     Quiet(Duration),
     Hear(String),
+    DeckConverter(FakeConverter),
+    ReplaceFile(String, PathBuf),
     SlowSearch(Duration),
     ReduceMotion(bool),
     Solid(bool),
@@ -491,6 +552,19 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         }
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
+        "deck_converter" => Command::DeckConverter(match arg.trim() {
+            "none" => FakeConverter::None,
+            "ok" => FakeConverter::Ok,
+            "fail" => FakeConverter::Fail,
+            "slow" => FakeConverter::Slow,
+            "powerpoint" => FakeConverter::PowerPoint,
+            "real" => FakeConverter::Real,
+            _ => return None,
+        }),
+        "replace_file" => {
+            let (name, path) = arg.split_once('/')?;
+            Command::ReplaceFile(given(name)?, absolute(path)?)
+        }
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
         "solid" => Command::Solid(match arg {
             "on" => true,
@@ -646,6 +720,13 @@ impl Channel {
                     cx.notify();
                 })
             }),
+            Command::DeckConverter(fake) => {
+                *CONVERTER.lock().unwrap() = fake;
+                true
+            }
+            Command::ReplaceFile(name, path) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_replace_file(&name, path, window, cx)))
+            }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
             Command::Solid(on) => {
                 cx.update(|cx| crate::look::qa_solid(on, cx));
@@ -905,6 +986,8 @@ pub struct State {
     pub background_at: Option<f64>,
     pub media_details: Vec<String>,
     pub media_times: String,
+    pub adding: Option<String>,
+    pub adding_waiting: usize,
     pub audio: Option<String>,
     pub audio_playing: bool,
     pub audio_at: u64,
@@ -1200,7 +1283,7 @@ pub fn render(name: &'static str, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, MAX_GAPS, Press, Probe, Reader, State, Target, typed};
+    use super::{Command, FakeConverter, MAX_GAPS, Press, Probe, Reader, State, Target, typed};
     use std::time::{Duration, Instant};
     use crate::command_url::{UrlCommand, parse_command_url};
     use crate::db::UsageSpan;
@@ -1309,6 +1392,9 @@ mod tests {
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("video_times/Clip 1/2"), Some(Command::VideoTimes("Clip 1/2".into())));
+        assert_eq!(parse("deck_converter/slow"), Some(Command::DeckConverter(FakeConverter::Slow)));
+        let slides = std::env::temp_dir().join("Sunday.pdf");
+        assert_eq!(parse(&format!("replace_file/Slides/{}", slides.display())), Some(Command::ReplaceFile("Slides".into(), slides)));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
         assert_eq!(["intel_notice/launch", "intel_notice/ok"].map(parse), [false, true].map(|ok| Some(Command::IntelNotice(ok))));
@@ -1320,7 +1406,7 @@ mod tests {
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "intel_notice/", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "mouse_down/1", "double_click/1", "scroll/1/2", "repeat/right/2", "repeat//2/33", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "reduce_motion/",
-            "general/tone", "theme_background/", "theme_long_lines/", "theme_long_lines/small", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+            "general/tone", "theme_background/", "theme_long_lines/", "theme_long_lines/small", "general/tone/", "general/wash/3", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf", "deck_converter/", "deck_converter/word", "replace_file/Slides", "replace_file/Slides/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -1330,7 +1416,8 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x", "theme_background/dusk", "theme_long_lines/big"] {
+        let replace = format!("replace_file/Slides/{}", std::env::temp_dir().join("x.pdf").display());
+        for line in ["quit", "deck_converter/ok", &replace, "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "inbox/Song.txt", "replace/1", "lines/1/1", "header/add", "intel_notice/ok", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "reduce_motion/on", "general/tone/muted", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x", "theme_background/dusk", "theme_long_lines/big"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -1365,6 +1452,14 @@ mod tests {
         assert_eq!(probe.pacing.gaps.len(), MAX_GAPS);
     }
 
+    #[test]
+    fn the_fake_converter_writes_a_whole_pdf() {
+        let dir = crate::package::TempDir::new("blank-pdf").unwrap();
+        std::fs::write(dir.join("deck.ppt"), "no zip").unwrap();
+        super::blank_pdf(&dir.join("deck.ppt"), &dir.join("deck.pdf")).unwrap();
+        assert_eq!(crate::media::probe(&dir.join("deck.pdf"), crate::media::MediaKind::Pdf).unwrap(), (0, 2));
+    }
+
     /// The driver reads these names: renaming one is a change to the protocol at the top of this file.
     #[test]
     fn state_keys_are_the_protocol() {
@@ -1376,7 +1471,7 @@ mod tests {
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "rows_focus", "live_item", "live_item_title", "note", "next_note", "service_id", "service_items", "service_top", "songs", "songs_close", "dialog", "intel_notice", "bibles", "bible", "bible_copyright", "verse_hits", "verse_hits_for", "bible_hint", "bible_suggestion", "palette_guess", "palette_again", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "theme_picture", "text_size", "rem_sizes", "song_row_height", "media", "message",
-            "video_volume", "background_at", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
+            "video_volume", "background_at", "media_details", "media_times", "adding", "adding_waiting", "audio", "audio_playing", "audio_at", "audio_volume", "audio_slider",
             "overlay", "hide_background", "captions", "status", "title_bar_over", "slide_header_words", "typing_lines", "editor_scrolled", "library_over", "right_panel_over", "window_background", "window_tone", "window_blur", "window_pictures", "window_dark", "window_wash", "window_settled", "font_widths", "inbox", "heard", "outputs", "outputs_open", "stage_open", "windows", "settings_open", "settings_dialog", "press_left", "settings_page", "settings_names_over", "settings_tab", "settings_track", "settings_label_over", "settings_card_over", "settings_theme_live", "theme_pictures", "theme_picture_chosen", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",

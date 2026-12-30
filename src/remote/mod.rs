@@ -149,7 +149,7 @@ mod tests {
     }
 
     /// Ways out, lowercase. Words of letters are matched whole.
-    const WAYS_OUT: [&str; 24] = [
+    const WAYS_OUT: [&str; 25] = [
         "nsurlsession",
         "nsurlconnection",
         "nwconnection",
@@ -174,17 +174,24 @@ mod tests {
         "http_client",
         "reqwest",
         "ureq",
+        "open_url(",
     ];
 
     /// The lines of `text`, the source file `name`, with network code that isn't allowed there.
     fn network_code(name: &str, text: &str) -> Vec<String> {
         const NETWORK: [&str; 6] = ["std::net", "smol::net", "async_net", "TcpListener", "TcpStream", "UdpSocket"];
-        const LINES: [(&str, &str); 3] = [
+        const LINES: [(&str, &str); 7] = [
             // The single-instance socket: a Unix one, not the network.
             ("src/platform/linux.rs", "let mut stream = UnixStream::connect(sock)?;"),
             ("src/platform/linux.rs", "stream.shutdown(std::net::Shutdown::Write)?;"),
             // `lan_ip` sends nothing.
             ("src/remote/mod.rs", "socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;"),
+            // The one link: a click opens it in the browser.
+            ("src/operator/decks.rs", "cx.open_url(\"https://www.libreoffice.org/download/\");"),
+            // `worshipbadi://` links that come in.
+            ("src/operator/commands.rs", "pub fn open_url(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {"),
+            ("src/main.rs", "_ = operator.update(cx, |op, cx| op.open_url(&url, window, cx));"),
+            ("src/platform/macos_glyphs.rs", "fn open_url(url: &str);"),
         ];
         let inside = name.starts_with("src/remote/");
         let (mut in_tests, mut above) = (false, "");
@@ -252,6 +259,9 @@ mod tests {
             ("src/remote/mod.rs", "socket.connect(address)?;"),
             ("src/remote/server.rs", "let stream = TcpStream::connect_timeout(&address, PATIENCE)?;"),
             ("src/remote/server.rs", "let stream = Async::<TcpStream>::connect(address).await?;"),
+            ("src/operator/decks.rs", "cx.open_url(&address);"),
+            ("src/operator/decks.rs", "cx.open_url(\"https://www.libreoffice.org/\");"),
+            ("src/settings/mod.rs", "cx.open_url(\"https://www.libreoffice.org/download/\");"),
         ];
         for (file, line) in planted {
             assert_eq!(network_code(file, &format!("fn x() {{\n    {line}\n}}")), [format!("{file}:2: {line}")]);

@@ -639,6 +639,8 @@ impl Global for Pages {}
 /// Pages render in order, so pages 1 to `done` are on disk.
 #[derive(Default)]
 struct Pdf {
+    /// Another for a new file under an old name, as `Picture::id`.
+    id: u64,
     dir: Option<PathBuf>,
     done: u32,
     /// Every page is on disk, or the PDF couldn't be read, also while it is tried again.
@@ -651,7 +653,9 @@ struct Pdf {
 
 /// `page` from 1. None until rendered, then the views that asked redraw (none for no `window`).
 pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: Option<&Window>, cx: &mut App) -> Option<PathBuf> {
-    let p = cx.default_global::<Pages>().0.entry(pdf.to_path_buf()).or_default();
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let made = || Pdf { id: MADE.fetch_add(1, Ordering::Relaxed), ..Pdf::default() };
+    let p = cx.default_global::<Pages>().0.entry(pdf.to_path_buf()).or_insert_with(made);
     if let Some(dir) = p.dir.as_ref().filter(|_| (1..=p.done).contains(&page)) {
         return Some(page_file(dir, page, thumb));
     }
@@ -663,6 +667,7 @@ pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: Option<&Window>, c
         return None;
     }
     p.rendering = true;
+    let id = p.id;
     let (landed, mut lands) = futures::channel::mpsc::unbounded();
     let src = pdf.to_path_buf();
     let rendered = cx.background_spawn(async move {
@@ -674,14 +679,14 @@ pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: Option<&Window>, c
         // Pages as they land, until the render drops its sender.
         while let Some((dir, done)) = lands.next().await {
             cx.update(|cx| {
-                let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path) else { return };
+                let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path).filter(|p| p.id == id) else { return };
                 (p.dir, p.done) = (Some(dir), done);
                 p.views.clone().into_iter().for_each(|view| cx.notify(view));
             });
         }
         let rendered = rendered.await;
         cx.update(|cx| {
-            let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path) else { return };
+            let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path).filter(|p| p.id == id) else { return };
             (p.finished, p.rendering) = (true, false);
             // Tried again, and still nothing to draw: they wait on.
             let in_vain = p.failed.0.is_some() && p.dir.is_none();
@@ -870,7 +875,15 @@ pub fn forget(path: &Path, cx: &mut App) {
 /// `path` is a new file: what draws an older one of that name, or waits for it, draws this one.
 pub fn written(path: &Path, cx: &mut App) {
     cx.default_global::<Thumbs>().made.remove(path);
+    if let Some(pages) = cx.default_global::<Pages>().0.remove(path) {
+        pages.views.into_iter().for_each(|view| cx.notify(view));
+    }
     drop_picture(path, cx);
+}
+
+/// Draws every page of a PDF, so that all of them can be shown at once. Blocks: run it off the main thread.
+pub fn prepare_pages(pdf: &Path) -> Result<()> {
+    cached_pages(pdf, &mut |_, _| ())
 }
 
 fn drop_picture(path: &Path, cx: &mut App) {

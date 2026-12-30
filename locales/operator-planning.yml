@@ -2758,13 +2758,6 @@ _version: 2
   pt-BR: "Um sermão abre como slides que você pode mudar antes de salvar. Uma música vai para a sua biblioteca."
   ko: "설교는 슬라이드로 열리며, 저장하기 전에 고칠 수 있습니다. 곡은 라이브러리에 들어갑니다."
   id: "Khotbah dibuka sebagai slide yang dapat Anda ubah sebelum disimpan. Lagu masuk ke pustaka Anda."
-"Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here.":
-  en: "Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here."
-  fil: "Mga salita lang ang binabasa. Para ipakita ang mga slide ayon sa itsura nila, i-save ang mga ito bilang PDF at i-drop dito ang PDF."
-  es: "Solo se leen las palabras. Para mostrar estas diapositivas tal como se ven, guárdalas como PDF y suelta el PDF aquí."
-  pt-BR: "Só as palavras são lidas. Para mostrar estes slides como eles são, salve-os como PDF e solte o PDF aqui."
-  ko: "글자만 읽습니다. 슬라이드를 모양 그대로 보여 주려면 PDF로 저장한 뒤 그 PDF를 여기에 놓으세요."
-  id: "Hanya kata-katanya yang dibaca. Untuk menampilkan slide ini sesuai tampilannya, simpan sebagai PDF lalu lepaskan PDF itu di sini."
 "Song|dropped file":
   en: "Song"
   fil: "Kanta"
@@ -2793,13 +2786,6 @@ _version: 2
   pt-BR: "danificado, ou não é um arquivo do Word ou do PowerPoint"
   ko: "손상되었거나 Word 또는 PowerPoint 파일이 아닙니다"
   id: "rusak, atau bukan file Word atau PowerPoint"
-"Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.":
-  en: "Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here."
-  fil: "Hindi na-import: %{files}. Para ipakita ang mga slide ayon sa itsura nila, i-save ang mga ito bilang PDF at i-drop dito ang PDF."
-  es: "No se importó: %{files}. Para mostrar las diapositivas tal como se ven, guárdalas como PDF y suelta el PDF aquí."
-  pt-BR: "Não importado: %{files}. Para mostrar os slides como eles são, salve-os como PDF e solte o PDF aqui."
-  ko: "가져오지 않음: %{files}. 슬라이드를 모양 그대로 보여 주려면 PDF로 저장한 뒤 그 PDF를 여기에 놓으세요."
-  id: "Tidak diimpor: %{files}. Untuk menampilkan slide sesuai tampilannya, simpan sebagai PDF lalu lepaskan PDF itu di sini."
 "Bible passages in the notes: %{count} (%{passages})":
   en: "Bible passages in the notes: %{count} (%{passages})"
   fil: "Mga sipi sa Bibliya sa notes: %{count} (%{passages})"

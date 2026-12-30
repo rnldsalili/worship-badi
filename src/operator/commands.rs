@@ -9,8 +9,6 @@ enum Dropped {
     Song,
     Bible,
     Media,
-    /// Slides only their own app can draw: an old PowerPoint, Keynote or Impress file.
-    Slides,
     Other,
 }
 
@@ -32,9 +30,9 @@ fn dropped(path: &std::path::Path) -> Dropped {
         Dropped::Package
     } else if bible::is_usfx(path) {
         Dropped::Bible
-    } else if path.extension().is_some_and(|ext| ["ppt", "key", "odp"].iter().any(|e| ext.eq_ignore_ascii_case(e))) {
+    } else if (crate::deck::takes(path) || crate::deck::only_as_pdf(path)) && !crate::songimport::is_presentation(path) {
         // Before the folders: a Keynote file may be one.
-        Dropped::Slides
+        Dropped::Media
     } else if crate::songimport::takes(path) {
         Dropped::Song
     } else if crate::media::MediaKind::of(path).is_some() {
@@ -209,14 +207,13 @@ impl Operator {
         {
             return self.ask_office(path.clone(), window, cx);
         }
-        let (mut songs, mut bibles, mut media, mut slides, mut ignored) = (vec![], vec![], vec![], vec![], vec![]);
+        let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
         for (kind, path) in kinds {
             match kind {
                 Dropped::Package => self.import_package(path, None, window, cx),
                 Dropped::Song => songs.push(path),
                 Dropped::Bible => bibles.push(path),
                 Dropped::Media => media.push(path),
-                Dropped::Slides => slides.push(file_name(&path)),
                 Dropped::Other => ignored.push(file_name(&path)),
             }
         }
@@ -226,11 +223,6 @@ impl Operator {
                 t!("Not imported: %{files}. Drop song files, Bibles, service packages or media here.", files = files);
             Notice::warning(message).show(window, cx);
         }
-        if !slides.is_empty() {
-            let files = slides.join(", ");
-            let message = t!("Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.", files = files);
-            Notice::warning(message).show(window, cx);
-        }
         if !songs.is_empty() {
             settings::import_song_files(songs, None, window, cx);
         }
@@ -238,7 +230,7 @@ impl Operator {
             self.import_bible_file(path, None, window, cx);
         }
         if !media.is_empty() {
-            self.import_media_files(media, window, cx);
+            self.import_media_files(media, false, window, cx);
         }
     }
 
@@ -311,6 +303,7 @@ impl Operator {
         let inbox = cx.try_global::<crate::inbox::Inbox>();
         state.inbox = inbox.map(|i| i.files.iter().map(|f| f.seen.name.clone()).collect()).unwrap_or_default();
         self.qa_media(state, cx);
+        self.qa_adding(state);
         Self::qa_remote(state, cx);
         self.qa_stage(state);
     }
@@ -326,9 +319,9 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn slides_of_other_apps_are_told_apart_by_name() {
-        for name in ["talk.ppt", "Talk.KEY", "talk.odp"] {
-            assert_eq!(dropped(Path::new(name)), Dropped::Slides, "{name}");
+    fn presentations_are_told_apart_by_name() {
+        for name in ["talk.ppt", "talk.pps", "Talk.PPSX", "talk.odp", "Talk.KEY", "talk.pptm", "talk.ppsm", "talk.potm"] {
+            assert_eq!(dropped(Path::new(name)), Dropped::Media, "{name}");
         }
         for name in ["talk.pptx", "notes.docx"] {
             assert_eq!(dropped(Path::new(name)), Dropped::Song, "{name}");

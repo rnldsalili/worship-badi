@@ -25,28 +25,50 @@ impl Operator {
     /// Nothing is saved yet when Enter opens it as notes.
     pub(super) fn ask_office(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = commands::file_name(&path);
-        let slides = crate::songimport::is_presentation(&path);
+        if crate::songimport::is_presentation(&path) {
+            return self.ask_presentation(name, path, window, cx);
+        }
         let this = cx.entity().downgrade();
-        dialog::open(None, window, cx, move |_, cx| {
+        dialog::open(None, window, cx, move |_, _| {
             let song = path.clone();
             let song = Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| {
                 window.close_dialog(cx);
                 settings::import_song_files(vec![song.clone()], None, window, cx);
             });
-            let body = v_flex()
-                .gap_2()
-                .typed(Type::Body)
-                .child(words(t!("A sermon opens as slides that you can change before you save them. A song goes into your library.")))
-                .when(slides, |d| {
-                    d.child(div().text_color(crate::look::secondary(false, cx)).child(words(t!(
-                        "Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here."
-                    ))))
-                });
+            let what = t!("A sermon opens as slides that you can change before you save them. A song goes into your library.");
+            let body = div().typed(Type::Body).child(words(what));
             let (this, path) = (this.clone(), path.clone());
             Dialog::new(t!("What is \"%{name}\"?", name = name), body).extra(song).main(t!("Sermon|dropped file"), move |window, cx| {
                 window.close_dialog(cx);
                 _ = this.update(cx, |this, cx| this.open_notes(path.clone(), window, cx));
             })
+        });
+    }
+
+    fn ask_presentation(&mut self, name: String, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        dialog::open(None, window, cx, move |_, _| {
+            let (sermon, song, notes) = (path.clone(), path.clone(), this.clone());
+            let sermon = Button::new("sermon").label(t!("Sermon text")).on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                _ = notes.update(cx, |this, cx| this.open_notes(sermon.clone(), window, cx));
+            });
+            let song = Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                settings::import_song_files(vec![song.clone()], None, window, cx);
+            });
+            let slides = t!("Slides as they look adds a picture of each slide to Media. Animations, video and sound won't play.");
+            let text = t!("Sermon text reads only the words, so you can edit them. Song adds only the words to your library.");
+            let body = v_flex().gap_2().typed(Type::Body).child(words(slides)).child(words(text));
+            let (this, path) = (this.clone(), path.clone());
+            Dialog::new(t!("How do you want to add \"%{name}\"?", name = name), body)
+                .width(500.)
+                .extra(sermon)
+                .extra(song)
+                .main(t!("Slides as they look"), move |window, cx| {
+                    window.close_dialog(cx);
+                    _ = this.update(cx, |this, cx| this.import_media_files(vec![path.clone()], true, window, cx));
+                })
         });
     }
 

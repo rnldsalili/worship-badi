@@ -1,6 +1,6 @@
 mod databases;
 mod freeshow;
-mod office;
+pub mod office;
 mod propresenter;
 mod rtf;
 mod videopsalm;

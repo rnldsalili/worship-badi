@@ -2639,6 +2639,61 @@ impl Db {
         Ok(())
     }
 
+    /// Media `id` is the file of `new` from now on, under the name it has. False when it was deleted. Its old file stays,
+    /// as it may be on screen or come back with Undo, until `drop_replaced_files`.
+    pub fn replace_media_file(&self, id: i64, new: &Media) -> Result<bool> {
+        let file = |path: &Path| media_relative(path, &self.media).to_string_lossy().into_owned();
+        let tx = write_tx(&self.conn)?;
+        let old: Option<String> = tx.query_row("SELECT file FROM media WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        let Some(old) = old else { return Ok(false) };
+        tx.execute(
+            "UPDATE media SET file = ?1, duration_ms = ?2, pages = ?3 WHERE id = ?4",
+            params![file(&new.path), new.duration_ms as i64, new.pages, id],
+        )?;
+        let mut replaced = self.replaced_files()?;
+        if !replaced.contains(&old) {
+            replaced.push(old);
+        }
+        self.set_setting(REPLACED_FILES, &serde_json::to_string(&replaced)?)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    fn replaced_files(&self) -> Result<Vec<String>> {
+        Ok(self.setting(REPLACED_FILES)?.and_then(|files| serde_json::from_str(&files).ok()).unwrap_or_default())
+    }
+
+    /// Only while nothing shows them: at launch and on quitting.
+    pub fn drop_replaced_files(&self) -> Result<()> {
+        let replaced = self.replaced_files()?;
+        if replaced.is_empty() {
+            return Ok(());
+        }
+        let mut stmt = self.conn.prepare("SELECT file FROM media")?;
+        let used: std::collections::HashSet<PathBuf> = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .map(|file| Ok(media_absolute(Path::new(&file?), &self.media)))
+            .collect::<rusqlite::Result<_>>()?;
+        let kept: Vec<String> = replaced
+            .into_iter()
+            .filter(|file| {
+                let path = media_absolute(Path::new(file), &self.media);
+                // As in `delete_media`: only what is directly in the media folder.
+                if used.contains(&path) || path.parent() != Some(self.media.as_path()) {
+                    return false;
+                }
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        log::warn!("can't delete {}: {e}", path.display());
+                        true
+                    }
+                    _ => false,
+                }
+            })
+            .collect();
+        self.set_setting(REPLACED_FILES, &serde_json::to_string(&kept)?)
+    }
+
     /// Only if it has no track yet.
     pub fn fill_song_track(&self, id: i64, track: i64) -> Result<()> {
         self.conn.execute("UPDATE songs SET track_id = ?1 WHERE id = ?2 AND track_id IS NULL", [track, id])?;
@@ -2702,6 +2757,9 @@ impl Db {
         Ok(users)
     }
 }
+
+/// The setting that names the files in the media folder that others took the place of.
+const REPLACED_FILES: &str = "replaced_media";
 
 /// `name-2.jpg` when taken. Needs no `Db`, so it runs on any thread.
 pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
@@ -4056,6 +4114,39 @@ mod tests {
         assert_eq!(db.delete_media(song.id)?, Vec::<String>::new());
         assert!(!song.path.exists());
         assert_eq!(db.media()?, vec![bg, deck]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_replaced_file_goes_once_nothing_names_it() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let file = |name: &str, pages| -> Result<Media> {
+            let path = db.media_dir().join(name);
+            std::fs::write(&path, b"x")?;
+            Ok(Media { id: 0, name: name.into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages, clip: Clip::default() })
+        };
+        let (old, new, newest) = (file("Deck.pdf", 5)?, file("Deck-2.pdf", 3)?, file("Deck-3.pdf", 1)?);
+        let id = db.add_media(&old)?;
+        let now = || -> Result<(PathBuf, u32, String)> { Ok(db.media()?.into_iter().map(|m| (m.path, m.pages, m.name)).next().unwrap()) };
+        assert!(db.replace_media_file(id, &new)?);
+        assert_eq!(now()?, (new.path.clone(), 3, "Deck.pdf".into()));
+        assert!(old.path.exists(), "it may be on screen");
+        // Put back with Undo: the other one goes.
+        assert!(db.replace_media_file(id, &old)?);
+        db.drop_replaced_files()?;
+        assert!(old.path.exists() && !new.path.exists());
+        assert!(db.replaced_files()?.is_empty());
+
+        assert!(db.replace_media_file(id, &newest)?);
+        // Never a file outside the folder, whatever the setting says.
+        let outside = crate::package::TempDir::new("replaced")?;
+        std::fs::write(outside.join("Mine.pdf"), b"x")?;
+        let mut listed = db.replaced_files()?;
+        listed.extend([outside.join("Mine.pdf").to_string_lossy().into_owned(), "../Mine.pdf".into(), "Gone.pdf".into()]);
+        db.set_setting(REPLACED_FILES, &serde_json::to_string(&listed)?)?;
+        db.drop_replaced_files()?;
+        assert!(!old.path.exists() && newest.path.exists() && outside.join("Mine.pdf").exists());
+        assert!(!db.replace_media_file(id + 1, &newest)?);
         Ok(())
     }
 
