@@ -293,6 +293,7 @@ pub fn finish_quit() {
 /// it is being unloaded that library creates a Direct3D device, and Intel's driver hangs there. Nothing runs after this,
 /// so everything must be saved.
 pub fn end_process() {
+    super::powerpoint::finish();
     // SAFETY: the pseudo-handle of this process, which needs no closing.
     if let Err(e) = unsafe { TerminateProcess(GetCurrentProcess(), 0) } {
         log::error!("can't end the process at once: {e}");

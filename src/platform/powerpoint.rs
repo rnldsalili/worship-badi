@@ -34,6 +34,8 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(15);
 const GRACE: Duration = Duration::from_millis(400);
 /// For the deck to be closed and the settings put back, once the PDF is made: the rest goes on without the caller.
 const TIDIES_WITHIN: Duration = Duration::from_secs(1);
+/// The app is quitting. Another launch waits for this one to end.
+const QUITS_WITHIN: Duration = Duration::from_secs(5);
 /// For PowerPoint to end by itself.
 const LEAVES_WITHIN: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
@@ -87,18 +89,24 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The run whose turn it is.
+static AT_WORK: Mutex<Option<Arc<Run>>> = Mutex::new(None);
+
 /// Held until PowerPoint has gone: one that is closing can't be joined.
 struct Turn(#[expect(dead_code, reason = "held")] MutexGuard<'static, ()>);
 
 impl Turn {
-    fn take() -> Turn {
+    fn take(run: &Arc<Run>) -> Turn {
         static ONE: Mutex<()> = Mutex::new(());
-        Turn(locked(&ONE))
+        let turn = Turn(locked(&ONE));
+        *locked(&AT_WORK) = Some(run.clone());
+        turn
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
+        *locked(&AT_WORK) = None;
         *locked(&SILENT) = None;
     }
 }
@@ -116,7 +124,7 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
     let its = run.clone();
     // A call that never returns holds this thread, not the caller. It then cleans up whenever PowerPoint answers.
     std::thread::Builder::new().name("powerpoint".into()).spawn(move || {
-        let _turn = Turn::take();
+        let _turn = Turn::take(&its);
         if !its.given_up.load(Ordering::Relaxed) {
             if let Err(e) = its.begin().and_then(|()| drive(&its, &deck, &pdf, &tx)) {
                 _ = tx.send(Err(e));
@@ -158,6 +166,23 @@ fn over(told: &Receiver<Result<()>>, within: Duration) -> bool {
             Ok(_) => {}
             Err(e) => return e == RecvTimeoutError::Disconnected,
         }
+    }
+}
+
+/// Before the process ends: only this one can close the deck it opened in the operator's PowerPoint and put the settings
+/// back. One of this app's own ends with it.
+pub fn finish() {
+    finish_within(QUITS_WITHIN);
+}
+
+fn finish_within(limit: Duration) {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        // The lock is let go of at once: the run needs it to end.
+        let run = locked(&AT_WORK).clone();
+        let Some(run) = run.filter(|run| matches!(*run.whose(), Whose::Theirs)) else { return };
+        run.given_up.store(true, Ordering::Relaxed);
+        std::thread::sleep(POLL);
     }
 }
 
@@ -550,7 +575,7 @@ mod tests {
     #[test]
     fn waiting_for_the_run_before_is_no_silence_unless_that_one_is_held_up() {
         use ErrorKind::{ResourceBusy, TimedOut};
-        let turn = Turn::take();
+        let turn = Turn::take(&a_run(Whose::Unknown));
         let convert = || {
             let started = Instant::now();
             let e = convert_within(Path::new("no.pptx"), Path::new("no.pdf"), &AtomicBool::new(false), Duration::from_secs(1)).unwrap_err();
@@ -565,7 +590,7 @@ mod tests {
 
     #[test]
     fn a_busy_powerpoint_is_asked_again_and_told_as_busy() {
-        let turn = Turn::take();
+        let turn = Turn::take(&a_run(Whose::Unknown));
         let asked = |refusals: usize, then: windows::core::HRESULT| {
             let mut times = 0;
             let answer = patiently("Close", POLL * 4, || {
@@ -588,7 +613,7 @@ mod tests {
         let tried = std::cell::Cell::new(0);
         let ask = |last: Option<ErrorKind>| {
             tried.set(0);
-            theirs().tidy(|| {
+            a_run(Whose::Theirs).tidy(|| {
                 tried.set(tried.get() + 1);
                 let kind = if tried.get() < 5 { Some(ErrorKind::ResourceBusy) } else { last };
                 kind.map_or(Ok(()), |kind| Err(std::io::Error::from(kind).into()))
@@ -598,9 +623,30 @@ mod tests {
         assert!(ask(Some(ErrorKind::NotConnected)).is_err() && tried.get() == 5);
     }
 
-    fn theirs() -> Run {
+    fn a_run(whose: Whose) -> Arc<Run> {
         let no = || AtomicBool::new(false);
-        Run { before: OnceLock::new(), given_up: no(), warned: no(), whose: Mutex::new(Whose::Theirs) }
+        Arc::new(Run { before: OnceLock::new(), given_up: no(), warned: no(), whose: Mutex::new(whose) })
+    }
+
+    #[test]
+    fn quitting_waits_only_for_work_in_the_operators_powerpoint() {
+        let waited = || {
+            let started = Instant::now();
+            finish_within(POLL * 10);
+            started.elapsed()
+        };
+        let turn = Turn::take(&a_run(Whose::Unknown));
+        assert!(waited() < POLL * 5);
+        drop(turn);
+        let run = a_run(Whose::Theirs);
+        let turn = Turn::take(&run);
+        assert!(waited() >= POLL * 10 && run.given_up.load(Ordering::Relaxed));
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(waited);
+            std::thread::sleep(POLL);
+            drop(turn);
+            assert!(waits.join().unwrap() < POLL * 10);
+        });
     }
 
     #[test]
