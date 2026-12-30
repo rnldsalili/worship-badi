@@ -28,7 +28,7 @@ pub fn find() -> Option<PathBuf> {
     super::find_office()
 }
 
-/// `work` is an empty private folder; what is left in it is the caller's to delete.
+/// `work` is an empty private folder; what is left in it is the caller's to delete. `deck` is a private copy already.
 pub fn convert(deck: &Path, pdf: &Path, work: &Path, cancel: &AtomicBool) -> Result<()> {
     let office = find().context("LibreOffice isn't installed on this computer")?;
     convert_with(&office, deck, pdf, work, cancel, LIMIT)
@@ -43,9 +43,13 @@ fn convert_with(office: &Path, deck: &Path, pdf: &Path, work: &Path, cancel: &At
         std::fs::create_dir_all(work.join(dir))?;
     }
     std::fs::write(work.join("profile/user/registrymodifications.xcu"), settings())?;
-    // Not `fs::copy`, which also copies a lock, a hidden flag or a quarantine mark.
-    std::fs::File::open(deck)
-        .and_then(|mut from| std::io::copy(&mut from, &mut std::fs::File::create(work.join(&copy))?))
+    // A Flatpak sees nothing but `work`. Not every drive can give a file a second name.
+    std::fs::hard_link(deck, work.join(&copy))
+        .or_else(|e| match e.kind() {
+            // Copying a file onto its other name would empty it.
+            std::io::ErrorKind::AlreadyExists => Err(e),
+            _ => std::fs::copy(deck, work.join(&copy)).map(drop),
+        })
         .with_context(|| format!("can't copy {}", deck.display()))?;
     let tmp = work.join("tmp");
     let mut env: Vec<_> = ["TMPDIR", "TMP", "TEMP"].map(|name| (name, tmp.as_os_str())).into();
@@ -206,11 +210,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_deck_goes_in_as_a_private_copy_and_its_pdf_comes_out() {
+    fn a_deck_goes_in_without_a_second_copy_and_its_pdf_comes_out() {
         let dir = scratch("made");
         let (deck, pdf, work) = (dir.0.join("Señor's $deck 한.PPTX"), dir.0.join("made.pdf"), dir.0.join("work"));
         std::fs::write(&deck, "slides").unwrap();
-        std::fs::set_permissions(&deck, std::os::unix::fs::PermissionsExt::from_mode(0o444)).unwrap();
         let convert = |office: &Path| convert_with(office, &deck, &pdf, &work, &AtomicBool::new(false), LIMIT);
         let good = stand_in(&dir, r#"for deck; do :; done; { cat "$deck"; pwd; echo "$TMPDIR"; } > "out/${deck%.*}.pdf""#);
         convert(&good).unwrap();
@@ -218,10 +221,10 @@ mod tests {
         let seen = std::fs::read_to_string(&pdf).unwrap();
         assert!(seen.starts_with("slides") && seen.contains(&format!("{}\n", real.display())), "{seen}");
         assert!(seen.trim_end().ends_with("work/tmp"), "{seen}");
-        assert!(!work.join("deck.pptx").metadata().unwrap().permissions().readonly());
+        assert_eq!(std::os::unix::fs::MetadataExt::nlink(&deck.metadata().unwrap()), 2);
         assert!(work.join("profile/user/registrymodifications.xcu").is_file());
         for body in ["echo 'Error: source file could not be loaded' >&2", "echo 'Error: source file could not be loaded' >&2; exit 1"] {
-            _ = std::fs::remove_file(&pdf);
+            _ = (std::fs::remove_file(&pdf), std::fs::remove_file(work.join("deck.pptx")));
             let e = convert(&stand_in(&dir, body)).unwrap_err();
             assert!(format!("{e:#}").contains("source file could not be loaded"), "{e:#}");
             assert!(!pdf.exists());
@@ -237,8 +240,10 @@ mod tests {
         // As LibreOffice does: the launcher waits for the program itself, which wouldn't notice it die.
         let hang = stand_in(&dir, "sleep 60 & wait");
         let started = Instant::now();
+        let again = || std::fs::remove_file(work.join("deck.odp")).unwrap();
         let e = convert_with(&hang, &deck, &pdf, &work, &AtomicBool::new(false), Duration::from_millis(500)).unwrap_err();
         assert!(crate::deck::timed_out(&e), "{e:#}");
+        again();
         let cancel = AtomicBool::new(false);
         let e = std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -248,6 +253,7 @@ mod tests {
             convert_with(&hang, &deck, &pdf, &work, &cancel, LIMIT).unwrap_err()
         });
         assert!(format!("{e:#}").contains("cancelled"), "{e:#}");
+        again();
         let leaves = stand_in(&dir, "sleep 60 & echo pdf > out/deck.pdf");
         convert_with(&leaves, &deck, &pdf, &work, &AtomicBool::new(false), LIMIT).unwrap();
         assert!(started.elapsed() < LAST_BREATH, "one of them ran on");
@@ -267,10 +273,11 @@ mod tests {
         }
     }
 
-    /// Needs LibreOffice: the one `SOFFICE` names, or the one installed.
+    /// `cargo test --bin worship-badi libreoffice_converts -- --ignored`, with `SOFFICE=<path>` when it isn't installed.
     #[test]
+    #[ignore = "needs LibreOffice"]
     fn libreoffice_converts_a_real_deck_and_stops_when_told() {
-        let Some(office) = std::env::var_os("SOFFICE").map(PathBuf::from).or_else(find) else { return };
+        let office = std::env::var_os("SOFFICE").map(PathBuf::from).or_else(find).expect("LibreOffice isn't installed and SOFFICE isn't set");
         let dir = scratch("Señor's real 한");
         let deck = dir.0.join("deck.odp");
         let kind = "application/vnd.oasis.opendocument.presentation";
@@ -306,12 +313,14 @@ mod tests {
             std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        let (pdf, work) = (dir.0.join("made.pdf"), dir.0.join("work"));
+        let (pdf, work, before) = (dir.0.join("made.pdf"), dir.0.join("work"), std::fs::read(&deck).unwrap());
         for turn in ["first", "second"] {
             let started = Instant::now();
             convert_with(&office, &deck, &pdf, &work, &AtomicBool::new(false), LIMIT).unwrap();
             eprintln!("{turn}: {:?}", started.elapsed());
+            std::fs::remove_file(work.join("deck.odp")).unwrap();
         }
+        assert_eq!(std::fs::read(&deck).unwrap(), before);
         let made = std::fs::read(&pdf).unwrap();
         assert!(made.starts_with(b"%PDF"));
         assert!(!cfg!(target_os = "macos") || made.windows(7).any(|w| w == b"Georgia"), "the Mac's fonts are missing");
