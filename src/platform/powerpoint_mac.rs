@@ -13,7 +13,7 @@ use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const ID: &str = "com.microsoft.Powerpoint";
 /// The first made for this system's scripting as it is used here.
@@ -118,6 +118,13 @@ fn running() -> Option<Retained<NSRunningApplication>> {
     NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(ID)).firstObject()
 }
 
+/// The system leaves a program that runs off its list now and then, for an instant, so one that wasn't there may be the
+/// operator's all the same.
+fn is_new(app: &NSRunningApplication, since: SystemTime) -> bool {
+    let since = since.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+    app.launchDate().is_some_and(|started| started.timeIntervalSince1970() >= since)
+}
+
 /// Whether it was `there` in time.
 fn wait_for(within: Duration, stop: &dyn Fn() -> bool, there: impl Fn() -> bool) -> bool {
     let until = Instant::now() + within;
@@ -159,6 +166,7 @@ impl PowerPoint {
         if let Some(app) = running() {
             return Ok(PowerPoint::new(app.processIdentifier(), false));
         }
+        let before = SystemTime::now();
         let args = ["-g", "-j", "-b", ID].map(OsString::from);
         // Not stopped by a cancel, here and just below: what it starts would be left behind.
         let opened = Job::start(Path::new("/usr/bin/open"), &args, Path::new("/"), &[])?.wait_unless(Instant::now() + ANSWERS_WITHIN, &|| false);
@@ -167,11 +175,11 @@ impl PowerPoint {
             let said = opened.map_or_else(|e| e.to_string(), |(_, said)| said.trim().to_owned());
             return Err(anyhow!("open said: {said}").context(PowerPointTrouble::Gone));
         };
-        let powerpoint = PowerPoint::new(app.processIdentifier(), true);
+        let powerpoint = PowerPoint::new(app.processIdentifier(), is_new(&app, before));
         // Asked for something earlier, it comes to the front.
         let started = wait_for(STARTS_WITHIN, cancelled, || {
             powerpoint.look();
-            powerpoint.app().is_none_or(|app| app.isFinishedLaunching())
+            powerpoint.app().is_some_and(|app| app.isFinishedLaunching()) || !powerpoint.runs()
         });
         if started && !wait_for(HIDES_WITHIN, cancelled, || !powerpoint.is_unseen() || powerpoint.hidden.get()) && !cancelled() {
             _ = powerpoint.app().is_some_and(|app| app.hide());
@@ -261,12 +269,29 @@ impl PowerPoint {
                 Some(Some(OTHERS_OPEN)) => return,
                 _ if !self.is_unseen() => {
                     _ = self.ask(CLOSE_NEXT, std::slice::from_ref(&name), HURRIES_WITHIN, &|| false);
-                    return close_later(name);
+                    return self.close_later(name);
                 }
                 _ => {}
             }
         }
         self.quit(within, cancelled);
+    }
+
+    /// In the operator's own PowerPoint, which asks them something: once it answers again.
+    fn close_later(self, name: OsString) {
+        let closes = move || {
+            let until = Instant::now() + GIVES_UP_AFTER;
+            while self.runs() && Instant::now() < until {
+                match ask(CLOSE, std::slice::from_ref(&name), LIMIT, &|| false) {
+                    Err(e) if number_of(&e) != Some(OTHERS_OPEN) => log::warn!("{} is still open in PowerPoint: {e:#}", name.display()),
+                    _ => return,
+                }
+                std::thread::sleep(ANSWERS_WITHIN);
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("close-in-powerpoint".into()).spawn(closes) {
+            log::error!("can't wait for PowerPoint: {e}");
+        }
     }
 
     fn quit(&self, within: Duration, cancelled: &dyn Fn() -> bool) {
@@ -300,23 +325,6 @@ impl PowerPoint {
                 Err(RecvTimeoutError::Timeout) => self.look(),
             }
         }
-    }
-}
-
-/// In the operator's own PowerPoint, which asks them something: once it answers again.
-fn close_later(name: OsString) {
-    let closes = move || {
-        let until = Instant::now() + GIVES_UP_AFTER;
-        while running().is_some() && Instant::now() < until {
-            match ask(CLOSE, std::slice::from_ref(&name), LIMIT, &|| false) {
-                Err(e) if number_of(&e) != Some(OTHERS_OPEN) => log::warn!("{} is still open in PowerPoint: {e:#}", name.display()),
-                _ => return,
-            }
-            std::thread::sleep(ANSWERS_WITHIN);
-        }
-    };
-    if let Err(e) = std::thread::Builder::new().name("close-in-powerpoint".into()).spawn(closes) {
-        log::error!("can't wait for PowerPoint: {e}");
     }
 }
 
@@ -423,6 +431,13 @@ mod tests {
             powerpoint.saw(false, true);
             assert!(!powerpoint.ours.get(), "{active} {hidden}");
         }
+    }
+
+    #[test]
+    fn one_that_ran_before_is_not_ours() {
+        let finder = NSRunningApplication::runningApplicationsWithBundleIdentifier(ns_string!("com.apple.finder")).firstObject();
+        let Some(finder) = finder else { return };
+        assert!(!is_new(&finder, SystemTime::now()));
     }
 
     #[test]
