@@ -1341,9 +1341,9 @@ Everything here is in *Settings → Library*.
 
 #### Import songs
 
-*Import…* adds songs from one or many files. To bring in a whole folder of songs, open it there and select
-all its files (⌘A, or Ctrl+A on Windows and Linux); on a Mac you can also pick the folder itself. *Import songs…* in
-an empty song list does the same.
+*Import…* adds songs from one or many files. To bring in a whole folder of songs, open it there, click one
+of its files and select them all (⌘A, or Ctrl+A on Windows and Linux); on a Mac you can also pick the folder itself.
+*Import songs…* in an empty song list does the same.
 
 | Format | What comes in |
 | --- | --- |

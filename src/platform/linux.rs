@@ -688,7 +688,7 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
         .arg(exe)
         .process_group(0)
         .spawn()?;
-    cx.quit();
+    crate::quit(cx);
     Ok(())
 }
 

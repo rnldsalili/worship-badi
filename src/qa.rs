@@ -559,7 +559,7 @@ impl Channel {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.run_command(command, window, cx)))
             }
             Command::Quit => {
-                cx.update(|cx| cx.quit());
+                cx.update(crate::quit);
                 true
             }
             // A turn of the app for each key, as between a typist's: what the last one set off has run.

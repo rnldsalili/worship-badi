@@ -215,7 +215,7 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     let next = std::thread::spawn(move || next.spawn()).join().map_err(|_| std::io::Error::other("the thread starting it panicked"))??;
     // Else it opens behind the window that comes to the front as ours close. SAFETY: a plain process id.
     _ = unsafe { AllowSetForegroundWindow(next.id()) };
-    cx.quit();
+    crate::quit(cx);
     Ok(())
 }
 

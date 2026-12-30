@@ -418,7 +418,7 @@ impl Operator {
         cx.on_release(|this, cx| {
             this.record_song_uses(cx);
             this.save_place();
-            cx.quit()
+            crate::quit(cx)
         })
         .detach();
         cx.on_app_quit(|this, cx| {
@@ -657,7 +657,7 @@ impl Operator {
     fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let output = self.output_open(cx);
         if !output && self.draft(cx).is_none() {
-            return cx.quit();
+            return crate::quit(cx);
         }
         // Asked from Settings, perhaps in front of this window.
         if !crate::qa::behind() {
@@ -667,7 +667,7 @@ impl Operator {
             return;
         }
         if !output {
-            return self.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+            return self.unless_unsaved(window, cx, |_, _, cx| crate::quit(cx));
         }
         self.quit_asked.set(true);
         let closes = t!("The output closes and its screen shows what is behind it.");
@@ -677,7 +677,7 @@ impl Operator {
         ask_final(question, window, cx, move |window, cx| {
             _ = this.update(cx, |this, cx| {
                 this.quit_asked.set(false);
-                this.unless_unsaved(window, cx, |_, _, cx| cx.quit());
+                this.unless_unsaved(window, cx, |_, _, cx| crate::quit(cx));
             });
         });
     }
