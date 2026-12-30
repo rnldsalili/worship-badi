@@ -652,8 +652,8 @@ class App:
         old, before = self.pid, (self.state() or {}).get('seq', 0)
         with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
             f.write('quit\n')
-        # Taken: a starting app empties the file. One that quits may not write that it took it.
-        deadline = time.monotonic() + .1
+        # Until then a launch is rightly handed to it, and empties the file. One that quits may not write that it took it.
+        deadline = time.monotonic() + 2
         while (self.state() or {}).get('seq', 0) == before and self.exit_code() is None and time.monotonic() < deadline:
             time.sleep(0.002)
         time.sleep(after)
