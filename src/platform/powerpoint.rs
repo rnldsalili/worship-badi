@@ -269,7 +269,7 @@ fn running() -> Result<Vec<(u32, bool)>> {
     Ok(all.iter().filter(|(_, _, name)| name == "powerpnt.exe").map(|(pid, parent, _)| (*pid, by_com(*parent))).collect())
 }
 
-/// Whether a PowerPoint window shows. The dialogs of a hidden one don't count.
+/// Whether a PowerPoint window or a slide show is up. The dialogs of a hidden one don't count.
 fn in_use(pid: u32) -> bool {
     struct Seen(u32, bool);
     unsafe extern "system" fn see(window: HWND, seen: LPARAM) -> BOOL {
@@ -280,7 +280,7 @@ fn in_use(pid: u32) -> bool {
             GetWindowThreadProcessId(window, Some(&mut pid));
             if pid == seen.0 && IsWindowVisible(window).as_bool() {
                 let length = GetClassNameW(window, &mut class).max(0) as usize;
-                seen.1 |= String::from_utf16_lossy(&class[..length]) == "PPTFrameClass";
+                seen.1 |= ["PPTFrameClass", "screenClass"].contains(&String::from_utf16_lossy(&class[..length]).as_str());
             }
             (!seen.1).into()
         }
@@ -444,6 +444,7 @@ impl Object {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::{LRESULT, WPARAM};
 
     #[test]
     fn the_program_is_found_in_its_command_line() {
@@ -484,6 +485,30 @@ mod tests {
         assert!(free.try_wait().unwrap().is_none(), "it was let go of and ended all the same");
         free.kill().unwrap();
         free.wait().unwrap();
+    }
+
+    #[test]
+    fn a_slide_show_counts_as_in_use() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_SHOWNOACTIVATE, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_POPUP,
+        };
+        unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            // SAFETY: handed on as it came.
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
+        for (class, counts) in [(w!("NUIDialog"), false), (w!("screenClass"), true), (w!("PPTFrameClass"), true)] {
+            // SAFETY: the window is this thread's own, made and gone here; its class names a function that stays.
+            unsafe {
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: class, ..Default::default() });
+                let style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                let window = CreateWindowExW(style, class, w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, None, None).unwrap();
+                assert!(!in_use(std::process::id()));
+                _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+                assert_eq!(in_use(std::process::id()), counts);
+                DestroyWindow(window).unwrap();
+            }
+        }
     }
 
     /// Needs PowerPoint, and none open: `cargo test powerpoint -- --ignored`.
