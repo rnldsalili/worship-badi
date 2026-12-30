@@ -54,6 +54,8 @@ PIXELS = sys.platform in ('darwin', 'win32')
 # How many scenarios run at once. One where a new window comes over the others (Windows) or takes the keyboard (Linux).
 JOBS = max(1, min(4, (os.cpu_count() or 1) // 2)) if sys.platform == 'darwin' else 1
 
+# Seconds a slide of a loop stays up while its file is replaced: a debug build draws the new pages in 4 to 6 s there.
+OLD_SLIDE = 8 if sys.platform == 'win32' else 0
 
 class QaError(Exception):
     """The driver or the app failed; the message is what to print."""
@@ -5934,7 +5936,7 @@ def s_replace_file_loop(t: Run) -> None:
     """A slide show goes on with the slides of the file that took its file's place, also when its options are changed
     meanwhile or the output is locked: a page of the old file never comes round again."""
     t.start()
-    media = media_service(t, [('Loop', {'advance': 3}), ('Other', {})], Loop=5, Other=1)
+    media = media_service(t, [('Loop', {'advance': max(3, OLD_SLIDE)}), ('Other', {})], Loop=5, Other=1)
     three, new = new_pdf(t, 'Three', 3)
     shorter, whole = {'media_details': ['PDF · 3 pages', 'PDF · 1 page']}, {'media_details': ['PDF · 5 pages', 'PDF · 1 page']}
     t.do('resize/1280/800', 'item/1', 'next', 'next', live_ix=1, media=media['Loop'], media_page=2)
@@ -5964,7 +5966,7 @@ def s_replace_file_in_a_locked_loop(t: Run) -> None:
     """A file replaced under the lock while a slide of another file of the loop is up: unlocked at a page of the old
     file, the loop goes on, with the new one's."""
     t.start()
-    media = media_service(t, [('Picture+Loop', {'advance': 2})], Picture=1, Loop=2)
+    media = media_service(t, [('Picture+Loop', {'advance': max(2, OLD_SLIDE)})], Picture=1, Loop=2)
     three, new = new_pdf(t, 'Three', 3)
     t.do('item/1', 'next', 'lock', live_ix=0, media=media['Picture'], locked=True)
     t.do(f'replace_file/Loop/{three}', wait={'slides': 4}, media=media['Picture'])

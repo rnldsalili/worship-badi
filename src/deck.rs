@@ -267,7 +267,9 @@ fn check_pdf(pdf: &Path, count: Count, pages: &dyn Fn(&Path) -> anyhow::Result<u
     }
     match (pages(pdf)?, count) {
         (0, _) => Err(Problem::NoSlides),
-        (pages, _) if pages > MAX_PAGES => Err(Problem::TooManySlides),
+        (pages, Some(_)) if pages > MAX_PAGES => Err(Problem::TooManySlides),
+        // LibreOffice writes the bytes of a damaged .ppt as text.
+        (pages, None) if pages > MAX_PAGES => Err(Problem::Failed(anyhow!("the PDF has {pages} pages"))),
         (pages, Some((visible, all))) if pages != visible && pages != all => {
             Err(Problem::Failed(anyhow!("the PDF has {pages} pages for {visible} slides ({all} with the hidden ones)")))
         }
@@ -475,7 +477,7 @@ mod tests {
         assert!(matches!(made(&deck, 1), Err(Problem::Failed(_))) && matches!(made(&deck, 4), Err(Problem::Failed(_))));
         assert!(matches!(made(&deck, 0), Err(Problem::NoSlides)));
         let old = bench.file("a.pps", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1");
-        assert!(made(&old, MAX_PAGES).is_ok() && matches!(made(&old, MAX_PAGES + 1), Err(Problem::TooManySlides)));
+        assert!(made(&old, MAX_PAGES).is_ok() && matches!(made(&old, MAX_PAGES + 1), Err(Problem::Failed(_))));
         let wrote = |bytes: &'static [u8]| bench.slides(&deck, &[LibreOffice], false, &move |_, _, pdf, _, _| Ok(std::fs::write(pdf, bytes)?)).1;
         assert!(matches!(wrote(b""), Err(Problem::Failed(_))) && matches!(wrote(b"PK\x03\x04"), Err(Problem::Failed(_))));
         assert!(matches!(bench.slides(&deck, &[LibreOffice], false, &|_, _, _, _, _| Ok(())).1, Err(Problem::Failed(_))));

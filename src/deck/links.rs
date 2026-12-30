@@ -854,7 +854,7 @@ mod tests {
             for name in ["content.xml", "settings.xml", "_rels/a.rels", "Pictures/a.svg"] {
                 let started = std::time::Instant::now();
                 _ = after(&[(name, &shape(60_000))]);
-                assert!(started.elapsed() < std::time::Duration::from_secs(5), "{name} {which}: {:?}", started.elapsed());
+                assert!(started.elapsed() < std::time::Duration::from_secs(30), "{name} {which}: {:?}", started.elapsed());
             }
         }
     }

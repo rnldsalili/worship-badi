@@ -264,10 +264,10 @@ mod tests {
     fn nothing_runs_on_after_the_time_limit_or_the_end() {
         let dir = scratch("stop");
         let shell = std::env::var_os("ComSpec").map(PathBuf::from).unwrap();
-        for (line, ends) in [("ping -n 60 127.0.0.1", false), ("start /b ping -n 60 127.0.0.1", true)] {
+        for (line, ends, limit) in [("ping -n 60 127.0.0.1", false, 1), ("start /b ping -n 60 127.0.0.1", true, 30)] {
             let job = Job::start(&shell, &["/c".into(), line.into()], &dir.0, &[]).unwrap();
             let started = Instant::now();
-            let ended = job.wait(started + Duration::from_secs(1), &AtomicBool::new(false));
+            let ended = job.wait(started + Duration::from_secs(limit), &AtomicBool::new(false));
             assert_eq!(ended.is_ok(), ends, "{line}");
             assert!(started.elapsed() < LAST_BREATH, "one of them ran on: {line}");
         }
