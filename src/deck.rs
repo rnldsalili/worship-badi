@@ -1,14 +1,14 @@
 //! A presentation as still slides: PowerPoint or LibreOffice writes it as a PDF on this computer, and Media takes that.
 mod links;
 
-use crate::platform::DeckConverter;
+use crate::platform::{DeckConverter, PowerPointTrouble};
 use crate::songimport::office;
 use anyhow::{Context as _, anyhow};
 use std::fs::File;
 use std::io::{BufReader, ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use zip::ZipArchive;
 
 const ZIPPED: [&str; 3] = ["pptx", "ppsx", "odp"];
@@ -49,6 +49,7 @@ pub enum Problem {
     PowerPointWaits,
     /// It is open, with a question of its own that nobody has answered.
     PowerPointAsks,
+    PowerPoint(PowerPointTrouble),
     Locked,
     TooLarge,
     NoSlides,
@@ -108,8 +109,16 @@ pub struct Slides {
 pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBool) -> Result<Slides, Problem> {
     let ext = extension(src);
     let folder = Folder::new(folder).map_err(Problem::Disk)?;
-    // Never under its own name, which a program could take for an option or fail to find.
-    let deck = folder.0.join(format!("deck.{ext}"));
+    // PowerPoint starts a slide show of the other two, which are the same inside.
+    let plain = match ext.as_str() {
+        "ppsx" => "pptx",
+        "pps" => "ppt",
+        other => other,
+    };
+    // Never under its own name, which a program could take for an option or fail to find. PowerPoint on a Mac tells what is
+    // open in it apart by name.
+    let made = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let deck = folder.0.join(format!("deck-{made}.{plain}"));
     copy(src, &deck)?;
     let count = check(&deck, &ext)?;
     if ZIPPED.contains(&ext.as_str()) {
@@ -119,9 +128,11 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
     if found.is_empty() {
         return Err(Problem::NoProgram);
     }
+    let locked = locked(&deck, &ext);
     let mut problem = Problem::PowerPointWaits;
     for (n, with) in found.into_iter().enumerate() {
-        if with == DeckConverter::PowerPoint && (computer.live)() {
+        // It saves nothing of a locked file, and on a Mac asks for the password in a window nobody sees.
+        if with == DeckConverter::PowerPoint && (locked || (computer.live)()) {
             continue;
         }
         if cancel.load(Ordering::Relaxed) {
@@ -141,21 +152,23 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
             }
             Err(why) => {
                 log::error!("{with:?} made no slides of {}: {why}", src.display());
-                // It may take the file once it is answered.
-                if !matches!(problem, Problem::PowerPointAsks) {
+                // It may take the file once that is done.
+                if !matches!(problem, Problem::PowerPointAsks | Problem::PowerPoint(_)) {
                     problem = why;
                 }
             }
         }
     }
     match problem {
-        Problem::Failed(_) | Problem::PowerPointAsks if locked(&deck, &ext) => Err(Problem::Locked),
+        Problem::Failed(_) | Problem::PowerPointWaits if locked => Err(Problem::Locked),
         problem => Err(problem),
     }
 }
 
 fn told_apart(e: anyhow::Error) -> Problem {
-    if is_io(&e, ErrorKind::TimedOut) {
+    if let Some(trouble) = e.downcast_ref::<PowerPointTrouble>() {
+        Problem::PowerPoint(*trouble)
+    } else if is_io(&e, ErrorKind::TimedOut) {
         Problem::TookTooLong
     } else if is_io(&e, ErrorKind::ResourceBusy) {
         Problem::PowerPointAsks
@@ -366,7 +379,7 @@ mod tests {
                 run: &|with, deck, pdf, work, cancel| {
                     tried.borrow_mut().push(with);
                     assert!(std::fs::read_dir(work)?.next().is_none(), "the folder to work in isn't empty");
-                    assert_eq!(deck.file_stem().unwrap(), "deck");
+                    assert!(deck.file_name().unwrap().to_str().unwrap().starts_with("deck-"));
                     run(with, deck, pdf, work, cancel)
                 },
                 pages: &pages,
@@ -439,6 +452,29 @@ mod tests {
             LibreOffice => bail!("it failed"),
         }).1;
         assert!(matches!(made, Err(Problem::PowerPointAsks)));
+        for trouble in [PowerPointTrouble::NotAllowed, PowerPointTrouble::DidntOpen, PowerPointTrouble::Gone] {
+            let made = bench.slides(&deck, &both, false, &|with, _, _, _, _| match with {
+                PowerPoint => Err(anyhow!("it said no").context(trouble)),
+                LibreOffice => bail!("it failed"),
+            }).1;
+            assert!(matches!(made, Err(Problem::PowerPoint(told)) if told == trouble));
+        }
+    }
+
+    #[test]
+    fn a_slide_show_is_handed_on_as_a_presentation() {
+        let bench = Bench::new();
+        let handed = |src: &Path| {
+            let ext = RefCell::new(String::new());
+            let run = |with, deck: &Path, pdf: &Path, work: &Path, cancel: &AtomicBool| {
+                *ext.borrow_mut() = extension(deck);
+                writes(1)(with, deck, pdf, work, cancel)
+            };
+            assert!(bench.slides(src, &[PowerPoint], false, &run).1.is_ok());
+            ext.into_inner()
+        };
+        assert_eq!(handed(&bench.deck("a.PPSX", &[true])), "pptx");
+        assert_eq!(handed(&bench.file("a.pps", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")), "ppt");
     }
 
     #[test]
@@ -542,9 +578,13 @@ mod tests {
         let bench = Bench::new();
         let user = |token: &[u8]| [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1".as_slice(), &[0; 504], b"\0\0\xf6\x0f\x1d\0\0\0\x14\0\0\0", token, &[0; 48]].concat();
         let (locked, open) = (bench.file("a.ppt", &user(b"\xdf\xc4\xd1\xf3")), bench.file("b.ppt", &user(b"\x5f\xc0\x91\xe3")));
-        let fails = |src: &Path| bench.slides(src, &[PowerPoint], false, &|_, _, _, _, _| bail!("it can't save")).1.unwrap_err();
+        let fails = |src: &Path| bench.slides(src, &[LibreOffice], false, &|_, _, _, _, _| bail!("it can't open it")).1.unwrap_err();
         assert!(matches!(fails(&locked), Problem::Locked) && matches!(fails(&open), Problem::Failed(_)));
         assert!(bench.slides(&locked, &[LibreOffice], false, &writes(1)).1.is_ok(), "locked against changes alone");
+        for live in [true, false] {
+            let (tried, made) = bench.slides(&locked, &[PowerPoint], live, &writes(1));
+            assert!(tried.is_empty() && matches!(made, Err(Problem::Locked)), "PowerPoint takes none");
+        }
         let deck = bench.deck("c.pptx", &[true]);
         assert!(matches!(fails(&deck), Problem::Failed(_)));
         let main = bench.0.join("c.pptx-src/ppt/presentation.xml");

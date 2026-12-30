@@ -43,7 +43,7 @@ crc32fast = "1.5.6"
 
 # Already in the tree via GPUI.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSAccessibility", "NSWorkspace", "NSPanel", "NSSavePanel", "NSOpenPanel", "block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSAccessibility", "NSWorkspace", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSRunningApplication", "block2"] }
 raw-window-handle = "0.6.2"
 # In a signature of GPUI's `Platform`.
 smallvec = "1"
@@ -55,9 +55,12 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = ["s
 # Already in the tree via objc2-av-foundation.
 block2 = "0.6.2"
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-services", "NSAppleEventDescriptor", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
 # Already in the tree via GPUI.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGDirectDisplay", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation", "CGPDFContext", "CGPDFDocument", "CGPDFPage", "CGPath"] }
+# Already in the tree via gpui-kit.
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "AE", "AEDataModel", "AppleEvents"] }
+libc = "0.2.191"
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
 

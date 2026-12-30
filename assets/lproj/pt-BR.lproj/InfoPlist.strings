@@ -1,5 +1,6 @@
 /* Machine-written translation of the Info.plist texts in scripts/bundle.sh: native speakers should review it
    (docs/translating.md). Update it whenever the English there changes. */
 "NSMicrophoneUsageDescription" = "O Ouvinte do sermão escuta as referências bíblicas que o pregador diz. O áudio é reconhecido apenas neste Mac; nada é gravado nem enviado.";
+"NSAppleEventsUsageDescription" = "O Worship Badi usa o PowerPoint neste Mac para criar slides com as apresentações que você adiciona. Nada é enviado para lugar nenhum.";
 "NSSpeechRecognitionUsageDescription" = "O Ouvinte do sermão transforma o sermão em texto neste Mac para encontrar referências bíblicas. O reconhecimento acontece no dispositivo; nada é gravado nem enviado.";
 "Worship Badi service package" = "Pacote de culto do Worship Badi";

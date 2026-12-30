@@ -49,12 +49,17 @@ impl Job {
         Ok(job)
     }
 
-    pub fn wait(mut self, until: Instant, cancel: &AtomicBool) -> Result<(ExitStatus, String)> {
+    pub fn wait(self, until: Instant, cancel: &AtomicBool) -> Result<(ExitStatus, String)> {
+        self.wait_unless(until, &|| cancel.load(Ordering::Relaxed))
+    }
+
+    /// `stop` is asked again and again, and ends it when it says so.
+    pub fn wait_unless(mut self, until: Instant, stop: &dyn Fn() -> bool) -> Result<(ExitStatus, String)> {
         loop {
             if let Some(status) = self.child.try_wait()? {
                 return Ok((status, self.stop()));
             }
-            if cancel.load(Ordering::Relaxed) {
+            if stop() {
                 bail!("cancelled");
             }
             if Instant::now() >= until {

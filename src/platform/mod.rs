@@ -28,7 +28,8 @@ mod instance;
 
 mod job;
 mod libreoffice;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "powerpoint_mac.rs")]
 mod powerpoint;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +55,7 @@ pub fn deck_converters(ext: &str) -> Vec<DeckConverter> {
     powerpoint.into_iter().chain(libreoffice::find().map(|_| DeckConverter::LibreOffice)).collect()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod powerpoint {
     pub fn find(_ext: &str) -> bool {
         false
@@ -65,8 +66,33 @@ mod powerpoint {
     }
 }
 
-/// Blocks until `pdf` is written, fails or is cancelled. An `io::Error` in the chain tells two failures apart: `TimedOut`,
-/// and `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private folder.
+/// Why PowerPoint made nothing, when the file isn't to blame or it can't be told.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerPointTrouble {
+    /// The system doesn't let the app use it.
+    NotAllowed,
+    /// Something in it waits for an answer, and it shows no window.
+    DidntOpen,
+    /// It closed, or never started.
+    Gone,
+}
+
+impl std::error::Error for PowerPointTrouble {}
+
+impl std::fmt::Display for PowerPointTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PowerPointTrouble::NotAllowed => "the system doesn't let Worship Badi use PowerPoint",
+            PowerPointTrouble::DidntOpen => "PowerPoint didn't open the file",
+            PowerPointTrouble::Gone => "PowerPoint closed or didn't start",
+        })
+    }
+}
+
+/// Blocks until `pdf` is written, fails or is cancelled. The error's chain tells some failures apart: a `PowerPointTrouble`, or
+/// an `io::Error`, `TimedOut` or `ResourceBusy` for a PowerPoint that is open and answers nobody. `work` is an empty private
+/// folder. `deck` has a name no other open presentation has.
 pub fn convert_deck(
     with: DeckConverter,
     deck: &std::path::Path,
@@ -80,8 +106,14 @@ pub fn convert_deck(
     }
 }
 
+/// The system's settings where `PowerPointTrouble::NotAllowed` is given. macOS alone asks for one.
+pub fn open_permissions() {
+    #[cfg(target_os = "macos")]
+    powerpoint::open_permissions();
+}
+
 /// Presentations are made into slides by PowerPoint too, where it is installed.
-pub const POWERPOINT: bool = cfg!(target_os = "windows");
+pub const POWERPOINT: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 #[cfg(not(target_os = "linux"))]
 pub fn video_plays() -> bool {

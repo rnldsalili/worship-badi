@@ -1,5 +1,6 @@
 /* Machine-written translation of the Info.plist texts in scripts/bundle.sh: native speakers should review it
    (docs/translating.md). Update it whenever the English there changes. */
 "NSMicrophoneUsageDescription" = "Pendengar Khotbah mendengarkan referensi Alkitab yang diucapkan pengkhotbah. Audio dikenali hanya di Mac ini; tidak ada yang direkam atau dikirim.";
+"NSAppleEventsUsageDescription" = "Worship Badi menggunakan PowerPoint di Mac ini untuk membuat slide dari presentasi yang Anda tambahkan. Tidak ada yang dikirim ke mana pun.";
 "NSSpeechRecognitionUsageDescription" = "Pendengar Khotbah mengubah khotbah menjadi teks di Mac ini untuk menemukan referensi Alkitab. Pengenalan berjalan di perangkat; tidak ada yang direkam atau dikirim.";
 "Worship Badi service package" = "Paket ibadah Worship Badi";

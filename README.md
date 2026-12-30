@@ -734,8 +734,9 @@ arrives while Worship Badi is running. Otherwise the file is added as another so
 
 #### PowerPoint slides as they look
 
-Drop a PowerPoint file on the window, or add it with *+* in the *Media* tab. PowerPoint on Windows, or LibreOffice on
-any system, makes a PDF of it on your computer, and that PDF is added to *Media*, a slide per page.
+Drop a PowerPoint file on the window, or add it with *+* in the *Media* tab. PowerPoint on Windows or
+a Mac, or LibreOffice on any system, makes a PDF of it on your computer, and that PDF is added to *Media*, a slide per
+page.
 
 - `.pptx`, `.ppsx`, `.ppt`, `.pps` and OpenDocument `.odp` files can be added. A `.pptx` dropped alone asks first:
   choose *Slides as they look*. Several at once, or a folder, are imported as songs; add them with *+* to get
@@ -743,14 +744,17 @@ any system, makes a PDF of it on your computer, and that PDF is added to *Media*
 - The slides are pictures: animations, video and sound don't play, and you can't change their words.
 - In a `.pptx`, `.ppsx` or `.odp` file, a picture that is only linked to and not in the file itself is left out: insert it
   without a link.
-- **You need PowerPoint on Windows, or [LibreOffice](https://www.libreoffice.org/download/) on any system**, which is
-  free. PowerPoint on a Mac isn't used. Without either, save the slides as a PDF and drop the PDF.
+- **You need PowerPoint on Windows or a Mac (2019 or later, or Microsoft 365), or
+  [LibreOffice](https://www.libreoffice.org/download/) on any system**, which is free. `.odp` files need LibreOffice.
+  Without either, save the slides as a PDF and drop the PDF.
+- **On a Mac, macOS asks once** whether Worship Badi may control PowerPoint: choose *Allow*. To change it later, open
+  *System Settings → Privacy & Security → Automation* and turn on *Microsoft PowerPoint* under *Worship Badi*.
 - LibreOffice from the Mac App Store or as a Linux Snap can't be used, and Worship Badi then says it isn't found: get it
   from its website instead.
 - Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint
   or LibreOffice is stopped if it isn't done after two minutes.
 - PowerPoint may be open meanwhile: what you have open in it stays as it is. If it is waiting for an answer, such as
-  *Save changes?*, answer it first, or Worship Badi gives up on PowerPoint after 15 seconds.
+  *Save changes?*, or showing slides, finish that first, or Worship Badi gives up on PowerPoint after 15 seconds.
 - **While you're live, PowerPoint isn't opened**, as it could cover your screen. LibreOffice still is.
 - Save `.pptm`, `.ppsm`, `.potm` and Keynote `.key` files as a PDF, and drop the PDF.
 
@@ -1674,7 +1678,7 @@ your own Wi-Fi can open the stage display and the words for a video stream, peop
 words if you turn that on too, and a phone with the PIN can run the slides; the app only answers them. The
 Sermon Listener (Mac only) recognizes speech on the Mac itself and keeps no audio or text.
 
-To add a PowerPoint file as slides, Worship Badi starts PowerPoint (on Windows) or LibreOffice on your computer. Those
+To add a PowerPoint file as slides, Worship Badi starts PowerPoint (on Windows or a Mac) or LibreOffice on your computer. Those
 are separate programs with their own privacy settings, and may use the internet by themselves. *Get LibreOffice*, shown
 when neither is there, opens LibreOffice's website in your browser, and only when you press it.
 

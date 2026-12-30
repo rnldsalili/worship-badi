@@ -1,5 +1,5 @@
 //! What a presentation links to outside itself (pictures, sheets, videos on the web or a server) is cut before a program
-//! opens it, which would fetch it. What a reader would click stays.
+//! opens it, which would fetch it. What a reader would click stays. A slide show is made a presentation on the way.
 use super::Problem;
 use anyhow::{Context as _, Result, bail};
 use quick_xml::events::attributes::Attribute;
@@ -19,6 +19,9 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 const NOWHERE: &str = "NULL";
 /// Instead of a drawing or video that names something outside.
 const NOTHING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#;
+/// In the list of what each part is. PowerPoint on a Mac shows a slide show at once, and won't open one named otherwise.
+const SHOW: &str = "presentationml.slideshow.main+xml";
+const PRESENTATION: &str = "presentationml.presentation.main+xml";
 /// The most one part with links may unpack to, as it is read whole.
 const MAX_PART: u64 = 64 << 20;
 /// How far LibreOffice looks into a file for what tells that it is an SVG.
@@ -114,6 +117,13 @@ impl<'a> Parts<'a> {
             if let Some(xml) = new.with_context(|| format!("can't read {}", self.names[i]))? {
                 cut.insert(i, xml);
             }
+        }
+        if let Some(&i) = self.at.get("[content_types].xml")
+            && !cut.contains_key(&i)
+            && let Ok(kinds) = self.text(i)
+            && kinds.contains(SHOW)
+        {
+            cut.insert(i, kinds.replace(SHOW, PRESENTATION));
         }
         Ok(cut)
     }
@@ -510,6 +520,14 @@ mod tests {
         );
         let new = after(&[("content.xml", &xml)]).unwrap().remove(0).1;
         new[new.find("xlink\">").unwrap() + 7..].strip_suffix("</o>").unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_slide_show_becomes_a_presentation() {
+        let kinds = |kind: &str| format!(r#"<Types><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.{kind}"/></Types>"#);
+        let (show, plain) = (kinds(SHOW), kinds(PRESENTATION));
+        let parts = after(&[("[Content_Types].xml", &show), ("ppt/presentation.xml", "<a/>")]).unwrap();
+        assert_eq!((parts[0].1.as_str(), parts[1].1.as_str()), (plain.as_str(), "<a/>"));
     }
 
     #[test]
