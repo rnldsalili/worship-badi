@@ -690,7 +690,111 @@ mod tests {
         }
     }
 
-    /// Needs PowerPoint, and none open: `cargo test powerpoint -- --ignored`.
+    fn powerpoint() -> Object {
+        // SAFETY: the caller's apartment outlives the object.
+        Object(unsafe { CoCreateInstance(&class().unwrap(), None, CLSCTX_LOCAL_SERVER) }.unwrap())
+    }
+
+    fn deck_of(value: VARIANT) -> Object {
+        Object(IDispatch::try_from(&value).unwrap())
+    }
+
+    /// Presses Escape in the dialog of that PowerPoint.
+    fn answer(pid: u32) {
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, PostMessageW, WM_COMMAND};
+        let mut window = None;
+        // SAFETY: the calls take windows that may have gone; `owner` outlives its call.
+        while let Ok(next) = unsafe { FindWindowExW(None, window, w!("#32770"), None) } {
+            let mut owner = 0;
+            unsafe { GetWindowThreadProcessId(next, Some(&mut owner)) };
+            if owner == pid {
+                unsafe { PostMessageW(Some(next), WM_COMMAND, WPARAM(2), LPARAM(0)) }.unwrap();
+            }
+            window = Some(next);
+        }
+    }
+
+    /// Needs PowerPoint, and none open.
+    #[test]
+    #[ignore]
+    fn powerpoint_with_a_dialog_up_is_left_as_it_was_in_the_end() {
+        assert!(running().unwrap().is_empty(), "PowerPoint is open: close it first");
+        let dir = std::env::temp_dir().join(format!("wb-powerpoint-dialog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (deck, empty, pdf) = (dir.join("deck.pptx"), dir.join("empty.pptx"), dir.join("made.pdf"));
+        std::fs::write(&empty, "").unwrap();
+        let _apartment = Apartment::enter().unwrap();
+        let app = powerpoint();
+        // Ends with the test, however that ends.
+        let theirs = Process::hold(running().unwrap()[0].0).unwrap();
+        let decks = app.object("Presentations").unwrap();
+        let new = deck_of(decks.call("Add", vec![MSO_FALSE.into()]).unwrap());
+        for n in 1..=40 {
+            new.object("Slides").unwrap().call("Add", vec![n.into(), 12.into()]).unwrap();
+        }
+        new.call("SaveCopyAs", vec![deck.to_str().unwrap().into()]).unwrap();
+        let (alerts_all, security_by_ui) = (2, 2);
+        app.set("DisplayAlerts", alerts_all).unwrap();
+        app.set("AutomationSecurity", security_by_ui).unwrap();
+        let (now, its_turn) = mpsc::channel::<()>();
+        let (ready, is_ready) = mpsc::channel();
+        let asks = dir.join("asks.pdf");
+        let asker = std::thread::spawn(move || {
+            let _apartment = Apartment::enter().unwrap();
+            let args = vec![empty.to_str().unwrap().into(), MSO_TRUE.into(), MSO_FALSE.into(), MSO_FALSE.into()];
+            let none = deck_of(powerpoint().object("Presentations").unwrap().call("Open", args).unwrap());
+            ready.send(()).unwrap();
+            its_turn.recv().unwrap();
+            // Saving no slides asks for others, for as long as nobody answers.
+            _ = none.call("SaveAs", vec![asks.to_str().unwrap().into(), SAVE_AS_PDF.into()]);
+            _ = none.call("Close", vec![]);
+        });
+        is_ready.recv().unwrap();
+        let go = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let started = Instant::now();
+            let made = scope.spawn(|| convert(&deck, &pdf, &go));
+            // Its turn comes after the PDF, which is being written, and before anything is put back.
+            while !pdf.exists() {
+                assert!(started.elapsed() < ANSWERS_WITHIN, "the PDF was never begun");
+            }
+            now.send(()).unwrap();
+            made.join().unwrap().unwrap();
+            eprintln!("made after {:?}", started.elapsed());
+        });
+        std::thread::sleep(POLL * 4);
+        assert!(locked(&SILENT).is_some(), "the dialog came too late for this test");
+        assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+        std::fs::rename(&pdf, dir.join("named.pdf")).unwrap();
+        eprintln!("the deck it has open can be removed: {:?}", std::fs::remove_file(&deck));
+        std::fs::copy(dir.join("empty.pptx"), &deck).unwrap();
+        let started = Instant::now();
+        let e = convert(&deck, &pdf, &go).unwrap_err();
+        eprintln!("the next one, after {:?}: {e:#}", started.elapsed());
+        assert!(crate::deck::is_io(&e, ErrorKind::ResourceBusy) && started.elapsed() <= ANSWERS_WITHIN + GRACE * 3);
+        let started = Instant::now();
+        finish();
+        eprintln!("quitting waits {:?}", started.elapsed());
+        assert!(started.elapsed() >= QUITS_WITHIN && started.elapsed() < QUITS_WITHIN * 2);
+        answer(theirs.pid);
+        let started = Instant::now();
+        while locked(&AT_WORK).is_some() {
+            assert!(started.elapsed() < ANSWERS_WITHIN, "it is never done");
+            std::thread::sleep(POLL);
+        }
+        eprintln!("put back {:?} after the answer", started.elapsed());
+        asker.join().unwrap();
+        assert_eq!(decks.number("Count").unwrap(), 1);
+        assert_eq!((new.object("Slides").unwrap().number("Count").unwrap(), new.number("Saved").unwrap()), (40, MSO_FALSE));
+        assert_eq!((app.number("DisplayAlerts").unwrap(), app.number("AutomationSecurity").unwrap()), (alerts_all, security_by_ui));
+        new.set("Saved", MSO_TRUE).unwrap();
+        new.call("Close", vec![]).unwrap();
+        app.call("Quit", vec![]).unwrap();
+        drop((new, decks, app, theirs));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Needs PowerPoint, and none open: `cargo test powerpoint -- --ignored --test-threads 1`.
     #[test]
     #[ignore]
     fn powerpoint_converts_a_real_deck_and_stops_when_told() {
@@ -711,10 +815,8 @@ mod tests {
         };
         {
             let _apartment = Apartment::enter().unwrap();
-            // SAFETY: the apartment outlives the objects.
-            let app = Object(unsafe { CoCreateInstance(&class().unwrap(), None, CLSCTX_LOCAL_SERVER) }.unwrap());
-            let new = app.object("Presentations").unwrap().call("Add", vec![MSO_FALSE.into()]).unwrap();
-            let new = Object(IDispatch::try_from(&new).unwrap());
+            let app = powerpoint();
+            let new = deck_of(app.object("Presentations").unwrap().call("Add", vec![MSO_FALSE.into()]).unwrap());
             for n in 1..=3 {
                 new.object("Slides").unwrap().call("Add", vec![n.into(), 12.into()]).unwrap();
             }
