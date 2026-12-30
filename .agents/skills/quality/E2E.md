@@ -77,6 +77,8 @@ Every command but the last four takes `--session NAME`, so several apps can run 
 - `window/settings` (or `output`, `stage`, `operator`) picks the window these go to; it is bad when that window isn't open.
 - `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
 - `video_times/<name>` opens *Start and end…* for that video in the Media tab, its first field focused: `type/0:12`, `key/tab`, `type/1:05`, `key/enter`; `media_details` has each row's words.
+- `deck_converter/<none, ok, fail, slow, powerpoint or real>` stands in for PowerPoint and LibreOffice, which a driven app never starts but with `real`: none is there at launch, `slow` goes on until another line changes it. `adding` is what the foot of the library panel says, `adding_waiting` the files behind it; what was made shows in `media_details`. Never press *Get LibreOffice*: it opens the user's browser.
+- `replace_file/<name>/<absolute path>` is *Replace file…* on that PDF in the Media tab, with the file picked.
 - `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
 - `replace/<row>` is *Replace with…* on that row of the open service, headers counted: `type/` and `key/enter` pick.
 - `intel_notice/launch` is a launch of the Intel version on a Mac with Apple silicon, whichever build runs: its notice comes if it is time for it (state `intel_notice`). `intel_notice/ok` is its button.
