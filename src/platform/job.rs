@@ -106,54 +106,73 @@ impl Leash {
 
 /// A job object: closing its only handle, which the system does when the app ends, ends what is in it.
 #[cfg(windows)]
-struct Leash(std::os::windows::io::OwnedHandle);
+pub struct Leash(std::os::windows::io::OwnedHandle);
 
 #[cfg(windows)]
 impl Leash {
+    pub fn new() -> Result<Leash> {
+        use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
+        use windows::Win32::System::JobObjects::{CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
+        // SAFETY: the new handle has no other owner.
+        let leash = Leash(unsafe { OwnedHandle::from_raw_handle(CreateJobObjectW(None, None)?.0) });
+        leash.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
+        Ok(leash)
+    }
+
+    fn limit(&self, flags: windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT) -> Result<()> {
+        use windows::Win32::System::JobObjects::{
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = flags;
+        // SAFETY: `limits` is the structure the call names, with its size.
+        unsafe { SetInformationJobObject(self.job(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32)? };
+        Ok(())
+    }
+
+    fn job(&self) -> windows::Win32::Foundation::HANDLE {
+        windows::Win32::Foundation::HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&self.0))
+    }
+
+    pub fn hold(&self, process: &impl std::os::windows::io::AsRawHandle) -> Result<()> {
+        let process = windows::Win32::Foundation::HANDLE(process.as_raw_handle());
+        // SAFETY: both handles are open for as long as they are borrowed.
+        Ok(unsafe { windows::Win32::System::JobObjects::AssignProcessToJobObject(self.job(), process)? })
+    }
+
+    /// What it holds runs on.
+    pub fn let_go(&self) -> Result<()> {
+        self.limit(Default::default())
+    }
+
     fn start(program: &Path, set: impl FnOnce(&mut Command)) -> Result<(Child, Leash)> {
-        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+        use std::os::windows::io::AsRawHandle as _;
         use std::os::windows::process::{ChildExt as _, CommandExt as _};
         use windows::Win32::Foundation::HANDLE;
-        use windows::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectExtendedLimitInformation, SetInformationJobObject,
-        };
         use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, ResumeThread};
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: the new handle has no other owner; `limits` is the structure the call names, with its size.
-        let leash = unsafe {
-            let job = CreateJobObjectW(None, None)?;
-            let leash = Leash(OwnedHandle::from_raw_handle(job.0));
-            SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32)?;
-            leash
-        };
+        let leash = Leash::new()?;
         let mut command = Command::new(program);
         command.stdin(Stdio::null()).creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0);
         set(&mut command);
         let mut child = command.spawn()?;
-        // Suspended until it is in the job, so nothing it starts is left out. SAFETY: `child` keeps both handles open.
-        let running = unsafe {
-            AssignProcessToJobObject(HANDLE(leash.0.as_raw_handle()), HANDLE(child.as_raw_handle())).and_then(|()| {
-                match ResumeThread(HANDLE(child.main_thread_handle().as_raw_handle())) {
-                    u32::MAX => Err(windows::core::Error::from_thread()),
-                    _ => Ok(()),
-                }
-            })
-        };
+        // Suspended until it is in the job, so nothing it starts is left out.
+        let running = leash.hold(&child).and_then(|()| {
+            // SAFETY: `child` keeps the handle open.
+            match unsafe { ResumeThread(HANDLE(child.main_thread_handle().as_raw_handle())) } {
+                u32::MAX => Err(windows::core::Error::from_thread().into()),
+                _ => Ok(()),
+            }
+        });
         if let Err(e) = running {
             _ = child.kill();
             _ = child.wait();
-            return Err(e.into());
+            return Err(e);
         }
         Ok((child, leash))
     }
 
     fn pull(&mut self, _child: &mut Child) {
-        use std::os::windows::io::AsRawHandle as _;
         // SAFETY: the job's own handle, open as long as `self`.
-        _ = unsafe {
-            windows::Win32::System::JobObjects::TerminateJobObject(windows::Win32::Foundation::HANDLE(self.0.as_raw_handle()), 1)
-        };
+        _ = unsafe { windows::Win32::System::JobObjects::TerminateJobObject(self.job(), 1) };
     }
 }

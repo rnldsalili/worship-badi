@@ -1,0 +1,429 @@
+//! PowerPoint, through its automation objects. Only one runs at a time, so it may be the operator's own, with work in it
+//! that isn't saved: what this did not start or open, it leaves alone.
+use super::job::Leash;
+use anyhow::{Context as _, Result, anyhow, bail};
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{
+    CloseHandle, DISP_E_EXCEPTION, HANDLE, HWND, LPARAM, RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, WAIT_TIMEOUT,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_LOCAL_SERVER, CLSIDFromProgID, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, DISPATCH_FLAGS,
+    DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPATCH_PROPERTYPUT, DISPPARAMS, EXCEPINFO, IDispatch,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible};
+use windows::core::{BOOL, BSTR, GUID, HSTRING, PCWSTR, w};
+
+const LIMIT: Duration = Duration::from_secs(120);
+/// A PowerPoint that is open already answers nobody while a dialog of its own waits.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(15);
+/// After a cancel, for the call going on, and again once its PowerPoint was ended. Quitting the app waits 2 s for all of it.
+const GRACE: Duration = Duration::from_millis(400);
+/// For PowerPoint to end by itself.
+const LEAVES_WITHIN: Duration = Duration::from_secs(10);
+const POLL: Duration = Duration::from_millis(50);
+
+const MSO_TRUE: i32 = -1;
+const MSO_FALSE: i32 = 0;
+const SECURITY_FORCE_DISABLE: i32 = 3;
+const ALERTS_NONE: i32 = 1;
+const SAVE_AS_PDF: i32 = 32;
+
+/// Whether PowerPoint is there and takes `ext`. Starts nothing.
+pub fn find(ext: &str) -> bool {
+    ["pptx", "ppsx", "ppt", "pps"].contains(&ext) && class().is_ok_and(|class| server_of(&class).is_some_and(|file| file.is_file()))
+}
+
+fn class() -> windows::core::Result<GUID> {
+    // SAFETY: it reads the text alone.
+    unsafe { CLSIDFromProgID(w!("PowerPoint.Application")) }
+}
+
+fn server_of(class: &GUID) -> Option<PathBuf> {
+    use windows::Win32::System::Registry::{
+        HKEY_CLASSES_ROOT, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
+    };
+    let key = HSTRING::from(format!("CLSID\\{{{class:?}}}\\LocalServer32"));
+    [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY].into_iter().find_map(|view| {
+        let mut line = [0u16; 1024];
+        let mut bytes = size_of_val(&line) as u32;
+        let kinds = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | view;
+        // SAFETY: it writes at most `bytes` bytes into `line`, and ends the text with a NUL.
+        let read = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &key, None, kinds, None, Some(line.as_mut_ptr().cast()), Some(&mut bytes)) };
+        read.is_ok().then(|| program_in(String::from_utf16_lossy(&line).trim_end_matches('\0')))?
+    })
+}
+
+/// The program of a command line, which may have spaces without quotes: `C:\Program Files\…\POWERPNT.EXE /AUTOMATION`.
+fn program_in(line: &str) -> Option<PathBuf> {
+    let line = line.trim();
+    let program = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => &line[..line.to_ascii_lowercase().find(".exe")? + 4],
+    };
+    Some(program.into())
+}
+
+pub fn convert(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
+    convert_within(deck, pdf, cancel, LIMIT)
+}
+
+fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration) -> Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let (deck, pdf) = (std::path::absolute(deck)?, std::path::absolute(pdf)?);
+    let started = Instant::now();
+    let run = Arc::new(Run {
+        before: running()?.into_iter().map(|(pid, _)| pid).collect(),
+        given_up: AtomicBool::new(false),
+        connected: AtomicBool::new(false),
+        whose: Mutex::new(Whose::Unknown),
+    });
+    let (tx, made) = mpsc::channel();
+    let its = run.clone();
+    // A call that never returns holds this thread, not the caller. It then cleans up whenever PowerPoint answers.
+    std::thread::Builder::new().name("powerpoint".into()).spawn(move || {
+        // Held until PowerPoint has gone: one that is closing can't be joined.
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        if !its.given_up.load(Ordering::Relaxed) {
+            _ = tx.send(drive(&its, &deck, &pdf));
+            its.see_it_off();
+        }
+    })?;
+    let why = loop {
+        match made.recv_timeout(POLL) {
+            Ok(done) => return done,
+            Err(RecvTimeoutError::Disconnected) => bail!("the thread for PowerPoint ended early"),
+            Err(RecvTimeoutError::Timeout) => run.look(),
+        }
+        if cancel.load(Ordering::Relaxed) {
+            break anyhow!("cancelled");
+        }
+        let waits = !run.connected.load(Ordering::Relaxed) && !run.before.is_empty();
+        if started.elapsed() >= if waits { limit.min(ANSWERS_WITHIN) } else { limit } {
+            let what = if waits { "PowerPoint is open and doesn't answer" } else { "PowerPoint took too long" };
+            break std::io::Error::new(std::io::ErrorKind::TimedOut, what).into();
+        }
+    };
+    run.given_up.store(true, Ordering::Relaxed);
+    if matches!(made.recv_timeout(GRACE), Err(RecvTimeoutError::Timeout)) && run.end() {
+        _ = made.recv_timeout(GRACE);
+    }
+    Err(why)
+}
+
+struct Run {
+    /// Those running before.
+    before: Vec<u32>,
+    given_up: AtomicBool,
+    connected: AtomicBool,
+    whose: Mutex<Whose>,
+}
+
+enum Whose {
+    Unknown,
+    /// Started by this run, and used by nobody else.
+    Ours(Process),
+    Theirs,
+}
+
+impl Run {
+    fn whose(&self) -> MutexGuard<'_, Whose> {
+        self.whose.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Finds the PowerPoint this run started, and lets go of it once the operator opens something in it.
+    fn look(&self) {
+        let mut whose = self.whose();
+        if let Whose::Unknown = *whose
+            && let Ok(running) = running()
+            && let Some((pid, _)) = running.into_iter().find(|(pid, by_com)| *by_com && !self.before.contains(pid))
+        {
+            match Process::hold(pid) {
+                Ok(process) => *whose = Whose::Ours(process),
+                Err(e) => log::warn!("can't hold on to PowerPoint: {e:#}"),
+            }
+        }
+        if let Whose::Ours(process) = &*whose
+            && in_use(process.pid)
+        {
+            Self::leave(&mut whose);
+        }
+    }
+
+    fn leave(whose: &mut Whose) {
+        if let Whose::Ours(process) = std::mem::replace(whose, Whose::Theirs) {
+            process.let_go();
+        }
+    }
+
+    fn connected(&self) {
+        self.look();
+        let mut whose = self.whose();
+        if let Whose::Unknown = *whose {
+            *whose = Whose::Theirs;
+        }
+        self.connected.store(true, Ordering::Relaxed);
+    }
+
+    fn goes_on(&self) -> Result<()> {
+        if self.given_up.load(Ordering::Relaxed) { bail!("cancelled") } else { Ok(()) }
+    }
+
+    fn ours(&self) -> bool {
+        self.look();
+        matches!(*self.whose(), Whose::Ours(_))
+    }
+
+    /// Ends the PowerPoint this run started. COM may start another for the call that waits, so it looks again after this.
+    fn end(&self) -> bool {
+        self.look();
+        let mut whose = self.whose();
+        let ours = matches!(*whose, Whose::Ours(_));
+        if ours {
+            *whose = Whose::Unknown;
+        }
+        ours
+    }
+
+    fn see_it_off(&self) {
+        let until = Instant::now() + LEAVES_WITHIN;
+        while self.ours() && matches!(&*self.whose(), Whose::Ours(process) if process.runs()) && Instant::now() < until {
+            std::thread::sleep(POLL);
+        }
+        *self.whose() = Whose::Theirs;
+    }
+}
+
+/// Dropped, it ends, and so it does when the app ends, however it ends.
+struct Process {
+    pid: u32,
+    handle: OwnedHandle,
+    leash: Leash,
+}
+
+impl Process {
+    fn hold(pid: u32) -> Result<Process> {
+        // SAFETY: the new handle has no other owner.
+        let handle = unsafe {
+            OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_SET_QUOTA, false, pid)?.0)
+        };
+        let leash = Leash::new()?;
+        leash.hold(&handle)?;
+        Ok(Process { pid, handle, leash })
+    }
+
+    fn runs(&self) -> bool {
+        // SAFETY: the handle is open as long as `self`.
+        unsafe { WaitForSingleObject(HANDLE(self.handle.as_raw_handle()), 0) == WAIT_TIMEOUT }
+    }
+
+    fn let_go(self) {
+        if let Err(e) = self.leash.let_go() {
+            // Closed, it would end PowerPoint.
+            log::error!("PowerPoint can't be let go of: {e:#}");
+            std::mem::forget(self);
+        }
+    }
+}
+
+/// Each PowerPoint, and whether COM started it.
+fn running() -> Result<Vec<(u32, bool)>> {
+    let mut all = vec![];
+    // SAFETY: `entry` says its size, as the calls want; the snapshot is closed once.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry);
+        while more.is_ok() {
+            let name = String::from_utf16_lossy(&entry.szExeFile).trim_end_matches('\0').to_ascii_lowercase();
+            all.push((entry.th32ProcessID, entry.th32ParentProcessID, name.split('\0').next().unwrap_or_default().to_owned()));
+            more = Process32NextW(snapshot, &mut entry);
+        }
+        _ = CloseHandle(snapshot);
+    }
+    let by_com = |parent: u32| all.iter().any(|(pid, _, name)| *pid == parent && name == "svchost.exe");
+    Ok(all.iter().filter(|(_, _, name)| name == "powerpnt.exe").map(|(pid, parent, _)| (*pid, by_com(*parent))).collect())
+}
+
+/// Whether a PowerPoint window shows. The dialogs of a hidden one don't count.
+fn in_use(pid: u32) -> bool {
+    struct Seen(u32, bool);
+    unsafe extern "system" fn see(window: HWND, seen: LPARAM) -> BOOL {
+        // SAFETY: `seen` is the caller's, which waits; the buffer goes with its length.
+        unsafe {
+            let seen = &mut *(seen.0 as *mut Seen);
+            let (mut pid, mut class) = (0, [0u16; 32]);
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            if pid == seen.0 && IsWindowVisible(window).as_bool() {
+                let length = GetClassNameW(window, &mut class).max(0) as usize;
+                seen.1 |= String::from_utf16_lossy(&class[..length]) == "PPTFrameClass";
+            }
+            (!seen.1).into()
+        }
+    }
+    let mut seen = Seen(pid, false);
+    // It fails when `see` stops it. SAFETY: `see` runs only during the call, while `seen` lives.
+    _ = unsafe { EnumWindows(Some(see), LPARAM(&raw mut seen as isize)) };
+    seen.1
+}
+
+struct Apartment;
+
+impl Apartment {
+    fn enter() -> Result<Apartment> {
+        // SAFETY: a thread of its own, left once by `drop`.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+        Ok(Apartment)
+    }
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: entered on this thread, whose objects are gone.
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn drive(run: &Run, deck: &Path, pdf: &Path) -> Result<()> {
+    let _apartment = Apartment::enter()?;
+    // SAFETY: the apartment is entered and outlives the object.
+    let app = Object(unsafe { CoCreateInstance(&class()?, None, CLSCTX_LOCAL_SERVER) }.context("can't start PowerPoint")?);
+    run.connected();
+    let made = run.goes_on().and_then(|()| save(run, &app, deck, pdf));
+    if run.ours() {
+        let decks = app.object("Presentations").and_then(|decks| decks.number("Count"));
+        match decks {
+            Ok(0) => _ = app.call("Quit", vec![]).inspect_err(|e| log::warn!("{e:#}")),
+            Ok(_) => Run::leave(&mut run.whose()),
+            // It has gone, or is ended soon.
+            Err(e) => log::warn!("{e:#}"),
+        }
+    }
+    made
+}
+
+fn save(run: &Run, app: &Object, deck: &Path, pdf: &Path) -> Result<()> {
+    let decks = app.object("Presentations")?;
+    if decks.number("Count")? > 0 {
+        Run::leave(&mut run.whose());
+    }
+    let _alerts = Setting::new(app, "DisplayAlerts", ALERTS_NONE)?;
+    let open = {
+        let _macros = Setting::new(app, "AutomationSecurity", SECURITY_FORCE_DISABLE)?;
+        // With a password, right or wrong, a locked file fails instead of asking for one.
+        let name = format!("{}::none::", deck.display());
+        decks.call("Open", vec![name.as_str().into(), MSO_TRUE.into(), MSO_FALSE.into(), MSO_FALSE.into()])?
+    };
+    let open = Object(IDispatch::try_from(&open).context("PowerPoint opened nothing")?);
+    let made = run.goes_on().and_then(|()| {
+        // Saving none asks for others in a dialog.
+        if open.object("Slides")?.number("Count")? == 0 {
+            bail!("it has no slides");
+        }
+        let pdf = pdf.to_str().context("the PDF's path isn't text")?;
+        open.call("SaveAs", vec![pdf.into(), SAVE_AS_PDF.into()]).map(|_| ())
+    });
+    let closed = open.set("Saved", MSO_TRUE).and_then(|()| open.call("Close", vec![]));
+    if let Err(e) = closed {
+        log::warn!("{e:#}");
+    }
+    made
+}
+
+/// One that all of PowerPoint shares, put back when dropped.
+struct Setting<'a> {
+    app: &'a Object,
+    name: &'static str,
+    was: i32,
+}
+
+impl Setting<'_> {
+    fn new<'a>(app: &'a Object, name: &'static str, value: i32) -> Result<Setting<'a>> {
+        let was = app.number(name)?;
+        app.set(name, value)?;
+        Ok(Setting { app, name, was })
+    }
+}
+
+impl Drop for Setting<'_> {
+    fn drop(&mut self) {
+        if let Err(e) = self.app.set(self.name, self.was) {
+            log::warn!("{e:#}");
+        }
+    }
+}
+
+struct Object(IDispatch);
+
+impl Object {
+    fn object(&self, name: &str) -> Result<Object> {
+        let value = self.invoke(name, DISPATCH_PROPERTYGET, vec![])?;
+        Ok(Object(IDispatch::try_from(&value).with_context(|| format!("PowerPoint has no {name}"))?))
+    }
+
+    fn number(&self, name: &str) -> Result<i32> {
+        let value = self.invoke(name, DISPATCH_PROPERTYGET, vec![])?;
+        i32::try_from(&value).with_context(|| format!("PowerPoint's {name} isn't a number"))
+    }
+
+    fn set(&self, name: &str, value: i32) -> Result<()> {
+        self.invoke(name, DISPATCH_PROPERTYPUT, vec![value.into()]).map(|_| ())
+    }
+
+    fn call(&self, name: &str, args: Vec<VARIANT>) -> Result<VARIANT> {
+        self.invoke(name, DISPATCH_METHOD, args)
+    }
+
+    /// Tried again while PowerPoint is busy with something of the operator's.
+    fn invoke(&self, name: &str, kind: DISPATCH_FLAGS, mut args: Vec<VARIANT>) -> Result<VARIANT> {
+        args.reverse();
+        let until = Instant::now() + ANSWERS_WITHIN;
+        loop {
+            match self.invoke_once(name, kind, &mut args) {
+                Err((e, _)) if [RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER].contains(&e.code()) && Instant::now() < until => {
+                    std::thread::sleep(POLL);
+                }
+                Err((e, said)) if said.is_empty() => return Err(e).with_context(|| format!("PowerPoint failed at {name}")),
+                Err((e, said)) => bail!("PowerPoint failed at {name}: {said} ({:#010x})", e.code().0),
+                Ok(value) => return Ok(value),
+            }
+        }
+    }
+
+    /// `args`: the last one first. An error comes with PowerPoint's own words, if it had any.
+    fn invoke_once(&self, name: &str, kind: DISPATCH_FLAGS, args: &mut [VARIANT]) -> Result<VARIANT, (windows::core::Error, String)> {
+        const USER_DEFAULT: u32 = 0x400;
+        let wide = HSTRING::from(name);
+        let (mut id, mut value, mut problem) = (0, VARIANT::default(), EXCEPINFO::default());
+        let mut puts = DISPID_PROPERTYPUT;
+        let mut params = DISPPARAMS { rgvarg: args.as_mut_ptr(), cArgs: args.len() as u32, ..Default::default() };
+        if kind == DISPATCH_PROPERTYPUT {
+            (params.rgdispidNamedArgs, params.cNamedArgs) = (&mut puts, 1);
+        }
+        // SAFETY: every pointer is to a local or to `args`, which outlive the calls, with its length.
+        let done = unsafe {
+            self.0.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(wide.as_ptr()), 1, USER_DEFAULT, &mut id).and_then(|()| {
+                self.0.Invoke(id, &GUID::zeroed(), USER_DEFAULT, kind, &params, Some(&mut value), Some(&mut problem), None)
+            })
+        };
+        // The texts are the caller's to free.
+        let [said, _, _] = [&mut problem.bstrDescription, &mut problem.bstrSource, &mut problem.bstrHelpFile]
+            .map(|text| -> BSTR { std::mem::take(&mut **text) });
+        done.map(|()| value).map_err(|e| match e.code() {
+            DISP_E_EXCEPTION if problem.scode != 0 => (windows::core::HRESULT(problem.scode).into(), said.to_string()),
+            _ => (e, said.to_string()),
+        })
+    }
+}

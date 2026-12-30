@@ -172,7 +172,11 @@ fn check(deck: &Path, ext: &str) -> Result<Count, Problem> {
     let mut head = vec![];
     open()?.take(OLE.len() as u64).read_to_end(&mut head).context("can't read the copy").map_err(Problem::Disk)?;
     if OLD.contains(&ext) {
-        return if head == OLE { Ok(None) } else { Err(Problem::Failed(anyhow!("not an old PowerPoint file"))) };
+        return match head == OLE {
+            true if std::fs::read(deck).is_ok_and(|bytes| old_and_locked(&bytes)) => Err(Problem::Locked),
+            true => Ok(None),
+            false => Err(Problem::Failed(anyhow!("not an old PowerPoint file"))),
+        };
     }
     // Office puts a file with a password in such a file, whatever its name.
     if head == OLE && std::fs::read(deck).is_ok_and(|bytes| holds_utf16(&bytes, "EncryptedPackage")) {
@@ -194,6 +198,12 @@ fn check(deck: &Path, ext: &str) -> Result<Count, Problem> {
         (visible, _) if visible > MAX_PAGES => Err(Problem::TooManySlides),
         count => Ok(Some(count)),
     }
+}
+
+/// Its CurrentUserAtom says so (MS-PPT 2.3.2). The parts of such a file start at whole 64 bytes.
+fn old_and_locked(bytes: &[u8]) -> bool {
+    let locked = |part: &[u8]| part.starts_with(b"\0\0\xf6\x0f") && part[8..].starts_with(b"\x14\0\0\0\xdf\xc4\xd1\xf3");
+    bytes.chunks_exact(64).any(locked)
 }
 
 fn holds_utf16(bytes: &[u8], text: &str) -> bool {
@@ -425,6 +435,10 @@ mod tests {
         let locked = [OLE, &"EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()].concat();
         assert!(matches!(refused(&bench.file("locked.pptx", &locked)), Problem::Locked));
         assert!(matches!(refused(&bench.file("a.ppt", b"PK\x03\x04")), Problem::Failed(_)));
+        let user = |token: &[u8]| [OLE, &[0; 504], b"\0\0\xf6\x0f\x1d\0\0\0\x14\0\0\0", token, &[0; 48]].concat();
+        assert!(matches!(refused(&bench.file("locked.ppt", &user(b"\xdf\xc4\xd1\xf3"))), Problem::Locked));
+        let open = bench.file("open.ppt", &user(b"\x5f\xc0\x91\xe3"));
+        assert!(bench.slides(&open, &[LibreOffice], false, &writes(1)).1.is_ok());
         assert!(matches!(refused(&bench.file("b.odp", b"PK\x03\x04 not a zip")), Problem::Failed(_)));
         assert!(matches!(refused(&bench.file("empty.pptx", b"")), Problem::Failed(_)));
         assert!(matches!(refused(&bench.0.join("gone.pptx")), Problem::Disk(_)));
