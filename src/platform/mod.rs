@@ -66,6 +66,9 @@ pub fn convert_deck(
     }
 }
 
+/// Presentations are made into slides by PowerPoint too, where it is installed.
+pub const POWERPOINT: bool = cfg!(target_os = "windows");
+
 /// The system has a store where people get programs like LibreOffice.
 pub const SOFTWARE_STORE: bool = cfg!(target_os = "linux");
 

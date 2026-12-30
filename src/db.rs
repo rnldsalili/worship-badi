@@ -2663,6 +2663,13 @@ impl Db {
         Ok(self.setting(REPLACED_FILES)?.and_then(|files| serde_json::from_str(&files).ok()).unwrap_or_default())
     }
 
+    /// `file` in the media folder is still being copied while the app quits.
+    pub fn drop_at_launch(&self, file: &Path) -> Result<()> {
+        let mut replaced = self.replaced_files()?;
+        replaced.extend([file, &half_copied(file)].map(|path| media_relative(path, &self.media).to_string_lossy().into_owned()));
+        self.set_setting(REPLACED_FILES, &serde_json::to_string(&replaced)?)
+    }
+
     /// Only while nothing shows them: at launch and on quitting.
     pub fn drop_replaced_files(&self) -> Result<()> {
         let replaced = self.replaced_files()?;
@@ -2763,6 +2770,15 @@ const REPLACED_FILES: &str = "replaced_media";
 
 /// `name-2.jpg` when taken. Needs no `Db`, so it runs on any thread.
 pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
+    import_media_as(dir, src, |_| {})
+}
+
+fn half_copied(path: &Path) -> PathBuf {
+    path.with_file_name(format!(".{}.import", path.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+/// `claimed` is given the copy's path before anything is copied.
+pub fn import_media_as(dir: &Path, src: &Path, claimed: impl FnOnce(&Path)) -> Result<PathBuf> {
     use std::io::ErrorKind;
     let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
     let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
@@ -2770,18 +2786,18 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     // A locked or hidden file would make a locked or hidden copy (`fs::copy` carries such flags): bytes alone for it.
     let fast = from.metadata().is_ok_and(|m| crate::platform::copies_plainly(&m));
     for n in 1.. {
-        let name = numbered(&stem, &ext, n);
-        let path = dir.join(&name);
+        let path = dir.join(numbered(&stem, &ext, n));
         // create_new claims the name atomically, so two imports never share a file.
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
         }
+        claimed(&path);
         // `fs::copy` (a clone on APFS, a kernel copy elsewhere) into a new name beside it, as only a new name gets
         // a clone, then over the claimed name. With the claimed file's permissions, not a read-only source's.
         if fast {
-            let tmp = dir.join(format!(".{name}.import"));
+            let tmp = half_copied(&path);
             let copied = std::fs::copy(src, &tmp)
                 .and_then(|_| std::fs::set_permissions(&tmp, std::fs::metadata(&path)?.permissions()))
                 .and_then(|()| std::fs::rename(&tmp, &path));
@@ -5080,6 +5096,29 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
         assert!(keep_media(&dir.join("gone"), "dusk", ".jpg", b"dusk").is_err());
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_copy_that_quitting_cut_short_goes_at_the_next_launch() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let src = std::env::temp_dir().join(format!("worship-badi-cut-{}.pdf", std::process::id()));
+        std::fs::write(&src, b"pages")?;
+        let mut claimed = PathBuf::new();
+        let copy = import_media_as(&db.media_dir(), &src, |path| claimed = path.into())?;
+        assert_eq!(copy, claimed);
+        let used = import_media(&db.media_dir(), &src)?;
+        let media = Media { id: 0, name: "Used".into(), path: used.clone(), kind: MediaKind::Pdf, duration_ms: 0, pages: 1, clip: Clip::default() };
+        let id = db.add_media(&media)?;
+        std::fs::write(half_copied(&copy), b"pa")?;
+        db.drop_at_launch(&copy)?;
+        db.drop_at_launch(&used)?;
+        assert!(copy.exists() && half_copied(&copy).exists());
+        db.drop_replaced_files()?;
+        let left: Vec<PathBuf> = std::fs::read_dir(db.media_dir())?.map(|entry| Ok(entry?.path())).collect::<Result<_>>()?;
+        assert_eq!((left, db.media()?[0].id), (vec![used], id));
+        std::fs::remove_dir_all(db.media_dir())?;
+        std::fs::remove_file(src)?;
         Ok(())
     }
 

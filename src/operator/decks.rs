@@ -43,7 +43,6 @@ struct Made {
 struct Added {
     name: String,
     slides: u32,
-    open_document: bool,
     told: bool,
 }
 
@@ -108,8 +107,11 @@ fn work(job: &Job, folder: &Path, media_dir: &Path, made: &Mutex<Made>, asks: &U
         false => None,
     };
     let pdf = slides.as_ref().map_or(&job.src, |slides| &slides.pdf);
-    let media = media::copy_in(media_dir, pdf).map_err(Problem::Disk)?;
-    locked(made).file = Some(media.path.clone());
+    let copied = media::copy_in(media_dir, pdf, |path| locked(made).file = Some(path.into()));
+    if copied.is_err() {
+        locked(made).file = None;
+    }
+    let media = copied.map_err(Problem::Disk)?;
     // The old slides make way for ones that all show at once.
     if job.into.is_some() && !stop.load(Ordering::Relaxed) {
         crate::media::prepare_pages(&media.path)?;
@@ -117,40 +119,53 @@ fn work(job: &Job, folder: &Path, media_dir: &Path, made: &Mutex<Made>, asks: &U
     Ok(media)
 }
 
+/// PowerPoint takes no OpenDocument files, and isn't used on every system.
+fn only_libreoffice(job: &Job) -> bool {
+    !crate::platform::POWERPOINT || deck::is_open_document(&job.src)
+}
+
 /// `None` for a file the operator stopped.
 fn why(job: &Job, problem: &Problem) -> Option<String> {
-    let (name, open_document) = (job.file(), deck::is_open_document(&job.src));
-    Some(match problem {
+    let (name, replaces) = (job.file(), job.into.is_some());
+    let save = || match replaces {
+        true => t!("Save it as a PDF, then choose Replace file… again and pick the PDF."),
+        false => t!("Save it as a PDF and drop the PDF here."),
+    };
+    let ask = |other: &'static str| match replaces {
+        true => t!("Ask for the slides as a PDF, then choose Replace file… again and pick the PDF."),
+        false => t!(other),
+    };
+    let (what, then) = match problem {
         Problem::Cancelled => return None,
-        Problem::NoProgram if open_document => t!(
-            "Couldn't add \"%{name}\": this computer doesn't have LibreOffice. Ask for the slides as a PDF and drop the PDF here, or install LibreOffice after the service.",
-            name = name
-        ),
-        Problem::NoProgram => t!(
-            "Couldn't add \"%{name}\": this computer doesn't have PowerPoint or LibreOffice. Ask for the slides as a PDF and drop the PDF here, or install LibreOffice after the service.",
-            name = name
-        ),
-        Problem::PowerPointWaits => t!(
-            "Couldn't add \"%{name}\" while you're live: opening PowerPoint could cover your screen. Ask for the slides as a PDF and drop the PDF here, or try again when you aren't live.",
-            name = name
-        ),
-        Problem::Locked => t!(
-            "Couldn't add \"%{name}\": it is locked with a password. Save a copy without the password, or save it as a PDF, then drop it here.",
-            name = name
-        ),
-        Problem::TooLarge => t!("Couldn't add \"%{name}\": the file is too large. Save it as a PDF and drop the PDF here.", name = name),
-        Problem::NoSlides => t!("Couldn't add \"%{name}\": it has no slides.", name = name),
-        Problem::TooManySlides => t!("Couldn't add \"%{name}\": it has too many slides.", name = name),
-        Problem::TookTooLong => {
-            t!("Couldn't add \"%{name}\": it took too long, so it was stopped. Save it as a PDF and drop the PDF here.", name = name)
+        Problem::NoProgram => {
+            let what = match only_libreoffice(job) {
+                true => t!("Couldn't add \"%{name}\": this computer doesn't have LibreOffice.", name = name),
+                false => t!("Couldn't add \"%{name}\": this computer doesn't have PowerPoint or LibreOffice.", name = name),
+            };
+            (what, ask(tk!("Ask for the slides as a PDF and drop the PDF here, or install LibreOffice after the service.")))
         }
+        Problem::PowerPointWaits => (
+            t!("Couldn't add \"%{name}\" while you're live: opening PowerPoint could cover your screen.", name = name),
+            ask(tk!("Ask for the slides as a PDF and drop the PDF here, or try again when you aren't live.")),
+        ),
+        Problem::Locked => {
+            let then = match replaces {
+                true => save(),
+                false => t!("Save a copy without the password, or save it as a PDF, then drop it here."),
+            };
+            (t!("Couldn't add \"%{name}\": it is locked with a password.", name = name), then)
+        }
+        Problem::TooLarge => (t!("Couldn't add \"%{name}\": the file is too large.", name = name), save()),
+        Problem::NoSlides => return Some(t!("Couldn't add \"%{name}\": it has no slides.", name = name).into()),
+        Problem::TooManySlides => return Some(t!("Couldn't add \"%{name}\": it has too many slides.", name = name).into()),
+        Problem::TookTooLong => (t!("Couldn't add \"%{name}\": it took too long, so it was stopped.", name = name), save()),
         Problem::Disk(e) => return Some(crate::diag::plain_error(e, Some(&t!("Couldn't add \"%{name}\"", name = name)))),
         Problem::Failed(_) if !deck::takes(&job.src) => {
-            t!("Couldn't add \"%{name}\". The file may be damaged or in an unsupported format.", name = name)
+            return Some(t!("Couldn't add \"%{name}\". The file may be damaged or in an unsupported format.", name = name).into());
         }
-        Problem::Failed(_) => t!("Couldn't add \"%{name}\". The file may be damaged. Save it as a PDF and drop the PDF here.", name = name),
-    }
-    .into_owned())
+        Problem::Failed(_) => (t!("Couldn't add \"%{name}\". The file may be damaged.", name = name), save()),
+    };
+    Some(format!("{what} {then}"))
 }
 
 /// What the notice says once nothing waits any more. None when nothing was added.
@@ -165,10 +180,7 @@ fn told(added: &[Added]) -> Option<String> {
             };
             if one.told { what.into_owned() } else { format!("{what} {still}") }
         }
-        many if many.iter().any(|one| one.open_document) => {
-            format!("{} {still}", t!("Added %{count} files to Media.", count = many.len()))
-        }
-        many => t!("Added %{count} PowerPoint files to Media. Animations, video and sound won't play.", count = many.len()).into_owned(),
+        many => format!("{} {still}", t!("Added %{count} files to Media.", count = many.len())),
     })
 }
 
@@ -188,14 +200,21 @@ impl Operator {
     /// On quitting: no program goes on behind the app, and nothing half done is left.
     pub(super) fn leave_decks(&mut self) {
         self.decks.waiting.clear();
+        let mut still_copied = None;
         if let Some(now) = self.decks.now.take() {
             now.stop.store(true, Ordering::Relaxed);
-            _ = now.ended.recv_timeout(LEAVE_WITHIN);
+            let ended = now.ended.recv_timeout(LEAVE_WITHIN) != Err(RecvTimeoutError::Timeout);
             if let Some(file) = locked(&now.made).file.take() {
-                _ = std::fs::remove_file(file);
+                _ = std::fs::remove_file(&file);
+                still_copied = (!ended).then_some(file);
             }
         }
         self.drop_replaced_files();
+        if let Some(file) = still_copied
+            && let Err(e) = self.db.drop_at_launch(&file)
+        {
+            log::error!("{} may stay in the media folder: {e:#}", file.display());
+        }
     }
 
     pub(super) fn add_presentations(&mut self, paths: Vec<PathBuf>, told: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -263,8 +282,7 @@ impl Operator {
                 None => {
                     let saved = self.save_media(&media, cx);
                     if self.report(saved, window, cx).is_some() {
-                        let open_document = deck::is_open_document(&job.src);
-                        self.decks.added.push(Added { name: job.file(), slides: media.pages, open_document, told: job.told });
+                        self.decks.added.push(Added { name: job.file(), slides: media.pages, told: job.told });
                         self.reload_media(window, cx);
                     }
                 }
@@ -323,12 +341,16 @@ impl Operator {
                 [job] => t!("Can't add \"%{name}\" on this computer", name = job.file()),
                 jobs => t!("Can't add %{count} files on this computer", count = jobs.len()),
             };
-            let open_document = jobs.iter().all(|job| deck::is_open_document(&job.src));
-            let needs = match open_document {
-                true => t!("Worship Badi needs LibreOffice (free) to add OpenDocument files. Or save the slides as a PDF and drop the PDF here."),
-                false => t!("Worship Badi needs PowerPoint or LibreOffice (free) to add PowerPoint files. Or save the slides as a PDF and drop the PDF here."),
+            let one_program = jobs.iter().all(only_libreoffice);
+            let needs = match one_program {
+                true => t!("Worship Badi needs LibreOffice (free) to add these slides."),
+                false => t!("Worship Badi needs PowerPoint or LibreOffice (free) to add PowerPoint files."),
             };
-            let missing = match open_document {
+            let drop = jobs.iter().any(|job| job.into.is_none()).then(|| t!("Or save the slides as a PDF and drop the PDF here."));
+            let replace = jobs.iter().any(|job| job.into.is_some());
+            let replace = replace.then(|| t!("Or save the slides as a PDF, then choose Replace file… again and pick the PDF."));
+            let needs = [Some(needs), drop, replace].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let missing = match one_program {
                 true => t!("LibreOffice still isn't found. Finish installing it, then try again."),
                 false => t!("PowerPoint or LibreOffice still isn't found. Finish installing one, then try again."),
             };
@@ -466,7 +488,7 @@ mod tests {
     use super::{Added, Job, Problem, told, why};
 
     fn added(name: &str, slides: u32, told: bool) -> Added {
-        Added { name: name.into(), slides, open_document: name.ends_with(".odp"), told }
+        Added { name: name.into(), slides, told }
     }
 
     #[test]
@@ -474,17 +496,33 @@ mod tests {
         assert_eq!(told(&[]), None);
         assert_eq!(told(&[added("A.pptx", 1, true)]).unwrap(), "Added \"A.pptx\" to Media (1 slide).");
         assert_eq!(told(&[added("A.ppt", 12, false)]).unwrap(), "Added \"A.ppt\" to Media (12 slides). Animations, video and sound won't play.");
-        let two = told(&[added("A.ppt", 12, false), added("B.pptx", 3, false)]).unwrap();
-        assert_eq!(two, "Added 2 PowerPoint files to Media. Animations, video and sound won't play.");
-        let mixed = told(&[added("A.ppt", 12, false), added("B.odp", 3, false)]).unwrap();
-        assert_eq!(mixed, "Added 2 files to Media. Animations, video and sound won't play.");
+        let two = told(&[added("A.ppt", 12, false), added("B.odp", 3, false)]).unwrap();
+        assert_eq!(two, "Added 2 files to Media. Animations, video and sound won't play.");
+    }
+
+    #[test]
+    fn a_failure_says_what_to_do_with_the_pdf() {
+        let new = Job { src: "A.ppt".into(), into: None, told: false };
+        let replaces = Job { into: Some((1, "Talk".into())), ..new.clone() };
+        let failed = || Problem::Failed(anyhow::anyhow!("exit code 1"));
+        for problem in [Problem::NoProgram, Problem::PowerPointWaits, Problem::Locked, Problem::TooLarge, Problem::TookTooLong, failed()] {
+            let (new, replaces) = (why(&new, &problem).unwrap(), why(&replaces, &problem).unwrap());
+            assert!(new.contains("here") && !new.contains("Replace file…"), "{new}");
+            assert!(replaces.contains("choose Replace file… again") && !replaces.contains("here"), "{replaces}");
+        }
+    }
+
+    #[test]
+    fn powerpoint_is_named_only_where_it_is_used() {
+        let missing = |name: &str| why(&Job { src: name.into(), into: None, told: false }, &Problem::NoProgram).unwrap();
+        assert!(!missing("A.odp").contains("PowerPoint"));
+        assert_eq!(missing("A.ppt").contains("PowerPoint"), crate::platform::POWERPOINT);
     }
 
     #[test]
     fn a_failure_names_what_the_file_needs() {
         let job = |name: &str| Job { src: name.into(), into: None, told: false };
         let failed = || Problem::Failed(anyhow::anyhow!("exit code 1"));
-        assert!(why(&job("A.odp"), &Problem::NoProgram).is_some_and(|why| !why.contains("PowerPoint")));
         assert!(why(&job("A.ppt"), &failed()).is_some_and(|why| why.contains("Save it as a PDF") && !why.contains("exit")));
         assert!(why(&job("A.pdf"), &failed()).is_some_and(|why| !why.contains("Save it as a PDF")));
         let full = Problem::Disk(std::io::Error::from(std::io::ErrorKind::StorageFull).into());

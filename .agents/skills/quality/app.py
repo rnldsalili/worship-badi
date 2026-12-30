@@ -5917,6 +5917,31 @@ def s_replace_file_loop(t: Run) -> None:
     t.expect(live_ix=4, media=media['Loop'])
 
 
+def s_slides_quit_copying(t: Run) -> None:
+    """Quitting while a file is still on its way into Media doesn't wait for it, and nothing of it is left once the app
+    has started again."""
+    if sys.platform == 'win32':  # the slow file is a named pipe, which has no path in a folder there
+        return
+    app = t.start()
+    media = media_service(t, [('Talk', {})], Talk=5)
+    slow = app.dir / 'seed' / 'Slow.pdf'
+    os.mkfifo(slow)
+    # Open for reading too, so that opening it doesn't wait for the app.
+    with open(os.open(slow, os.O_RDWR), 'wb', buffering=0) as pipe:
+        pipe.write(pages_pdf(2))
+        t.do(f'replace_file/Talk/{slow}', wait={'adding': 'Replacing "Talk"…'})
+        end = time.monotonic() + 5
+        while not (app.dir / 'media' / 'Slow.pdf').exists():
+            t.check(time.monotonic() < end, 'the copy never began')
+            time.sleep(.02)
+        t.step = 'quit and relaunch'
+        app.stop()
+    app.launch()
+    t.expect(service_items=1, adding=None)
+    nothing_left(t, 'Talk.pdf')
+    t.do('item/1', 'next', slides=5, media=media['Talk'], media_page=1)
+
+
 def s_replace_file(t: Run) -> None:
     """*Replace file…* gives a PDF in Media, and every service that holds it, the slides of another file: the page on
     screen stays until the next one, a slide show goes on with the new slides, Undo brings the old ones back, and their

@@ -676,7 +676,7 @@ impl Operator {
             let count = files.len();
             let copied = cx
                 .background_spawn(async move {
-                    files.iter().map(|src| copy_in(&dir, src)).collect::<Vec<anyhow::Result<Media>>>()
+                    files.iter().map(|src| copy_in(&dir, src, |_| {})).collect::<Vec<anyhow::Result<Media>>>()
                 })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -1543,12 +1543,13 @@ fn plain_probe_error(name: &str, kind: MediaKind, e: anyhow::Error) -> anyhow::E
     e.context(crate::diag::UserError(message.into_owned()))
 }
 
-pub(super) fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media> {
+/// `claimed`: as in `db::import_media_as`.
+pub(super) fn copy_in(dir: &std::path::Path, src: &std::path::Path, claimed: impl FnOnce(&std::path::Path)) -> anyhow::Result<Media> {
     let file = src.file_name().map_or_else(|| src.display().to_string(), |n| n.to_string_lossy().into_owned());
     let kind = MediaKind::of(src).ok_or_else(|| {
         crate::diag::user_error(t!("\"%{name}\" isn't a supported media file.", name = file))
     })?;
-    let path = crate::db::import_media(dir, src)?;
+    let path = crate::db::import_media_as(dir, src, claimed)?;
     let (duration_ms, pages) = crate::media::probe(&path, kind)
         .map_err(|e| {
             _ = std::fs::remove_file(&path);
