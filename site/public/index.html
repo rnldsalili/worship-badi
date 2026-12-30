@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-QwFEJzl8TooVyFqH1vlwybx++alqvuRMFAkw2a3H5lA='; script-src 'sha256-Krft42XpKzYu3nVc5I7dw633Gftzheu0bsPPIOKII1c=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-FJr9hkZN4/sS/0ds+OtJbOLWQOEP0WvMWRFxhTzCkkg='; script-src 'sha256-i8zkC7BMU1wDiw66JVEhqWGQM022luUjI77+fqKA5xE=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
@@ -188,8 +188,9 @@ figure { margin: 0; }
 .shot { container-type: inline-size; }
 .shot img, .shot video { display: block; width: 100%; height: auto; background: #2d2840; box-shadow: var(--shadow); }
 /* The corners are the window's and the dialogs' own, as a share of the picture's width. */
-.window img { border-radius: 1.95cqi; }
+.window :is(img, video) { border-radius: 1.95cqi; }
 .dialog img { border-radius: 3.75cqi; }
+.dialog.cut img { border-bottom-left-radius: .6rem; border-bottom-right-radius: .6rem; }
 .slide img { border-radius: .6rem; }
 .hero .sky { bottom: clamp(5rem, 13vw, 15rem); }
 figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; max-width: 44em; }
@@ -229,17 +230,22 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 .numbers dt { font: 700 1.625rem/1.2 var(--head); letter-spacing: -.02em; }
 .numbers dd { margin: .15rem 0 0; color: var(--quiet); }
 
-.clip { position: relative; }
-.clip .pause {
-  position: absolute; right: .75rem; top: .75rem; display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.1rem;
-  border: 0; border-radius: 99px; background: rgba(18, 16, 28, .86); color: #f1f0f7; font: 600 1rem var(--head); cursor: pointer;
-}
-.clip .pause:hover { background: #12101c; }
+.frame { position: relative; }
+/* The picture under the video loads lazily, and stays until the clip really plays. */
+.shot video { visibility: hidden; position: absolute; inset: 0; height: 100%; background: none; box-shadow: none; }
+.shot video.on { visibility: visible; }
+.clip .pause { display: flex; align-items: center; min-height: 2.75rem; margin: .5rem 0 -.5rem; padding: 0; border: 0; background: none; color: var(--quiet); font: 600 1rem var(--head); cursor: pointer; }
+.clip .pause::before { content: ""; width: .75rem; height: .75rem; margin-right: .6rem; background: linear-gradient(90deg, currentColor 35%, transparent 0 65%, currentColor 0); }
+.clip .pause.off::before { background: currentColor; clip-path: polygon(10% 0, 100% 50%, 10% 100%); }
+.clip .pause:hover { color: var(--ink); }
 
 .ready .shot.wide, .wrong .shot { margin-top: clamp(2.5rem, 5vw, 4rem); }
-.guards { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 4rem clamp(2.5rem, 5vw, 5rem); margin-top: clamp(4rem, 7vw, 6rem); }
-.guards .shot { margin-top: 1.75rem; }
-.guards .stack { display: grid; gap: 4rem; align-content: space-between; }
+.guards { display: grid; gap: clamp(3rem, 6vw, 5rem); margin-top: clamp(4rem, 7vw, 6rem); }
+.guards .practice { display: grid; gap: 1.75rem clamp(2.5rem, 6vw, 6rem); align-items: center; }
+.guards .pair { display: grid; gap: 3rem clamp(2rem, 5vw, 4.5rem); }
+.guards .pair .shot { margin-top: 1.75rem; }
+@media (min-width: 640px) { .guards .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 901px) { .guards .practice { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); } .guards .practice .shot { order: -1; } }
 
 .wrong ul { list-style: none; margin: clamp(2.5rem, 5vw, 4rem) 0 0; padding: 0; }
 .wrong li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.75rem clamp(2.5rem, 6vw, 6rem); align-items: center; padding: clamp(2.5rem, 4.5vw, 4rem) 0; border-top: 1px solid var(--line); }
@@ -255,12 +261,16 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 .wrong .fine { margin-top: 1rem; }
 
 .finds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(3rem, 5vw, 4.5rem); align-items: start; margin-top: clamp(2.5rem, 5vw, 4rem); }
-.finds.second { grid-template-columns: minmax(0, 7fr) minmax(0, 3.2fr); margin-top: clamp(4rem, 7vw, 6rem); }
+.finds.second { grid-template-columns: minmax(0, 1.489fr) minmax(0, 0.722fr); margin-top: clamp(4rem, 7vw, 6rem); }
 .finds .shot { margin-top: 1.75rem; }
+@media (min-width: 901px) {
+  .finds, .finds.second { row-gap: 0; }
+  .finds > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+}
 .tag { display: inline-block; margin-left: .4em; padding: .2em .65em; border: 1px solid currentColor; border-radius: 99px; font: 600 .9375rem/1.3 var(--head); letter-spacing: 0; vertical-align: .15em; white-space: nowrap; }
 
-.carry .halves { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); align-items: center; }
-.bring { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.25rem clamp(2.5rem, 6vw, 6rem); margin-top: clamp(4rem, 7vw, 6rem); }
+.carry .halves { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); align-items: center; }
+.bring { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.25rem clamp(2.5rem, 6vw, 6rem); margin-top: clamp(4rem, 7vw, 6rem); }
 .bring .fine { margin-top: 1.25rem; font-size: 1.0625rem; }
 .bring ul { list-style: none; margin: 0; padding: 0; font: 600 clamp(1.25rem, 1.1rem + .8vw, 1.75rem)/1.5 var(--head); letter-spacing: -.015em; }
 .bring li { display: inline; }
@@ -365,7 +375,6 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 .more .shot img { border: 1px solid #4a465f; }
 .more .hand img { border-radius: 9cqi; }
 .whole { white-space: nowrap; }
-.file { max-width: 36rem; }
 
 @media (max-width: 1180px) {
   .booth { display: block; }
@@ -377,14 +386,14 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
   .keys .state .hint { display: none; }
 }
 @media (max-width: 900px) {
-  .light .halves, .speed, .guards, .wrong li, .finds, .finds.second, .carry .halves, .bring { grid-template-columns: minmax(0, 1fr); }
+  .light .halves, .speed, .wrong li, .finds, .finds.second, .carry .halves, .bring { grid-template-columns: minmax(0, 1fr); }
   .speed { gap: 2.5rem; }
   .numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
   .numbers div:nth-child(2) { padding-top: 0; border-top: 0; }
-  .listener .shot { max-width: 22rem; }
+  .listener .shot { max-width: 24rem; }
+  .file { max-width: 36rem; }
   .more { grid-template-columns: minmax(0, 1.75fr) minmax(0, .606fr); }
   .more > div { grid-column: 1 / -1; }
-  .guards .stack .shot { max-width: 32rem; }
 }
 @media (max-width: 860px) { .top .btn { display: none; } }
 @media (max-width: 700px) {
@@ -393,6 +402,10 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
   .top nav { order: 3; width: 100%; justify-content: space-between; gap: 0 .5rem; }
   .top nav a { font-size: .9375rem; }
   .hero .get, .hero .get .btn, .free .get .btn { width: 100%; }
+  /* On a phone a clip loses the list at its left, and the rest is larger. */
+  .near .frame img { height: auto; aspect-ratio: 6 / 5; object-fit: cover; object-position: 97% 0; }
+  .near video { object-fit: cover; object-position: 97% 0; }
+  .near .frame :is(img, video) { border-radius: .75rem; }
   .phone-crop img { border-radius: .75rem; }
   .sky img { height: 24rem; }
   .hero .sky { bottom: 1.5rem; }
@@ -485,12 +498,17 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       </div>
     </div>
     <div class="speed">
-      <!-- Waits for clip-open.mp4: this picture stands in for it. -->
       <figure class="shot window">
-        <picture>
-          <source type="image/avif" srcset="img/window-light-1000.be0e7d31.avif 1000w, img/window-light.0da73a08.avif 2000w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
-          <img src="img/window-light.aca99beb.webp" srcset="img/window-light-1000.e2b49325.webp 1000w, img/window-light.aca99beb.webp 2000w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="2000" height="1250" loading="lazy" decoding="async" alt="The Worship Badi window in its light look, with a whole service at left, a Bible passage in the middle and the live slide at right.">
-        </picture>
+        <div class="clip">
+          <div class="frame">
+            <picture>
+              <source type="image/avif" srcset="img/clip-open-900.55e75881.avif 900w, img/clip-open.785ebe79.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+              <img src="img/clip-open.611fd9e6.webp" srcset="img/clip-open-900.da4320d7.webp 900w, img/clip-open.611fd9e6.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1000" loading="lazy" decoding="async" alt="The app opens with 3,000 songs, finds a song by a line of its words and steps through its slides.">
+            </picture>
+            <video muted loop playsinline preload="none" width="1600" height="1000" aria-hidden="true"><source src="img/clip-open.76787ca6.mp4" type="video/mp4"></video>
+          </div>
+          <button class="pause" type="button" hidden><span>Pause</span><span class="vh"> the clip: opening the app</span></button>
+        </div>
       </figure>
       <div>
         <dl class="numbers">
@@ -509,46 +527,53 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
   <div class="wrap">
     <h2 id="ready-h">Nothing hits the screen until you’re ready</h2>
     <p class="lede">Open the next song or look up a verse, and it only gets ready. The room keeps seeing the last slide until you press Next.</p>
-    <!-- Waits for clip-cue.mp4: this picture stands in for it. -->
-    <figure class="shot window wide">
-      <picture>
-        <source type="image/avif" srcset="img/window-cued-1000.f8b776e2.avif 1000w, img/window-cued.ec0f28d1.avif 2000w" sizes="(min-width: 88rem) 80rem, 90vw">
-        <img src="img/window-cued.1d62eb77.webp" srcset="img/window-cued-1000.7988a8c8.webp 1000w, img/window-cued.1d62eb77.webp 2000w" sizes="(min-width: 88rem) 80rem, 90vw" width="2000" height="1361" loading="lazy" decoding="async" alt="The Worship Badi window: one song is on the screen and marked live, while the operator has opened the next one.">
-      </picture>
+    <figure class="shot window wide near">
+      <div class="clip">
+        <div class="frame">
+          <picture>
+            <source type="image/avif" srcset="img/clip-cue-900.f7bf3b37.avif 900w, img/clip-cue.68f6ce08.avif 1600w" sizes="(min-width: 88rem) 80rem, 90vw">
+            <img src="img/clip-cue.0b0b05a3.webp" srcset="img/clip-cue-900.89982bdc.webp 900w, img/clip-cue.0b0b05a3.webp 1600w" sizes="(min-width: 88rem) 80rem, 90vw" width="1600" height="1000" loading="lazy" decoding="async" alt="While one song is on the screen, the operator finds and opens another. The screen changes only when Next is pressed.">
+          </picture>
+          <video muted loop playsinline preload="none" width="1600" height="1000" aria-hidden="true"><source src="img/clip-cue.c09be517.mp4" type="video/mp4"></video>
+        </div>
+        <button class="pause" type="button" hidden><span>Pause</span><span class="vh"> the clip: getting the next song ready</span></button>
+      </div>
     </figure>
     <div class="guards">
-      <div>
-        <h3>Practice mode</h3>
-        <p>Run the whole service on Saturday, or teach a new volunteer. Everything works, and the room’s screen stays empty.</p>
+      <div class="practice">
+        <div>
+          <h3>Practice mode</h3>
+          <p>Run the whole service on Saturday, or teach a new volunteer. Everything works, and the room’s screen stays empty.</p>
+        </div>
         <figure class="shot window">
           <picture>
             <source type="image/avif" media="(max-width: 600px)" srcset="img/practice-phone.0f4b07f8.avif" width="704" height="880">
             <source media="(max-width: 600px)" srcset="img/practice-phone.746cec4d.webp" width="704" height="880">
             <source type="image/avif" srcset="img/practice-900.7ebed493.avif 900w, img/practice.2385c3c3.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
-            <img src="img/practice.a4822711.webp" srcset="img/practice-900.e5b3bde2.webp 900w, img/practice.a4822711.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1075" loading="lazy" decoding="async" alt="Practice mode: the app shows a live slide to the operator and says that the room sees nothing.">
+            <img src="img/practice.a4822711.webp" srcset="img/practice-900.e5b3bde2.webp 900w, img/practice.a4822711.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1075" loading="lazy" decoding="async" alt="Practice mode: the app shows a live slide to the operator and says that the audience sees nothing.">
           </picture>
         </figure>
       </div>
-      <div class="stack">
+      <div class="pair">
         <div>
           <h3>Check service</h3>
-          <p>One click lists what would go wrong, before it does: a missing file, a missing font, a screen that isn’t connected.</p>
-          <figure class="shot dialog">
+          <p>One click lists what would go wrong: a missing file, a missing font, a screen that isn’t connected.</p>
+          <figure class="shot dialog cut">
             <picture>
-              <source type="image/avif" srcset="img/check-service.cac970da.avif">
-              <img src="img/check-service.8876e977.webp" width="959" height="651" loading="lazy" decoding="async" alt="Check service lists a screen that isn’t connected, a missing video and songs without a copyright line, each with a button to fix it.">
+              <source type="image/avif" srcset="img/check-service.aef1e957.avif">
+              <img src="img/check-service.4b3416ba.webp" width="959" height="407" loading="lazy" decoding="async" alt="Check service lists a screen that isn’t connected and a missing video, each with a button that leads to it.">
             </picture>
           </figure>
         </div>
         <div>
           <h3>Lock</h3>
-          <p>Lock the screen, and nothing but Black changes what the room sees. You can still search, open and edit.</p>
+          <p>Nothing but Black changes what the room sees. You can still search, open and edit.</p>
           <figure class="shot slide">
             <picture>
               <source type="image/avif" media="(max-width: 600px)" srcset="img/lock-phone.8dca94ef.avif" width="900" height="700">
               <source media="(max-width: 600px)" srcset="img/lock-phone.ba1e112a.webp" width="900" height="700">
-              <source type="image/avif" srcset="img/lock-900.77d2ac9e.avif 900w, img/lock.9dbb18bd.avif 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
-              <img src="img/lock.2af2fd7a.webp" srcset="img/lock-900.cac6d403.webp 900w, img/lock.2af2fd7a.webp 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1484" height="700" loading="lazy" decoding="async" alt="The Lock button is lit, the live slide is marked Locked, and the Next button has become Unlock.">
+              <source type="image/avif" srcset="img/lock-900.a3c47d55.avif 900w, img/lock.2d84f524.avif 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
+              <img src="img/lock.c2bea33b.webp" srcset="img/lock-900.26bd9ffe.webp 900w, img/lock.c2bea33b.webp 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1484" height="622" loading="lazy" decoding="async" alt="The Lock button is lit, the live slide is marked Locked, and the Next button has become Unlock.">
             </picture>
           </figure>
         </div>
@@ -677,7 +702,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
             <source type="image/avif" media="(max-width: 600px)" srcset="img/projector-lost-phone.b184fb02.avif" width="708" height="556">
             <source media="(max-width: 600px)" srcset="img/projector-lost-phone.0615d8d8.webp" width="708" height="556">
             <source type="image/avif" srcset="img/projector-lost.6ad8eb3f.avif">
-            <img src="img/projector-lost.d7635fb0.webp" width="1500" height="796" loading="lazy" decoding="async" alt="The app says “Projector disconnected” and “The output comes back black when it reconnects”.">
+            <img src="img/projector-lost.d7635fb0.webp" width="1500" height="796" loading="lazy" decoding="async" alt="The app’s window with the heading “Projector disconnected”, a black live slide and the next slide.">
           </picture>
         </figure>
       </li>
@@ -686,27 +711,35 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
           <h3>There’s a typo on the screen</h3>
           <p>Correct the word and save. The slide changes in place, and you never leave the verse you are on.</p>
         </div>
-        <!-- Waits for clip-typo.mp4: this picture stands in for it. -->
-        <figure class="shot slide">
-          <picture>
-            <source type="image/avif" srcset="img/song-edit.e0d31f5e.avif">
-            <img src="img/song-edit.3be56c32.webp" width="1248" height="760" loading="lazy" decoding="async" alt="The song editor: the words of the song with a preview of its slides at right.">
-          </picture>
+        <figure class="shot window near">
+          <div class="clip">
+            <div class="frame">
+              <picture>
+                <source type="image/avif" srcset="img/clip-typo-900.138c7698.avif 900w, img/clip-typo.2b694e56.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+                <img src="img/clip-typo.bc01aab8.webp" srcset="img/clip-typo-900.21bf0a6a.webp 900w, img/clip-typo.bc01aab8.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1000" loading="lazy" decoding="async" alt="A misspelled word on the live slide is corrected in the editor, and the slide changes in place.">
+              </picture>
+              <video muted loop playsinline preload="none" width="1600" height="1000" aria-hidden="true"><source src="img/clip-typo.3f83600c.mp4" type="video/mp4"></video>
+            </div>
+            <button class="pause" type="button" hidden><span>Pause</span><span class="vh"> the clip: correcting a word</span></button>
+          </div>
         </figure>
       </li>
       <li>
         <div>
           <h3>The computer restarts</h3>
-          <p>Open the app again and it says where you were. Press Resume, and the same slide is ready. Then press Next.</p>
+          <p>Open the app again and it says where you were. Press Resume, and the same slide is ready. The room sees nothing until you press Start projecting, then Next.</p>
         </div>
-        <!-- Waits for clip-resume.mp4: this picture stands in for it. -->
-        <figure class="shot slide">
-          <picture>
-            <source type="image/avif" media="(max-width: 600px)" srcset="img/resume-phone.f767ace8.avif" width="900" height="880">
-            <source media="(max-width: 600px)" srcset="img/resume-phone.58844aa1.webp" width="900" height="880">
-            <source type="image/avif" srcset="img/resume.f7d46b6b.avif">
-            <img src="img/resume.3f718f55.webp" width="1500" height="727" loading="lazy" decoding="async" alt="The app after a restart, with the message “You were at It Is Well, slide 3” and a Resume button.">
-          </picture>
+        <figure class="shot window near">
+          <div class="clip">
+            <div class="frame">
+              <picture>
+                <source type="image/avif" srcset="img/clip-resume-900.2de9cf84.avif 900w, img/clip-resume.91239695.avif 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw">
+                <img src="img/clip-resume.76691e7b.webp" srcset="img/clip-resume-900.e8050809.webp 900w, img/clip-resume.76691e7b.webp 1600w" sizes="(min-width: 88rem) 48rem, (min-width: 901px) 60vw, 90vw" width="1600" height="1000" loading="lazy" decoding="async" alt="The app is closed in the middle of a song and opened again. Resume, Start projecting and Next bring back the same slide.">
+              </picture>
+              <video muted loop playsinline preload="none" width="1600" height="1000" aria-hidden="true"><source src="img/clip-resume.01194af2.mp4" type="video/mp4"></video>
+            </div>
+            <button class="pause" type="button" hidden><span>Pause</span><span class="vh"> the clip: going on after a restart</span></button>
+          </div>
         </figure>
       </li>
     </ul>
@@ -721,10 +754,12 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <div>
         <h3>Half a line is enough</h3>
         <p>Press <kbd>⌘K</kbd> on a Mac or <kbd>Ctrl+K</kbd> elsewhere, and type a title or a few words from the song. A small spelling mistake still finds it.</p>
-        <figure class="shot dialog">
+        <figure class="shot slide">
           <picture>
-            <source type="image/avif" srcset="img/search-760.e06c62a6.avif 760w, img/search.dbf669a8.avif 1280w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
-            <img src="img/search.600df219.webp" srcset="img/search-760.c5e2a485.webp 760w, img/search.600df219.webp 1280w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1280" height="375" loading="lazy" decoding="async" alt="The search box: “sorrows like sea” finds the song It Is Well by a line in its second half.">
+            <source type="image/avif" media="(max-width: 600px)" srcset="img/search-phone.dbf669a8.avif" width="1280" height="375">
+            <source media="(max-width: 600px)" srcset="img/search-phone.600df219.webp" width="1280" height="375">
+            <source type="image/avif" srcset="img/search-900.3924e36b.avif 900w, img/search.3f631c5d.avif 1600w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
+            <img src="img/search.03d83f1c.webp" srcset="img/search-900.aabf86be.webp 900w, img/search.03d83f1c.webp 1600w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1600" height="900" loading="lazy" decoding="async" alt="The search box over the app’s window: “sorrows like sea” finds the song It Is Well by a line of its first verse.">
           </picture>
         </figure>
       </div>
@@ -757,8 +792,8 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
         <p>The preacher says “John three sixteen”, and the verse is in your list, ready to open with a click. The Mac does the listening itself: nothing is recorded or sent.</p>
         <figure class="shot slide">
           <picture>
-            <source type="image/avif" srcset="img/listener.8eda96fd.avif">
-            <img src="img/listener.cc8f881f.webp" width="572" height="1130" loading="lazy" decoding="async" alt="The Listen tab with three verses it heard: Romans 8:28, Psalms 23:2 and John 3:16, each with an Open button.">
+            <source type="image/avif" srcset="img/listener.0f0bba0e.avif">
+            <img src="img/listener.76b43f2e.webp" width="572" height="792" loading="lazy" decoding="async" alt="The Listen tab with Romans 8:28, Psalms 23:2 and John 3:16 in its list, each with an Open button.">
           </picture>
         </figure>
       </div>
@@ -842,7 +877,7 @@ const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || /Mac/.test(ua) &&
 const system = handheld ? null : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'Mac' : /Linux|X11/.test(ua) && !/CrOS/.test(ua) ? 'Linux' : null;
 if (system) for (const b of document.querySelectorAll('[data-download]')) b.textContent = `Download for ${system}`;
 
-// Clips play while they are in view, until the visitor pauses one. Without script they have the browser's own controls.
+// Clips play while they are in view, until the visitor pauses one. Without script their pictures stay.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const seen = 'IntersectionObserver' in window && new IntersectionObserver((entries) => {
   for (const { target: clip, isIntersecting } of entries) {
@@ -851,10 +886,10 @@ const seen = 'IntersectionObserver' in window && new IntersectionObserver((entri
   }
 }, { threshold: .4 });
 for (const clip of document.querySelectorAll('.clip video')) {
-  const button = clip.parentElement.querySelector('.pause');
-  const label = () => { button.firstElementChild.textContent = clip.paused ? 'Play' : 'Pause'; };
-  clip.controls = false;
+  const button = clip.closest('.clip').querySelector('.pause');
+  const label = () => { button.firstElementChild.textContent = clip.paused ? 'Play' : 'Pause'; button.classList.toggle('off', clip.paused); };
   button.hidden = false;
+  clip.addEventListener('playing', () => clip.classList.add('on'), { once: true });
   clip.addEventListener('play', label);
   clip.addEventListener('pause', label);
   button.addEventListener('click', () => {

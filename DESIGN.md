@@ -53,7 +53,7 @@ Tokens are on `:root` in `site/public/index.html` and come from the app's palett
 - **Page width** (`.wrap`): 88rem with `--pad` at the sides. Every heading starts on the same left edge.
 - **Buttons** (`.btn`): pills, 56px high, 44px for `.small`.
 - **Screenshots** (`.shot`): straight, whole, large, with one soft shadow. `.window` and `.dialog` give them the corners the real ones have, `.slide` small ones.
-- **Clips** (`.clip`): silent, real time, with a poster and a visible Pause button. They play only in view, and don't start by themselves with reduced motion.
+- **Clips** (`.clip`): silent, real time, with a lazily loaded picture under the video and a Pause button below it, so nothing covers the app. They play only in view, and don't start by themselves with reduced motion.
 - **Live demo** (`.booth`): four screens and the app's own three controls. On a phone the controls stay at the bottom while the screens scroll.
 - **Bars** (`.sizes`): true proportions from zero, a number at the end of each, source and date below.
 - **Header and footer** are the same on every page. `site/features.py` copies them, and the rules it names in `SHARED`.
@@ -62,7 +62,7 @@ Tokens are on `:root` in `site/public/index.html` and come from the app's palett
 
 - One idea to a section, one heading that says it. The headings and pictures alone must tell the story.
 - Lots of room between sections (`--gap`), little inside one.
-- Vary the arrangement: a wide picture, text beside a clip, a tall panel. Two sections in a row don't share one.
+- Vary the arrangement: a wide picture, text beside a clip, a tall panel. Two sections in a row don't share one. Columns end together: match the heights of pictures side by side.
 - On a phone, show the part of the window the text is about (`<name>-phone`), not the whole window made tiny.
 
 ## Motion
