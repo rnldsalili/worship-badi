@@ -2,10 +2,11 @@
 //! that isn't saved: what this did not start or open, it leaves alone.
 use super::job::Leash;
 use anyhow::{Context as _, Result, anyhow, bail};
+use std::io::ErrorKind;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
@@ -31,6 +32,8 @@ const LIMIT: Duration = Duration::from_secs(120);
 const ANSWERS_WITHIN: Duration = Duration::from_secs(15);
 /// After a cancel, for the call going on, and again once its PowerPoint was ended. Quitting the app waits 2 s for all of it.
 const GRACE: Duration = Duration::from_millis(400);
+/// For the deck to be closed and the settings put back, once the PDF is made: the rest goes on without the caller.
+const TIDIES_WITHIN: Duration = Duration::from_secs(1);
 /// For PowerPoint to end by itself.
 const LEAVES_WITHIN: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
@@ -109,19 +112,25 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
         warned: AtomicBool::new(false),
         whose: Mutex::new(Whose::Unknown),
     });
-    let (tx, made) = mpsc::channel();
+    let (tx, told) = mpsc::channel();
     let its = run.clone();
     // A call that never returns holds this thread, not the caller. It then cleans up whenever PowerPoint answers.
     std::thread::Builder::new().name("powerpoint".into()).spawn(move || {
         let _turn = Turn::take();
         if !its.given_up.load(Ordering::Relaxed) {
-            _ = tx.send(its.begin().and_then(|()| drive(&its, &deck, &pdf)));
+            if let Err(e) = its.begin().and_then(|()| drive(&its, &deck, &pdf, &tx)) {
+                _ = tx.send(Err(e));
+            }
+            drop(tx);
             its.see_it_off();
         }
     })?;
     let why = loop {
-        match made.recv_timeout(POLL) {
-            Ok(done) => return done,
+        match told.recv_timeout(POLL) {
+            Ok(made) => {
+                over(&told, TIDIES_WITHIN);
+                return made;
+            }
             Err(RecvTimeoutError::Disconnected) => bail!("the thread for PowerPoint ended early"),
             Err(RecvTimeoutError::Timeout) => run.look(),
         }
@@ -135,14 +144,25 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
         }
     };
     run.given_up.store(true, Ordering::Relaxed);
-    if matches!(made.recv_timeout(GRACE), Err(RecvTimeoutError::Timeout)) && run.end() {
-        _ = made.recv_timeout(GRACE);
+    if !over(&told, GRACE) && run.end() {
+        over(&told, GRACE);
     }
     Err(why)
 }
 
+/// Whether PowerPoint is left as it was found, or on its way out, `within` this time.
+fn over(told: &Receiver<Result<()>>, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    loop {
+        match told.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(_) => {}
+            Err(e) => return e == RecvTimeoutError::Disconnected,
+        }
+    }
+}
+
 fn late(waited: Duration, limit: Duration, silent: Option<Duration>) -> Option<std::io::Error> {
-    use std::io::{Error, ErrorKind};
+    use std::io::Error;
     match waited {
         _ if waited >= limit => Some(Error::new(ErrorKind::TimedOut, "PowerPoint took too long")),
         _ if silent >= Some(ANSWERS_WITHIN) => Some(Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer")),
@@ -212,11 +232,20 @@ impl Run {
         if let Whose::Unknown = *whose {
             *whose = Whose::Theirs;
         }
-        *locked(&SILENT) = None;
     }
 
     fn goes_on(&self) -> Result<()> {
         if self.given_up.load(Ordering::Relaxed) { bail!("cancelled") } else { Ok(()) }
+    }
+
+    /// Puts something back, however long a dialog in the operator's PowerPoint refuses it.
+    fn tidy(&self, ask: impl Fn() -> Result<()>) -> Result<()> {
+        loop {
+            match ask() {
+                Err(e) if crate::deck::is_io(&e, ErrorKind::ResourceBusy) && !self.ours() => {}
+                done => return done,
+            }
+        }
     }
 
     fn ours(&self) -> bool {
@@ -338,12 +367,15 @@ impl Drop for Apartment {
     }
 }
 
-fn drive(run: &Run, deck: &Path, pdf: &Path) -> Result<()> {
+/// Its error is one `told` hasn't been told.
+fn drive(run: &Run, deck: &Path, pdf: &Path, told: &Sender<Result<()>>) -> Result<()> {
     let _apartment = Apartment::enter()?;
+    let class = class()?;
     // SAFETY: the apartment is entered and outlives the object.
-    let app = Object(unsafe { CoCreateInstance(&class()?, None, CLSCTX_LOCAL_SERVER) }.context("can't start PowerPoint")?);
+    let start = || unsafe { CoCreateInstance(&class, None, CLSCTX_LOCAL_SERVER) }.map_err(|e| (e, String::new()));
+    let app = Object(patiently("its start", ANSWERS_WITHIN, start)?);
     run.connected();
-    let made = run.goes_on().and_then(|()| save(run, &app, deck, pdf));
+    let made = run.goes_on().and_then(|()| save(run, &app, deck, pdf, told));
     if run.ours() {
         let decks = app.object("Presentations").and_then(|decks| decks.number("Count"));
         match decks {
@@ -356,14 +388,14 @@ fn drive(run: &Run, deck: &Path, pdf: &Path) -> Result<()> {
     made
 }
 
-fn save(run: &Run, app: &Object, deck: &Path, pdf: &Path) -> Result<()> {
+fn save(run: &Run, app: &Object, deck: &Path, pdf: &Path, told: &Sender<Result<()>>) -> Result<()> {
     let decks = app.object("Presentations")?;
     if decks.number("Count")? > 0 {
         Run::leave(&mut run.whose());
     }
-    let _alerts = Setting::new(app, "DisplayAlerts", ALERTS_NONE)?;
+    let _alerts = Setting::new(run, app, "DisplayAlerts", ALERTS_NONE)?;
     let open = {
-        let _macros = Setting::new(app, "AutomationSecurity", SECURITY_FORCE_DISABLE)?;
+        let _macros = Setting::new(run, app, "AutomationSecurity", SECURITY_FORCE_DISABLE)?;
         // With a password, right or wrong, a locked file fails instead of asking for one.
         let name = format!("{}::none::", deck.display());
         decks.call("Open", vec![name.as_str().into(), MSO_TRUE.into(), MSO_FALSE.into(), MSO_FALSE.into()])?
@@ -377,33 +409,59 @@ fn save(run: &Run, app: &Object, deck: &Path, pdf: &Path) -> Result<()> {
         let pdf = pdf.to_str().context("the PDF's path isn't text")?;
         open.call("SaveAs", vec![pdf.into(), SAVE_AS_PDF.into()]).map(|_| ())
     });
+    _ = told.send(made);
     // Not allowed for one locked against changes, which closes without a question anyway.
-    _ = open.set("Saved", MSO_TRUE);
-    if let Err(e) = open.call("Close", vec![]) {
+    _ = run.tidy(|| open.set("Saved", MSO_TRUE));
+    if let Err(e) = run.tidy(|| open.call("Close", vec![]).map(|_| ())) {
         log::warn!("{e:#}");
     }
-    made
+    Ok(())
 }
 
 /// One that all of PowerPoint shares, put back when dropped.
 struct Setting<'a> {
+    run: &'a Run,
     app: &'a Object,
     name: &'static str,
     was: i32,
 }
 
 impl Setting<'_> {
-    fn new<'a>(app: &'a Object, name: &'static str, value: i32) -> Result<Setting<'a>> {
+    fn new<'a>(run: &'a Run, app: &'a Object, name: &'static str, value: i32) -> Result<Setting<'a>> {
         let was = app.number(name)?;
         app.set(name, value)?;
-        Ok(Setting { app, name, was })
+        Ok(Setting { run, app, name, was })
     }
 }
 
 impl Drop for Setting<'_> {
     fn drop(&mut self) {
-        if let Err(e) = self.app.set(self.name, self.was) {
+        if let Err(e) = self.run.tidy(|| self.app.set(self.name, self.was)) {
             log::warn!("{e:#}");
+        }
+    }
+}
+
+/// Asks again while PowerPoint is busy with a dialog of the operator's. An error comes with PowerPoint's own words, if it
+/// had any.
+fn patiently<T>(name: &str, within: Duration, mut ask: impl FnMut() -> Result<T, (windows::core::Error, String)>) -> Result<T> {
+    let until = Instant::now() + within;
+    loop {
+        match ask() {
+            Err((e, _)) if [RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER].contains(&e.code()) => {
+                locked(&SILENT).get_or_insert_with(Instant::now);
+                if Instant::now() >= until {
+                    return Err(std::io::Error::new(ErrorKind::ResourceBusy, format!("PowerPoint is busy at {name}")).into());
+                }
+                std::thread::sleep(POLL);
+            }
+            answer => {
+                *locked(&SILENT) = None;
+                return answer.map_err(|(e, said)| match said.is_empty() {
+                    true => anyhow::Error::new(e).context(format!("PowerPoint failed at {name}")),
+                    false => anyhow!("PowerPoint failed at {name}: {said} ({:#010x})", e.code().0),
+                });
+            }
         }
     }
 }
@@ -429,23 +487,12 @@ impl Object {
         self.invoke(name, DISPATCH_METHOD, args)
     }
 
-    /// Tried again while PowerPoint is busy with something of the operator's.
     fn invoke(&self, name: &str, kind: DISPATCH_FLAGS, mut args: Vec<VARIANT>) -> Result<VARIANT> {
         args.reverse();
-        let until = Instant::now() + ANSWERS_WITHIN;
-        loop {
-            match self.invoke_once(name, kind, &mut args) {
-                Err((e, _)) if [RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER].contains(&e.code()) && Instant::now() < until => {
-                    std::thread::sleep(POLL);
-                }
-                Err((e, said)) if said.is_empty() => return Err(e).with_context(|| format!("PowerPoint failed at {name}")),
-                Err((e, said)) => bail!("PowerPoint failed at {name}: {said} ({:#010x})", e.code().0),
-                Ok(value) => return Ok(value),
-            }
-        }
+        patiently(name, ANSWERS_WITHIN, || self.invoke_once(name, kind, &mut args))
     }
 
-    /// `args`: the last one first. An error comes with PowerPoint's own words, if it had any.
+    /// `args`: the last one first.
     fn invoke_once(&self, name: &str, kind: DISPATCH_FLAGS, args: &mut [VARIANT]) -> Result<VARIANT, (windows::core::Error, String)> {
         const USER_DEFAULT: u32 = 0x400;
         let wide = HSTRING::from(name);
@@ -493,7 +540,7 @@ mod tests {
 
     #[test]
     fn one_that_is_open_and_silent_is_told_apart_from_a_slow_one() {
-        use std::io::ErrorKind::{ResourceBusy, TimedOut};
+        use ErrorKind::{ResourceBusy, TimedOut};
         let kind = |waited, silent| late(waited, LIMIT, silent).map(|e| e.kind());
         let nearly = Duration::from_secs(14);
         assert_eq!((kind(nearly, Some(ANSWERS_WITHIN)), kind(ANSWERS_WITHIN, Some(nearly))), (Some(ResourceBusy), None));
@@ -502,7 +549,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_run_before_is_no_silence_unless_that_one_is_held_up() {
-        use std::io::ErrorKind::{ResourceBusy, TimedOut};
+        use ErrorKind::{ResourceBusy, TimedOut};
         let turn = Turn::take();
         let convert = || {
             let started = Instant::now();
@@ -514,6 +561,46 @@ mod tests {
         assert_eq!(convert(), (ResourceBusy, true));
         drop(turn);
         assert_eq!(*locked(&SILENT), None);
+    }
+
+    #[test]
+    fn a_busy_powerpoint_is_asked_again_and_told_as_busy() {
+        let turn = Turn::take();
+        let asked = |refusals: usize, then: windows::core::HRESULT| {
+            let mut times = 0;
+            let answer = patiently("Close", POLL * 4, || {
+                times += 1;
+                let code = if times <= refusals { RPC_E_CALL_REJECTED } else { then };
+                code.ok().map(|()| times).map_err(|e| (e, String::new()))
+            });
+            (answer, locked(&SILENT).is_some())
+        };
+        assert!(matches!(asked(2, windows::core::HRESULT(0)), (Ok(3), false)));
+        let (never, silent) = asked(usize::MAX, DISP_E_EXCEPTION);
+        assert!(crate::deck::is_io(&never.unwrap_err(), ErrorKind::ResourceBusy) && silent);
+        let (gone, silent) = asked(1, DISP_E_EXCEPTION);
+        assert!(!crate::deck::is_io(&gone.unwrap_err(), ErrorKind::ResourceBusy) && !silent);
+        drop(turn);
+    }
+
+    #[test]
+    fn what_was_changed_is_put_back_however_long_it_takes() {
+        let tried = std::cell::Cell::new(0);
+        let ask = |last: Option<ErrorKind>| {
+            tried.set(0);
+            theirs().tidy(|| {
+                tried.set(tried.get() + 1);
+                let kind = if tried.get() < 5 { Some(ErrorKind::ResourceBusy) } else { last };
+                kind.map_or(Ok(()), |kind| Err(std::io::Error::from(kind).into()))
+            })
+        };
+        assert!(ask(None).is_ok() && tried.get() == 5);
+        assert!(ask(Some(ErrorKind::NotConnected)).is_err() && tried.get() == 5);
+    }
+
+    fn theirs() -> Run {
+        let no = || AtomicBool::new(false);
+        Run { before: OnceLock::new(), given_up: no(), warned: no(), whose: Mutex::new(Whose::Theirs) }
     }
 
     #[test]
@@ -604,7 +691,7 @@ mod tests {
         for wait in [100, 1000, 2000] {
             let started = Instant::now();
             let late = convert_within(&deck, &pdf, &go, Duration::from_millis(wait)).unwrap_err();
-            assert!(crate::deck::is_io(&late, std::io::ErrorKind::TimedOut), "{late:#}");
+            assert!(crate::deck::is_io(&late, ErrorKind::TimedOut), "{late:#}");
             assert!(started.elapsed() < Duration::from_millis(wait + 1900), "stopped only after {:?}", started.elapsed());
             gone();
         }
