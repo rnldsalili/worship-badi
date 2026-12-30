@@ -20,7 +20,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    OpenProcess, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible};
@@ -190,11 +190,15 @@ impl Run {
     fn end(&self) -> bool {
         self.look();
         let mut whose = self.whose();
-        let ours = matches!(*whose, Whose::Ours(_));
-        if ours {
-            *whose = Whose::Unknown;
+        if !matches!(*whose, Whose::Ours(_)) {
+            return false;
         }
-        ours
+        if let Whose::Ours(Process { handle, leash, .. }) = std::mem::replace(&mut *whose, Whose::Unknown) {
+            drop(leash);
+            // Else it would be found once more. SAFETY: the handle is open.
+            unsafe { WaitForSingleObject(HANDLE(handle.as_raw_handle()), GRACE.as_millis() as u32) };
+        }
+        true
     }
 
     fn see_it_off(&self) {
@@ -335,8 +339,9 @@ fn save(run: &Run, app: &Object, deck: &Path, pdf: &Path) -> Result<()> {
         let pdf = pdf.to_str().context("the PDF's path isn't text")?;
         open.call("SaveAs", vec![pdf.into(), SAVE_AS_PDF.into()]).map(|_| ())
     });
-    let closed = open.set("Saved", MSO_TRUE).and_then(|()| open.call("Close", vec![]));
-    if let Err(e) = closed {
+    // Not allowed for one locked against changes, which closes without a question anyway.
+    _ = open.set("Saved", MSO_TRUE);
+    if let Err(e) = open.call("Close", vec![]) {
         log::warn!("{e:#}");
     }
     made
@@ -425,5 +430,92 @@ impl Object {
             DISP_E_EXCEPTION if problem.scode != 0 => (windows::core::HRESULT(problem.scode).into(), said.to_string()),
             _ => (e, said.to_string()),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_program_is_found_in_its_command_line() {
+        let program = |line: &str| program_in(line).map(|file| file.to_string_lossy().into_owned());
+        let office = r"C:\Program Files\Microsoft Office\Root\Office16\POWERPNT.EXE";
+        assert_eq!(program(&format!("{office} /AUTOMATION")).as_deref(), Some(office));
+        assert_eq!(program(&format!("\"{office}\" /AUTOMATION")).as_deref(), Some(office));
+        assert_eq!(program(office).as_deref(), Some(office));
+        assert_eq!((program(""), program("rundll32 office.dll")), (None, None));
+    }
+
+    #[test]
+    fn it_is_not_asked_for_other_files() {
+        assert!(["odp", "pptm", "pdf", ""].iter().all(|ext| !find(ext)));
+    }
+
+    #[test]
+    fn a_process_ends_with_its_hold_unless_let_go() {
+        let sleeper = || std::process::Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let (mut held, mut free) = (sleeper(), sleeper());
+        let (first, second) = (Process::hold(held.id()).unwrap(), Process::hold(free.id()).unwrap());
+        assert!(first.runs() && !in_use(held.id()));
+        drop(first);
+        second.let_go();
+        assert!(!held.wait().unwrap().success());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(free.try_wait().unwrap().is_none(), "it was let go of and ended all the same");
+        free.kill().unwrap();
+        free.wait().unwrap();
+    }
+
+    /// Needs PowerPoint, and none open: `cargo test powerpoint -- --ignored`.
+    #[test]
+    #[ignore]
+    fn powerpoint_converts_a_real_deck_and_stops_when_told() {
+        assert!(find("pptx"), "PowerPoint isn't installed");
+        assert!(running().unwrap().is_empty(), "PowerPoint is open: close it first");
+        let dir = std::env::temp_dir().join(format!("wb-powerpoint-{} Señor 한", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (deck, pdf) = (dir.join("deck.pptx"), dir.join("made.pdf"));
+        let go = AtomicBool::new(false);
+        let gone = || {
+            let until = Instant::now() + LEAVES_WITHIN;
+            while !running().unwrap().is_empty() {
+                assert!(Instant::now() < until, "PowerPoint runs on");
+                std::thread::sleep(POLL);
+            }
+        };
+        {
+            let _apartment = Apartment::enter().unwrap();
+            // SAFETY: the apartment outlives the objects.
+            let app = Object(unsafe { CoCreateInstance(&class().unwrap(), None, CLSCTX_LOCAL_SERVER) }.unwrap());
+            let new = app.object("Presentations").unwrap().call("Add", vec![MSO_FALSE.into()]).unwrap();
+            let new = Object(IDispatch::try_from(&new).unwrap());
+            for n in 1..=3 {
+                new.object("Slides").unwrap().call("Add", vec![n.into(), 12.into()]).unwrap();
+            }
+            new.call("SaveAs", vec![deck.to_str().unwrap().into()]).unwrap();
+            new.call("Close", vec![]).unwrap();
+            app.call("Quit", vec![]).unwrap();
+        }
+        gone();
+        for turn in ["first", "second"] {
+            let started = Instant::now();
+            convert(&deck, &pdf, &go).unwrap();
+            eprintln!("{turn}: {:?}", started.elapsed());
+            assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+        }
+        gone();
+        std::fs::write(dir.join("none.pptx"), "").unwrap();
+        let none = convert(&dir.join("none.pptx"), &pdf, &go).unwrap_err();
+        assert!(format!("{none:#}").contains("no slides"), "{none:#}");
+        gone();
+        for wait in [100, 1000, 2000] {
+            let started = Instant::now();
+            let late = convert_within(&deck, &pdf, &go, Duration::from_millis(wait)).unwrap_err();
+            assert!(crate::deck::timed_out(&late), "{late:#}");
+            assert!(started.elapsed() < Duration::from_millis(wait + 1900), "stopped only after {:?}", started.elapsed());
+            gone();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
