@@ -136,7 +136,7 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
     let why = loop {
         match told.recv_timeout(POLL) {
             Ok(made) => {
-                over(&told, TIDIES_WITHIN);
+                _ = told.recv_timeout(TIDIES_WITHIN);
                 return made;
             }
             Err(RecvTimeoutError::Disconnected) => bail!("the thread for PowerPoint ended early"),
@@ -392,7 +392,7 @@ impl Drop for Apartment {
     }
 }
 
-/// Its error is one `told` hasn't been told.
+/// Tells what was made, and once more when it is tidied up. Its error is one `told` hasn't been told.
 fn drive(run: &Run, deck: &Path, pdf: &Path, told: &Sender<Result<()>>) -> Result<()> {
     let _apartment = Apartment::enter()?;
     let class = class()?;
@@ -400,7 +400,7 @@ fn drive(run: &Run, deck: &Path, pdf: &Path, told: &Sender<Result<()>>) -> Resul
     let start = || unsafe { CoCreateInstance(&class, None, CLSCTX_LOCAL_SERVER) }.map_err(|e| (e, String::new()));
     let app = Object(patiently("its start", ANSWERS_WITHIN, start)?);
     run.connected();
-    let made = run.goes_on().and_then(|()| save(run, &app, deck, pdf, told));
+    let made = run.goes_on().and_then(|()| save(run, &app, deck, pdf, told)).inspect(|()| _ = told.send(Ok(())));
     if run.ours() {
         let decks = app.object("Presentations").and_then(|decks| decks.number("Count"));
         match decks {
@@ -836,7 +836,7 @@ mod tests {
         let none = convert(&dir.join("none.pptx"), &pdf, &go).unwrap_err();
         assert!(format!("{none:#}").contains("no slides"), "{none:#}");
         gone();
-        for wait in [100, 1000, 2000] {
+        for wait in [50, 200, 400] {
             let started = Instant::now();
             let late = convert_within(&deck, &pdf, &go, Duration::from_millis(wait)).unwrap_err();
             assert!(crate::deck::is_io(&late, ErrorKind::TimedOut), "{late:#}");
