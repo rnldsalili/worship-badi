@@ -206,7 +206,7 @@ fn locked(deck: &Path, ext: &str) -> bool {
     }
     let main = || -> anyhow::Result<String> {
         let mut text = String::new();
-        ZipArchive::new(File::open(deck)?)?.by_name("ppt/presentation.xml")?.take(office::MAX_UNPACKED.into()).read_to_string(&mut text)?;
+        ZipArchive::new(File::open(deck)?)?.by_name("ppt/presentation.xml")?.take(office::MAX_UNPACKED).read_to_string(&mut text)?;
         Ok(text)
     };
     main().is_ok_and(|text| text.contains(":modifyVerifier "))
@@ -215,7 +215,7 @@ fn locked(deck: &Path, ext: &str) -> bool {
 /// Its CurrentUserAtom says so (MS-PPT 2.3.2). The parts of such a file start at whole 64 bytes.
 fn old_and_locked(bytes: &[u8]) -> bool {
     let locked = |part: &[u8]| part.starts_with(b"\0\0\xf6\x0f") && part[8..].starts_with(b"\x14\0\0\0\xdf\xc4\xd1\xf3");
-    bytes.chunks_exact(64).any(locked)
+    bytes.as_chunks::<64>().0.iter().any(|part| locked(part))
 }
 
 fn holds_utf16(bytes: &[u8], text: &str) -> bool {

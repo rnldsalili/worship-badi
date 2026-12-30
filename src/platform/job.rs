@@ -137,7 +137,8 @@ impl Leash {
     pub fn hold(&self, process: &impl std::os::windows::io::AsRawHandle) -> Result<()> {
         let process = windows::Win32::Foundation::HANDLE(process.as_raw_handle());
         // SAFETY: both handles are open for as long as they are borrowed.
-        Ok(unsafe { windows::Win32::System::JobObjects::AssignProcessToJobObject(self.job(), process)? })
+        unsafe { windows::Win32::System::JobObjects::AssignProcessToJobObject(self.job(), process)? };
+        Ok(())
     }
 
     /// What it holds runs on.

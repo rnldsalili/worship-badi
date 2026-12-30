@@ -82,7 +82,7 @@ pub fn convert(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
 
 fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration) -> Result<()> {
     static ONE: Mutex<()> = Mutex::new(());
-    let (deck, pdf) = (std::path::absolute(deck)?, std::path::absolute(pdf)?);
+    let (deck, pdf) = (super::whole_path(deck)?, super::whole_path(pdf)?);
     let started = Instant::now();
     let run = Arc::new(Run {
         before: running()?.into_iter().map(|(pid, _)| pid).collect(),
@@ -494,6 +494,8 @@ mod tests {
         assert!(running().unwrap().is_empty(), "PowerPoint is open: close it first");
         let dir = std::env::temp_dir().join(format!("wb-powerpoint-{} Señor 한", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let plain = dir.join("deck.pptx");
+        let dir = dir.canonicalize().unwrap();
         let (deck, pdf) = (dir.join("deck.pptx"), dir.join("made.pdf"));
         let go = AtomicBool::new(false);
         let gone = || {
@@ -512,7 +514,7 @@ mod tests {
             for n in 1..=3 {
                 new.object("Slides").unwrap().call("Add", vec![n.into(), 12.into()]).unwrap();
             }
-            new.call("SaveAs", vec![deck.to_str().unwrap().into()]).unwrap();
+            new.call("SaveAs", vec![plain.to_str().unwrap().into()]).unwrap();
             new.call("Close", vec![]).unwrap();
             app.call("Quit", vec![]).unwrap();
         }

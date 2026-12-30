@@ -774,9 +774,15 @@ pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, us
     Ok(n)
 }
 
-fn open_pdf(path: &Path) -> Result<PdfDocument> {
-    // WinRT takes whole paths only.
+/// Whole, for programs that have their own current folder, and without the `\\?\` of `canonicalize`: WinRT refuses it.
+pub(super) fn whole_path(path: &Path) -> std::io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
+    let plain = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|rest| rest.as_bytes().get(1) == Some(&b':'));
+    Ok(plain.map(PathBuf::from).unwrap_or(path))
+}
+
+fn open_pdf(path: &Path) -> Result<PdfDocument> {
+    let path = whole_path(path)?;
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_path()))?
         .join()
         .with_context(|| format!("can't open {}", path.display()))?;
@@ -850,12 +856,24 @@ pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     // Named imports, not `super::*`: gpui_kit's glob would bring a `test` attribute over the standard one.
-    use super::aspect_rect;
+    use super::{aspect_rect, whole_path};
+    use std::path::Path;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{WMSZ_BOTTOM, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOPLEFT};
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_whole_path_has_no_verbatim_prefix() {
+        let whole = |path: &str| whole_path(Path::new(path)).unwrap();
+        assert_eq!(whole(r"\\?\C:\a b\Señor.pdf"), Path::new(r"C:\a b\Señor.pdf"));
+        assert_eq!(whole(r"C:\a\..\b.pdf"), Path::new(r"C:\b.pdf"));
+        for kept in [r"\\?\UNC\server\share\a.pdf", r"\\server\share\a.pdf"] {
+            assert_eq!(whole(kept), Path::new(kept));
+        }
+        assert!(whole("a.pdf").is_absolute());
     }
 
     #[test]
