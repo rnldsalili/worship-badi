@@ -221,7 +221,7 @@ fn check_pdf(pdf: &Path, count: Count, pages: &dyn Fn(&Path) -> anyhow::Result<u
 /// Where the presentations of one library are worked on: beside it, as private as it is.
 pub fn folder_of(library: Option<PathBuf>) -> PathBuf {
     let beside = library.and_then(|library| Some(library.parent()?.to_path_buf()));
-    beside.unwrap_or_else(|| std::env::temp_dir().join(format!("worship-badi-{}", std::process::id()))).join("decks")
+    beside.unwrap_or_else(|| std::env::temp_dir().join(format!("worship-badi-{}", std::process::id()))).join("worship-badi-decks")
 }
 
 /// What a run that crashed, or that Windows ended, left. Only one runs at a time on a library.
@@ -295,7 +295,7 @@ mod tests {
         }
 
         fn folder(&self) -> PathBuf {
-            self.0.join("decks")
+            self.0.join("worship-badi-decks")
         }
 
         /// The programs tried, and the PDF's name and pages, or why there is none.

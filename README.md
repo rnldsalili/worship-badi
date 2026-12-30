@@ -743,8 +743,8 @@ computer makes a PDF of it, and that PDF is added to *Media*, a slide per page.
 - The slides are pictures: animations, video and sound don't play, and you can't change their words.
 - **You need PowerPoint or [LibreOffice](https://www.libreoffice.org/download/)**, which is free. Without either,
   save the slides as a PDF and drop the PDF.
-- Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. Each may
-  take two minutes at most.
+- Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint
+  or LibreOffice is stopped if it isn't done after two minutes.
 - **While you're live, PowerPoint isn't opened**, as it could cover your screen. LibreOffice still is.
 - Save `.pptm`, `.ppsm`, `.potm` and Keynote `.key` files as a PDF, and drop the PDF.
 
