@@ -19,6 +19,7 @@ const ONLY_AS_PDF: [&str; 4] = ["pptm", "ppsm", "potm", "key"];
 const MAX_SIZE: u64 = 512 << 20;
 const MAX_PAGES: u32 = 1000;
 const MAX_MANIFEST: u64 = 16 << 20;
+const OPEN_DOCUMENT: &str = "application/vnd.oasis.opendocument.presentation";
 
 fn extension(path: &Path) -> String {
     path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -110,7 +111,7 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
     copy(src, &deck)?;
     let count = check(&deck, &ext)?;
     if ZIPPED.contains(&ext.as_str()) {
-        links::cut(&deck, ext == "odp")?;
+        links::cut(&deck, cancel)?;
     }
     let found = (computer.programs)(&ext);
     if found.is_empty() {
@@ -196,12 +197,20 @@ fn check(deck: &Path, ext: &str) -> Result<Count, Problem> {
     }
     crate::backup::checked(&mut zip, office::MAX_UNPACKED, office::MAX_ENTRIES)?;
     if ext == "odp" {
-        let manifest = zip.by_name("META-INF/manifest.xml").map(|manifest| {
+        let mut start = |name: &str| {
             let mut text = vec![];
-            _ = manifest.take(MAX_MANIFEST).read_to_end(&mut text);
-            String::from_utf8_lossy(&text).contains("encryption-data")
-        });
-        return if manifest.unwrap_or(false) { Err(Problem::Locked) } else { Ok(None) };
+            let part = zip.by_name(name).ok()?;
+            _ = part.take(MAX_MANIFEST).read_to_end(&mut text);
+            Some(String::from_utf8_lossy(&text).into_owned())
+        };
+        if start("META-INF/manifest.xml").is_some_and(|manifest| manifest.contains("encryption-data")) {
+            return Err(Problem::Locked);
+        }
+        // LibreOffice goes by what is in the file, not by its name.
+        if start("content.xml").is_none() || start("mimetype").is_some_and(|kind| !kind.starts_with(OPEN_DOCUMENT)) {
+            return Err(Problem::Failed(anyhow!("not an OpenDocument presentation")));
+        }
+        return Ok(None);
     }
     match office::count_slides(&mut zip)? {
         (_, 0) => Err(Problem::NoSlides),
@@ -461,7 +470,7 @@ mod tests {
             zip.finish().unwrap();
             bench.0.join("a.odp")
         };
-        let linked = write(&[("mimetype", "a"), ("content.xml", r#"<a href="http://a"/>"#), ("META-INF/manifest.xml", "<m/>")]);
+        let linked = write(&[("mimetype", OPEN_DOCUMENT), ("content.xml", r#"<a href="http://a"/>"#), ("META-INF/manifest.xml", "<m/>")]);
         let (_, made) = bench.slides(&linked, &[LibreOffice], false, &|with, deck, pdf, work, cancel| {
             let mut zip = ZipArchive::new(File::open(deck)?)?;
             let names: Vec<_> = (0..zip.len()).map(|i| zip.by_index_raw(i).unwrap().name().unwrap().into_owned()).collect();
@@ -470,6 +479,11 @@ mod tests {
             writes(3)(with, deck, pdf, work, cancel)
         });
         assert_eq!(made.unwrap().1, 3);
+        const OTHER: &str = "application/vnd.oasis.opendocument.text";
+        for other in [&[("[Content_Types].xml", "<a/>"), ("ppt/presentation.xml", "<a/>")][..], &[("mimetype", OTHER), ("content.xml", "<a/>")]] {
+            let (tried, made) = bench.slides(&write(other), &[LibreOffice], false, &writes(1));
+            assert!(tried.is_empty() && matches!(made, Err(Problem::Failed(_))), "{other:?}");
+        }
         let locked = write(&[("content.xml", "\u{1}"), ("META-INF/manifest.xml", "<m:encryption-data/>")]);
         let (tried, made) = bench.slides(&locked, &[LibreOffice], false, &writes(1));
         assert!(tried.is_empty() && matches!(made, Err(Problem::Locked)));
