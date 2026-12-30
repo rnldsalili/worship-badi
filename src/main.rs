@@ -13,6 +13,7 @@ mod bible;
 mod chords;
 mod command_url;
 mod db;
+mod deck;
 mod diag;
 mod duplicates;
 mod find;

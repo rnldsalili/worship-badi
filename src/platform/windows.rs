@@ -3,7 +3,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use gpui_kit::*;
 use std::io::{Read as _, Write as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
 use windows::Graphics::Imaging::BitmapEncoder;
 use windows::Storage::StorageFile;
@@ -237,6 +237,32 @@ fn wait_for_end(pid: u32) {
     }
 }
 
+/// `soffice.exe`, not `soffice.com`: the second is for a console.
+pub fn find_office() -> Option<PathBuf> {
+    let folders = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os);
+    let programs = folders.map(|dir| Path::new(&dir).join("LibreOffice").join("program")).chain(registered_offices());
+    programs.map(|dir| dir.join("soffice.exe")).find(|file| file.is_absolute() && file.is_file())
+}
+
+/// The folder each installer wrote down, for one installed elsewhere.
+fn registered_offices() -> impl Iterator<Item = PathBuf> {
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
+    };
+    use windows::core::w;
+    let views = [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY];
+    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].into_iter().flat_map(move |root| views.map(|view| (root, view))).filter_map(|(root, view)| {
+        let mut path = [0u16; 1024];
+        let mut bytes = size_of_val(&path) as u32;
+        // SAFETY: it writes at most `bytes` bytes into `path`, and ends the text with a NUL.
+        let read = unsafe {
+            let (key, buffer) = (w!("SOFTWARE\\LibreOffice\\UNO\\InstallPath"), Some(path.as_mut_ptr().cast()));
+            RegGetValueW(root, key, None, RRF_RT_REG_SZ | view, None, buffer, Some(&mut bytes))
+        };
+        read.is_ok().then(|| String::from_utf16_lossy(&path).trim_end_matches('\0').into())
+    })
+}
+
 pub fn open_print_preview(_path: &Path) -> Result<bool> {
     Ok(false)
 }
@@ -267,6 +293,7 @@ pub fn finish_quit() {
 /// it is being unloaded that library creates a Direct3D device, and Intel's driver hangs there. Nothing runs after this,
 /// so everything must be saved.
 pub fn end_process() {
+    super::powerpoint::finish();
     // SAFETY: the pseudo-handle of this process, which needs no closing.
     if let Err(e) = unsafe { TerminateProcess(GetCurrentProcess(), 0) } {
         log::error!("can't end the process at once: {e}");
@@ -764,9 +791,15 @@ pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, us
     Ok(n)
 }
 
-fn open_pdf(path: &Path) -> Result<PdfDocument> {
-    // WinRT takes whole paths only.
+/// Whole, for programs that have their own current folder, and without the `\\?\` of `canonicalize`: WinRT refuses it.
+pub(super) fn whole_path(path: &Path) -> std::io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
+    let plain = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|rest| rest.as_bytes().get(1) == Some(&b':'));
+    Ok(plain.map(PathBuf::from).unwrap_or(path))
+}
+
+fn open_pdf(path: &Path) -> Result<PdfDocument> {
+    let path = whole_path(path)?;
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_path()))?
         .join()
         .with_context(|| format!("can't open {}", path.display()))?;
@@ -840,12 +873,24 @@ pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     // Named imports, not `super::*`: gpui_kit's glob would bring a `test` attribute over the standard one.
-    use super::{aspect_rect, create_pipe, listen, send_to_running};
+    use super::{aspect_rect, create_pipe, listen, send_to_running, whole_path};
+    use std::path::Path;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{WMSZ_BOTTOM, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOPLEFT};
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_whole_path_has_no_verbatim_prefix() {
+        let whole = |path: &str| whole_path(Path::new(path)).unwrap();
+        assert_eq!(whole(r"\\?\C:\a b\Señor.pdf"), Path::new(r"C:\a b\Señor.pdf"));
+        assert_eq!(whole(r"C:\a\..\b.pdf"), Path::new(r"C:\b.pdf"));
+        for kept in [r"\\?\UNC\server\share\a.pdf", r"\\server\share\a.pdf"] {
+            assert_eq!(whole(kept), Path::new(kept));
+        }
+        assert!(whole("a.pdf").is_absolute());
     }
 
     #[test]

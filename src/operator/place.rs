@@ -165,8 +165,8 @@ pub(super) struct OnAir {
     /// `Operator.item_title` while it was loaded.
     title: SharedString,
     /// Its slides as they were, and the one on screen.
-    slides: Vec<SlideItem>,
-    ix: usize,
+    pub slides: Vec<SlideItem>,
+    pub ix: usize,
     /// `Operator.service_resume` and `loaded_at` while it was loaded.
     pub resume: Option<i64>,
     loaded_at: Option<(i64, Instant, f64)>,

@@ -50,7 +50,7 @@ Confirmed in the repository ([README.md](README.md)):
 - Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing, a readiness check and a practice mode that keeps the outputs empty.
 - Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with seven layouts, which each player can set on their own tablet, and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
-- Media bin: images, videos, audio and PDFs as slides.
+- Media bin: images, videos, audio, PDFs and PowerPoint files as slides.
 - Local network, off until turned on: a phone remote with a PIN, the stage display in any browser, the words on people's phones, and the words for a video stream.
 - Print and PDF: run sheet, lyric sheets (with chords for the band), song index, a one-page guide for a new volunteer.
 - Command palette (⌘K, Ctrl+K on Windows and Linux), `worshipbadi://` URLs for Stream Deck and Shortcuts.

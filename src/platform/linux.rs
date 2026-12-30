@@ -34,6 +34,34 @@ pub fn video_missing() -> Option<String> {
 mod pdf;
 pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
+/// Not a Snap: it can't see the folder the deck is converted in.
+pub fn find_office() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let flatpaks = [home.join(".local/share/flatpak/app"), "/var/lib/flatpak/app".into()];
+    office_in(std::env::var_os("PATH").as_deref(), Path::new("/opt"), &flatpaks)
+}
+
+fn office_in(path: Option<&std::ffi::OsStr>, opt: &Path, flatpaks: &[PathBuf]) -> Option<PathBuf> {
+    let on_path = std::env::split_paths(path.unwrap_or_default()).flat_map(|dir| {
+        ["soffice", "libreoffice"].into_iter().filter_map(move |name| pdf::find_tool(name, Some(dir.as_os_str())))
+    });
+    let snap = |file: &PathBuf| file.canonicalize().is_ok_and(|real| real.ends_with("snap"));
+    on_path.into_iter().find(|file| !snap(file)).or_else(|| newest_office(opt)).or_else(|| {
+        let there = flatpaks.iter().any(|apps| apps.join("org.libreoffice.LibreOffice/current/active").exists());
+        pdf::find_tool("flatpak", path).filter(|_| there)
+    })
+}
+
+/// LibreOffice's own packages: `/opt/libreoffice26.8/program/soffice`, one folder a version.
+fn newest_office(opt: &Path) -> Option<PathBuf> {
+    let versions = std::fs::read_dir(opt).ok()?.flatten().filter_map(|entry| {
+        let (name, program) = (entry.file_name(), entry.path().join("program"));
+        let version = name.to_str()?.strip_prefix("libreoffice")?.split('.').map(|n| n.parse().unwrap_or(0));
+        Some((version.collect::<Vec<u32>>(), pdf::find_tool("soffice", Some(program.as_os_str()))?))
+    });
+    versions.max().map(|(_, file)| file)
+}
+
 /// Under *Transition*, naming the system's own setting for less movement.
 pub const TRANSITION_NOTE: &str =
     tk!("Rise brings in the lines one after another. If Reduce Motion is on in your computer's settings, every style becomes a simple fade.");
@@ -925,6 +953,36 @@ mod tests {
         let t = sunday(hour);
         let time = if f.twelve { f.time12 } else { f.time24 };
         [f.medium, f.long, f.full, f.weekday, f.weekday_year, time].iter().map(|p| write(p, &t, &f.names)).collect()
+    }
+
+    #[test]
+    fn libreoffice_is_found_on_path_then_the_newest_in_opt_then_as_a_flatpak() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("wb-find-office-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let program = |name: &str| {
+            let file = dir.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file
+        };
+        let path = std::env::join_paths([dir.join("snap/bin"), dir.join("bin")]).unwrap();
+        let (opt, flatpaks) = (dir.join("opt"), [dir.join("user"), dir.join("system")]);
+        let find = || super::office_in(Some(&path), &opt, &flatpaks);
+        std::fs::create_dir_all(dir.join("snap/bin")).unwrap();
+        std::os::unix::fs::symlink(program("usr/bin/snap"), dir.join("snap/bin/libreoffice")).unwrap();
+        let flatpak = program("bin/flatpak");
+        assert_eq!(find(), None, "a Snap, and a Flatpak without LibreOffice");
+        std::fs::create_dir_all(dir.join("system/org.libreoffice.LibreOffice/current/active")).unwrap();
+        assert_eq!(find(), Some(flatpak));
+        program("opt/libreoffice7.6/program/soffice");
+        let newest = program("opt/libreoffice26.8/program/soffice");
+        program("opt/libreoffice26.2/program/soffice");
+        assert_eq!(find(), Some(newest));
+        let on_path = program("bin/libreoffice");
+        assert_eq!(find(), Some(on_path));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

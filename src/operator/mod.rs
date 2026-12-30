@@ -2,6 +2,7 @@ mod arrangements;
 mod chord_chart;
 mod commands;
 mod controls;
+mod decks;
 mod frame;
 mod glide;
 mod intel_mac;
@@ -217,7 +218,8 @@ pub struct Operator {
     /// When Esc last closed something.
     esc_spent: Option<Instant>,
     library_drawn: Rc<Cell<Pixels>>,
-    audio_shown: bool,
+    /// What was under the library's lists when it drew last: the audio player, the file being added.
+    foot_shown: (bool, bool),
     editor_focus: FocusHandle,
     live: Entity<Live>,
     /// By index into `Prefs.outputs`.
@@ -330,6 +332,7 @@ pub struct Operator {
     message_hide: Option<Task<()>>,
     listener: listener::Listener,
     bin: media::Bin,
+    decks: decks::Decks,
     row_menu: row_menu::RowMenu,
     /// The slide a right click is on, for the slide list's one menu.
     menu_slide: Option<usize>,
@@ -418,12 +421,15 @@ impl Operator {
         cx.on_release(|this, cx| {
             this.record_song_uses(cx);
             this.save_place();
-            crate::quit(cx)
+            // First: a launch must not be taken while a presentation is being stopped.
+            crate::quit(cx);
+            this.leave_decks();
         })
         .detach();
         cx.on_app_quit(|this, cx| {
             this.record_song_uses(cx);
             this.save_place();
+            this.leave_decks();
             async {}
         })
         .detach();
@@ -485,7 +491,7 @@ impl Operator {
             tabbed: None,
             esc_spent: None,
             library_drawn: Rc::default(),
-            audio_shown: false,
+            foot_shown: (false, false),
             editor_focus: cx.focus_handle(),
             live,
             outputs: output_layout.iter().map(|_| Default::default()).collect(),
@@ -568,6 +574,7 @@ impl Operator {
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
+            decks: Default::default(),
             row_menu: row_menu::RowMenu::new(cx),
             menu_slide: None,
             pane_sizes: cx.new(|_| ResizableState::default()),
@@ -593,6 +600,7 @@ impl Operator {
             passages: None,
             intel_notice: None,
         };
+        this.clear_decks();
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
         this.build_slides(cx);
@@ -754,6 +762,9 @@ impl Operator {
         if self.output_locked {
             return cx.notify();
         }
+        if let Some(slide) = &slide {
+            self.bin.up = slide.media.clone();
+        }
         let restyled = |l: &Live| match slide.clone() {
             // A playing video plays on.
             Some(slide) => Live { black: l.black, layers: l.layers.clone(), media: media::keep_take(&slide.media, &l.media), ..slide },
@@ -891,7 +902,7 @@ impl Operator {
         let at_edge = if delta > 0 { !went_back && self.at_item_end() } else { self.at_item_start() };
         let beside = at_edge.then(|| self.item_at(delta)).flatten();
         let way_back = self.places.on_air.is_some().then_some(if went_back { 1 } else { -1 });
-        match step_target(delta, self.cue, self.live_ix, self.cleared, beside, way_back) {
+        match step_target(delta, self.cue, self.live_ix, self.slide_due(), beside, way_back) {
             Step::Item(ix) if delta < 0 => self.load_at_end(ix, window, cx),
             Step::Item(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
@@ -915,6 +926,11 @@ impl Operator {
         up && self.over.is_none() && !self.audio_over(ix)
     }
 
+    /// Next and Previous show the live slide first: it is cleared, or a new one in its place.
+    pub(super) fn slide_due(&self) -> bool {
+        self.cleared || self.past_the_end()
+    }
+
     /// The loaded item was gone back to and hasn't shown anything: Previous shows its last slide, and Next returns to
     /// the item on air.
     fn went_back(&self) -> bool {
@@ -933,7 +949,7 @@ impl Operator {
     }
 
     fn next_target(&self) -> Next {
-        next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1))
+        next_target(self.cue, self.live_ix, self.slide_due(), self.at_item_end(), self.item_at(1))
     }
 
     /// Whether Next would do something: load an item, or show a slide that isn't up already (`step`).
@@ -1166,7 +1182,8 @@ impl Operator {
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::qa::library(None);
         let small = Frame::of(window).pill < 44.;
-        if std::mem::replace(&mut self.audio_shown, self.bin.has_audio()) != self.bin.has_audio() {
+        let foot = (self.bin.has_audio(), self.decks.adding());
+        if std::mem::replace(&mut self.foot_shown, foot) != foot {
             self.keep_row_in_view(cx);
         }
         let body = match self.tab {
@@ -1199,6 +1216,7 @@ impl Operator {
             .when(self.editing(), |d| d.track_focus(&self.library_focus).key_context("Aside"))
             .child(measure)
             .child(body)
+            .children(self.render_adding(cx))
             .children(self.render_audio(window, cx))
     }
 

@@ -19,6 +19,8 @@ pub(super) enum Removed {
     Service(DeletedService, Option<i64>),
     /// The Listen tab's queue, and the entry selected in it.
     Heard(Vec<crate::listener::Entry>, Option<u64>),
+    /// A file in Media that another took the place of, by its id.
+    File(i64, crate::db::Media),
 }
 
 pub(super) struct RemovedItem {
@@ -33,7 +35,7 @@ impl Removed {
         match self {
             Removed::Item(removed) => std::slice::from_mut(&mut removed.item),
             Removed::Service(gone, _) => &mut gone.items,
-            Removed::Heard(..) => &mut [],
+            Removed::Heard(..) | Removed::File(..) => &mut [],
         }
     }
 }
@@ -819,6 +821,7 @@ impl Operator {
             Removed::Item(removed) => self.restore_item(removed, window, cx),
             Removed::Service(gone, next) => self.restore_service(&gone, next, window, cx),
             Removed::Heard(heard, selected) => self.put_back_heard(heard, selected),
+            Removed::File(id, old) => self.put_back_file(id, &old, window, cx),
         }
         cx.notify();
         true
@@ -1063,7 +1066,7 @@ impl Operator {
         if !self.of_service(id) {
             return false;
         }
-        self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= self.last_of_item()))
+        self.slides.is_empty() || (!self.slide_due() && self.live_ix.is_some_and(|ix| ix >= self.last_of_item()))
     }
 
     /// Whether the loaded service item has nothing before what is up for Previous to show. A passage starts at its

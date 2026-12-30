@@ -54,6 +54,8 @@ PIXELS = sys.platform in ('darwin', 'win32')
 # How many scenarios run at once. One where a new window comes over the others (Windows) or takes the keyboard (Linux).
 JOBS = max(1, min(4, (os.cpu_count() or 1) // 2)) if sys.platform == 'darwin' else 1
 
+# Seconds a slide of a loop stays up while its file is replaced: a debug build draws the new pages in 4 to 6 s there.
+OLD_SLIDE = 8 if sys.platform == 'win32' else 0
 
 class QaError(Exception):
     """The driver or the app failed; the message is what to print."""
@@ -5661,8 +5663,385 @@ def s_sermon_notes(t: Run) -> None:
     (folder / 'broken.docx').write_bytes(b'PK\x03\x04 not a zip')
     t.expected_log = ["can't read"]
     t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
-    (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
-    t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+    # Words of slides: a presentation's sermon text, two buttons before *Slides as they look*, its song beside it.
+    talk = presentation(folder.parent / 'Talk.pptx', 'Grace', 'Peace')
+    t.do(f'import/{talk}', 'quiet/300', *AT_LEFT(2), wait={'editor': 'item'}, songs=len(SONGS) + 3, service_items=2, **dark)
+    t.do('key/secondary-s', editor=None, service_items=3, **dark)
+    t.check(service_rows(app)[-1]['text'] == 'Grace\n\nPeace', f'the slides were read as {service_rows(app)[-1]}')
+    t.do(f'import/{talk}', 'quiet/300', *AT_LEFT(1), wait={'songs': len(SONGS) + 4}, editor=None, media_details=[], **dark)
+
+
+def presentation(path: Path, *slides: str, hidden: tuple = ()) -> Path:
+    """A .pptx with a slide for each of these words; `hidden`: the ones, from 1, that don't show."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    numbered = list(enumerate(slides, 1))
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        ids = ''.join(f'<p:sldId r:id="r{n}"/>' for n, _ in numbered)
+        z.writestr('ppt/presentation.xml', f'<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>')
+        rels = ''.join(f'<Relationship Id="r{n}" Target="slides/slide{n}.xml"/>' for n, _ in numbered)
+        z.writestr('ppt/_rels/presentation.xml.rels', f'<Relationships>{rels}</Relationships>')
+        for n, words in numbered:
+            show = ' show="0"' if n in hidden else ''
+            z.writestr(f'ppt/slides/slide{n}.xml', f'<p:sld xmlns:p="p" xmlns:a="a"{show}><p:sp><p:txBody><a:p><a:r><a:t>{words}</a:t></a:r>'
+                                                   '</a:p></p:txBody></p:sp></p:sld>')
+    return path
+
+
+def old_presentation(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) + bytes(504))
+    return path
+
+
+def media_files(app: App) -> list[str]:
+    return sorted(path.name for path in (app.dir / 'media').glob('*')) if (app.dir / 'media').is_dir() else []
+
+
+# Where the app makes slides, beside its library.
+DECKS = 'worship-badi-decks'
+
+
+def nothing_left(t: Run, *files: str) -> None:
+    """These files alone are in Media, and the folder where slides are made is gone."""
+    t.check(media_files(t.app) == sorted(files), f'the media folder holds {media_files(t.app)}')
+    t.check(not (t.app.dir / DECKS).exists(), 'the folder where slides are made is still there')
+
+
+# *Cancel* beside the file being added, at the foot of the library panel of a window of 1280×800 with nothing waiting.
+STOP_ADDING = 'click/left/238/761'
+
+
+def s_slides_import(t: Run) -> None:
+    """A PowerPoint file dropped alone is asked about: *Slides as they look* puts a PDF of the slides that show in Media,
+    and nothing on screen changes. An old one needs no question, from any tab, and more wait their turn; a folder of
+    them is songs, and Keynote's are refused."""
+    app = t.start('songs')
+    seed = app.dir / 'seed'
+    dark = dict(live_ix=0, text=VERSE[0], item_title='Amazing Grace', tab='songs')
+    t.do('song/Amazing Grace', 'next', 'deck_converter/ok', live_ix=0)
+    sunday = presentation(seed / 'Sunday 1.pptx', 'One', 'Two', 'Three', 'Four', hidden=(2,))
+    t.do(f'import/{sunday}', wait={'dialog': True}, adding=None, media_details=[])
+    t.do('key/escape', 'quiet/300', dialog=False, adding=None, media_details=[], songs=len(SONGS), **dark)
+    t.do(f'import/{sunday}', wait={'dialog': True})
+    t.do('key/enter', wait={'media_details': ['PDF · 3 pages'], 'adding': None}, dialog=False, songs=len(SONGS), **dark)
+    nothing_left(t, 'Sunday 1.pdf')
+    # Three at once from the Songs tab, the first held up.
+    odp = seed / 'Alpha.odp'
+    with zipfile.ZipFile(odp, 'w') as z:
+        z.writestr('content.xml', '<office:document-content/>')
+    show = presentation(seed / 'Beta.ppsx', 'One')
+    t.do('deck_converter/slow', f'import/{old_presentation(seed / "Old.ppt")}', wait={'adding': 'Adding "Old.ppt"…'}, dialog=False, **dark)
+    t.do(f'import/{odp}', wait={'adding_waiting': 1}, adding='Adding "Old.ppt"…')
+    t.do(f'import/{show}', wait={'adding_waiting': 2}, library_over=0)
+    done = ['PDF · 2 pages', 'PDF · 1 page', 'PDF · 2 pages', 'PDF · 3 pages']
+    t.do('deck_converter/ok', wait={'media_details': done, 'adding': None}, adding_waiting=0, dialog=False, **dark)
+    nothing_left(t, 'Alpha.pdf', 'Beta.pdf', 'Old.pdf', 'Sunday 1.pdf')
+    (seed / 'Talk.key').write_bytes(b'PK')
+    t.do(f'import/{seed / "Talk.key"}', 'quiet/300', adding=None, media_details=done, dialog=False)
+    songs = seed / 'songs of slides'
+    presentation(songs / 'Holy.pptx', 'Holy holy holy'), presentation(songs / 'Glory.pptx', 'Glory to God')
+    t.do(f'import/{songs}', wait={'songs': len(SONGS) + 2}, media_details=done, dialog=False, **dark)
+    if PIXELS:
+        t.do(click_tab(535, 353), tab='media')
+
+
+def s_slides_fail(t: Run) -> None:
+    """A PowerPoint file no slides can be made of adds nothing and leaves nothing behind, and the next one is added."""
+    app = t.start('songs')
+    seed = app.dir / 'seed'
+    t.expected_log = ['was told to fail', 'not an old PowerPoint file']
+    good, bad = old_presentation(seed / 'Good.ppt'), seed / 'Bad.pps'
+    bad.write_bytes(b'not slides')
+    t.do('deck_converter/fail', f'import/{good}', 'quiet/500', wait={'adding': None}, media_details=[], dialog=False)
+    nothing_left(t)
+    t.do('deck_converter/slow', f'import/{bad}', f'import/{good}', wait={'adding': 'Adding "Good.ppt"…'}, media_details=[])
+    t.do('deck_converter/ok', wait={'media_details': ['PDF · 2 pages'], 'adding': None})
+    nothing_left(t, 'Good.pdf')
+
+
+def s_slides_no_program(t: Run) -> None:
+    """Without PowerPoint or LibreOffice a dialog says so, once for all the files, and *Try again* adds them when one is
+    there. While live there is no dialog, whose keys Next needs, and PowerPoint, which could cover the screen, is not
+    started."""
+    app = t.start('songs,window')
+    first, second = (old_presentation(app.dir / 'seed' / name) for name in ('First.ppt', 'Second.ppt'))
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do(f'import/{first}', wait={'dialog': True}, adding=None)
+    t.do(f'import/{second}', 'quiet/300', dialog=True, adding=None, media_details=[])
+    t.do('key/enter', 'quiet/300', dialog=True, media_details=[])
+    nothing_left(t)
+    t.do('deck_converter/ok', 'key/enter', wait={'media_details': ['PDF · 2 pages'] * 2, 'adding': None}, dialog=False)
+    t.do('deck_converter/none', f'import/{first}', wait={'dialog': True})
+    t.do('key/escape', 'quiet/300', dialog=False, adding=None, cleared=False, live_ix=0)
+    t.do('output', wait={'outputs_open': 1})
+    t.do(f'import/{first}', 'quiet/300', wait={'adding': None}, dialog=False)
+    t.do('deck_converter/powerpoint', f'import/{first}', 'quiet/300', wait={'adding': None}, dialog=False)
+    t.do('next', dialog=False, live_ix=1, text=VERSE[1], media_details=['PDF · 2 pages'] * 2)
+    t.do('deck_converter/ok', f'import/{first}', wait={'media_details': ['PDF · 2 pages'] * 3}, live_ix=1, outputs_open=1, dialog=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('deck_converter/powerpoint', f'import/{second}', wait={'media_details': ['PDF · 2 pages'] * 4})
+    nothing_left(t, 'First.pdf', 'First-2.pdf', 'Second.pdf', 'Second-2.pdf')
+
+
+def s_slides_cancel(t: Run) -> None:
+    """*Cancel* stops the file being added, which leaves nothing, and the next one goes on."""
+    app = t.start('songs')
+    t.do('resize/1280/800', 'deck_converter/slow')
+    first, second = (old_presentation(app.dir / 'seed' / name) for name in ('First.ppt', 'Second.ppt'))
+    t.do(f'import/{first}', wait={'adding': 'Adding "First.ppt"…'}, adding_waiting=0)
+    t.do(STOP_ADDING, wait={'adding': None}, media_details=[])
+    nothing_left(t)
+    t.do(f'import/{first}', wait={'adding': 'Adding "First.ppt"…'})
+    t.do('quiet/300')
+    t.do(f'import/{second}', wait={'adding_waiting': 1}, adding='Adding "First.ppt"…')
+    t.do(STOP_ADDING.replace('761', '741'), wait={'adding': 'Adding "Second.ppt"…'}, adding_waiting=0)
+    t.do('deck_converter/ok', wait={'media_details': ['PDF · 2 pages'], 'adding': None})
+    nothing_left(t, 'Second.pdf')
+
+
+def s_slides_quit(t: Run) -> None:
+    """Quitting stops the file being added and leaves nothing of it; what a crash left is cleared at the next launch."""
+    app = t.start('songs')
+    path = old_presentation(app.dir / 'seed' / 'Slow.ppt')
+    t.do('deck_converter/slow', f'import/{path}', f'import/{path}', wait={'adding': 'Adding "Slow.ppt"…', 'adding_waiting': 1})
+    t.check((app.dir / DECKS).is_dir(), 'the slides are not made beside the library')
+    t.step = 'quit while a file is added'
+    result = app.stop()
+    t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'quit ended with {result}')
+    nothing_left(t)
+    left = app.dir / DECKS / '1-0' / 'work-0'
+    left.mkdir(parents=True)
+    (left / 'deck.pdf').write_bytes(b'%PDF-')
+    app.launch()
+    t.expect(adding=None, media_details=[])
+    nothing_left(t)
+
+
+def pages_pdf(count: int) -> bytes:
+    """Blank pages, as many as asked."""
+    kids = ' '.join(f'{n} 0 R' for n in range(3, 3 + count))
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', f'<</Type/Pages/Kids[{kids}]/Count {count}>>',
+               *['<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 225]/Resources<<>>>>'] * count]
+    out, table = '%PDF-1.4\n', ''
+    for n, body in enumerate(objects, 1):
+        table += f'{len(out):010} 00000 n \n'
+        out += f'{n} 0 obj\n{body}\nendobj\n'
+    size = len(objects) + 1
+    return f'{out}xref\n0 {size}\n0000000000 65535 f \n{table}trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF\n'.encode()
+
+
+def media_service(t: Run, items: list, **pages: int) -> dict:
+    """A service of media items, each given as its files' names and more fields; `pages` of the PDF of each name.
+    Returns the paths in the library, by name."""
+    ids = {name: n for n, name in enumerate(pages, 1)}
+    import_service(t, 'Media', [{'kind': 'media', 'ids': [ids[name] for name in names.split('+')], 'name': names, **more} for names, more in items],
+                   files={f'{name}.pdf': pages_pdf(count) for name, count in pages.items()},
+                   media=[{'id': ids[name], 'name': name, 'kind': 'pdf', 'file': f'{name}.pdf', 'pages': count} for name, count in pages.items()])
+    return {name: str(t.app.dir / 'media' / f'{name}.pdf') for name in pages}
+
+
+def new_pdf(t: Run, name: str, count: int) -> tuple[Path, str]:
+    """A PDF to pick, and its path once it is in Media."""
+    path = t.app.dir / 'seed' / f'{name}.pdf'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pages_pdf(count))
+    return path, str(t.app.dir / 'media' / f'{name}.pdf')
+
+
+def s_media_loop_after_another(t: Run) -> None:
+    """A media item that goes on by itself, loaded and shown by Next after another media item: its own slides go up, from
+    its first."""
+    t.start()
+    media = media_service(t, [('Notice', {}), ('Loop', {'advance': 1})], Notice=1, Loop=3)
+    t.do('item/1', 'next', live_item=1, media=media['Notice'])
+    t.do('next', item=2, live_item=1, media=media['Notice'])
+    t.do('next', live_item=2, live_ix=0, media=media['Loop'], media_page=1)
+    for page in (2, 3, 1):
+        t.app.wait({'media_page': page})
+        t.expect(live_item=2, live_ix=page - 1, media=media['Loop'])
+
+
+def s_replace_file_undo(t: Run) -> None:
+    """A page on screen keeps its place while its file is replaced and put back: Undo goes on from that page, locked,
+    behind another item or not. Past the end of a shorter file, Next shows the new last page before it leaves."""
+    t.start('logo')
+    media = media_service(t, [('Talk', {}), ('Next', {})], Talk=5, Next=2)
+    two, new = new_pdf(t, 'Two', 2)
+    old = dict(media=media['Talk'], media_page=4)
+    replace, undo = f'replace_file/Talk/{two}', 'key/secondary-z'
+    shorter, whole = {'media_details': ['PDF · 2 pages'] * 2}, {'media_details': ['PDF · 2 pages', 'PDF · 5 pages']}
+    show = ['item/1', 'first', *['next'] * 3]
+    t.do(*show, live_ix=3, **old)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=None, slides=2, **old)
+    t.do(undo, wait=whole, live_ix=3, cue_ix=None, slides=5, **old)
+    t.do('next', live_ix=4, media=media['Talk'], media_page=5)
+    # Under the logo.
+    t.do(*show, 'logo', logo=True)
+    t.do(replace, wait=shorter, live_ix=1, cue_ix=None)
+    t.do(undo, wait=whole, live_ix=3, cue_ix=None, logo=True)
+    t.do('logo', logo=False, **old)
+    t.do('next', live_ix=4, media_page=5)
+    # Cleared, under a quick text or the test pattern, also locked meanwhile or behind another item.
+    quick = ['key/secondary-t', 'type/Hello', 'key/enter']
+    for covered in (['key/escape'], quick, ['key/escape', 'action/operator::ShowTestPattern'], ['key/escape', 'lock'], ['key/escape', 'item/2']):
+        t.do(*show, *covered, media_page=None)
+        t.do(replace, wait=shorter)
+        t.do(undo, wait=whole)
+        if covered[-1] in ('lock', 'item/2'):
+            t.do({'lock': 'lock', 'item/2': 'previous'}[covered[-1]], item=1, live_ix=3)
+        t.do('key/escape')
+        t.do(*['key/escape'] * (t.app.state()['media_page'] is None), item=1, live_ix=3, cleared=False, **old)
+    # Locked: what is on the screen stays, and so does its place.
+    t.do(*show, 'lock', locked=True, **old)
+    t.do(replace, wait=shorter, live_ix=1, **old)
+    t.do('lock', locked=False, live_ix=1, cue_ix=None, **old)
+    t.do('lock', undo, wait=whole, live_ix=3, cue_ix=None, **old)
+    t.do('lock', 'next', live_ix=4, media_page=5)
+    # Another item is loaded: Previous goes back to the page on screen.
+    t.do(*show, 'item/2', item=2, live_item=1, **old)
+    t.do(replace, wait=shorter, item=2, live_item=1, **old)
+    t.do('previous', item=1, live_ix=1, cue_ix=None, **old)
+    t.do('next', item=1, live_ix=1, media_page=2, wait={'media': str(Path(new).with_name('Two-9.pdf'))})
+    t.do('next', item=2)
+    t.do(undo, *show, 'item/2', replace, wait=shorter, live_item=1, **old)
+    t.do(undo, wait=whole, item=2, live_item=1, **old)
+    t.do('previous', item=1, live_ix=3, cue_ix=None, **old)
+    t.do('next', live_ix=4, media_page=5)
+    # One wrong file after another: the page's place is not lost with the first.
+    t.do(*show, replace, wait=shorter, **old)
+    six, _ = new_pdf(t, 'Six', 6)
+    t.do(f'replace_file/Talk/{six}', wait={'media_details': ['PDF · 2 pages', 'PDF · 6 pages']}, live_ix=3, cue_ix=None, **old)
+    t.do('next', live_ix=4, media_page=5)
+
+
+def s_replace_file_of_many(t: Run) -> None:
+    """One file of several in an item is replaced: a page of another stays the one that is up, wherever it is now, and
+    a page past the end of the new file is followed by that file's last."""
+    t.start()
+    media = media_service(t, [('First+Second', {})], First=5, Second=3)
+    two, new = new_pdf(t, 'Two', 2)
+    shorter = {'media_details': ['PDF · 2 pages', 'PDF · 3 pages']}
+    up = dict(media=media['Second'], media_page=2)
+    t.do('item/1', *['next'] * 7, live_ix=6, slides=8, **up)
+    t.do(f'replace_file/First/{two}', wait=shorter, slides=5, live_ix=3, cue_ix=None, **up)
+    t.do('next', live_ix=4, media=media['Second'], media_page=3)
+    t.do('key/secondary-z', slides=8, live_ix=7, cue_ix=None, media_page=3)
+    t.do('first', 'next', 'next', 'next', live_ix=3, media=media['First'], media_page=4)
+    t.do(f'replace_file/First/{two}', wait=shorter, live_ix=1, cue_ix=None, media=media['First'], media_page=4)
+    t.do('next', live_ix=1, media_page=2, media=str(Path(new).with_name('Two-2.pdf')))
+    t.do('next', live_ix=2, media=media['Second'], media_page=1)
+
+
+def s_replace_file_loop(t: Run) -> None:
+    """A slide show goes on with the slides of the file that took its file's place, also when its options are changed
+    meanwhile or the output is locked: a page of the old file never comes round again."""
+    t.start()
+    media = media_service(t, [('Loop', {'advance': max(3, OLD_SLIDE)}), ('Other', {})], Loop=5, Other=1)
+    three, new = new_pdf(t, 'Three', 3)
+    shorter, whole = {'media_details': ['PDF · 3 pages', 'PDF · 1 page']}, {'media_details': ['PDF · 5 pages', 'PDF · 1 page']}
+    t.do('resize/1280/800', 'item/1', 'next', 'next', live_ix=1, media=media['Loop'], media_page=2)
+    t.do(f'replace_file/Loop/{three}', wait=shorter, live_ix=1, cue_ix=None, media=media['Loop'], media_page=2)
+    # Fill the screen, in the options in the header.
+    t.do('click/left/748/111', 'key/down', 'key/down', 'key/enter', live_ix=1, media=media['Loop'], media_page=2)
+    for page in (3, 1, 2):
+        t.app.wait({'media_page': page, 'media': new})
+        t.expect(live_ix=page - 1, cue_ix=None)
+    t.do('key/secondary-z', wait={'media': media['Loop']}, slides=5)
+    # Locked, the old pages go round until it is unlocked.
+    t.do('first', 'next', 'next', 'lock', locked=True, live_ix=2, media_page=3)
+    t.do(f'replace_file/Loop/{three}', wait=shorter, live_ix=2, media=media['Loop'], media_page=3)
+    t.app.wait({'media_page': 4})
+    t.expect(media=media['Loop'], live_ix=2, cue_ix=None)
+    t.do('key/secondary-z', wait=whole, live_ix=3, media_page=4, media=media['Loop'])
+    t.do('lock', locked=False, live_ix=3, cue_ix=None, media_page=4)
+    t.app.wait({'media_page': 5})
+    t.expect(live_ix=4, media=media['Loop'])
+    # One page, which is all there is to show, and the old ones again.
+    one, single = new_pdf(t, 'One', 1)
+    t.do(f'replace_file/Loop/{one}', wait={'media': single, 'media_times': ''}, slides=1, live_ix=0)
+    t.do('key/secondary-z', wait={'media': media['Loop']}, slides=5)
+
+
+def s_replace_file_in_a_locked_loop(t: Run) -> None:
+    """A file replaced under the lock while a slide of another file of the loop is up: unlocked at a page of the old
+    file, the loop goes on, with the new one's."""
+    t.start()
+    media = media_service(t, [('Picture+Loop', {'advance': max(2, OLD_SLIDE)})], Picture=1, Loop=2)
+    three, new = new_pdf(t, 'Three', 3)
+    t.do('item/1', 'next', 'lock', live_ix=0, media=media['Picture'], locked=True)
+    t.do(f'replace_file/Loop/{three}', wait={'slides': 4}, media=media['Picture'])
+    t.app.wait({'media': media['Loop'], 'media_page': 1})
+    t.do('lock', locked=False, live_ix=1, media=media['Loop'], media_page=1)
+    for page in (2, 3):
+        t.app.wait({'media': new, 'media_page': page})
+    t.app.wait({'media': media['Picture']})
+    t.app.wait({'media': new, 'media_page': 1})
+
+
+def s_slides_quit_copying(t: Run) -> None:
+    """Quitting while a file is still on its way into Media doesn't wait for it, and nothing of it is left once the app
+    has started again."""
+    if sys.platform == 'win32':  # the slow file is a named pipe, which has no path in a folder there
+        return
+    app = t.start()
+    media = media_service(t, [('Talk', {})], Talk=5)
+    slow = app.dir / 'seed' / 'Slow.pdf'
+    os.mkfifo(slow)
+    # Open for reading too, so that opening it doesn't wait for the app.
+    with open(os.open(slow, os.O_RDWR), 'wb', buffering=0) as pipe:
+        pipe.write(pages_pdf(2))
+        t.do(f'replace_file/Talk/{slow}', wait={'adding': 'Replacing "Talk"…'})
+        end = time.monotonic() + 5
+        while not (app.dir / 'media' / 'Slow.pdf').exists():
+            t.check(time.monotonic() < end, 'the copy never began')
+            time.sleep(.02)
+        t.step = 'quit and relaunch'
+        app.stop()
+    app.launch()
+    t.expect(service_items=1, adding=None)
+    nothing_left(t, 'Talk.pdf')
+    t.do('item/1', 'next', slides=5, media=media['Talk'], media_page=1)
+
+
+def s_replace_file(t: Run) -> None:
+    """*Replace file…* gives a PDF in Media, and every service that holds it, the slides of another file: the page on
+    screen stays until the next one, a slide show goes on with the new slides, Undo brings the old ones back, and their
+    file goes when the app quits. One that can't be read replaces nothing."""
+    app = t.start('songs')
+    seed = app.dir / 'seed'
+    t.expected_log = ['was told to fail']
+    pdf = lambda name: str(app.dir / 'media' / name)
+    five, two, one = (presentation(seed / f'{name}.pptx', *'abcde'[:n]) for name, n in (('Five', 5), ('Two', 2), ('One', 1)))
+    t.do('deck_converter/ok', f'import/{five}', wait={'dialog': True})
+    t.do('key/enter', wait={'media_details': ['PDF · 5 pages'], 'adding': None})
+    import_service(t, 'Talk', [{'kind': 'media', 'ids': [1], 'name': 'Talk'}, {'kind': 'media', 'ids': [1], 'name': 'Loop', 'advance': 1}],
+                   files={'Talk.pdf': (app.dir / 'media' / 'Five.pdf').read_bytes()},
+                   media=[{'id': 1, 'name': 'Talk', 'kind': 'pdf', 'file': 'Talk.pdf', 'pages': 5}])
+    pages = lambda n: ['PDF · 5 pages', f'PDF · {n} page{"s" * (n > 1)}']
+    t.do('item/1', *['next'] * 4, live_ix=3, slides=5, media=pdf('Talk.pdf'), media_details=pages(5))
+    t.do('deck_converter/fail', f'replace_file/Talk/{two}', 'quiet/500', wait={'adding': None}, slides=5, media_details=pages(5))
+    nothing_left(t, 'Five.pdf', 'Talk.pdf')
+    t.do('deck_converter/slow', f'replace_file/Talk/{two}', wait={'adding': 'Replacing "Talk"…'}, slides=5)
+    # Fewer pages, while its fourth is on screen.
+    t.do('deck_converter/ok', wait={'media_details': pages(2), 'adding': None}, slides=2, live_ix=1, media=pdf('Talk.pdf'), item=1, live_item=1)
+    t.do('next', live_ix=1, media=pdf('Two.pdf'), item=1)
+    t.do('next', item=2, slides=2, cue_ix=0, media=pdf('Two.pdf'))
+    t.do('key/secondary-z', media_details=pages(5), slides=5, media=pdf('Two.pdf'))
+    t.do('item/1', 'next', live_ix=0, media=pdf('Talk.pdf'))
+    # A slide show, and a PDF as it is.
+    t.do('item/2', 'next', live_item=2, media=pdf('Talk.pdf'))
+    t.do(f'replace_file/Talk/{two}', wait={'media_details': pages(2), 'media': pdf('Two-2.pdf')}, live_item=2)
+    single = seed / 'Single.pdf'
+    single.write_bytes(one_page_pdf((30, 170, 60)))
+    t.do(f'replace_file/Talk/{single}', wait={'media_details': pages(1), 'media': pdf('Single.pdf')}, live_ix=0, live_item=2)
+    time.sleep(1.5)
+    t.expect(media=pdf('Single.pdf'), media_times='', live_ix=0)
+    t.do(f'replace_file/Talk/{one}', wait={'media_details': pages(1), 'adding': None}, media=pdf('Single.pdf'))
+    t.step = 'quit and relaunch'
+    app.stop()
+    nothing_left(t, 'Five.pdf', 'One.pdf')
+    app.launch()
+    t.do('item/1', 'next', live_ix=0, slides=1, media=pdf('One.pdf'), media_details=pages(1))
 
 
 def s_add_from_menu(t: Run) -> None:

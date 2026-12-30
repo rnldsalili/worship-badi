@@ -154,7 +154,7 @@ impl Slides {
     fn shows(&self, ix: usize, but: f32) -> bool {
         let Some(laid) = self.laid else { return false };
         let (row, tops) = (ix / laid.columns.unwrap_or(1), self.rows.tops(&self.glide.pose));
-        tops[row] >= self.glide.y - but && tops.get(row + 1).is_some_and(|&end| end <= self.glide.y + laid.view + but)
+        tops.get(row).is_some_and(|&top| top >= self.glide.y - but) && tops.get(row + 1).is_some_and(|&end| end <= self.glide.y + laid.view + but)
     }
 
     fn frame(&self) -> f32 {

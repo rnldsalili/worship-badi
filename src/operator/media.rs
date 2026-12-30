@@ -41,6 +41,8 @@ pub(super) struct Bin {
     copying: usize,
     /// The loaded media item's slides, beside `Operator.slides`; empty for any other item.
     pub(super) slides: Vec<Arc<Shown>>,
+    /// The media of the slide that went up last, also while it is cleared or something covers it. None for one without.
+    pub(super) up: Option<Arc<Shown>>,
     audio: Option<Audio>,
     video: Option<(PathBuf, Entity<SliderState>, Subscription)>,
     slideshow: Option<Slideshow>,
@@ -104,6 +106,7 @@ impl Bin {
             picked: vec![],
             copying: 0,
             slides: vec![],
+            up: None,
             audio: None,
             video: None,
             slideshow: None,
@@ -176,10 +179,6 @@ pub(super) fn keep_take(new: &Option<Arc<Shown>>, old: &Option<Arc<Shown>>) -> O
 
 fn same_source(a: &Option<Arc<Shown>>, b: &Option<Arc<Shown>>) -> bool {
     a.as_ref().map(|m| &m.source) == b.as_ref().map(|m| &m.source)
-}
-
-fn same_slide(live: &Live, slide: &Live) -> bool {
-    live.text == slide.text && same_source(&live.media, &slide.media)
 }
 
 /// In ms, 0 = the file's own; `length_ms` 0 if unknown. Err: an English key with `%{length}`.
@@ -291,21 +290,7 @@ impl Operator {
     pub(super) fn build_media(&mut self, item: &Item, prefs: &Prefs) {
         let Item::Media { name, .. } = item else { return };
         self.bin.slides = self.media_shown(item).into_iter().map(own_take).collect();
-        let pages = |m: &Shown| self.bin.slides.iter().filter(|s| matches!(&s.source, Source::Page(p, _) if Some(p) == page_of(m))).count();
-        self.slides = self
-            .bin
-            .slides
-            .iter()
-            .map(|m| {
-                let text = match &m.source {
-                    Source::Page(_, page) if pages(m) > 1 => t!("%{name} · page %{page}", name = m.name, page = page).into(),
-                    Source::Video(_) => t!("Video: %{name}", name = m.name).into(),
-                    Source::Audio(_) => t!("Audio: %{name} (plays in the background)", name = m.name).into(),
-                    _ => m.name.to_string(),
-                };
-                SlideItem { label: "".into(), text: text.into(), caption: "".into(), verses: None, chords: "".into() }
-            })
-            .collect();
+        self.slides = slide_items(&self.bin.slides);
         self.group = Arc::default();
         self.footer = "".into();
         self.item_title = if name.trim().is_empty() { t!("Media").into() } else { name.clone().into() };
@@ -347,6 +332,7 @@ impl Operator {
             let repeat = matches!(self.custom, Some(Item::Media { repeat: true, .. }));
             self.play_audio(path, name, repeat, cx);
         }
+        self.bin.up = live.media.clone();
         self.restart_slideshow(ix, live.clone(), cx);
         live
     }
@@ -355,14 +341,16 @@ impl Operator {
         self.bin.slideshow = None;
         let Some(secs) = self.custom.as_ref().and_then(advances) else { return };
         let mut slides: Vec<Live> = (0..self.slides.len()).filter_map(|i| self.slide_live(i)).collect();
-        if let Some(slide) = slides.get_mut(ix) {
+        // One of a file that another took the place of doesn't come round again.
+        if let Some(slide) = slides.get_mut(ix).filter(|slide| same_source(&slide.media, &live.media)) {
             *slide = live;
-            self.run_slideshow(slides, ix, secs, cx);
         }
+        self.run_slideshow(slides, ix, secs, cx);
     }
 
     /// With `start` it starts if it isn't running.
     pub(super) fn refresh_slideshow(&mut self, start: bool, cx: &mut Context<Self>) {
+        self.refresh_media_show();
         let Some((item @ Item::Custom { .. }, at)) = self.custom_on_screen() else { return };
         if self.bin.slideshow.is_none() && !start {
             return;
@@ -378,9 +366,25 @@ impl Operator {
         }
     }
 
+    /// Goes on with the slides of a file that took another's place, once the one on screen has had its time.
+    fn refresh_media_show(&mut self) {
+        let Some((item @ Item::Media { .. }, at)) = self.custom_on_screen() else { return };
+        let shown = self.media_shown(item).into_iter().map(|m| Some(m).filter(|m| !matches!(m.source, Source::Audio(_))));
+        let shown: Vec<_> = shown.collect();
+        let Some(show) = &mut self.bin.slideshow else { return };
+        let same = shown.len() == show.slides.len() && shown.iter().zip(&show.slides).all(|(m, slide)| same_source(m, &slide.media));
+        if same || shown.is_empty() {
+            return;
+        }
+        let look = show.slides[show.at].clone();
+        (show.rows, show.at) = ((0..shown.len()).collect(), at.min(shown.len() - 1));
+        show.slides = shown.into_iter().map(|media| Live { media, ..look.clone() }).collect();
+    }
+
+    /// Also with one slide, as its file may get more.
     fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
         self.bin.slideshow = None;
-        if slides.len() < 2 || ix >= slides.len() {
+        if ix >= slides.len() {
             return;
         }
         let every = Duration::from_secs(secs.into());
@@ -411,7 +415,9 @@ impl Operator {
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
-        if self.cleared || self.over.is_some() || !same_slide(self.live.read(cx), &show.slides[show.at]) {
+        let live = self.live.read(cx);
+        let up = live.text == show.slides[show.at].text && same_source(&live.media, &self.bin.up);
+        if self.cleared || self.over.is_some() || !up {
             self.bin.slideshow = None;
             return cx.notify();
         }
@@ -419,12 +425,18 @@ impl Operator {
             // The time left under LIVE; the stage display and the phones' feed tick on their own.
             return self.redraw([Some(&self.panes.preview)], cx);
         };
-        (show.at, show.due) = (at, due);
+        show.due = due;
+        // The only slide there is.
+        if at == show.at && same_source(&show.slides[at].media, &self.bin.up) {
+            return;
+        }
+        show.at = at;
         let row = show.rows[at];
         let mut live = show.slides[at].clone();
         live.media = live.media.map(own_take);
         start_video(&live, cx);
         show.slides[at] = live.clone();
+        self.bin.up = live.media.clone();
         self.live.update(cx, |l, cx| {
             *l = Live { black: l.black, layers: l.layers.clone(), ..live };
             cx.notify();
@@ -432,6 +444,7 @@ impl Operator {
         // Also while another item is loaded.
         self.note_shown(row, cx);
         self.slide_moved(row);
+        self.media_waits();
         cx.notify();
     }
 
@@ -610,26 +623,36 @@ impl Operator {
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
-            _ = this.update_in(cx, |this, window, cx| this.import_media_files(paths, window, cx));
+            _ = this.update_in(cx, |this, window, cx| this.import_media_files(paths, false, window, cx));
         })
         .detach();
     }
 
-    pub(super) fn import_media_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `told`: the operator knows that slides don't move.
+    pub(super) fn import_media_files(&mut self, paths: Vec<PathBuf>, told: bool, window: &mut Window, cx: &mut Context<Self>) {
         let names = |paths: &[PathBuf]| -> String {
             paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", ")
         };
-        let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| MediaKind::of(p).is_some());
+        let (only_as_pdf, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| crate::deck::only_as_pdf(p));
+        if !only_as_pdf.is_empty() {
+            let files = names(&only_as_pdf);
+            let message = match only_as_pdf.len() {
+                1 => t!("Not added: %{files}. Worship Badi can't add this kind of file. Save it as a PDF and drop the PDF here.", files = files),
+                _ => t!("Not added: %{files}. Worship Badi can't add these kinds of files. Save them as PDFs and drop the PDFs here.", files = files),
+            };
+            Notice::warning(message).show(window, cx);
+        }
+        let kind = |p: &PathBuf| if crate::deck::takes(p) { Some(MediaKind::Pdf) } else { MediaKind::of(p) };
+        let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| kind(p).is_some());
         if !other.is_empty() {
-            let message = t!("Not added: %{names}. Media takes images, videos, audio and PDFs.", names = names(&other));
+            let message = t!("Not added: %{names}. Media takes images, videos, audio, PDFs and PowerPoint files.", names = names(&other));
             Notice::warning(message).show(window, cx);
         }
         // Refused now rather than added and never shown.
-        let (files, unavailable): (Vec<_>, Vec<_>) =
-            files.into_iter().partition(|p| MediaKind::of(p).is_some_and(MediaKind::available));
+        let (files, unavailable): (Vec<_>, Vec<_>) = files.into_iter().partition(|p| kind(p).is_some_and(MediaKind::available));
         let mut refused: Vec<(Option<String>, Vec<PathBuf>)> = vec![];
         for path in unavailable {
-            let reason = MediaKind::of(&path).and_then(MediaKind::missing);
+            let reason = kind(&path).and_then(MediaKind::missing);
             match refused.iter_mut().find(|(r, _)| *r == reason) {
                 Some((_, paths)) => paths.push(path),
                 None => refused.push((reason, vec![path])),
@@ -642,6 +665,8 @@ impl Operator {
             };
             Notice::warning(message).show(window, cx);
         }
+        let (presentations, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|p| crate::deck::takes(p));
+        self.add_presentations(presentations, told, window, cx);
         if files.is_empty() {
             return;
         }
@@ -652,20 +677,14 @@ impl Operator {
             let count = files.len();
             let copied = cx
                 .background_spawn(async move {
-                    files.iter().map(|src| copy_in(&dir, src)).collect::<Vec<anyhow::Result<Media>>>()
+                    files.iter().map(|src| copy_in(&dir, src, |_| {})).collect::<Vec<anyhow::Result<Media>>>()
                 })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
                 this.bin.copying -= count;
                 let mut added = 0;
                 for media in copied {
-                    let saved = media.and_then(|m| match this.db.add_media(&m) {
-                        Ok(id) => Ok(id),
-                        Err(e) => {
-                            _ = std::fs::remove_file(&m.path);
-                            Err(e)
-                        }
-                    });
+                    let saved = media.and_then(|m| this.save_media(&m, cx));
                     added += this.report(saved, window, cx).is_some() as usize;
                 }
                 this.reload_media(window, cx);
@@ -679,6 +698,125 @@ impl Operator {
             });
         })
         .detach();
+    }
+
+    /// Its file goes again when it can't be saved.
+    pub(super) fn save_media(&self, m: &Media, cx: &mut App) -> anyhow::Result<i64> {
+        let saved = self.db.add_media(m).inspect_err(|_| _ = std::fs::remove_file(&m.path));
+        crate::media::written(&m.path, cx);
+        saved
+    }
+
+    fn choose_replacement(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("Replace").into()) };
+        let paths = cx.prompt_for_paths(options);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            _ = this.update_in(cx, |this, window, cx| this.replace_with(id, path, window, cx));
+        })
+        .detach();
+    }
+
+    fn replace_with(&mut self, id: i64, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::deck::takes(&path) && MediaKind::of(&path) != Some(MediaKind::Pdf) {
+            let message = t!("\"%{name}\" can't take the place of these slides. Pick a PDF or a PowerPoint file.", name = commands::file_name(&path));
+            return Notice::warning(message).show(window, cx);
+        }
+        self.replace_slides(id, path, window, cx);
+    }
+
+    pub fn qa_replace_file(&mut self, name: &str, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.bin.files.iter().find(|m| m.name == name && m.kind == MediaKind::Pdf).map(|m| m.id) {
+            self.replace_with(id, path, window, cx);
+        }
+    }
+
+    /// Every service that holds media `id` has the slides of `new` now. What is on screen stays until the next slide.
+    /// None when it was deleted, else whether a slide of it is on screen.
+    fn swap_file(&mut self, id: i64, new: &Media, window: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<Option<bool>> {
+        let on_screen = match self.custom_on_screen() {
+            Some((item @ Item::Media { ids, .. }, ix)) if ids.contains(&id) => Some((item.clone(), ix, self.file_slides(ids))),
+            _ => None,
+        };
+        if !self.db.replace_media_file(id, new)? {
+            return Ok(None);
+        }
+        self.reload_media(window, cx);
+        self.refresh_service(window, cx);
+        if let Some((item, ix, before)) = &on_screen {
+            self.keep_place(item, *ix, before, cx);
+        }
+        self.restyle(cx);
+        Ok(Some(on_screen.is_some()))
+    }
+
+    /// How many slides each file of a media item has.
+    fn file_slides(&self, ids: &[i64]) -> Vec<usize> {
+        let count = |m: &Media| if m.kind == MediaKind::Pdf { m.pages.max(1) as usize } else { 1 };
+        ids.iter().filter_map(|id| self.media_file(*id)).map(count).collect()
+    }
+
+    /// `item`, whose slide `ix` is on screen, has other slides than `before`: the page that is up keeps its place in it.
+    fn keep_place(&mut self, item: &Item, ix: usize, before: &[usize], cx: &mut Context<Self>) {
+        let Item::Media { ids, .. } = item else { return };
+        let after = self.file_slides(ids);
+        let place = |ix: usize, up: &Option<Arc<Shown>>| new_place(before, &after, ix, page(up));
+        if let Some(show) = &mut self.bin.slideshow {
+            show.rows.iter_mut().zip(&show.slides).for_each(|(row, slide)| *row = place(*row, &slide.media));
+        }
+        let at = place(ix, &self.bin.up);
+        if self.live_ix.is_some() {
+            let cue = self.cue.map(|cue| place(cue, &None));
+            self.build_slides(cx);
+            (self.live_ix, self.cue) = (Some(at), cue);
+        } else {
+            let slides = slide_items(&self.media_shown(item));
+            if let Some(on_air) = &mut self.places.on_air {
+                (on_air.slides, on_air.ix) = (slides, at);
+            }
+        }
+        self.media_waits();
+    }
+
+    /// The slide that went up last waits for the next one if its item has another in its place by now.
+    fn media_waits(&mut self) {
+        let Some((item @ Item::Media { .. }, at)) = self.custom_on_screen() else { return };
+        let looks = |m: &Arc<Shown>| (m.source.clone(), m.fill, m.repeat);
+        let there = self.media_shown(item).get(at).filter(|m| !matches!(m.source, Source::Audio(_))).map(looks);
+        self.live_waits = there != self.bin.up.as_ref().map(looks);
+    }
+
+    /// The page that went up last is past the end of the file that took its file's place, and its new last page is next.
+    pub(super) fn past_the_end(&self) -> bool {
+        let there = self.live_ix.and_then(|ix| page(&self.bin.slides.get(ix).cloned()));
+        there.is_some() && page(&self.bin.up) > there
+    }
+
+    /// The new file goes again when it takes no place.
+    pub(super) fn replace_file(&mut self, id: i64, new: &Media, window: &mut Window, cx: &mut Context<Self>) {
+        crate::media::written(&new.path, cx);
+        let old = self.media_file(id).cloned();
+        let swapped = if old.is_some() { self.swap_file(id, new, window, cx) } else { Ok(None) };
+        let (Ok(Some(on_screen)), Some(old)) = (&swapped, old) else {
+            _ = std::fs::remove_file(&new.path);
+            if self.report(swapped, window, cx).is_some() {
+                Notice::warning(t!("Those slides were deleted from Media, so nothing was replaced.")).show(window, cx);
+            }
+            return;
+        };
+        let message = match on_screen {
+            true => t!("Replaced \"%{name}\". The slide on the screen stays until you show another.", name = old.name),
+            false => t!("Replaced \"%{name}\".", name = old.name),
+        };
+        self.offer_undo(service::Removed::File(id, old), message.into(), window, cx);
+    }
+
+    pub(super) fn put_back_file(&mut self, id: i64, old: &Media, window: &mut Window, cx: &mut Context<Self>) {
+        let swapped = self.swap_file(id, old, window, cx);
+        if let Some(None) = self.report(swapped, window, cx) {
+            Notice::warning(t!("Can't undo: those slides were deleted from Media")).show(window, cx);
+        }
     }
 
     fn rename_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -880,7 +1018,7 @@ impl Operator {
             // A live video counts as playing: the operator has no pause for one.
             clocks.push(MediaClock { text: tk!("Video %{time} left"), left: length - at, running: true });
         }
-        if let Some(show) = &self.bin.slideshow {
+        if let Some(show) = self.bin.slideshow.as_ref().filter(|show| show.slides.len() > 1) {
             let left = show.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil();
             clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: true });
         }
@@ -1077,7 +1215,7 @@ impl Operator {
                         parts::round(Button::new("add-media"), false)
                             .icon(IconName::Plus)
                             .accessibility_label(t!("Add media"))
-                            .tooltip(t!("Add images, videos, audio or PDFs (or drop them on the window)"))
+                            .tooltip(t!("Add images, videos, audio, PDFs or PowerPoint files (or drop them on the window)"))
                             .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx))),
                     ),
             )
@@ -1109,9 +1247,9 @@ impl Operator {
                     })
                     .when(empty, |d| {
                         let body = match (MediaKind::Video.available(), MediaKind::Pdf.available()) {
-                            (true, true) => t!("Add images, videos, audio or PDFs, or drop them here."),
+                            (true, true) => t!("Add images, videos, audio, PDFs or PowerPoint files, or drop them here."),
                             (true, false) => t!("Add images, videos or audio, or drop them here."),
-                            (false, true) => t!("Add images or PDFs, or drop them here."),
+                            (false, true) => t!("Add images, PDFs or PowerPoint files, or drop them here."),
                             (false, false) => t!("Add images, or drop them here."),
                         };
                         let add = Button::new("first-media")
@@ -1195,6 +1333,9 @@ impl Operator {
             let menu = match kind {
                 MediaKind::Video => menu.item(PopupMenuItem::new(t!("Start and end…")).on_click(move |_, window, cx| {
                     _ = e6.update(cx, |this, cx| this.edit_times(id, window, cx));
+                })),
+                MediaKind::Pdf if kind.available() => menu.item(PopupMenuItem::new(t!("Replace file…")).on_click(move |_, window, cx| {
+                    _ = e6.update(cx, |this, cx| this.choose_replacement(id, window, cx));
                 })),
                 _ => menu,
             };
@@ -1290,6 +1431,35 @@ impl Operator {
     }
 }
 
+fn slide_items(shown: &[Arc<Shown>]) -> Vec<SlideItem> {
+    let pages = |m: &Shown| shown.iter().filter(|s| matches!(&s.source, Source::Page(p, _) if Some(p) == page_of(m))).count();
+    let text = |m: &Shown| match &m.source {
+        Source::Page(_, page) if pages(m) > 1 => t!("%{name} · page %{page}", name = m.name, page = page).into(),
+        Source::Video(_) => t!("Video: %{name}", name = m.name).into(),
+        Source::Audio(_) => t!("Audio: %{name} (plays in the background)", name = m.name).into(),
+        _ => m.name.to_string(),
+    };
+    let item = |m: &Arc<Shown>| SlideItem { label: "".into(), text: text(m).into(), caption: "".into(), verses: None, chords: "".into() };
+    shown.iter().map(item).collect()
+}
+
+/// Where slide `ix` of a media item is once its files have `after` slides each, not `before`: the same `page` of the same
+/// file, else that file's last. Without `page`, the one `ix` was.
+fn new_place(before: &[usize], after: &[usize], ix: usize, page: Option<u32>) -> usize {
+    let (mut offset, mut start) = (ix, 0);
+    for (was, now) in before.iter().zip(after) {
+        if offset < *was {
+            return start + page.map_or(offset, |page| page as usize - 1).min(now - 1);
+        }
+        (offset, start) = (offset - was, start + now);
+    }
+    start.saturating_sub(1)
+}
+
+fn page(m: &Option<Arc<Shown>>) -> Option<u32> {
+    m.as_ref().and_then(|m| m.page())
+}
+
 fn page_of(m: &Shown) -> Option<&PathBuf> {
     match &m.source {
         Source::Page(path, _) => Some(path),
@@ -1371,12 +1541,13 @@ fn plain_probe_error(name: &str, kind: MediaKind, e: anyhow::Error) -> anyhow::E
     e.context(crate::diag::UserError(message.into_owned()))
 }
 
-fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media> {
+/// `claimed`: as in `db::import_media_as`.
+pub(super) fn copy_in(dir: &std::path::Path, src: &std::path::Path, claimed: impl FnOnce(&std::path::Path)) -> anyhow::Result<Media> {
     let file = src.file_name().map_or_else(|| src.display().to_string(), |n| n.to_string_lossy().into_owned());
     let kind = MediaKind::of(src).ok_or_else(|| {
         crate::diag::user_error(t!("\"%{name}\" isn't a supported media file.", name = file))
     })?;
-    let path = crate::db::import_media(dir, src)?;
+    let path = crate::db::import_media_as(dir, src, claimed)?;
     let (duration_ms, pages) = crate::media::probe(&path, kind)
         .map_err(|e| {
             _ = std::fs::remove_file(&path);
@@ -1388,10 +1559,22 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
 
 #[cfg(test)]
 mod tests {
-    use super::{advances, detail, plain_media_error, plain_probe_error, same_slide, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take};
+    use super::{advances, detail, plain_media_error, plain_probe_error, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take, new_place};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
+
+    #[test]
+    fn a_page_keeps_its_place_when_a_file_has_other_pages() {
+        let (long, short) = ([5, 3], [2, 3]);
+        assert_eq!(new_place(&long, &short, 0, Some(1)), 0);
+        assert_eq!(new_place(&long, &short, 3, Some(4)), 1, "past the end: the new last page, not the next file's");
+        assert_eq!(new_place(&short, &long, 1, Some(4)), 3, "put back: where it was");
+        assert_eq!(new_place(&long, &short, 6, Some(2)), 3, "a page of the other file");
+        assert_eq!(new_place(&short, &long, 3, Some(2)), 6);
+        assert_eq!(new_place(&long, &short, 6, None), 3);
+        assert_eq!(new_place(&[1, 5], &[1, 2], 0, None), 0, "a picture before it");
+    }
 
     #[test]
     fn media_and_probe_errors_hide_os_jargon() {
@@ -1438,9 +1621,6 @@ mod tests {
         // Out of a package: never a loop without a pause.
         assert_eq!(advances(&custom(Some(0))), Some(1));
         assert_eq!(advances(&Item::song(1, "".into())), None);
-        // Two custom slides show no file: their words tell them apart.
-        let words = |text: &str| crate::output::Live { text: text.to_string().into(), ..Default::default() };
-        assert!(same_slide(&words("One"), &crate::output::Live { black: true, ..words("One") }) && !same_slide(&words("One"), &words("Two")));
     }
 
     #[test]

@@ -70,7 +70,8 @@ See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump t
 
 - **Live controls:** clear text, fade to black, show your logo, lock the screen, flash a quick line, post
   a message for the room, or run live captions on a Mac.
-- **Media:** show pictures, videos and PDFs, play audio, and start a backing track with a song.
+- **Media:** show pictures, videos, PDFs and PowerPoint slides as they look, play audio, and start a backing
+  track with a song.
 - **Practice mode:** run a full service, or train a new volunteer, while the room's screen stays empty.
 - **Shortcuts and Stream Deck:** search everything with `⌘K` (`Ctrl+K` on Windows and Linux), and press
   Next from a Stream Deck with `worshipbadi://` links.
@@ -448,12 +449,13 @@ Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
 
 #### Sermon notes to slides
 
-Drop the preacher's Word or PowerPoint file on the window and choose *Sermon*. Its words open as a
-new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
+Drop the preacher's Word file on the window and choose *Sermon*, or a PowerPoint `.pptx` file and choose
+*Sermon text*. Its words open as a new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
 
 - Bible passages in the notes are listed in a notice: *Add to service* puts them after the sermon.
 - *Split into slides* above the text does the same to notes you pasted. ⌘Z undoes it.
-- Only the words are read. To show slides as they look, save them as PDF and drop the PDF.
+- Only the words are read. To show a PowerPoint file's slides instead, choose
+  [*Slides as they look*](#powerpoint-slides-as-they-look).
 
 #### Add items
 
@@ -608,16 +610,21 @@ Warnings:
 
 ### Media
 
-The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
+The *Media* tab is the fifth tab. It holds pictures, videos, audio, PDFs and the slides of
+PowerPoint files.
 
 - **Add files** with *+* or by dropping them on the window. They are copied into the library. Pictures can be
   JPEG, PNG or GIF (on a Mac HEIC too), videos MP4, MOV or M4V, audio MP3, M4A, AAC, WAV or AIFF. A PDF
-  locked with a password can't be added: remove the password first.
+  locked with a password can't be added: remove the password first. For PowerPoint files, see
+  [below](#powerpoint-slides-as-they-look).
 - **Find files** by name. Each one shows a thumbnail and its length or page count.
 - **Load** one with a click (first slide ready). ⌘-click several and *Open* or *Add to service*
   them as one slide show.
 - **Right-click** for *Open*, *Add to service*, *Rename…* and *Delete…*. A file that a theme, song or service
   still uses is kept, and the notice says where.
+- **Replace the file** of a PDF or of PowerPoint slides: right-click it and choose *Replace file…*, then a PDF or a
+  PowerPoint file. Every service that holds it has the new slides. The old ones stay until the new ones are ready, and
+  a slide on the screen stays until you show another. *Undo* brings the old ones back.
 - **Play part of a video:** right-click it and choose *Start and end…* (below).
 
 How each kind plays:
@@ -725,6 +732,28 @@ again.
 A corrected title renames the song when the file keeps its name, or when the old file leaves the folder as the new one
 arrives while Worship Badi is running. Otherwise the file is added as another song.
 
+#### PowerPoint slides as they look
+
+Drop a PowerPoint file on the window, or add it with *+* in the *Media* tab. PowerPoint on Windows, or LibreOffice on
+any system, makes a PDF of it on your computer, and that PDF is added to *Media*, a slide per page.
+
+- `.pptx`, `.ppsx`, `.ppt`, `.pps` and OpenDocument `.odp` files can be added. A `.pptx` dropped alone asks first:
+  choose *Slides as they look*. Several at once, or a folder, are imported as songs; add them with *+* to get
+  their slides.
+- The slides are pictures: animations, video and sound don't play, and you can't change their words.
+- In a `.pptx`, `.ppsx` or `.odp` file, a picture that is only linked to and not in the file itself is left out: insert it
+  without a link.
+- **You need PowerPoint on Windows, or [LibreOffice](https://www.libreoffice.org/download/) on any system**, which is
+  free. PowerPoint on a Mac isn't used. Without either, save the slides as a PDF and drop the PDF.
+- LibreOffice from the Mac App Store or as a Linux Snap can't be used, and Worship Badi then says it isn't found: get it
+  from its website instead.
+- Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint
+  or LibreOffice is stopped if it isn't done after two minutes.
+- PowerPoint may be open meanwhile: what you have open in it stays as it is. If it is waiting for an answer, such as
+  *Save changes?*, answer it first, or Worship Badi gives up on PowerPoint after 15 seconds.
+- **While you're live, PowerPoint isn't opened**, as it could cover your screen. LibreOffice still is.
+- Save `.pptm`, `.ppsm`, `.potm` and Keynote `.key` files as a PDF, and drop the PDF.
+
 ### Drag and drop
 
 Drop files from Finder, File Explorer or your file manager onto the window to import them.
@@ -732,8 +761,10 @@ Drop files from Finder, File Explorer or your file manager onto the window to im
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed. |
-| One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
-| PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
+| One Word `.docx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| One PowerPoint `.pptx` file | Asks how to add it: [slides as they look](#powerpoint-slides-as-they-look), [sermon text](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| PowerPoint `.ppt`, `.pps` and `.ppsx`, OpenDocument `.odp` | Added to *Media* as [slides as they look](#powerpoint-slides-as-they-look). |
+| PowerPoint `.pptm`, `.ppsm` and `.potm`, Keynote `.key` | Left alone. Save them as a PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import Bible…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to *Media*. |
@@ -1370,8 +1401,8 @@ and, where the app keeps one, the section order:
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
-Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's
-slides as they look, save it as PDF and add the PDF to [Media](#media).
+Pictures and formatting in PowerPoint and Word files are left behind. To show a PowerPoint file's
+slides as they look, add it to [Media](#powerpoint-slides-as-they-look).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
 are listed afterwards, each with the reason.
@@ -1642,6 +1673,10 @@ use is optional: with *Let phones and screens connect* on (off until you turn it
 your own Wi-Fi can open the stage display and the words for a video stream, people's phones can read the
 words if you turn that on too, and a phone with the PIN can run the slides; the app only answers them. The
 Sermon Listener (Mac only) recognizes speech on the Mac itself and keeps no audio or text.
+
+To add a PowerPoint file as slides, Worship Badi starts PowerPoint (on Windows) or LibreOffice on your computer. Those
+are separate programs with their own privacy settings, and may use the internet by themselves. *Get LibreOffice*, shown
+when neither is there, opens LibreOffice's website in your browser, and only when you press it.
 
 Your library, `library.db`, lives in:
 

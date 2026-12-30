@@ -7,14 +7,14 @@ use anyhow::{Context, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
-use std::io::{Cursor, Read as _};
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 use zip::ZipArchive;
 use zip::result::ZipError;
 
 /// Most a file may unpack to, and most entries: its images unpack too.
-const MAX_UNPACKED: u64 = 1 << 30;
-const MAX_ENTRIES: usize = 10_000;
+pub const MAX_UNPACKED: u64 = 1 << 30;
+pub const MAX_ENTRIES: usize = 10_000;
 /// Most its words may unpack to, as they are read whole.
 const MAX_TEXT: u64 = 64 << 20;
 
@@ -81,6 +81,36 @@ fn read(bytes: &[u8], max: u64) -> Result<Words> {
         bail!("not a PowerPoint or Word file");
     }
     Ok(Words::Slides(slides))
+}
+
+/// The slides of a presentation that show, and all of them with the hidden ones. `zip` has passed `backup::checked`.
+pub fn count_slides<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<(u32, u32)> {
+    let mut start = |name: &str, most: u64| -> Result<String> {
+        let mut bytes = Vec::new();
+        let entry = zip.by_name(name).with_context(|| format!("can't read {name}"))?;
+        entry.take(most).read_to_end(&mut bytes).with_context(|| format!("can't read {name}"))?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let order = slide_order(&start("ppt/_rels/presentation.xml.rels", MAX_TEXT)?, &start("ppt/presentation.xml", MAX_TEXT)?);
+    let mut visible = 0;
+    for slide in &order {
+        visible += u32::from(!is_hidden(&start(slide, SLIDE_START)?));
+    }
+    Ok((visible, order.len() as u32))
+}
+
+/// Enough of a slide's XML for its first element.
+const SLIDE_START: u64 = 64 << 10;
+
+fn is_hidden(slide: &str) -> bool {
+    let mut reader = Reader::from_str(slide);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) => return matches!(attr(&e, "show").as_str(), "0" | "false"),
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => {}
+        }
+    }
 }
 
 /// The slide parts in show order: `presentation.xml` lists slide relationship ids, which
@@ -217,6 +247,22 @@ mod tests {
         assert_eq!(s.title, "Grace");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet & true\n\nthe sound");
         assert_eq!(text(&office_bytes(&parts)).unwrap(), "Verse 1\nAmazing grace\nhow sweet & true\n\nthe sound");
+    }
+
+    #[test]
+    fn hidden_slides_are_counted_apart() {
+        let entries: String = (1..=4).map(|n| format!("<p:sldId r:id=\"rId{n}\"/>")).collect();
+        let rels: String = (1..=4).map(|n| format!("<Relationship Id=\"rId{n}\" Target=\"slides/slide{n}.xml\"/>")).collect();
+        let presentation = format!("<p:presentation xmlns:p=\"p\" xmlns:r=\"r\"><p:sldIdLst>{entries}</p:sldIdLst></p:presentation>");
+        let rels = format!("<Relationships>{rels}</Relationships>");
+        // Longer than what is read of a slide, and cut in the middle of a letter.
+        let long = format!("<?xml version=\"1.0\"?><p:sld xmlns:p=\"p\" show=\"0\">{}</p:sld>", "é".repeat(SLIDE_START as usize));
+        let parts = [("ppt/presentation.xml", presentation.as_str()), ("ppt/_rels/presentation.xml.rels", rels.as_str()),
+            ("ppt/slides/slide1.xml", "<p:sld xmlns:p=\"p\"><p:show show=\"0\"/></p:sld>"), ("ppt/slides/slide2.xml", long.as_str()),
+            ("ppt/slides/slide3.xml", "<p:sld xmlns:p=\"p\" show=\"1\"/>"), ("ppt/slides/slide4.xml", "<p:sld show='false'/>")];
+        let count = |parts: &[(&str, &str)]| count_slides(&mut ZipArchive::new(Cursor::new(office_bytes(parts))).unwrap());
+        assert_eq!(count(&parts).unwrap(), (2, 4));
+        assert!(count(&parts[..5]).is_err() && count(&[("word/document.xml", "<w:document/>")]).is_err());
     }
 
     #[test]
