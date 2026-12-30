@@ -141,12 +141,15 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
             }
             Err(why) => {
                 log::error!("{with:?} made no slides of {}: {why}", src.display());
-                problem = why;
+                // It may take the file once it is answered.
+                if !matches!(problem, Problem::PowerPointAsks) {
+                    problem = why;
+                }
             }
         }
     }
     match problem {
-        Problem::Failed(_) if locked(&deck, &ext) => Err(Problem::Locked),
+        Problem::Failed(_) | Problem::PowerPointAsks if locked(&deck, &ext) => Err(Problem::Locked),
         problem => Err(problem),
     }
 }
@@ -429,6 +432,11 @@ mod tests {
             LibreOffice => writes(1)(with, deck, pdf, work, cancel),
         });
         assert!(tried == both && made.is_ok());
+        let made = bench.slides(&deck, &both, false, &|with, deck, pdf, work, cancel| match with {
+            PowerPoint => asks(with, deck, pdf, work, cancel),
+            LibreOffice => bail!("it failed"),
+        }).1;
+        assert!(matches!(made, Err(Problem::PowerPointAsks)));
     }
 
     #[test]
