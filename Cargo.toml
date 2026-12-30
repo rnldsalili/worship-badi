@@ -28,6 +28,8 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 smol = "2.0.2"
 # Already in the tree via GPUI (rand_core) on every target.
 getrandom = "0.3.4"
+# Already in the tree via GPUI.
+url = "2.5.9"
 # No dependencies of its own.
 qrcodegen = "1.8.0"
 # Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
@@ -62,7 +64,7 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # Already in the tree via GPUI's Windows backend (same version). mfplat.dll is loaded at run time, never linked:
 # Windows N editions lack it, and a linked one would stop the app from starting.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Accessibility", "UI_ViewManagement"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Accessibility", "UI_ViewManagement"] }
 # GPUI's Windows backend already builds the decoder.
 image = { version = "0.25.10", default-features = false, features = ["bmp"] }
 # The `implement` macro names this crate.

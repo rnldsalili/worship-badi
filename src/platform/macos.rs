@@ -17,7 +17,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[path = "macos_glyphs.rs"]
@@ -335,6 +335,22 @@ pub fn pick_file(start: Option<&Path>, prompt: SharedString, cx: &App) -> Picked
         })
         .detach();
     picked
+}
+
+pub fn find_office() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let folders = [PathBuf::from("/Applications"), home.join("Applications")];
+    folders.iter().find_map(|folder| office_in(&folder.join("LibreOffice.app"))).or_else(|| {
+        let elsewhere = objc2_app_kit::NSWorkspace::sharedWorkspace()
+            .URLForApplicationWithBundleIdentifier(ns_string!("org.libreoffice.script"))?;
+        office_in(&elsewhere.to_file_path()?)
+    })
+}
+
+/// None for the one from the App Store: its sandbox can't open the folder the deck is converted in.
+fn office_in(app: &Path) -> Option<PathBuf> {
+    let office = app.join("Contents/MacOS/soffice");
+    (office.is_file() && !app.join("Contents/_MASReceipt").exists()).then_some(office)
 }
 
 /// Blocks while `open` runs. False leaves it to `cx.open_with_system`.
@@ -742,6 +758,18 @@ mod tests {
         // SAFETY: RUSAGE_INFO_V2 (2) fills 160 bytes, `info`'s size.
         assert_eq!(unsafe { proc_pid_rusage(std::process::id() as i32, 2, info.as_mut_ptr()) }, 0);
         info[9]
+    }
+
+    #[test]
+    fn libreoffice_from_the_app_store_is_left_alone() {
+        let app = std::env::temp_dir().join(format!("wb-find-office-{}/LibreOffice.app", std::process::id()));
+        assert_eq!(super::office_in(&app), None);
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/soffice"), "").unwrap();
+        assert_eq!(super::office_in(&app), Some(app.join("Contents/MacOS/soffice")));
+        std::fs::create_dir(app.join("Contents/_MASReceipt")).unwrap();
+        assert_eq!(super::office_in(&app), None);
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
     }
 
     #[test]

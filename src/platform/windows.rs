@@ -3,7 +3,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use gpui_kit::*;
 use std::io::{Read as _, Write as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
 use windows::Graphics::Imaging::BitmapEncoder;
 use windows::Storage::StorageFile;
@@ -229,6 +229,32 @@ pub fn wait_for_the_one_before() {
             _ = CloseHandle(before);
         }
     }
+}
+
+/// `soffice.exe`, not `soffice.com`: the second is for a console.
+pub fn find_office() -> Option<PathBuf> {
+    let folders = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os);
+    let programs = folders.map(|dir| Path::new(&dir).join("LibreOffice").join("program")).chain(registered_offices());
+    programs.map(|dir| dir.join("soffice.exe")).find(|file| file.is_absolute() && file.is_file())
+}
+
+/// The folder each installer wrote down, for one installed elsewhere.
+fn registered_offices() -> impl Iterator<Item = PathBuf> {
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
+    };
+    use windows::core::w;
+    let views = [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY];
+    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].into_iter().flat_map(move |root| views.map(|view| (root, view))).filter_map(|(root, view)| {
+        let mut path = [0u16; 1024];
+        let mut bytes = size_of_val(&path) as u32;
+        // SAFETY: it writes at most `bytes` bytes into `path`, and ends the text with a NUL.
+        let read = unsafe {
+            let (key, buffer) = (w!("SOFTWARE\\LibreOffice\\UNO\\InstallPath"), Some(path.as_mut_ptr().cast()));
+            RegGetValueW(root, key, None, RRF_RT_REG_SZ | view, None, buffer, Some(&mut bytes))
+        };
+        read.is_ok().then(|| String::from_utf16_lossy(&path).trim_end_matches('\0').into())
+    })
 }
 
 pub fn open_print_preview(_path: &Path) -> Result<bool> {
