@@ -647,6 +647,33 @@ class App:
         self._adopt(state['pid'])
         return state
 
+    def quit_and_reopen(self, after: float, timeout: float = 15) -> dict:
+        """Quits, and starts another process `after` seconds later whether the first has ended or not; its first state."""
+        old, before = self.pid, (self.state() or {}).get('seq', 0)
+        with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
+            f.write('quit\n')
+        # Until then a launch is rightly handed to it, and empties the file. One that quits may not write that it took it.
+        deadline = time.monotonic() + 2
+        while (self.state() or {}).get('seq', 0) == before and self.exit_code() is None and time.monotonic() < deadline:
+            time.sleep(0.002)
+        time.sleep(after)
+        env = dict(os.environ, WORSHIP_BADI_QA=str(self.dir), WORSHIP_BADI_DB=str(self.library))
+        env.pop('WORSHIP_BADI_QA_FRONT', None)
+        with open(self.log, 'ab') as log:
+            new = subprocess.Popen([str(self.exe)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=self.dir, env=env)
+        deadline = time.monotonic() + timeout
+        while (state := self.state() or {}).get('pid', old) == old:
+            self.exit_code()  # reaps the first: Linux keeps its pid until then
+            if new.poll() is not None:
+                raise QaError(f'opened again {after:g} s into the quit, the app ended at once with code {new.poll()}')
+            if time.monotonic() > deadline:
+                new.kill()
+                raise QaError(f'opened again {after:g} s into the quit, the app wrote no state in {timeout:g} s')
+            time.sleep(0.01)
+        self.proc, self.sent = new, 0
+        self._adopt(state['pid'])
+        return state
+
     def _adopt(self, pid: int | None) -> None:
         self.pid, self.born, self.same = pid, born(pid) if pid else None, None
 
@@ -6098,6 +6125,20 @@ def s_restart(t: Run) -> None:
     t.expect(service_items=4, songs=2, outputs=1, live_ix=None, text='', seq=0)
     t.do('item/2', item_title='Bilingual Hymn', item=2)
     t.do('output', wait={'outputs_open': 1})
+
+
+@alone
+def s_reopen_at_once(t: Run) -> None:
+    """Opened again while it still quits, the app opens. Windows and Linux: a second process there hands its launch to
+    the one running, which used to take it and then end. macOS starts no second one."""
+    if sys.platform == 'darwin':
+        return
+    app = t.start('service')
+    for after in (0, .02, .04, .06, .08, .1, .15, .2):
+        t.step = f'opened {after:g} s into the quit'
+        old = app.pid
+        t.check(app.quit_and_reopen(after)['pid'] != old, 'the first run still writes the state')
+        t.expect(service_items=4, bad=0)
 
 
 def s_pdf_quits(t: Run) -> None:

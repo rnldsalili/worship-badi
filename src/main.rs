@@ -132,12 +132,17 @@ fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
-            app.run(move |cx| show_startup_error(&e, restore_failed, &path, url_rx, qa, cx));
+            app.run(move |cx| {
+                take_launches(url_tx, cx);
+                show_startup_error(&e, restore_failed, &path, url_rx, qa, cx)
+            });
             return Ok(());
         }
     };
+    let links = url_tx.clone();
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
+        take_launches(links, cx);
         look::init_kit(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
@@ -219,10 +224,38 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What later launches ask for (`platform::claim_instance`), taken only while the channel is open.
+struct Launches(futures::channel::mpsc::UnboundedSender<Vec<String>>);
+
+impl Global for Launches {}
+
+fn take_launches(links: futures::channel::mpsc::UnboundedSender<Vec<String>>, cx: &mut App) {
+    cx.set_global(Launches(links));
+    // Where the system ends the app.
+    cx.on_app_quit(|cx| {
+        refuse_launches(cx);
+        async {}
+    })
+    .detach();
+}
+
+/// Opened again while it still quits, the app must open: that launch then waits for this process to end.
+fn refuse_launches(cx: &App) {
+    if let Some(launches) = cx.try_global::<Launches>() {
+        launches.0.close_channel();
+    }
+}
+
+/// Not `cx.quit()` alone: Windows may get to it, and to the `on_app_quit` handlers, much later.
+fn quit(cx: &mut App) {
+    refuse_launches(cx);
+    cx.quit();
+}
+
 /// The Quit action, and ⌘Q on the Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q
 /// sits too near Ctrl+W and Ctrl+A to risk dropping the projector mid-service.
 fn bind_quit(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| quit(cx));
     if platform::MAC_CONVENTIONS {
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     }
@@ -276,7 +309,7 @@ fn show_startup_error(
     gpui_kit::component::Theme::global_mut(cx).notification.margins.bottom = px(72.);
     look::double_click::init(cx);
     look::dialog::bind_keys(cx);
-    cx.on_window_closed(|cx, _| cx.quit()).detach();
+    cx.on_window_closed(|cx, _| quit(cx)).detach();
     bind_quit(cx);
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
     let front = !qa::behind();
@@ -302,7 +335,7 @@ fn show_startup_error(
             Ok((window, _)) => window,
             Err(e) => {
                 log::error!("can't show the startup error: {e:#}");
-                return cx.update(|cx| cx.quit());
+                return cx.update(quit);
             }
         };
         while urls.next().await.is_some() {
@@ -377,7 +410,7 @@ impl Render for StartupError {
                     .gap_2()
                     .children(copy)
                     .children(restore)
-                    .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
+                    .child(crate::look::parts::pill(Button::new("quit"), true).primary().label(t!("Quit")).on_click(|_, _, cx| quit(cx))),
             )
     }
 }

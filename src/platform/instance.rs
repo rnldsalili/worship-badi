@@ -10,9 +10,9 @@ pub fn instance_name(user: &str, library: &Path) -> String {
     format!("worship-badi-{hash:016x}")
 }
 
-/// No URLs asks the running copy to come to the front.
+/// No URLs asks the running copy to come to the front. Never empty: Windows can tell only of bytes whether they were read.
 pub fn encode_message(urls: &[String]) -> Vec<u8> {
-    urls.join("\n").into_bytes()
+    (urls.join("\n") + "\n").into_bytes()
 }
 
 /// Untrusted text: only `command_url` reads the lines.
