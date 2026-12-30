@@ -6,7 +6,7 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     CloseHandle, DISP_E_EXCEPTION, HANDLE, HWND, LPARAM, RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, WAIT_TIMEOUT,
@@ -77,25 +77,45 @@ pub fn convert(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
     convert_within(deck, pdf, cancel, LIMIT)
 }
 
+/// Since when a PowerPoint that was open already has left the run whose turn it is without an answer.
+static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Held until PowerPoint has gone: one that is closing can't be joined.
+struct Turn(#[expect(dead_code, reason = "held")] MutexGuard<'static, ()>);
+
+impl Turn {
+    fn take() -> Turn {
+        static ONE: Mutex<()> = Mutex::new(());
+        Turn(locked(&ONE))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *locked(&SILENT) = None;
+    }
+}
+
 fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration) -> Result<()> {
-    static ONE: Mutex<()> = Mutex::new(());
     let (deck, pdf) = (super::whole_path(deck)?, super::whole_path(pdf)?);
     let started = Instant::now();
     let run = Arc::new(Run {
-        before: running()?.into_iter().map(|(pid, _)| pid).collect(),
+        before: OnceLock::new(),
         given_up: AtomicBool::new(false),
         warned: AtomicBool::new(false),
-        connected: AtomicBool::new(false),
         whose: Mutex::new(Whose::Unknown),
     });
     let (tx, made) = mpsc::channel();
     let its = run.clone();
     // A call that never returns holds this thread, not the caller. It then cleans up whenever PowerPoint answers.
     std::thread::Builder::new().name("powerpoint".into()).spawn(move || {
-        // Held until PowerPoint has gone: one that is closing can't be joined.
-        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = Turn::take();
         if !its.given_up.load(Ordering::Relaxed) {
-            _ = tx.send(drive(&its, &deck, &pdf));
+            _ = tx.send(its.begin().and_then(|()| drive(&its, &deck, &pdf)));
             its.see_it_off();
         }
     })?;
@@ -108,8 +128,9 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
         if cancel.load(Ordering::Relaxed) {
             break anyhow!("cancelled");
         }
-        let unanswered = !run.connected.load(Ordering::Relaxed) && !run.before.is_empty();
-        if let Some(late) = late(started.elapsed(), limit, unanswered) {
+        // Also that of the run before, whose turn it still is while a dialog holds it up.
+        let silent = locked(&SILENT).map(|since| since.elapsed());
+        if let Some(late) = late(started.elapsed(), limit, silent) {
             break late.into();
         }
     };
@@ -120,21 +141,20 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
     Err(why)
 }
 
-fn late(waited: Duration, limit: Duration, unanswered: bool) -> Option<std::io::Error> {
+fn late(waited: Duration, limit: Duration, silent: Option<Duration>) -> Option<std::io::Error> {
     use std::io::{Error, ErrorKind};
     match waited {
         _ if waited >= limit => Some(Error::new(ErrorKind::TimedOut, "PowerPoint took too long")),
-        _ if unanswered && waited >= ANSWERS_WITHIN => Some(Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer")),
+        _ if silent >= Some(ANSWERS_WITHIN) => Some(Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer")),
         _ => None,
     }
 }
 
 struct Run {
-    /// Those running before.
-    before: Vec<u32>,
+    /// Those running before, once it is this run's turn.
+    before: OnceLock<Vec<u32>>,
     given_up: AtomicBool,
     warned: AtomicBool,
-    connected: AtomicBool,
     whose: Mutex<Whose>,
 }
 
@@ -147,15 +167,25 @@ enum Whose {
 
 impl Run {
     fn whose(&self) -> MutexGuard<'_, Whose> {
-        self.whose.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.whose)
+    }
+
+    fn begin(&self) -> Result<()> {
+        let before: Vec<u32> = running()?.into_iter().map(|(pid, _)| pid).collect();
+        if !before.is_empty() {
+            *locked(&SILENT) = Some(Instant::now());
+        }
+        _ = self.before.set(before);
+        Ok(())
     }
 
     /// Finds the PowerPoint this run started, and lets go of it once the operator opens something in it.
     fn look(&self) {
+        let Some(before) = self.before.get() else { return };
         let mut whose = self.whose();
         if let Whose::Unknown = *whose
             && let Ok(running) = running()
-            && let Some((pid, _)) = running.into_iter().find(|(pid, by_com)| *by_com && !self.before.contains(pid))
+            && let Some((pid, _)) = running.into_iter().find(|(pid, by_com)| *by_com && !before.contains(pid))
         {
             match Process::hold(pid) {
                 Ok(process) => *whose = Whose::Ours(process),
@@ -182,7 +212,7 @@ impl Run {
         if let Whose::Unknown = *whose {
             *whose = Whose::Theirs;
         }
-        self.connected.store(true, Ordering::Relaxed);
+        *locked(&SILENT) = None;
     }
 
     fn goes_on(&self) -> Result<()> {
@@ -464,10 +494,26 @@ mod tests {
     #[test]
     fn one_that_is_open_and_silent_is_told_apart_from_a_slow_one() {
         use std::io::ErrorKind::{ResourceBusy, TimedOut};
-        let kind = |waited, unanswered| late(waited, LIMIT, unanswered).map(|e| e.kind());
-        assert_eq!((kind(ANSWERS_WITHIN, true), kind(ANSWERS_WITHIN, false)), (Some(ResourceBusy), None));
-        assert_eq!((kind(LIMIT, true), kind(LIMIT, false)), (Some(TimedOut), Some(TimedOut)));
-        assert_eq!(kind(Duration::from_secs(14), true), None);
+        let kind = |waited, silent| late(waited, LIMIT, silent).map(|e| e.kind());
+        let nearly = Duration::from_secs(14);
+        assert_eq!((kind(nearly, Some(ANSWERS_WITHIN)), kind(ANSWERS_WITHIN, Some(nearly))), (Some(ResourceBusy), None));
+        assert_eq!((kind(LIMIT - POLL, None), kind(LIMIT, None), kind(LIMIT, Some(LIMIT))), (None, Some(TimedOut), Some(TimedOut)));
+    }
+
+    #[test]
+    fn waiting_for_the_run_before_is_no_silence_unless_that_one_is_held_up() {
+        use std::io::ErrorKind::{ResourceBusy, TimedOut};
+        let turn = Turn::take();
+        let convert = || {
+            let started = Instant::now();
+            let e = convert_within(Path::new("no.pptx"), Path::new("no.pdf"), &AtomicBool::new(false), Duration::from_secs(1)).unwrap_err();
+            (e.downcast::<std::io::Error>().unwrap().kind(), started.elapsed() < Duration::from_millis(900))
+        };
+        assert_eq!(convert(), (TimedOut, false));
+        *locked(&SILENT) = Instant::now().checked_sub(ANSWERS_WITHIN);
+        assert_eq!(convert(), (ResourceBusy, true));
+        drop(turn);
+        assert_eq!(*locked(&SILENT), None);
     }
 
     #[test]
