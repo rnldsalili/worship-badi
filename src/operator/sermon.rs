@@ -57,8 +57,8 @@ impl Operator {
                 window.close_dialog(cx);
                 settings::import_song_files(vec![song.clone()], None, window, cx);
             });
-            let slides = t!("Slides as they look adds a picture of each slide to Media. Animations, video and sound won't play.");
-            let text = t!("Sermon text reads only the words, so you can edit them. Song adds only the words to your library.");
+            let slides = t!("\"Slides as they look\" adds a picture of each slide to Media. Animations, video and sound won't play.");
+            let text = t!("\"Sermon text\" reads only the words, so you can edit them. \"Song\" adds only the words to your library.");
             let body = v_flex().gap_2().typed(Type::Body).child(words(slides)).child(words(text));
             let (this, path) = (this.clone(), path.clone());
             Dialog::new(t!("How do you want to add \"%{name}\"?", name = name), body)

@@ -3240,15 +3240,15 @@ _version: 2
   pt-BR: "Texto do sermão"
   ko: "설교 글"
   id: "Teks khotbah"
-"Slides as they look adds a picture of each slide to Media. Animations, video and sound won't play.":
-  en: "Slides as they look adds a picture of each slide to Media. Animations, video and sound won't play."
+"\"Slides as they look\" adds a picture of each slide to Media. Animations, video and sound won't play.":
+  en: "\"Slides as they look\" adds a picture of each slide to Media. Animations, video and sound won't play."
   fil: "Ang \"Mga slide ayon sa itsura\" ay nagdadagdag ng larawan ng bawat slide sa Media. Hindi gagana ang mga animation, video at tunog."
   es: "\"Diapositivas tal como se ven\" agrega una imagen de cada diapositiva a la galería multimedia. Las animaciones, los videos y el sonido no se reproducirán."
   pt-BR: "\"Slides como eles são\" adiciona uma imagem de cada slide à galeria de mídia. Animações, vídeos e sons não serão reproduzidos."
   ko: "\"슬라이드 모양 그대로\"는 각 슬라이드의 그림을 미디어 보관함에 추가합니다. 애니메이션, 동영상, 소리는 재생되지 않습니다."
   id: "\"Slide sesuai tampilannya\" menambahkan gambar setiap slide ke koleksi media. Animasi, video, dan suara tidak akan diputar."
-"Sermon text reads only the words, so you can edit them. Song adds only the words to your library.":
-  en: "Sermon text reads only the words, so you can edit them. Song adds only the words to your library."
+"\"Sermon text\" reads only the words, so you can edit them. \"Song\" adds only the words to your library.":
+  en: "\"Sermon text\" reads only the words, so you can edit them. \"Song\" adds only the words to your library."
   fil: "Mga salita lang ang binabasa ng \"Teksto ng sermon\", kaya mae-edit mo ang mga ito. Mga salita lang ang idinadagdag ng \"Kanta\" sa library mo."
   es: "\"Texto del sermón\" lee solo las palabras, para que puedas editarlas. \"Canción\" agrega solo las palabras a tu biblioteca."
   pt-BR: "\"Texto do sermão\" lê só as palavras, para que você possa editá-las. \"Música\" adiciona só as palavras à sua biblioteca."
