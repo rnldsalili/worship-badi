@@ -475,9 +475,11 @@ mod tests {
         let (mut held, mut free) = (sleeper(), sleeper());
         let (first, second) = (Process::hold(held.id()).unwrap(), Process::hold(free.id()).unwrap());
         assert!(first.runs() && !in_use(held.id()));
+        let started = Instant::now();
         drop(first);
         second.let_go();
-        assert!(!held.wait().unwrap().success());
+        held.wait().unwrap();
+        assert!(started.elapsed() < LEAVES_WITHIN, "it ran on");
         std::thread::sleep(Duration::from_millis(300));
         assert!(free.try_wait().unwrap().is_none(), "it was let go of and ended all the same");
         free.kill().unwrap();
