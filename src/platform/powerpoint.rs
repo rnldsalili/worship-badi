@@ -110,10 +110,9 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
         if cancel.load(Ordering::Relaxed) {
             break anyhow!("cancelled");
         }
-        let waits = !run.connected.load(Ordering::Relaxed) && !run.before.is_empty();
-        if started.elapsed() >= if waits { limit.min(ANSWERS_WITHIN) } else { limit } {
-            let what = if waits { "PowerPoint is open and doesn't answer" } else { "PowerPoint took too long" };
-            break std::io::Error::new(std::io::ErrorKind::TimedOut, what).into();
+        let unanswered = !run.connected.load(Ordering::Relaxed) && !run.before.is_empty();
+        if let Some(late) = late(started.elapsed(), limit, unanswered) {
+            break late.into();
         }
     };
     run.given_up.store(true, Ordering::Relaxed);
@@ -121,6 +120,15 @@ fn convert_within(deck: &Path, pdf: &Path, cancel: &AtomicBool, limit: Duration)
         _ = made.recv_timeout(GRACE);
     }
     Err(why)
+}
+
+fn late(waited: Duration, limit: Duration, unanswered: bool) -> Option<std::io::Error> {
+    use std::io::{Error, ErrorKind};
+    match waited {
+        _ if waited >= limit => Some(Error::new(ErrorKind::TimedOut, "PowerPoint took too long")),
+        _ if unanswered && waited >= ANSWERS_WITHIN => Some(Error::new(ErrorKind::ResourceBusy, "PowerPoint is open and doesn't answer")),
+        _ => None,
+    }
 }
 
 struct Run {
@@ -450,6 +458,15 @@ mod tests {
     #[test]
     fn it_is_not_asked_for_other_files() {
         assert!(["odp", "pptm", "pdf", ""].iter().all(|ext| !find(ext)));
+    }
+
+    #[test]
+    fn one_that_is_open_and_silent_is_told_apart_from_a_slow_one() {
+        use std::io::ErrorKind::{ResourceBusy, TimedOut};
+        let kind = |waited, unanswered| late(waited, LIMIT, unanswered).map(|e| e.kind());
+        assert_eq!((kind(ANSWERS_WITHIN, true), kind(ANSWERS_WITHIN, false)), (Some(ResourceBusy), None));
+        assert_eq!((kind(LIMIT, true), kind(LIMIT, false)), (Some(TimedOut), Some(TimedOut)));
+        assert_eq!(kind(Duration::from_secs(14), true), None);
     }
 
     #[test]

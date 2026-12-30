@@ -66,7 +66,7 @@ mod powerpoint {
 }
 
 /// Blocks until `pdf` is written, fails, is cancelled or runs out of time (an `io::Error` of kind `TimedOut` in the
-/// chain). `work` is an empty private folder.
+/// chain; `ResourceBusy` when PowerPoint is open and answers nobody). `work` is an empty private folder.
 pub fn convert_deck(
     with: DeckConverter,
     deck: &std::path::Path,
