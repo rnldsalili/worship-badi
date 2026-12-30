@@ -242,7 +242,7 @@ mod tests {
         let started = Instant::now();
         let again = || std::fs::remove_file(work.join("deck.odp")).unwrap();
         let e = convert_with(&hang, &deck, &pdf, &work, &AtomicBool::new(false), Duration::from_millis(500)).unwrap_err();
-        assert!(crate::deck::timed_out(&e), "{e:#}");
+        assert!(crate::deck::is_io(&e, std::io::ErrorKind::TimedOut), "{e:#}");
         again();
         let cancel = AtomicBool::new(false);
         let e = std::thread::scope(|scope| {
@@ -328,7 +328,7 @@ mod tests {
         for wait in [50, 150] {
             let started = Instant::now();
             let e = convert_with(&office, &deck, &pdf, &work, &AtomicBool::new(false), Duration::from_millis(wait)).unwrap_err();
-            assert!(crate::deck::timed_out(&e), "{e:#}");
+            assert!(crate::deck::is_io(&e, std::io::ErrorKind::TimedOut), "{e:#}");
             assert!(started.elapsed() < Duration::from_secs(3), "stopped only after {:?}", started.elapsed());
             std::fs::remove_dir_all(&work).unwrap();
         }

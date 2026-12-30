@@ -3359,13 +3359,6 @@ _version: 2
   pt-BR: "Ou salve os slides como PDF, escolha \"Substituir arquivo…\" de novo e selecione o PDF."
   ko: "아니면 슬라이드를 PDF로 저장한 뒤 \"파일 바꾸기…\"를 다시 선택하고 그 PDF를 고르세요."
   id: "Atau simpan slide sebagai PDF, lalu pilih lagi \"Ganti file…\" dan pilih PDF itu."
-"You can also install LibreOffice from your software store.":
-  en: "You can also install LibreOffice from your software store."
-  fil: "Maaari mo ring i-install ang LibreOffice mula sa software store mo."
-  es: "También puedes instalar LibreOffice desde tu tienda de software."
-  pt-BR: "Você também pode instalar o LibreOffice pela sua loja de programas."
-  ko: "소프트웨어 스토어에서 LibreOffice를 설치할 수도 있습니다."
-  id: "Anda juga dapat memasang LibreOffice dari toko perangkat lunak Anda."
 "Get LibreOffice":
   en: "Get LibreOffice"
   fil: "Kunin ang LibreOffice"
@@ -3443,6 +3436,27 @@ _version: 2
   pt-BR: "Peça os slides em PDF, escolha \"Substituir arquivo…\" de novo e selecione o PDF."
   ko: "슬라이드를 PDF로 받은 뒤 \"파일 바꾸기…\"를 다시 선택하고 그 PDF를 고르세요."
   id: "Minta slidenya sebagai PDF, lalu pilih lagi \"Ganti file…\" dan pilih PDF itu."
+"Couldn't add \"%{name}\": PowerPoint is open and waiting for an answer.":
+  en: "Couldn't add \"%{name}\": PowerPoint is open and waiting for an answer."
+  fil: "Hindi naidagdag ang \"%{name}\": bukas ang PowerPoint at naghihintay ng sagot."
+  es: "No se pudo agregar \"%{name}\": PowerPoint está abierto y espera una respuesta."
+  pt-BR: "Não foi possível adicionar \"%{name}\": o PowerPoint está aberto e esperando uma resposta."
+  ko: "\"%{name}\"을(를) 추가하지 못했습니다. PowerPoint가 열려 있고 응답을 기다리고 있습니다."
+  id: "Tidak dapat menambahkan \"%{name}\": PowerPoint terbuka dan menunggu jawaban."
+"Answer its question or close it, then add the file again.":
+  en: "Answer its question or close it, then add the file again."
+  fil: "Sagutin ang tanong nito o isara ito, saka idagdag ulit ang file."
+  es: "Responde a su pregunta o ciérralo, y vuelve a agregar el archivo."
+  pt-BR: "Responda à pergunta dele ou feche-o e adicione o arquivo de novo."
+  ko: "PowerPoint의 질문에 답하거나 PowerPoint를 닫은 뒤 파일을 다시 추가하세요."
+  id: "Jawab pertanyaannya atau tutup PowerPoint, lalu tambahkan file itu lagi."
+"Answer its question or close it, then choose Replace file… again.":
+  en: "Answer its question or close it, then choose Replace file… again."
+  fil: "Sagutin ang tanong nito o isara ito, saka piliin ulit ang \"Palitan ang file…\"."
+  es: "Responde a su pregunta o ciérralo, y elige de nuevo \"Reemplazar archivo…\"."
+  pt-BR: "Responda à pergunta dele ou feche-o e escolha \"Substituir arquivo…\" de novo."
+  ko: "PowerPoint의 질문에 답하거나 PowerPoint를 닫은 뒤 \"파일 바꾸기…\"를 다시 선택하세요."
+  id: "Jawab pertanyaannya atau tutup PowerPoint, lalu pilih lagi \"Ganti file…\"."
 "Couldn't add \"%{name}\". The file may be damaged.":
   en: "Couldn't add \"%{name}\". The file may be damaged."
   fil: "Hindi naidagdag ang \"%{name}\". Baka sira ang file."

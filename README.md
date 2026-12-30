@@ -745,6 +745,8 @@ any system, makes a PDF of it on your computer, and that PDF is added to *Media*
   without a link.
 - **You need PowerPoint on Windows, or [LibreOffice](https://www.libreoffice.org/download/) on any system**, which is
   free. PowerPoint on a Mac isn't used. Without either, save the slides as a PDF and drop the PDF.
+- LibreOffice from the Mac App Store or as a Linux Snap can't be used, and Worship Badi then says it isn't found: get it
+  from its website instead.
 - Files are added one at a time, at the foot of the library panel, where *Cancel* stops the one being added. PowerPoint
   or LibreOffice is stopped if it isn't done after two minutes.
 - **While you're live, PowerPoint isn't opened**, as it could cover your screen. LibreOffice still is.

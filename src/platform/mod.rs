@@ -51,8 +51,8 @@ pub fn deck_converters(_ext: &str) -> Vec<DeckConverter> {
     libreoffice::find().map(|_| DeckConverter::LibreOffice).into_iter().collect()
 }
 
-/// Blocks until `pdf` is written, fails, is cancelled or runs out of time (an `io::Error` of kind `TimedOut` in the
-/// chain). `work` is an empty private folder.
+/// Blocks until `pdf` is written, fails or is cancelled. An `io::Error` in the chain tells two failures apart: `TimedOut`,
+/// and `ResourceBusy` for a PowerPoint that is open and waits for an answer to a question of its own. `work` is an empty private folder.
 pub fn convert_deck(
     with: DeckConverter,
     deck: &std::path::Path,
@@ -68,9 +68,6 @@ pub fn convert_deck(
 
 /// Presentations are made into slides by PowerPoint too, where it is installed.
 pub const POWERPOINT: bool = cfg!(target_os = "windows");
-
-/// The system has a store where people get programs like LibreOffice.
-pub const SOFTWARE_STORE: bool = cfg!(target_os = "linux");
 
 #[cfg(not(target_os = "linux"))]
 pub fn video_plays() -> bool {

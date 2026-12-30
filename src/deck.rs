@@ -47,6 +47,8 @@ pub enum Problem {
     NoProgram,
     /// Only PowerPoint does, which isn't started while an output is open.
     PowerPointWaits,
+    /// It is open, with a question of its own that nobody has answered.
+    PowerPointAsks,
     Locked,
     TooLarge,
     NoSlides,
@@ -127,10 +129,7 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
         }
         let (pdf, work) = (folder.0.join(format!("deck-{n}.pdf")), folder.0.join(format!("work-{n}")));
         std::fs::create_dir(&work).context("can't make a folder to work in").map_err(Problem::Disk)?;
-        let made = (computer.run)(with, &deck, &pdf, &work, cancel).map_err(|e| match timed_out(&e) {
-            true => Problem::TookTooLong,
-            false => Problem::Failed(e),
-        });
+        let made = (computer.run)(with, &deck, &pdf, &work, cancel).map_err(told_apart);
         if cancel.load(Ordering::Relaxed) {
             return Err(Problem::Cancelled);
         }
@@ -149,8 +148,18 @@ pub fn slides(src: &Path, folder: &Path, computer: &Computer, cancel: &AtomicBoo
     Err(problem)
 }
 
-pub fn timed_out(e: &anyhow::Error) -> bool {
-    e.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == ErrorKind::TimedOut))
+fn told_apart(e: anyhow::Error) -> Problem {
+    if is_io(&e, ErrorKind::TimedOut) {
+        Problem::TookTooLong
+    } else if is_io(&e, ErrorKind::ResourceBusy) {
+        Problem::PowerPointAsks
+    } else {
+        Problem::Failed(e)
+    }
+}
+
+pub fn is_io(e: &anyhow::Error, kind: ErrorKind) -> bool {
+    e.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == kind))
 }
 
 /// Its bytes alone: no flags that lock or hide the copy.
@@ -391,6 +400,13 @@ mod tests {
         assert!(tried == both && matches!(made, Err(Problem::Failed(_))));
         let late = |_, _: &Path, _: &Path, _: &Path, _: &AtomicBool| Err(std::io::Error::from(ErrorKind::TimedOut)).context("it hangs");
         assert!(matches!(bench.slides(&deck, &both, false, &late).1, Err(Problem::TookTooLong)));
+        let asks = |_, _: &Path, _: &Path, _: &Path, _: &AtomicBool| Err(std::io::Error::from(ErrorKind::ResourceBusy)).context("it asks");
+        assert!(matches!(bench.slides(&deck, &[PowerPoint], false, &asks).1, Err(Problem::PowerPointAsks)));
+        let (tried, made) = bench.slides(&deck, &both, false, &|with, deck, pdf, work, cancel| match with {
+            PowerPoint => asks(with, deck, pdf, work, cancel),
+            LibreOffice => writes(1)(with, deck, pdf, work, cancel),
+        });
+        assert!(tried == both && made.is_ok());
     }
 
     #[test]

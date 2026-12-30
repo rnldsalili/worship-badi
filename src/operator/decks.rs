@@ -148,6 +148,13 @@ fn why(job: &Job, problem: &Problem) -> Option<String> {
             t!("Couldn't add \"%{name}\" while you're live: opening PowerPoint could cover your screen.", name = name),
             ask(tk!("Ask for the slides as a PDF and drop the PDF here, or try again when you aren't live.")),
         ),
+        Problem::PowerPointAsks => {
+            let then = match replaces {
+                true => t!("Answer its question or close it, then choose Replace file… again."),
+                false => t!("Answer its question or close it, then add the file again."),
+            };
+            (t!("Couldn't add \"%{name}\": PowerPoint is open and waiting for an answer.", name = name), then)
+        }
         Problem::Locked => {
             let then = match replaces {
                 true => save(),
@@ -229,6 +236,7 @@ impl Operator {
 
     fn add_jobs(&mut self, jobs: impl IntoIterator<Item = Job>, window: &mut Window, cx: &mut Context<Self>) {
         self.decks.waiting.extend(jobs);
+        cx.notify();
         if self.decks.now.is_none() {
             self.next_deck(window, cx);
         }
@@ -354,12 +362,10 @@ impl Operator {
                 true => t!("LibreOffice still isn't found. Finish installing it, then try again."),
                 false => t!("PowerPoint or LibreOffice still isn't found. Finish installing one, then try again."),
             };
-            let store = crate::platform::SOFTWARE_STORE.then(|| t!("You can also install LibreOffice from your software store."));
             let body = v_flex()
                 .gap_2()
                 .typed(Type::Body)
                 .child(words(needs))
-                .children(store.map(words))
                 .when(*still, |d| d.child(dialog::problem(missing.into())));
             let asked = this.clone();
             let get = Button::new("get-libreoffice")
@@ -510,6 +516,15 @@ mod tests {
             assert!(new.contains("here") && !new.contains("Replace file…"), "{new}");
             assert!(replaces.contains("choose Replace file… again") && !replaces.contains("here"), "{replaces}");
         }
+    }
+
+    #[test]
+    fn a_powerpoint_that_asks_something_is_told() {
+        let new = Job { src: "A.ppt".into(), into: None, told: false };
+        let replaces = Job { into: Some((1, "Talk".into())), ..new.clone() };
+        let said = |then: &str| Some(format!("Couldn't add \"A.ppt\": PowerPoint is open and waiting for an answer. Answer its question or close it, then {then}"));
+        assert_eq!(why(&new, &Problem::PowerPointAsks), said("add the file again."));
+        assert_eq!(why(&replaces, &Problem::PowerPointAsks), said("choose Replace file… again."));
     }
 
     #[test]
