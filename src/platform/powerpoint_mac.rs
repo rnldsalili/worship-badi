@@ -40,6 +40,8 @@ const NOT_OPEN: i32 = 1002;
 const OTHERS_OPEN: i32 = 1003;
 /// AppleScript's, for what the system's *Automation* settings don't allow.
 const NOT_ALLOWED: i32 = -1743;
+/// The system's: PowerPoint isn't running, or closes just then.
+const GONE: [i32; 2] = [-600, -609];
 
 /// Its macros setting can't be read, so it couldn't be put back in the operator's own.
 const READY: &str = r#"on run argv
@@ -70,6 +72,14 @@ const CLOSE: &str = r#"on run argv
   end tell
 end run"#;
 
+/// PowerPoint does it once it is done with what it is at, even if the app has ended by then.
+const CLOSE_NEXT: &str = r#"on run argv
+  if application id "com.microsoft.Powerpoint" is not running then return
+  ignoring application responses
+    tell application id "com.microsoft.Powerpoint" to close presentation (item 1 of argv) saving no
+  end ignoring
+end run"#;
+
 /// Whether PowerPoint is installed and takes files ending in `ext`. Starts nothing.
 pub fn find(ext: &str) -> bool {
     ["pptx", "ppsx", "ppt", "pps"].contains(&ext) && version().is_some_and(|version| version >= OLDEST)
@@ -85,14 +95,9 @@ pub fn convert(deck: &Path, pdf: &Path, cancel: &AtomicBool) -> Result<()> {
     let (deck, pdf) = (std::path::absolute(deck)?, std::path::absolute(pdf)?);
     let name = deck.file_name().context("the file has no name")?.to_owned();
     let cancelled = || cancel.load(Ordering::Relaxed);
-    let mut powerpoint = PowerPoint::take(&cancelled)?;
-    let mut ready = powerpoint.ready(&cancelled);
-    // It was closing just then.
-    if ready.is_err() && !powerpoint.ours.get() && !powerpoint.runs() && !cancelled() {
-        powerpoint = PowerPoint::take(&cancelled)?;
-        ready = powerpoint.ready(&cancelled);
-    }
-    let made = ready.and_then(|()| powerpoint.make(&deck, &name, &pdf, &cancelled)).map_err(|e| match powerpoint.runs() || cancelled() {
+    let powerpoint = PowerPoint::take(&cancelled)?;
+    let made = powerpoint.ready(&cancelled).and_then(|()| powerpoint.make(&deck, &name, &pdf, &cancelled));
+    let made = made.map_err(|e| match cancelled() || powerpoint.runs() && !number_of(&e).is_some_and(|number| GONE.contains(&number)) {
         true => e,
         false => e.context(PowerPointTrouble::Gone),
     });
@@ -254,7 +259,10 @@ impl PowerPoint {
             match closed.as_ref().err().map(number_of) {
                 None => {}
                 Some(Some(OTHERS_OPEN)) => return,
-                _ if !self.is_unseen() => return close_later(name),
+                _ if !self.is_unseen() => {
+                    _ = self.ask(CLOSE_NEXT, std::slice::from_ref(&name), HURRIES_WITHIN, &|| false);
+                    return close_later(name);
+                }
                 _ => {}
             }
         }
@@ -262,7 +270,7 @@ impl PowerPoint {
     }
 
     fn quit(&self, within: Duration, cancelled: &dyn Fn() -> bool) {
-        if !self.is_unseen() || !self.hidden.get() {
+        if !self.is_unseen() {
             return;
         }
         if let Some(app) = self.app() {
@@ -286,7 +294,7 @@ impl PowerPoint {
             match answer.recv_timeout(POLL) {
                 Ok(0) => return Ok(()),
                 Ok(NOT_ALLOWED) => return Err(PowerPointTrouble::NotAllowed.into()),
-                Ok(status) => bail!("the system didn't say whether PowerPoint may be used ({status})"),
+                Ok(number) => return Err(Refused { number, said: "it can't be told whether PowerPoint may be used".into() }.into()),
                 Err(RecvTimeoutError::Disconnected) => bail!("the thread that asks for PowerPoint ended early"),
                 Err(RecvTimeoutError::Timeout) if cancelled() => bail!("cancelled"),
                 Err(RecvTimeoutError::Timeout) => self.look(),
@@ -295,7 +303,7 @@ impl PowerPoint {
     }
 }
 
-/// In the operator's own PowerPoint, which is busy or asks them something: once it answers again.
+/// In the operator's own PowerPoint, which asks them something: once it answers again.
 fn close_later(name: OsString) {
     let closes = move || {
         let until = Instant::now() + GIVES_UP_AFTER;
@@ -451,22 +459,24 @@ mod tests {
         let made = convert(&copy, &pdf, &go);
         println!("made in {:?}", started.elapsed());
         let (gone, pages) = (running().is_none(), crate::media::probe(&pdf, crate::media::MediaKind::Pdf));
-        let stop = AtomicBool::new(false);
-        let (cancelled, took) = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                std::thread::sleep(Duration::from_millis(900));
-                stop.store(true, Ordering::Relaxed);
-            });
-            let started = Instant::now();
-            (convert(&copy, &dir.join("none.pdf"), &stop), started.elapsed())
+        // While it starts, while it hides, and at work.
+        let cancels = [100, 300, 900].map(|after| {
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(after));
+                    stop.store(true, Ordering::Relaxed);
+                });
+                let started = Instant::now();
+                let made = convert(&copy, &dir.join("none.pdf"), &stop);
+                (after, made.is_err(), started.elapsed().saturating_sub(Duration::from_millis(after)), running().is_none())
+            })
         });
-        let gone_too = running().is_none();
         std::fs::remove_dir_all(&dir).unwrap();
         made.unwrap();
-        println!("{:?} pages, cancelled after {took:?}", pages.as_ref().map(|pages| pages.1));
+        println!("{:?} pages, cancelled: {cancels:?}", pages.as_ref().map(|pages| pages.1));
         assert!(gone, "PowerPoint stays open");
         assert!(pages.unwrap().1 > 0);
-        assert!(cancelled.is_err() && gone_too, "a cancel leaves PowerPoint open");
-        assert!(took < Duration::from_millis(900) + Duration::from_secs(2), "{took:?}");
+        assert!(cancels.iter().all(|(_, failed, took, gone)| *failed && *gone && *took < Duration::from_secs(2)));
     }
 }
