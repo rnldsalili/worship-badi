@@ -131,12 +131,17 @@ fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
-            app.run(move |cx| show_startup_error(&e, restore_failed, &path, url_rx, qa, cx));
+            app.run(move |cx| {
+                refuse_launches_at_quit(url_tx, cx);
+                show_startup_error(&e, restore_failed, &path, url_rx, qa, cx)
+            });
             return Ok(());
         }
     };
+    let links = url_tx.clone();
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
+        refuse_launches_at_quit(links, cx);
         look::init_kit(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
@@ -216,6 +221,16 @@ fn main() -> anyhow::Result<()> {
     });
     platform::end_process();
     Ok(())
+}
+
+/// Opened again while it still quits, the app must open: `platform::claim_instance` hands a launch over only while the
+/// channel is open.
+fn refuse_launches_at_quit(links: futures::channel::mpsc::UnboundedSender<Vec<String>>, cx: &mut App) {
+    cx.on_app_quit(move |_| {
+        links.close_channel();
+        async {}
+    })
+    .detach();
 }
 
 /// The Quit action, and ⌘Q on the Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q

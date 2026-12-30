@@ -96,7 +96,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                     [
                         setting_row(
                             t!("Import songs"),
-                            t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
+                            t!("Song files: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
                                 FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
                                 Songs already here are skipped."),
                             button("import-songs", t!("Import…"), import_songs),
@@ -549,7 +549,8 @@ fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
 pub fn import_songs(window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: true,
-        directories: true,
+        // Windows and Linux would show folders only.
+        directories: cx.can_select_mixed_files_and_dirs(),
         multiple: true,
         prompt: Some(t!("Import").into()),
     });

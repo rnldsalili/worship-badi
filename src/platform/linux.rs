@@ -625,7 +625,7 @@ fn claim(base: &Path, urls: &[String], patience: Duration) -> std::io::Result<Cl
         }
         match send_to_running(&sock_path, urls) {
             Ok(()) => return Ok(Claim::Handed),
-            // Not listening yet (still starting), or just quit: try the lock again.
+            // Not listening yet (still starting), quitting, or just quit: try the lock again.
             Err(e) if started.elapsed() < patience && matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -634,15 +634,19 @@ fn claim(base: &Path, urls: &[String], patience: Duration) -> std::io::Result<Cl
     }
 }
 
+/// The answer to a launch that comes while the app quits: it waits for the lock, then opens the app itself.
+const QUITTING: &[u8] = b"quitting";
+
 fn send_to_running(sock: &Path, urls: &[String]) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(sock)?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.write_all(&instance::encode_message(urls))?;
     stream.shutdown(std::net::Shutdown::Write)?;
-    // EOF once the running copy has read it all.
-    stream.read_to_end(&mut vec![])?;
-    Ok(())
+    // EOF once the running copy has read it all, after `QUITTING` if it did nothing with it.
+    let mut answer = vec![];
+    stream.read_to_end(&mut answer)?;
+    if answer.is_empty() { Ok(()) } else { Err(std::io::ErrorKind::ConnectionRefused.into()) }
 }
 
 fn listen(listener: UnixListener, later: futures::channel::mpsc::UnboundedSender<Vec<String>>) {
@@ -662,7 +666,7 @@ fn listen(listener: UnixListener, later: futures::channel::mpsc::UnboundedSender
         match read.ok().and_then(|_| instance::decode_message(&message)) {
             Some(urls) => {
                 if later.unbounded_send(urls).is_err() {
-                    return;
+                    _ = stream.write_all(QUITTING);
                 }
             }
             None => log::error!("ignored what another launch sent: unreadable or over {} bytes", instance::MESSAGE_MAX),
@@ -1049,6 +1053,16 @@ mod tests {
         assert_eq!(next(&mut rx), link);
         assert!(matches!(claim(&base, &[], Duration::from_secs(1)), Ok(Claim::Handed)));
         assert_eq!(next(&mut rx), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_copy_that_is_quitting_takes_nothing_from_a_later_launch() {
+        let dir = scratch("quitting");
+        let base = dir.0.join("worship-badi-test");
+        let Ok(Claim::Running(listener)) = claim(&base, &[], Duration::from_secs(1)) else { panic!("first launch") };
+        drop(serve(listener));
+        // It never quits here, so the later launch gives up; handed over, the app would not open again.
+        assert!(matches!(claim(&base, &[], Duration::from_millis(200)), Ok(Claim::Unreachable(_))));
     }
 
     #[test]

@@ -11,7 +11,8 @@ use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::UI::Color;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_WRONG_PASSWORD, FILETIME, HANDLE, SYSTEMTIME,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
+    ERROR_PIPE_NOT_CONNECTED, ERROR_WRONG_PASSWORD, FILETIME, HANDLE, SYSTEMTIME,
 };
 use windows::Win32::Globalization::{
     DATE_LONGDATE, DATE_SHORTDATE, ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx,
@@ -221,12 +222,17 @@ pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
 pub fn wait_for_the_one_before() {
     let mut args = std::env::args_os().skip_while(|arg| arg != AFTER).skip(1);
     let Some(pid) = args.next().and_then(|pid| pid.to_str()?.parse().ok()) else { return };
+    // `claim_instance` knows what to do with one still running.
+    wait_for_end(pid);
+}
+
+/// Not for ever: it may hang.
+fn wait_for_end(pid: u32) {
     // SAFETY: the handle is this call's own, closed once. A process already gone can't be opened, which is as good.
     unsafe {
-        if let Ok(before) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            // Not for ever: it may hang, and `claim_instance` knows what to do with one still running.
-            WaitForSingleObject(before, 60_000);
-            _ = CloseHandle(before);
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(process, 60_000);
+            _ = CloseHandle(process);
         }
     }
 }
@@ -330,6 +336,10 @@ fn listen(pipe: std::fs::File, later: futures::channel::mpsc::UnboundedSender<Ve
             std::thread::sleep(std::time::Duration::from_secs(1));
             continue;
         }
+        // The app is quitting. Left unread, that launch waits for this process to end, then opens the app itself.
+        while later.is_closed() {
+            std::thread::park();
+        }
         let mut message = Vec::new();
         let read = (&pipe).take(instance::MESSAGE_MAX as u64 + 1).read_to_end(&mut message);
         // SAFETY: as above.
@@ -368,9 +378,15 @@ fn send_to_running(name: &str, urls: &[String]) -> std::io::Result<()> {
     // The user just launched us, so we may hand the foreground on (GPUI's `activate` needs it).
     // SAFETY: a plain process id.
     _ = unsafe { AllowSetForegroundWindow(server) };
-    pipe.write_all(&instance::encode_message(urls))?;
-    // FlushFileBuffers: returns once the running copy has read it all.
-    pipe.sync_all()
+    // FlushFileBuffers: returns once the running copy has read it all, or fails as one that was quitting ends.
+    match pipe.write_all(&instance::encode_message(urls)).and_then(|()| pipe.sync_all()) {
+        Err(e) if [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED].iter().any(|gone| e.raw_os_error() == Some(gone.0 as i32)) => {
+            // Its pipe may close before its library.
+            wait_for_end(server);
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+        sent => sent,
+    }
 }
 
 // GPUI owns each window's procedure. Where a window needs an answer GPUI doesn't give, a comctl32
@@ -824,12 +840,26 @@ pub fn picture_size(_path: &Path) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     // Named imports, not `super::*`: gpui_kit's glob would bring a `test` attribute over the standard one.
-    use super::aspect_rect;
+    use super::{aspect_rect, create_pipe, listen, send_to_running};
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{WMSZ_BOTTOM, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOPLEFT};
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_launch_is_heard_while_the_app_runs_and_waits_while_it_quits() {
+        let name = format!(r"\\.\pipe\worship-badi-test-{}", std::process::id());
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let (pipe, links) = (create_pipe(&name).unwrap(), tx.clone());
+        std::thread::spawn(move || listen(pipe, links));
+        send_to_running(&name, &[]).unwrap();
+        assert_eq!(futures::executor::block_on(futures::StreamExt::next(&mut rx)), Some(Vec::<String>::new()));
+        tx.close_channel();
+        let (done, sent) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(send_to_running(&name, &[]).is_ok()));
+        assert!(sent.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "it was handed to an app that is quitting");
     }
 
     #[test]
