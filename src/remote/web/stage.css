@@ -35,12 +35,11 @@ body {
   overflow: hidden;
 }
 #header { height: .8rem; }
-/* On a narrow screen the readouts give way (ellipsis) before the badge and the clock do. */
+/* On a narrow screen the header's letters get smaller (`fitHeader`), then what comes next is cut short, then the title. */
 #header > *, #next-bar > * { -webkit-flex: 0 1 auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: .2rem; }
-#practice, #badge, #clock, #next-label { -webkit-flex: none; flex: none; }
+#practice, #badge, #countdown, #media, #item, #service, #sermon, #transpose, #clock, #next-label { -webkit-flex: none; flex: none; }
 #header > :first-child, #next-bar > :first-child { margin-left: 0; }
-#title, #next-section { -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
-#title { min-width: 30%; }
+#title, #next-section { -webkit-box-flex: 1; -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; }
 #title, #next-section, #on-screen, #then, #next-then { overflow: hidden; text-overflow: ellipsis; }
 /* A long title takes the cut; the section after it ("· Verse 1") stays whole. */
 #title { display: -webkit-box; display: -webkit-flex; display: flex; }
@@ -48,8 +47,8 @@ body {
 #title-section { -webkit-flex: none; flex: none; white-space: pre; }
 #title, #media, #item, #sermon, #transpose, #clock { color: #fff; }
 #clock { font-weight: 700; }
-#on-screen { max-width: 6rem; color: #fbbf24; }
-#then { max-width: 5rem; }
+#on-screen { color: #fbbf24; }
+#on-screen, #then { -webkit-flex: 0 10000 auto; flex: 0 10000 auto; }
 #next-then { min-width: 0; -webkit-flex: 0 1 auto; flex: 0 1 auto; }
 #practice, #badge { padding: 0 .12rem; border-radius: .06rem; font-weight: 700; }
 #practice { background: #fbbf24; color: #000; }

@@ -34,6 +34,7 @@ pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
+use output_window::Waits;
 use crate::look::notice::Notice;
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
@@ -1378,7 +1379,16 @@ impl Operator {
             (edits, button(&t!("Edit"))),
         ];
         let width = |shown: &[(bool, f32)]| shown.iter().filter(|b| b.0).map(|b| b.1 + HEADER_GAP).sum::<f32>();
-        let title = typed_width(&self.item_title, Type::Large, window, cx);
+        let position =
+            self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
+        let subtitle: SharedString = match position {
+            Some(p) if self.item_subtitle.is_empty() => p.into(),
+            Some(p) => format!("{} · {p}", self.item_subtitle).into(),
+            None => self.item_subtitle.clone(),
+        };
+        // Over two lines, broken between words.
+        let under = 0.6 * typed_width(&subtitle, Type::Body, window, cx);
+        let title = typed_width(&self.item_title, Type::Large, window, cx).max(under);
         let room = pane - 48. - title.min(360. * k) - width(&icons);
         let words = (0..=labels.len()).rev().find(|&words| {
             !small && width(&labels[..words]) + width(&labels[words..].iter().map(|b| (b.0, round)).collect::<Vec<_>>()) <= room
@@ -1405,13 +1415,6 @@ impl Operator {
             true => d.children(views),
             false => d.child(parts::pill_group("slide-view", scaled(parts::LARGE).to_pixels(window.rem_size()), cx).gap_1().children(views)),
         });
-        let position =
-            self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
-        let subtitle: SharedString = match position {
-            Some(p) if self.item_subtitle.is_empty() => p.into(),
-            Some(p) => format!("{} · {p}", self.item_subtitle).into(),
-            None => self.item_subtitle.clone(),
-        };
         let header = (!self.item_title.is_empty()).then(|| {
             let buttons = h_flex()
                 .flex_none()
@@ -1756,13 +1759,19 @@ impl Operator {
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // In practice the strip under the title bar says it.
-        let hint = !self.output_open(cx) && self.practice.is_none();
+        let open = self.output_open(cx);
+        let hint: Option<(SharedString, usize)> = match self.waits() {
+            // The strip under the title bar says it.
+            _ if self.practice.is_some() => None,
+            Waits::Others => Some((t!("Not connected: %{names}", names = self.waiting_names(cx)).into(), 1)),
+            _ if open => None,
+            Waits::Projector => Some((t!("Waiting for the projector. The output comes back black when it reconnects.").into(), 2)),
+            Waits::None => Some((t!("Press %{keys} to show it.", keys = key_label("secondary-shift-o")).into(), 1)),
+        };
         let live = self.live.read(cx).clone();
         let media_times = self.render_media_times(&live, cx);
         let frame = Frame::of(window);
-        let hint_lines = if self.output_waiting() { 2 } else { 1 };
-        let lines = if hint { hint_lines } else { 0 } + media_times.is_some() as usize + if self.went_back() { 2 } else { 0 };
+        let lines = hint.as_ref().map_or(0, |hint| hint.1) + media_times.is_some() as usize + if self.went_back() { 2 } else { 0 };
         let preview = self.preview_size(lines, self.timers_shown(window, cx), window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1853,18 +1862,9 @@ impl Operator {
                     .child(live_shield),
             )
             .children(media_times.map(|times| small_line(div()).child(times)))
-            .when(hint, |d| {
-                d.child(
-                    small_line(div())
-                        .typed(Type::Small)
-                        .text_color(palette.secondary)
-                        .child(if self.output_waiting() {
-                            t!("Waiting for the projector. The output comes back black when it reconnects.")
-                        } else {
-                            t!("Press %{keys} to show it.", keys = key_label("secondary-shift-o"))
-                        }),
-                )
-            })
+            .children(hint.map(|(words, lines)| {
+                small_line(div()).typed(Type::Small).text_color(palette.secondary).when(lines == 1, |d| d.truncate()).child(words)
+            }))
             .child(
                 h_flex()
                     .pt(px(above_next))

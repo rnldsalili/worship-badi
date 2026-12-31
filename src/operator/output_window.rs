@@ -30,6 +30,26 @@ pub(super) struct OutputWindow {
     by_hand: bool,
 }
 
+/// Which outputs should be open but have no display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Waits {
+    None,
+    /// The first one, the projector: it was there and went.
+    Projector,
+    /// Only others: their displays went, or were never connected.
+    Others,
+}
+
+impl Waits {
+    fn of(waiting: impl IntoIterator<Item = bool>) -> Self {
+        match waiting.into_iter().position(|waits| waits) {
+            None => Waits::None,
+            Some(0) => Waits::Projector,
+            Some(_) => Waits::Others,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Placement {
     Covers,
@@ -407,8 +427,17 @@ impl Operator {
         (0..self.outputs.len()).filter(|&i| self.window_open(i, cx)).filter_map(|i| self.outputs[i].handle).collect()
     }
 
+    pub(super) fn waits(&self) -> Waits {
+        Waits::of(self.outputs.iter().map(|w| w.waiting))
+    }
+
     pub(super) fn output_waiting(&self) -> bool {
-        self.outputs.iter().any(|w| w.waiting)
+        self.waits() != Waits::None
+    }
+
+    pub(super) fn waiting_names(&self, cx: &App) -> String {
+        let outputs = self.outputs.iter().zip(&self.prefs.read(cx).outputs);
+        outputs.filter(|(w, _)| w.waiting).map(|(_, output)| output.name.as_str()).collect::<Vec<_>>().join(", ")
     }
 
     pub(super) fn hide_outputs(&mut self, cx: &mut App) {
@@ -658,7 +687,7 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fix, assign};
+    use super::{Fix, Waits, assign};
 
     #[test]
     fn outputs_on_displays_share_one_hold_on_the_display_and_let_go_with_the_last() {
@@ -712,6 +741,13 @@ mod tests {
         let both = displays(&[("laptop", true), ("projector", false)]);
         assert_eq!(output_fix(Some(("projector", Some("laptop"))), false, None, &both), Some(Fix::Moved));
         assert_eq!(output_fix(Some(("projector", None)), false, None, &both), Some(Fix::Moved));
+    }
+
+    #[test]
+    fn only_the_first_output_is_the_projector() {
+        assert_eq!(Waits::of([false, false]), Waits::None);
+        assert_eq!(Waits::of([true, true]), Waits::Projector);
+        assert_eq!(Waits::of([false, true]), Waits::Others);
     }
 
     #[test]

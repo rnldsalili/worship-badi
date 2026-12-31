@@ -206,7 +206,7 @@ pub fn title(name: impl IntoElement, under: Option<SharedString>, small: bool, c
         .child(div().typed(if small { Type::Title } else { Type::Large }).truncate().child(name))
         // Never what makes the whole as wide as it is.
         .children(under.map(|under| {
-            div().w_0().min_w_full().typed(Type::Body).text_color(super::secondary(false, cx)).truncate().child(words(under))
+            div().w_0().min_w_full().typed(Type::Body).text_color(super::secondary(false, cx)).line_clamp(2).child(words(under))
         }))
 }
 

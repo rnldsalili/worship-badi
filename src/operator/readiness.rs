@@ -93,13 +93,14 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     found
 }
 
-/// One row for all of them: a hymn anyone may use has neither, and a row each would bury what is really wrong.
+/// One row for all of them: a row each would bury what is really wrong.
 fn unsigned_songs(entries: &[Entry], songs: &HashMap<i64, Song>) -> Option<Row> {
     const NAMED: usize = 6;
     let mut seen = HashSet::new();
     let ids = entries.iter().filter_map(|e| if let Item::Song { song_id, .. } = e.item { Some(song_id) } else { None });
     let unsigned = ids.filter(|id| seen.insert(*id)).filter_map(|id| songs.get(&id));
-    let unsigned: Vec<&Song> = unsigned.filter(|s| s.ccli.trim().is_empty() || s.copyright.trim().is_empty()).collect();
+    let lacks = |s: &&Song| (s.ccli.trim().is_empty() || s.copyright.trim().is_empty()) && !songs::is_public_domain(&s.copyright);
+    let unsigned: Vec<&Song> = unsigned.filter(lacks).collect();
     let item = match unsigned.len() {
         0 => return None,
         1 => t!("1 song has no CCLI number or copyright line"),
@@ -486,12 +487,12 @@ mod tests {
         let song = |id: i64, ccli: &str, copyright: &str| {
             (id, Song { id, title: format!("S{id}"), ccli: ccli.into(), copyright: copyright.into(), ..Song::default() })
         };
-        let songs = [song(1, "", "© A"), song(2, "12", "© B"), song(3, "12", " ")].into();
+        let songs = [song(1, "", "© A"), song(2, "12", "© B"), song(3, "12", " "), song(4, "", "Public domain")].into();
         let row = |ids: &[i64]| {
             let entries: Vec<Entry> = ids.iter().map(|id| entry(Item::song(*id, "".into()), true)).collect();
             unsigned_songs(&entries, &songs).map(|row| (row.item.unwrap().to_string(), row.text.to_string()))
         };
-        assert_eq!(row(&[2, 9]), None);
+        assert_eq!(row(&[2, 4, 9]), None);
         assert_eq!(row(&[1, 2, 1]), Some(("1 song has no CCLI number or copyright line".into(), "S1".into())));
         assert_eq!(row(&[3, 1]), Some(("2 songs have no CCLI number or copyright line".into(), "S3, S1".into())));
     }

@@ -1791,15 +1791,26 @@ pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
 
 const PUBLIC_DOMAIN: [&str; 5] = ["public domain", "dominio público", "domínio público", "퍼블릭 도메인", "domain publik"];
 
+/// The copyright line without a © before it, and where in it "public domain" is said.
+fn unsigned(copyright: &str) -> (&str, Option<usize>) {
+    let unsigned = copyright.trim().trim_start_matches(['©', ' ']);
+    let said = unsigned.to_lowercase();
+    (unsigned, PUBLIC_DOMAIN.iter().find_map(|words| said.find(words)))
+}
+
+/// Nobody owns any of it. "Words: public domain. Music © 2004 Someone" is someone's.
+pub(super) fn is_public_domain(copyright: &str) -> bool {
+    matches!(unsigned(copyright), (line, Some(0)) if !line.contains('©'))
+}
+
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
 pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
     let copyright = song.copyright.trim();
     if copyright.is_empty() && song.ccli.trim().is_empty() {
         return String::new();
     }
-    let unsigned = copyright.trim_start_matches(['©', ' ']);
-    let said = unsigned.to_lowercase();
-    let copyright = match PUBLIC_DOMAIN.iter().find_map(|words| said.find(words)) {
+    let (unsigned, public) = unsigned(copyright);
+    let copyright = match public {
         Some(0) => unsigned.to_string(),
         None if !copyright.is_empty() && !copyright.contains('©') => format!("© {copyright}"),
         _ => copyright.to_string(),
@@ -1844,7 +1855,7 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, ShownToday, Song, SongHead, alike, copyright_line, slide_with, song_slides};
+    use super::{Item, ShownToday, Song, SongHead, alike, copyright_line, is_public_domain, slide_with, song_slides};
     use crate::db::{Db, SongRow};
 
     #[test]
@@ -1871,6 +1882,16 @@ mod tests {
             assert_eq!(line(own, ""), format!("Joy · {own}"));
         }
         assert_eq!(line("2004 Someone", "OneLicense A-701234"), "Joy · © 2004 Someone · OneLicense A-701234");
+    }
+
+    #[test]
+    fn a_song_is_public_domain_only_when_all_of_it_is() {
+        for free in ["Public domain", " © PUBLIC DOMAIN ", "Dominio público", "퍼블릭 도메인", "Public domain (1779)"] {
+            assert!(is_public_domain(free), "{free}");
+        }
+        for own in ["", "© 2004 Someone", "Words: public domain. Music © 2004 Someone", "Public domain. Music © 2004 Someone"] {
+            assert!(!is_public_domain(own), "{own}");
+        }
     }
 
     #[test]

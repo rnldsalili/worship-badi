@@ -475,6 +475,7 @@
     }
 
     if (timer) fitWidths();
+    fitHeader();
     // On a phone a time that came or went may give the header another row, and the slides less room.
     if (layout !== 'song' && boxSizes() !== boxes) drawSlides();
     // A moment after the second turns, so the time shown is already the new one.
@@ -495,6 +496,36 @@
       var wide = fit[0].scrollWidth;
       if (wide > room) fit[0].style.fontSize = fit[1] * room / wide + 'rem';
     });
+  }
+
+  /* The header at its full size unless the screen is too narrow for the title and the times: then smaller. What comes
+     next counts only where that leaves the letters large. Measured when a text's length changes, as above. */
+  var headed = '';
+  function fitHeader() {
+    var header = $('header'), parts = [], key = [innerWidth, innerHeight], i;
+    for (i = 0; i < header.children.length; i++) {
+      var part = header.children[i];
+      if (part.hidden) continue;
+      parts.push(part);
+      key.push(part.id, part.textContent.length);
+    }
+    if (key.join() === headed) return;
+    headed = key.join();
+    header.style.fontSize = '';
+    // A phone held upright has a row for each (stage.css).
+    if (window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
+    var rem = innerHeight / 10, room = page.clientWidth - 0.4 * rem, all = 0, later = 0;
+    for (i = 0; i < parts.length; i++) {
+      var id = parts[i].id, gap = i ? 0.2 * rem : 0;
+      // A title too long for three quarters of the row is cut short.
+      var wide = id === 'title' ? Math.min($('title-name').scrollWidth + $('title-section').offsetWidth, room * 0.75) : parts[i].scrollWidth;
+      room -= gap;
+      all += wide;
+      if (id === 'then' || id === 'on-screen') later += wide;
+    }
+    var scale = room / all;
+    if (scale < 0.75) scale = Math.min(0.75, Math.max(0.5, room / (all - later)));
+    if (scale < 1) header.style.fontSize = 0.36 * scale * 0.99 + 'rem';
   }
 
   var source = null, lastHeard = Date.now(), asleep = false, sleeping = null;

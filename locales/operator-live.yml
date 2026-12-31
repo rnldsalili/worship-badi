@@ -385,6 +385,20 @@ _version: 2
   pt-BR: "Projetor desconectado"
   ko: "프로젝터 연결 끊김"
   id: "Proyektor terputus"
+"No display connected":
+  en: "No display connected"
+  fil: "Walang nakakonektang display"
+  es: "Ninguna pantalla conectada"
+  pt-BR: "Nenhuma tela conectada"
+  ko: "연결된 디스플레이 없음"
+  id: "Tidak ada layar terhubung"
+"Not connected: %{names}":
+  en: "Not connected: %{names}"
+  fil: "Hindi nakakonekta: %{names}"
+  es: "Sin conexión: %{names}"
+  pt-BR: "Sem conexão: %{names}"
+  ko: "연결 안 됨: %{names}"
+  id: "Tidak terhubung: %{names}"
 "HIDDEN":
   en: "HIDDEN"
   fil: "NAKATAGO"

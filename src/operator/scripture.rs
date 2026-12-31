@@ -193,7 +193,9 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         let file = self.db.file();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
+            let _busy = packages::say_importing(&name, cx);
             // Read and written off this thread, through a connection of its own: the outputs draw on this one.
             let imported = cx
                 .background_spawn(async move {

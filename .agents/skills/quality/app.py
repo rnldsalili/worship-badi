@@ -2868,12 +2868,40 @@ def s_check_service(t: Run) -> None:
         db.execute("UPDATE themes SET data = json_set(data, '$.font_family', 'No Such Font') WHERE id = 1")
     db.close()
     app.launch()
+    # The words in the pane are about what the audience sees, not about the other display that is missing.
+    t.do('item/1', 'output', 'next', wait={'outputs_open': 1}, status='On the screen')
+    t.do('output', outputs_open=0, status='Not projecting')
     found = check()
     t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected',
                           'Stage display disconnected. It comes back when the display reconnects.', 'Not projecting',
                           'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
             f'found {found}')
     t.check(found[4].startswith('Last backup was ') and found[5:] == items, f'found {found}')
+
+
+def s_public_domain(t: Run) -> None:
+    """*Check service…* asks no CCLI number of a song nobody owns."""
+    t.start()
+    song = lambda id, title, rights: {'id': id, 'title': title, 'lyrics': '[Verse 1]\nHoly', 'copyright': rights}
+    songs = [song(1, 'Old Hymn', 'Public domain'), song(2, 'New Song', '© 2004 Someone')]
+    import_service(t, 'Rights', [{'kind': 'song', 'song_id': s['id'], 'title': s['title']} for s in songs], songs=songs)
+    t.do('check_service')
+    t.eventually(lambda: t.app.state()['check'] is not None, 'the check never came')
+    found = t.app.state()['check']
+    t.check(found[-1] == '1 song has no CCLI number or copyright line: New Song', f'found {found}')
+
+
+def s_only_other_display_missing(t: Run) -> None:
+    """The projector's output is off and the other one's display isn't connected: nothing is said about a projector."""
+    app = t.start('songs')
+    app.stop()
+    app.settings(outputs=json.dumps([
+        {'name': 'Main', 'target': 'window', 'enabled': False, 'look': 'Full'},
+        {'name': 'Foyer', 'target': {'display': 'gone'}, 'enabled': True, 'look': 'Full'}]))
+    app.launch()
+    t.do('song/Amazing Grace', 'next', status='Not projecting')
+    t.do('output', outputs_open=0, status='No display connected')
+    t.do('output', status='Not projecting')
 
 
 def s_print(t: Run) -> None:

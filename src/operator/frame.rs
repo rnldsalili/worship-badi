@@ -389,12 +389,14 @@ impl Operator {
     }
 
     pub(super) fn screen_status(&self, cx: &mut App) -> Status {
-        let (open, waiting, seen) = (self.output_open(cx), self.output_waiting(), self.seen(cx));
+        let (open, waits, seen) = (self.output_open(cx), self.waits(), self.seen(cx));
+        let lost = waits == Waits::Projector;
         let live = self.live.read(cx);
         let word = match seen {
             Tally::Practice => tk!("Practice"),
-            _ if waiting => tk!("Projector disconnected"),
+            _ if lost => tk!("Projector disconnected"),
             Tally::Live if !open && live.shows_something() => tk!("Not projecting · phones see it"),
+            _ if !open && waits == Waits::Others => tk!("No display connected"),
             _ if !open => tk!("Not projecting"),
             Tally::Black => tk!("Black"),
             Tally::Logo => tk!("Logo"),
@@ -405,7 +407,7 @@ impl Operator {
             _ => tk!("On the screen"),
         };
         let locked = self.output_locked;
-        Status { word, locked, no_background: live.layers.hide_background && open && !waiting && !live.black }
+        Status { word, locked, no_background: live.layers.hide_background && open && !lost && !live.black }
     }
 
     pub(super) fn render_status(&self, small: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -413,7 +415,7 @@ impl Operator {
         let palette = look::palette(cx);
         let dot = match status.word {
             "On the screen" | "Not projecting · phones see it" => palette.live,
-            "Practice" | "Projector disconnected" => palette.warning,
+            "Practice" | "Projector disconnected" | "No display connected" => palette.warning,
             _ => palette.secondary,
         };
         let label = status.label();

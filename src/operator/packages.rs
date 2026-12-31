@@ -4,7 +4,34 @@ use crate::db::Words;
 use crate::package;
 use anyhow::Context as _;
 use gpui_kit::component::badge::Badge;
+use futures::channel::oneshot;
 use std::path::PathBuf;
+use std::time::Duration;
+
+/// An import that takes longer than this says so.
+const SLOW: Duration = Duration::from_millis(500);
+
+struct Importing;
+
+/// Until what it returns is dropped, a notice says that `file` is being imported.
+pub(super) fn say_importing(file: &str, cx: &mut AsyncWindowContext) -> oneshot::Sender<()> {
+    let (busy, done) = oneshot::channel::<()>();
+    let text = t!("Importing \"%{name}\"…", name = file).into_owned();
+    cx.spawn(async move |cx| {
+        let done = futures::FutureExt::shared(done);
+        let slow = async {
+            cx.background_executor().timer(SLOW).await;
+            true
+        };
+        if smol::future::or(slow, async { done.clone().await.is_ok() }).await {
+            _ = cx.update(|window, cx| Notice::info(text).id::<Importing>().stays().show(window, cx));
+            _ = done.await;
+            _ = cx.update(|window, cx| window.remove_notification::<Importing>(cx));
+        }
+    })
+    .detach();
+    busy
+}
 
 impl Operator {
     pub(super) fn export_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -72,6 +99,7 @@ impl Operator {
         let library = self.db.file();
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
+            let mut busy = say_importing(&file, cx);
             let read = cx.background_spawn(async move {
                 let package = package::read(&path)?;
                 let library = Db::open_read_only(&library.context("the library isn't a file")?)?;
@@ -82,6 +110,7 @@ impl Operator {
             let Ok(Some((mut package, other))) = this.update_in(cx, |this, window, cx| this.report(read, window, cx)) else { return };
             let mut words = Words::Mine;
             if !other.is_empty() {
+                drop(busy);
                 let Ok(answer) = cx.update(|window, cx| settings::ask_other_words(&other, window, cx)) else { return };
                 words = match answer.await {
                     Some(words) => words,
@@ -89,6 +118,7 @@ impl Operator {
                     None if from_inbox.is_some() => return,
                     None => Words::Mine,
                 };
+                busy = say_importing(&file, cx);
             }
             let here = this.update_in(cx, |this, window, cx| this.report(package::Here::of(&this.db), window, cx));
             let Ok(Some(mut here)) = here else { return };
@@ -144,6 +174,7 @@ impl Operator {
                     _ => break,
                 }
             }
+            drop(busy);
             // Its unpacked copy is deleted where it is dropped: not on this thread.
             cx.background_spawn(async move { drop(package) }).detach();
         })

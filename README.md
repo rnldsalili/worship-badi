@@ -996,7 +996,8 @@ a projector unplugged, so none of this happens there.
 
 Picking another display meanwhile opens the output there. A change of resolution, or waking the
 computer, refits the output to its display. Any other output whose display disconnects closes and
-comes back when that display does, without turning anything black.
+comes back when that display does, without turning anything black. Until then the right-hand pane says
+*Not connected* with its name, under the live slide.
 
 ### More outputs
 

@@ -1130,18 +1130,18 @@ impl Render for StageView {
         });
         let (timer, clock) = (info.layout == StageLayout::Timer, self.clock.clone());
         let header = bar(8., vh)
-            .child(div().flex_1().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
+            .child(div().flex_auto().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
             .children(info.practice.then(|| (t!("PRACTICE"), rgb(AMBER), black())).into_iter().chain(badge).map(|(text, bg, fg)| {
                 let pill = div().flex_none().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
                 pill.bg(bg).text_color(fg).child(text)
             }))
             .when_some(info.on_screen.clone(), |d, text| {
-                d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(t!("On screen: %{text}", text = text)))
+                d.child(gives_way().text_color(rgb(AMBER)).child(t!("On screen: %{text}", text = text)))
             })
             .when_some(info.countdown.clone(), |d, left| d.child(t!("Countdown %{time}", time = left)))
             .when_some(info.media_times.clone(), |d, times| d.child(div().text_color(white()).child(times)))
             .when((matches!(info.layout, StageLayout::Large | StageLayout::Timer) || info.song.is_some()) && !info.next_item.is_empty(), |d| {
-                d.child(div().max_w(px(50. * vh)).truncate().child(t!("Then: %{item}", item = info.next_item)))
+                d.child(gives_way().child(t!("Then: %{item}", item = info.next_item)))
             })
             .when(!timer, |d| {
                 d.when_some(info.item_left.clone(), |d, (t, pace)| {
@@ -1232,6 +1232,11 @@ const NOTE_H: f32 = 6.;
 /// A stage row `height` hundredths of the window's height (`vh` points each) tall.
 fn bar(height: f32, vh: f32) -> Div {
     h_flex().flex_none().h(px(height * vh)).px(px(2. * vh)).gap(px(2. * vh))
+}
+
+/// In a `bar` that is too narrow this is cut short before the title is.
+fn gives_way() -> Div {
+    div().flex_shrink(10_000.).min_w_0().truncate()
 }
 
 fn pace_color(pace: Pace) -> Hsla {
