@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-FJr9hkZN4/sS/0ds+OtJbOLWQOEP0WvMWRFxhTzCkkg='; script-src 'sha256-i8zkC7BMU1wDiw66JVEhqWGQM022luUjI77+fqKA5xE=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-L7MIgsjci3utcpd2A9xuMmAVvL9AYZvx3xugMHxejQA='; script-src 'sha256-rJNGXoJD0dK66AW5wRd4K16j1PNBqPQsy0C2I8vCPp4=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
@@ -36,7 +36,7 @@
       "description": "Free church projection software built for calm Sundays: song lyrics and Bible verses on every screen, offline and free.",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "macOS, Windows, Linux",
-      "downloadUrl": "https://worship.tellbadi.com/start/#install",
+      "downloadUrl": "https://github.com/rnldsalili/worship-badi/releases/latest",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
     }
@@ -157,7 +157,7 @@ kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radi
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .6em;
-  min-height: 3.5rem; padding: .5rem 1.75rem; border: 0; border-radius: 99px;
+  min-height: 3.5rem; max-width: 100%; padding: .5rem 1.75rem; border: 0; border-radius: 99px;
   background: var(--primary); color: var(--primary-ink);
   font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer;
   transition: background-color .15s;
@@ -204,7 +204,7 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 .hero .lede { margin: 0; color: var(--ink); max-width: 24em; }
 .hero .fine { color: #dcdaea; }
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
-.get .btn { min-width: 15.5rem; }
+.get .btn { min-width: min(15.5rem, 100%); }
 .hero .shot { margin-top: clamp(2.25rem, 4.4vw, 4rem); animation: rise .9s cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes rise { from { transform: translateY(2.5rem); } }
 
@@ -326,7 +326,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 .phone { aspect-ratio: 9 / 17.6; background: #0a0a0a; border-radius: 1.5rem; box-shadow: 0 0 0 1px #4a465f, 0 0 0 .4rem #1c1a26, 0 0 0 calc(.4rem + 1px) #4a465f; line-height: 1.3; }
 .phone > * { font-size: 5.9cqi; }
 .f-phone .phone { margin: .4rem; }
-.phone > .tabs { display: flex; justify-content: space-between; padding: 5.5cqi 5cqi 0; border-bottom: 1px solid #2e2e2e; color: #a3a3a3; font-weight: 600; font-size: 4.9cqi; }
+.phone > .tabs { display: flex; justify-content: space-between; padding: 5.5cqi 5cqi 0; border-bottom: 1px solid #2e2e2e; color: #a3a3a3; font-weight: 600; font-size: 4.4cqi; }
 .phone .tabs span { padding: 0 0 2.4cqi; border-bottom: .9cqi solid transparent; }
 .phone .tabs .on { color: #f5f5f5; border-color: #7b5cff; }
 .phone .body { padding: 2.5cqi 3cqi 0; }
@@ -354,7 +354,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 .live-js .phone :is(.p-next, .p-prev, .p-black) { cursor: pointer; }
 
 .keys { grid-area: keys; }
-.keys .row { display: flex; align-items: center; gap: .75rem; }
+.keys .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .keys button { min-height: 4rem; border: 0; border-radius: 99px; background: var(--panel); color: var(--ink); font: 600 1.125rem var(--head); cursor: pointer; transition: background-color .15s; }
 .keys button:hover { background: #312e42; }
 .keys button:focus-visible { border-radius: 99px; }
@@ -517,7 +517,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
           <div><dt>Under 200 MB</dt><dd>of memory at rest</dd></div>
           <div><dt>About 1%</dt><dd>of the processor with a slide showing</dd></div>
         </dl>
-        <p class="fine">From our own tests on Mac, Windows and Linux, rounded up.</p>
+        <p class="fine">From our own tests on Mac, Windows and Linux, rounded up. Large photos and extra screens use more memory.</p>
       </div>
     </div>
   </div>
@@ -543,7 +543,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <div class="practice">
         <div>
           <h3>Practice mode</h3>
-          <p>Run the whole service on Saturday, or teach a new volunteer. Everything works, and the room’s screen stays empty.</p>
+          <p>Run the whole service on Saturday, or teach a new volunteer. Everything works, and the room sees none of it.</p>
         </div>
         <figure class="shot window">
           <picture>
@@ -567,13 +567,13 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
         </div>
         <div>
           <h3>Lock</h3>
-          <p>Nothing but Black changes what the room sees. You can still search, open and edit.</p>
+          <p>Nothing you press but Black changes what the room sees. You can still search, open and edit.</p>
           <figure class="shot slide">
             <picture>
               <source type="image/avif" media="(max-width: 600px)" srcset="img/lock-phone.8dca94ef.avif" width="900" height="700">
               <source media="(max-width: 600px)" srcset="img/lock-phone.ba1e112a.webp" width="900" height="700">
               <source type="image/avif" srcset="img/lock-900.a3c47d55.avif 900w, img/lock.2d84f524.avif 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw">
-              <img src="img/lock.c2bea33b.webp" srcset="img/lock-900.26bd9ffe.webp 900w, img/lock.c2bea33b.webp 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1484" height="622" loading="lazy" decoding="async" alt="The Lock button is lit, the live slide is marked Locked, and the Next button has become Unlock.">
+              <img src="img/lock.c2bea33b.webp" srcset="img/lock-900.26bd9ffe.webp 900w, img/lock.c2bea33b.webp 1484w" sizes="(min-width: 88rem) 38rem, (min-width: 901px) 44vw, 90vw" width="1484" height="622" loading="lazy" decoding="async" alt="The Lock button is lit, and the live slide is marked Locked.">
             </picture>
           </figure>
         </div>
@@ -637,7 +637,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
         </figure>
         <figure class="f-phone">
           <div class="screen phone" id="phone" aria-hidden="true">
-            <div class="tabs"><span class="on">Live</span><span>Service</span><span>Bible</span><span>Songs</span></div>
+            <div class="tabs"><span class="on">Live</span><span>Service</span><span>Bible</span><span>Songs</span><span>Tools</span></div>
             <div class="body">
               <div class="card"><p class="dim">Come, Thou Fount · Verse 1</p><p class="words">Come, Thou Fount of every blessing, Tune my heart to sing Thy grace;</p></div>
               <div class="trio"><span class="p-black">Black</span><span>Clear</span><span>Logo</span></div>
@@ -727,7 +727,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <li>
         <div>
           <h3>The computer restarts</h3>
-          <p>Open the app again and it says where you were. Press Resume, and the same slide is ready. The room sees nothing until you press Start projecting, then Next.</p>
+          <p>Open the app again the same day and it says where you were in the service. Press Resume, and the same slide is ready. The room sees nothing until you press Start projecting, then Next.</p>
         </div>
         <figure class="shot window near">
           <div class="clip">
@@ -807,12 +807,13 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <div>
         <h2 id="carry-h">Plan at home, run at&nbsp;church</h2>
         <p class="lede">Save the service as one <code>.wbservice</code> file. Its songs, verses, pictures and videos are inside.</p>
-        <p class="lede">Open it on the church computer and it’s all there, whether that is a Mac, Windows or Linux.</p>
+        <p class="lede">Open it on the church computer and it’s ready to run, whether that is a Mac, Windows or Linux.</p>
+        <p class="fine">Fonts aren’t in the file. Check service tells you if one is missing.</p>
       </div>
       <figure class="shot slide file">
         <picture>
           <source type="image/avif" srcset="img/inbox-package.c7fd8a77.avif">
-          <img src="img/inbox-package.e5df694e.webp" width="776" height="640" loading="lazy" decoding="async" alt="A service file has arrived in the app’s inbox, one click from opening.">
+          <img src="img/inbox-package.e5df694e.webp" width="776" height="640" loading="lazy" decoding="async" alt="A service file has arrived in the app’s inbox, ready to import.">
         </picture>
       </figure>
     </div>
@@ -843,7 +844,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
     <p class="big">A church of thirty gets the same app as a church of three thousand. No paid tier, no trial.</p>
     <dl class="vows" id="privacy">
       <div><dt>No account</dt><dd>Download it, open it, start. We never ask who you are.</dd></div>
-      <div><dt>Offline</dt><dd>The app never connects to the internet. Your songs stay on your computer, with a backup every day.</dd></div>
+      <div><dt>Offline</dt><dd>The app never connects to the internet. Your songs stay on your computer, with a backup every day you use it.</dd></div>
       <div><dt>Never updates itself</dt><dd>You choose when to install a new version, so Sunday brings no surprises.</dd></div>
       <div><dt>Open source</dt><dd>Anyone can read the code and change it, under the GNU GPL, version 3.</dd></div>
     </dl>
@@ -953,7 +954,7 @@ function show(to, quietly) {
     box.style.fontSize = `${Math.min(most, 174 / longest).toFixed(2)}cqi`;
     put(box, ...words(now), ...(now.verse ? [make('p', 'credit', now.credit)] : []));
   }
-  $('wall').querySelector(':scope > .credit').textContent = now.verse ? '' : now.credit;
+  $('wall').querySelector(':scope > .credit').textContent = now.verse || SLIDES[at - 1]?.title === now.title ? '' : now.credit;
 
   $('band').querySelector('.title').textContent = `${now.title} · ${now.part}`;
   $('band').querySelector('.now').style.fontSize = `${Math.min(4.6, 182 / longest).toFixed(2)}cqi`;

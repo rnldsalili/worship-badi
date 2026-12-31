@@ -45,8 +45,8 @@ See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump t
   library and draws the next slide in under 0.02 seconds. It uses under 200 MB of memory at rest and about
   1% of the processor with a slide showing (from our own tests on Mac, Windows and Linux, rounded up).
 - **Safe to run live:** opening a song or a verse only gets it ready; the room sees nothing new until
-  you show it. With Lock on, only Black can change the screen, and in Practice mode it stays empty while
-  you rehearse.
+  you show it. With Lock on, Black is the only control that changes the screen, and Practice mode lets
+  you rehearse while the room sees none of it.
 - **Easy on the eyes:** the live slide is larger and outlined, the next one sits right under it, and the
   list glides along as you press Next. Pick light or dark, one of eight window backgrounds, or your own
   photo. The room only ever sees the slides.
@@ -76,7 +76,7 @@ See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump t
   a message for the room, or run live captions on a Mac.
 - **Media:** show pictures, videos, PDFs and PowerPoint slides as they look, play audio, and start a backing
   track with a song.
-- **Practice mode:** run a full service, or train a new volunteer, while the room's screen stays empty.
+- **Practice mode:** run a full service, or train a new volunteer, while the room sees none of it.
 - **Shortcuts and Stream Deck:** search everything with `⌘K` (`Ctrl+K` on Windows and Linux), and press
   Next from a Stream Deck with `worshipbadi://` links.
 

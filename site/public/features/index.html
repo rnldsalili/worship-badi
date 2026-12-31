@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-hJ6AGvu9EM0e+Ds/sgRr8rpsTyzKclz8OdCsuMLhA8I='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-d7OF2omlajXLY4bzAg7wtCERGTKf2ZLKuUwplyaLD2g='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
@@ -53,7 +53,7 @@ kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radi
 .wrap { max-width: 88rem; margin: 0 auto; padding: 0 var(--pad); }
 .skip { position: absolute; left: 1rem; top: -5rem; z-index: 5; padding: .75rem 1.25rem; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); }
 .skip:focus { top: 1rem; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; max-width: 100%; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s; }
 .btn:hover { background: var(--primary-over); }
 .btn:focus-visible { border-radius: 99px; }
 .btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
@@ -345,7 +345,7 @@ figcaption { margin-top: .75rem; color: var(--quiet); font-size: 1rem; line-heig
 <h3>Run it live</h3>
 <ul>
 <li data-for="run-the-service"><a href="#run-the-service">Run the service</a><p>Step through slides and items while keeping live edits safe during a service.</p></li>
-<li data-for="practice"><a href="#practice">Practice mode</a><p>Rehearse a service or train a volunteer while the room's screen stays empty.</p></li>
+<li data-for="practice"><a href="#practice">Practice mode</a><p>Rehearse a service or train a volunteer while the room sees none of it.</p></li>
 <li data-for="output"><a href="#output">Main output</a><p>Project slides onto your display while previewing what is live and what comes next.</p></li>
 <li data-for="clear-black-logo-and-lock"><a href="#clear-black-logo-and-lock">Clear, Black, Logo and Lock</a><p>Hide text, fade to black, show your logo or lock the live output.</p></li>
 <li data-for="quick-text"><a href="#quick-text">Quick text</a><p>Type a single line and show it on screen at once without saving.</p></li>
@@ -779,7 +779,7 @@ Was blind, but now I see
 </article>
 <article id="inbox">
 <div class="head"><h3>Inbox folder</h3><a class="hash" href="#inbox" aria-label="Link to Inbox folder">#</a></div>
-<figure><picture><source srcset="../img/inbox-package.c7fd8a77.avif" type="image/avif"><img src="../img/inbox-package.e5df694e.webp" alt="A service file has arrived in the app’s inbox, one click from opening." width="388" height="320" loading="lazy" decoding="async"></picture></figure>
+<figure><picture><source srcset="../img/inbox-package.c7fd8a77.avif" type="image/avif"><img src="../img/inbox-package.e5df694e.webp" alt="A service file has arrived in the app’s inbox, ready to import." width="388" height="320" loading="lazy" decoding="async"></picture></figure>
 <p>The inbox watches a shared folder, so services, songs and Bibles sent to you show up in the app.</p>
 <ol>
 <li>Choose a folder in <em>Settings → Library → Inbox folder</em>. Use one shared with iCloud Drive, Dropbox or Syncthing.</li>

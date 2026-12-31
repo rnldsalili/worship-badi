@@ -64,7 +64,7 @@ features = [
 name = "Run it live"
 features = [
   { heading = "Run the service", line = "Step through slides and items while keeping live edits safe during a service.", picture = "feature-grid", alt = "The Worship Badi window with the five verses of Amazing Grace as a grid of slide pictures, verse 2 marked live and verse 3 marked next." },
-  { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room's screen stays empty.", picture = "practice" },
+  { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room sees none of it.", picture = "practice" },
   { heading = "Output", name = "Main output", line = "Project slides onto your display while previewing what is live and what comes next.", with = ["Open it"], picture = "output", alt = "What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk." },
   { heading = "Clear, Black, Logo and Lock", line = "Hide text, fade to black, show your logo or lock the live output." },
   { heading = "Quick text", line = "Type a single line and show it on screen at once without saving." },
