@@ -50,13 +50,13 @@ features = [
   { heading = "Sermon notes to slides", line = "Drop a Word or PowerPoint file to split sermon notes into slides." },
   { heading = "Options for one service", line = "Change a song's arrangement, theme, lines or translation for one service only." },
   { heading = "Timing", name = "Service timing", line = "Set a start time and item lengths to track whether you run on time." },
-  { heading = "Check service", line = "Scan screens, fonts, backups and items for missing pieces before Sunday starts.", picture = "feature-check-service", alt = "A check of the service before it starts, warning that no backup has been made yet and that four songs have no CCLI number or copyright line." },
+  { heading = "Check service", line = "Scan screens, fonts, backups and items for missing pieces before Sunday starts.", picture = "check-service" },
   { heading = "Media", line = "Show pictures, videos, PDFs and audio, or trim a video's start and end.", picture = "feature-media", alt = "The Media tab with pictures, a video, an audio file and a PDF, each with a small preview or icon." },
   { heading = "PowerPoint slides as they look", line = "Add a PowerPoint file as still slides, made on your computer by PowerPoint on Windows or a Mac, or LibreOffice on any system." },
   { heading = "Backing tracks", line = "Start a song's click track, pad or recording automatically on its first slide." },
   { heading = "Print", line = "Print or save PDF run sheets, chorded lyric sheets, song indexes and volunteer guides.", picture = "feature-print", alt = "The Print dialog: order of service, lyric sheets, this song, song index or one-page guide, with paper, margins and text size." },
   { heading = "Service packages", line = "Pack a whole service, its songs, themes and media into one `.wbservice` file." },
-  { heading = "Inbox", name = "Inbox folder", line = "Watch a shared folder so new services, songs and Bibles arrive ready to import.", with = ["Import new files automatically", "Inbox folder"], picture = "feature-inbox", alt = "The Inbox menu with two new song files, It Is Well and Blessed Assurance, and a command to check the folder." },
+  { heading = "Inbox", name = "Inbox folder", line = "Watch a shared folder so new services, songs and Bibles arrive ready to import.", with = ["Import new files automatically", "Inbox folder"], picture = "inbox-package" },
   { heading = "Drag and drop", line = "Drop songs, Bibles, services, sermons or media onto the window to import them." },
 ]
 
@@ -64,7 +64,7 @@ features = [
 name = "Run it live"
 features = [
   { heading = "Run the service", line = "Step through slides and items while keeping live edits safe during a service.", picture = "feature-grid", alt = "The Worship Badi window with the five verses of Amazing Grace as a grid of slide pictures, verse 2 marked live and verse 3 marked next." },
-  { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room's screen stays empty.", picture = "feature-practice", alt = "Practice mode: a bar says the audience sees nothing while the operator steps through the verses of Amazing Grace." },
+  { heading = "Practice", name = "Practice mode", line = "Rehearse a service or train a volunteer while the room's screen stays empty.", picture = "practice" },
   { heading = "Output", name = "Main output", line = "Project slides onto your display while previewing what is live and what comes next.", with = ["Open it"], picture = "output", alt = "What the congregation sees: the second verse of Amazing Grace in large white letters over a picture of hills at dusk." },
   { heading = "Clear, Black, Logo and Lock", line = "Hide text, fade to black, show your logo or lock the live output." },
   { heading = "Quick text", line = "Type a single line and show it on screen at once without saving." },
@@ -97,13 +97,13 @@ features = [
 name = "Phones and tablets"
 features = [
   { heading = "Phone remote", line = "Run slides, service order, search, timers and stage cues from any phone browser.", picture = "phone-remote", alt = "The remote on a phone: verse 2 of Amazing Grace marked live, buttons for Black, Clear and Logo, and large Previous and Next buttons." },
-  { heading = "Words on people's phones", line = "Let up to 400 people on your Wi-Fi read live slides in their browser.", picture = "feature-phone-words", alt = "The words of Amazing Grace on a phone in large white letters on black, with buttons for text size, light colours and captions." },
+  { heading = "Words on people's phones", line = "Let up to 400 people on your Wi-Fi read live slides in their browser.", picture = "phone-words" },
 ]
 
 [[group]]
 name = "Sermon Listener and captions"
 features = [
-  { heading = "Sermon Listener", mac = true, line = "Listen on your Mac for spoken or quoted Bible references and queue them.", with = ["Microphone, language and privacy"] },
+  { heading = "Sermon Listener", mac = true, line = "Listen on your Mac for spoken or quoted Bible references and queue them.", with = ["Microphone, language and privacy"], picture = "listener" },
   { heading = "Captions", name = "Live captions", mac = true, line = "Put live speech captions on screen as the preacher speaks, processed on device." },
 ]
 

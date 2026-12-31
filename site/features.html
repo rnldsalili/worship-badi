@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Made by site/features.py from README.md, site/features.toml and site/features.html: change those. -->
+<!-- Made by site/features.py from README.md, site/features.toml, site/features.html and site/inner.css: change those. -->
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
 <link rel="canonical" href="https://worship.tellbadi.com/features/">
@@ -15,120 +15,107 @@
 {{social}}
 <meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="Content-Security-Policy" content="">
-<meta name="theme-color" content="#fbf9f2">
+<meta name="theme-color" content="#14162f">
 {{links}}
 <style>
 {{style}}
-/* This page is for reading and finding: straight, tight, and typed. */
+/* This page is for reading and finding. */
 html { scroll-behavior: auto; scroll-padding-top: 5.75rem; }
 body { font-size: 1.125rem; }
 [id] { scroll-margin-top: 0; }
-section { margin-top: 0; }
-[hidden] { display: none !important; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#main { overflow-x: clip; }
 .guide code { white-space: normal; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-kbd { font: 600 .95em system-ui, "Segoe UI Symbol", sans-serif; }
-.top nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-
-.intro { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem 3rem; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
-.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
-.intro p { margin-top: .75rem; max-width: 34em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
+.open { padding-bottom: clamp(7.5rem, 10.5vw, 11rem); }
+.open .sky img { height: clamp(9.5rem, 15vw, 15rem); }
 
 /* The search stays at the top of the window; "free" is before it gets there, where the list is still in view. */
-.finder { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-top: 1.25rem; padding: .75rem 0; }
-.finder::before { content: ""; position: absolute; inset: 0 -100vw; z-index: -1; background: var(--glass); }
+.finder { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-top: 1.75rem; padding: .75rem 0; }
+.finder::before { content: ""; position: absolute; inset: 0 -100vw; z-index: -1; background: var(--ground); border-bottom: 1px solid var(--line); }
 .finder.free::before, .finder.free .back { display: none; }
 .field { position: relative; flex: 1 1 14rem; max-width: 38rem; }
-.field svg { position: absolute; left: 1rem; top: 50%; width: 1.35rem; translate: 0 -50%; color: var(--blue); pointer-events: none; }
+.field svg { position: absolute; left: 1.15rem; top: 50%; width: 1.25rem; translate: 0 -50%; color: var(--quiet); pointer-events: none; }
 .field input {
-  width: 100%; height: 3.25rem; margin: 0; padding: 0 1rem 0 3.1rem; appearance: none;
-  background: #fff; color: var(--ink); border: 2.5px solid var(--blue); border-radius: 10px;
-  font: 400 1.125rem/1.2 var(--body);
+  width: 100%; height: 3.25rem; margin: 0; padding: 0 1.25rem 0 3.1rem; appearance: none;
+  background: var(--panel); color: var(--ink); border: 1.5px solid var(--quiet); border-radius: 99px;
+  font: 400 1.125rem/1.2 var(--body); text-overflow: ellipsis;
 }
-.field input { text-overflow: ellipsis; }
-.field input::placeholder { color: #5f6a94; opacity: 1; }
+.field input::placeholder { color: var(--quiet); opacity: 1; }
 .found { flex: 0 1 auto; margin: 0; font-weight: 700; }
 .found:empty { display: none; }
-.back { display: none; align-items: center; min-height: 3.25rem; font-weight: 700; }
+.back { display: none; align-items: center; min-height: 3.25rem; font: 600 1rem var(--head); }
 .nothing { margin: 1.5rem 0 3rem; font-size: 1.25rem; }
 
-.layout { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0 clamp(2.5rem, 5vw, 5rem); align-items: start; margin-top: 1.5rem; }
-.rail { position: sticky; top: 5.75rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; padding: 0 .5rem 1rem 0; }
+.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 0 clamp(2.5rem, 5vw, 5rem); align-items: start; margin-top: 1.5rem; }
+.rail { position: sticky; top: 5.75rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; margin-left: -.75rem; padding: 0 .25rem 1rem 0; }
 .rail ul { list-style: none; margin: 0; padding: 0; }
-.rail a { display: flex; align-items: center; min-height: 2.5rem; padding: .25rem .6rem; border-radius: 6px; line-height: 1.25; text-decoration: none; }
-.rail a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-.rail a[aria-current] { background: rgba(255, 210, 63, .6); color: var(--ink); font-weight: 700; }
+.rail a { display: flex; align-items: center; min-height: 2.75rem; padding: .25rem .75rem; border-radius: .75rem; font: 600 1rem/1.25 var(--head); text-decoration: none; }
+.rail a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.rail a[aria-current] { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+/* The list scrolls, and would cut an outline outside the link. */
+.rail :focus-visible { outline-offset: -3px; }
 .system { margin: 0 0 1.25rem; padding: 0; border: 0; }
-.system legend { padding: 0 .6rem; font: 700 1.3125rem/1.4 var(--hand); }
-.system label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 .6rem; cursor: pointer; }
-.system input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--blue); }
+.system legend { padding: 0 .75rem; font: 700 1.125rem/1.6 var(--head); }
+.system label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 .75rem; cursor: pointer; }
+.system input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--primary); }
 
 /* Both ways to write a key are in the page; the switch shows one, also without script. */
 kbd b, kbd i { font: inherit; }
 kbd i { display: none; }
 :root:has(#pc:checked) kbd b { display: none; }
 :root:has(#pc:checked) kbd i { display: inline; }
-small.mac { display: inline-block; padding: 0 .1em; font: 700 1.0625rem/1.2 var(--body); color: var(--green); white-space: nowrap; }
+small.mac { display: inline-block; margin-left: .3em; padding: .15em .6em; border: 1px solid currentColor; border-radius: 99px; font: 600 .9375rem/1.3 var(--head); letter-spacing: 0; vertical-align: .1em; white-space: nowrap; }
 
-.browse > h2, .group > h2 { margin-bottom: 1rem; }
-.browse section + section { margin-top: 2.25rem; }
-.browse h3 { margin-bottom: .75rem; font-size: 1.625rem; }
-:is(.browse section, .group):nth-of-type(3n + 1) > :is(h2, h3) { color: var(--red); }
-:is(.browse section, .group):nth-of-type(3n + 2) > :is(h2, h3) { color: var(--green); }
-:is(.browse section, .group):nth-of-type(3n) > :is(h2, h3) { color: var(--blue); }
-.browse ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 2.75rem; margin: 0; padding: 0; }
+.browse section + section { margin-top: 2.75rem; }
+.browse h3 { margin-bottom: 1rem; }
+.browse ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2.75rem; margin: 0; padding: 0; }
 .browse li { position: relative; }
-.browse li a { font-weight: 700; }
+.browse li a { font: 600 1.125rem/1.4 var(--head); }
 .browse li a::after { content: ""; position: absolute; inset: -.3rem 0; }
-.browse li:hover a { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-.browse li p { font-size: 1.0625rem; line-height: 1.4; }
+.browse li:hover a { text-decoration-thickness: 2px; }
+.browse li p { margin-top: .2rem; color: var(--quiet); font-size: 1.0625rem; line-height: 1.4; }
 
-.guide { margin-top: clamp(4rem, 7vw, 6rem); }
-.group + .group { margin-top: clamp(4rem, 7vw, 6rem); }
-.guide h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
-article { margin-top: 2.75rem; }
+.guide { margin-top: clamp(4.5rem, 8vw, 7rem); }
+.group + .group { margin-top: clamp(4.5rem, 8vw, 7rem); }
+.guide h2 { margin-bottom: 1.25rem; font-size: clamp(2rem, 1.5rem + 1.9vw, 3rem); }
+article { margin-top: 2.5rem; padding-top: 2.5rem; border-top: 1px solid var(--line); }
 article > div[id] { margin-top: 2rem; }
 .head { display: flex; align-items: baseline; gap: .35rem; margin-bottom: .75rem; }
-.head h3, .head h4 { margin: 0; }
-.head h3 { font-size: clamp(1.5rem, 1.35rem + .5vw, 1.75rem); }
-.head h4 { font: 700 1.25rem/1.3 var(--body); }
-.hash { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin: -.75rem 0; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.hash:hover { text-decoration: underline; }
-article:target > .head h3, div:target > .head h4 { background: rgba(255, 210, 63, .6); box-shadow: 0 0 0 .3rem rgba(255, 210, 63, .6); border-radius: 2px; }
+.head h4 { margin: 0; font: 700 1.1875rem/1.3 var(--head); letter-spacing: -.01em; }
+.hash { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin: -.75rem 0; color: var(--quiet); font: 600 1rem var(--head); text-decoration: none; white-space: nowrap; }
+.hash:hover { color: var(--ink); text-decoration: underline; }
+article:target > .head h3, div:target > .head h4 { background: var(--muted); box-shadow: 0 0 0 .3rem var(--muted); border-radius: 2px; }
 
 .guide p { max-width: 68ch; }
 .guide :is(p, ul, ol, table, pre, figure) + :is(p, ul, ol, table, pre, figure) { margin-top: 1rem; }
 .guide :is(ul, ol) { max-width: 68ch; margin-bottom: 0; padding-left: 1.5rem; }
 .guide li + li, .guide li > ul { margin-top: .45rem; }
-.guide li::marker { color: var(--blue); font-weight: 700; }
+.guide ol > li::marker { font: 700 1em var(--head); }
 .guide em { font-style: normal; font-weight: 600; }
 .guide table { width: 100%; max-width: 56rem; border-collapse: collapse; line-height: 1.45; }
-.guide :is(th, td) { padding: .55rem 1.25rem .55rem .75rem; text-align: left; vertical-align: top; }
+.guide :is(th, td) { padding: .7rem 1.5rem .7rem 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .guide td:first-child { width: 32%; }
-.guide th { font: 700 1.25rem/1.3 var(--hand); }
-.guide tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
-pre { max-width: 40rem; margin: 0; padding: 1rem 1.25rem; overflow-x: auto; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; line-height: 1.5; }
-.guide pre code { padding: 0; background: none; white-space: pre; }
-figure { margin: 0 0 1.25rem; max-width: 44rem; }
-figure img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
-figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
-::highlight(found) { background-color: #ffd23f; color: #1b1b1f; }
+.guide th { border: 0; font: 700 1.0625rem/1.3 var(--head); }
+pre { max-width: 40rem; margin: 0; padding: 1rem 1.25rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; line-height: 1.5; }
+.guide pre code { white-space: pre; }
+figure { margin: 0 0 1.5rem; max-width: 44rem; }
+/* Some pictures have the page's old colour outside the window's round corners: this cuts it off. */
+figure img { display: block; max-width: 100%; height: auto; border-radius: var(--round); }
+figcaption { margin-top: .75rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+::highlight(found) { background-color: var(--muted); color: var(--ink); }
 
 /* Without script there is nothing to type in, and the list stays in view by itself. */
 @media (min-width: 1001px) { .finder:has(.field[hidden]) { display: none; } }
 @media (min-width: 1400px) { .browse ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) {
   .layout { display: block; }
-  .rail { position: static; max-height: none; padding: 0; overflow: visible; }
-  .rail nav ul { display: flex; flex-wrap: wrap; gap: 0 .35rem; margin: 0 -.6rem 1rem; }
-  .rail a { min-height: 2.75rem; font-weight: 700; }
-  .rail a[aria-current] { background: none; color: var(--blue); }
-  .system { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -.6rem 2rem; }
+  .rail { position: static; max-height: none; margin-left: 0; padding: 0; overflow: visible; }
+  .rail nav ul { display: flex; flex-wrap: wrap; gap: 0 .35rem; margin: 0 -.75rem 2.25rem; }
+  .rail a[aria-current] { background: none; }
+  .system { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -.75rem 2rem; }
   .system legend { float: left; width: 100%; }
   .back { display: inline-flex; }
 }
 @media (max-width: 700px) {
-  .intro .btn { width: 100%; }
   .finder { gap: .4rem .9rem; }
   .field { flex-basis: 9rem; }
   .found { order: 1; flex-basis: 100%; }
@@ -136,16 +123,14 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
   /* A table's rows become short blocks: nothing scrolls sideways. */
   .guide :is(table, tbody, tr, td) { display: block; width: auto; }
   .guide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .guide tr { padding: .6rem .75rem; }
-  .guide td, .guide td:first-child { width: auto; padding: .1rem 0; }
+  .guide tr { padding: .75rem 0; border-top: 1px solid var(--line); }
+  .guide td, .guide td:first-child { width: auto; padding: .1rem 0; border: 0; }
   .guide td:first-child { font-weight: 700; }
 }
 @media print {
-  .top nav, .finder, .rail, .hash, .skip, .intro .btn, footer nav, body::before { display: none !important; }
+  .finder, .rail, .hash { display: none !important; }
   html { font-size: 9.5pt; }
-  body { background: none; font-size: 1.125rem; }
   .layout { display: block; }
-  .page { padding: 0; }
   h2, h3, .head { break-after: avoid; }
   tr, figure, pre, .browse li { break-inside: avoid; }
 }
@@ -153,23 +138,24 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
 </head>
 <body>
 <a class="skip" href="#all">Skip to the features</a>
-<div class="page">
 
 {{header}}
 
 <main id="main">
-<div class="intro">
-  <div>
+<div class="open dusk">
+  {{sky}}
+  <div class="wrap">
     <h1>{{h1}}</h1>
     <p>{{lede}}</p>
+    <a class="btn" href="../start/#install">Download free</a>
   </div>
-  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
 </div>
 
+<div class="wrap">
 <div class="finder" role="search">
   <div class="field" id="field" hidden>
     <label class="vh" for="q">{{search}}</label>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21.5 21.5"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21.5 21.5"/></svg>
     <input id="q" type="search" placeholder="{{placeholder}}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/">
   </div>
   <a class="back" href="#all">All features</a>
@@ -197,10 +183,11 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
 {{guide}}</div>
 </div>
 </div>
+</div>
 </main>
 
+<div class="end dusk">
 {{footer}}
-
 </div>
 <script>
 const $ = (id) => document.getElementById(id);

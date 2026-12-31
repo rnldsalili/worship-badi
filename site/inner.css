@@ -1,0 +1,28 @@
+/* What every page but the home page shares, after the home page's own rules: the opening, the sections and the end. */
+.open { position: relative; overflow: clip; padding: clamp(1.75rem, 4.5vw, 4rem) 0 clamp(10rem, 19vw, 19rem); }
+.open > .wrap { position: relative; }
+.open h1 { font-size: clamp(2.25rem, 1.3rem + 3.9vw, 4.5rem); }
+.open p { margin-top: 1.25rem; max-width: 34em; color: var(--ink); font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+.open .btn { margin-top: 2rem; }
+.open .sky { mask-image: linear-gradient(transparent, #000 60%); }
+.open .sky img { height: clamp(12rem, 24vw, 24rem); object-position: 50% 70%; }
+main > :is(section, .pair) { max-width: 88rem; margin: clamp(4.5rem, 9vw, 8rem) auto 0; padding: 0 var(--pad); }
+.end { margin-top: var(--gap); padding-top: clamp(2.5rem, 5vw, 4rem); }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.steps > li { position: relative; counter-increment: step; padding-left: 3rem; }
+.steps > li + li { margin-top: 1.75rem; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; font: 700 1.5rem/1.25 var(--head); letter-spacing: -.02em; }
+.steps strong, .points strong { font-family: var(--head); font-weight: 700; letter-spacing: -.005em; }
+.fine code { font-size: .95em; }
+/* A link that stands alone is as easy to hit as a button. */
+.alone a, .apps th a { display: inline-block; padding: .65rem 0; margin: -.65rem 0; }
+.guide .alone a { margin: -.25rem 0; }
+@media (max-width: 700px) {
+  .open .btn { width: 100%; }
+  .steps > li { padding-left: 2.25rem; }
+}
+@media print {
+  .top, .sky, .open .btn, .end { display: none; }
+  .dusk { --ink: #000; --quiet: #333; background: none; }
+  .open { padding: 0; }
+}

@@ -56,6 +56,9 @@ Tokens are on `:root` in `site/public/index.html` and come from the app's palett
 - **Clips** (`.clip`): silent, real time, with a lazily loaded picture under the video and a Pause button below it, so nothing covers the app. They play only in view, and don't start by themselves with reduced motion.
 - **Live demo** (`.booth`): four screens and the app's own three controls. On a phone the controls stay at the bottom while the screens scroll.
 - **Bars** (`.sizes`): true proportions from zero, a number at the end of each, source and date below.
+- **Opening** (`.open`) of the other pages: the page's name, one sentence and a button over the home page's hills. Shorter on the features page, where people come to search.
+- **Steps** (`.steps`): numbered, each starting with what to do in bold.
+- **Tables**: hairlines, no stripes. On a phone the rows become blocks, and nothing scrolls sideways.
 - **Header and footer** are the same on every page. `site/features.py` copies them, and the rules it names in `SHARED`.
 
 ## Layout
