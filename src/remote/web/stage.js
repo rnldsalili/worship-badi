@@ -512,6 +512,10 @@
     if (key.join() === headed) return;
     headed = key.join();
     header.style.fontSize = '';
+    var nexts = [$('on-screen'), $('then')].filter(function (part) {
+      part.style.display = part.style.maxWidth = '';
+      return !part.hidden;
+    });
     // A phone held upright has a row for each (stage.css).
     if (window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
     var rem = innerHeight / 10, room = page.clientWidth - 0.4 * rem, all = 0, later = 0;
@@ -521,11 +525,19 @@
       var wide = id === 'title' ? Math.min($('title-name').scrollWidth + $('title-section').offsetWidth, room * 0.75) : parts[i].scrollWidth;
       room -= gap;
       all += wide;
-      if (id === 'then' || id === 'on-screen') later += wide;
+      if (nexts.indexOf(parts[i]) >= 0) later += wide;
     }
     var scale = room / all;
     if (scale < 0.75) scale = Math.min(0.75, Math.max(0.5, room / (all - later)));
-    if (scale < 1) header.style.fontSize = 0.36 * scale * 0.99 + 'rem';
+    if (scale >= 1) return;
+    scale *= 0.98;
+    header.style.fontSize = 0.36 * scale + 'rem';
+    // Exactly the room left: shrinking by itself, the title would lose a hair with them, and with it a letter.
+    var left = (room - scale * (all - later)) / nexts.length;
+    if (scale * all > room) nexts.forEach(function (part) {
+      if (left < rem) part.style.display = 'none';
+      else part.style.maxWidth = Math.floor(left) + 'px';
+    });
   }
 
   var source = null, lastHeard = Date.now(), asleep = false, sleeping = null;
