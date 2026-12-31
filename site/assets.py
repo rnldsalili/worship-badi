@@ -148,17 +148,12 @@ def subset_fonts(pages: str) -> None:
     sources |= {stem: (SITE.parent / 'assets' / 'font' / name, tables_of) for stem, name in APP_FONTS.items()}
     for stem, (src, read) in sources.items():
         tables = read(src.read_bytes())
-        # hb-subset cannot cut an old-style kern table (Permanent Marker's only kerning) and drops it: keep the
-        # glyph ids instead, so the whole table still points at the right glyphs.
-        kern = ['--retain-gids'] if 'kern' in tables else []
         with tempfile.TemporaryDirectory() as tmp:
             full, cut = Path(tmp, 'full.ttf'), Path(tmp, 'cut.ttf')
             full.write_bytes(sfnt(tables))
             # tnum: the demo's slide count uses tabular figures; hb-subset keeps the usual features otherwise.
-            subprocess.run(['hb-subset', str(full), f'--unicodes={unicodes}', '--layout-features+=tnum', *kern, '-o', str(cut)], check=True)
+            subprocess.run(['hb-subset', str(full), f'--unicodes={unicodes}', '--layout-features+=tnum', '-o', str(cut)], check=True)
             ttf = cut.read_bytes()
-        if kern:
-            ttf = sfnt({**tables_of(ttf), 'kern': tables['kern']})
         out = woff2(ttf)
         # Decoders recompute head.checkSumAdjustment (bytes 8-11) for the font they rebuild; the rest must match.
         same = lambda t: {k: v[:8] + v[12:] if k == 'head' else v for k, v in t.items()}
