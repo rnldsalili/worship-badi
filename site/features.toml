@@ -7,7 +7,7 @@
 title = "Worship Badi features: browse everything the app does"
 description = "Browse every Worship Badi feature in one searchable guide: songs, Bible, services, stage display, phone remote, streaming, backups and shortcuts."
 h1 = "Browse every feature"
-lede = "Look up how anything works, see what the app includes, or search the full guide below."
+lede = "Everything here is included, free. See what the app does, or search the full guide below."
 search = "Search features and guide"
 placeholder = "Try chords, OBS, countdown or backup"
 nothing = "No features match that search. Try a shorter word, or press Esc to show everything again."
@@ -78,7 +78,7 @@ features = [
 name = "Screens and stream"
 features = [
   { heading = "More outputs", name = "Extra outputs", line = "Drive overflow TVs, lobby screens or capture windows, each with its own look.", with = ["Looks"], picture = "feature-outputs", alt = "The Outputs settings with a main screen and a livestream, each with its own place and look." },
-  { heading = "Streaming and OBS", line = "Send lower-third lyrics to OBS or vMix via browser source, chroma key or transparency.", picture = "feature-lower-third", alt = "Two lines of Amazing Grace low on the screen, over a picture of dark hills." },
+  { heading = "Streaming and OBS", line = "Send lower-third lyrics to OBS or vMix as a browser source, on a green screen or with a see-through background.", picture = "feature-lower-third", alt = "Two lines of Amazing Grace low on the screen, over a picture of dark hills." },
 ]
 
 [[group]]
@@ -104,7 +104,7 @@ features = [
 name = "Sermon Listener and captions"
 features = [
   { heading = "Sermon Listener", mac = true, line = "Listen on your Mac for spoken or quoted Bible references and queue them.", with = ["Microphone, language and privacy"], picture = "listener" },
-  { heading = "Captions", name = "Live captions", mac = true, line = "Put live speech captions on screen as the preacher speaks, processed on device." },
+  { heading = "Captions", name = "Live captions", mac = true, line = "Put live captions on screen as the preacher speaks. Your Mac does it by itself, with nothing sent online." },
 ]
 
 [[group]]
