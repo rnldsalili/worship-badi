@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-G4Pb4IrYswBA5NGF04Yrmsy7So8TeIx/68sVwMTFdiE='; script-src 'sha256-X6+PmWq9NPxIAaT2mGl7ljugDqgE0fjrnPPm5XzdsA0=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-zDzr/0syHJC9gH7yU1zjCEzFYCZYoIbPEC6zgbS6e3c='; script-src 'sha256-zhJhZg94Hrg+cICm2UcoFeqUkQxCHAneDOrDy97wN10=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
@@ -160,14 +160,19 @@ kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radi
   min-height: 3.5rem; max-width: 100%; padding: .5rem 1.75rem; border: 0; border-radius: 99px;
   background: var(--primary); color: var(--primary-ink);
   font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer;
-  transition: background-color .15s;
+  transition: background-color .15s, transform .15s;
 }
+.btn:active { transform: scale(.97); }
 .btn:hover { background: var(--primary-over); }
 .btn:focus-visible { border-radius: 99px; }
 .btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
 
 .top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
 .name { display: block; margin-right: auto; }
+/* From page to page the header stays, and the rest fades. */
+@view-transition { navigation: auto; }
+.top { view-transition-name: top; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 .name img { display: block; width: auto; height: 3rem; }
 .top nav { display: flex; flex-wrap: wrap; gap: 0 clamp(1.1rem, 2.4vw, 2rem); }
 .top nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1rem var(--head); text-decoration: none; }
@@ -217,21 +222,21 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 .film .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .75rem; }
 .film .bar p { margin: 0; font-size: 1rem; }
 .film .bar button { min-height: 2.75rem; padding: 0 1.25rem; border: 0; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); cursor: pointer; }
-.hero .shot { margin-top: clamp(2.25rem, 4.4vw, 4rem); animation: rise .9s cubic-bezier(.16, 1, .3, 1) both; }
-@keyframes rise { from { transform: translateY(2.5rem); } }
+.hero .shot { margin-top: clamp(2.25rem, 4.4vw, 4rem); }
 
 .light .halves { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem clamp(3rem, 7vw, 7rem); align-items: start; }
-.sizes { list-style: none; margin: 0; padding: 0; }
+.sizes { container-type: inline-size; list-style: none; margin: 0; padding: 0; }
 .sizes li + li { margin-top: 1.1rem; }
 .sizes .app { display: block; font: 600 1.0625rem/1.3 var(--head); }
 .sizes .app small { color: var(--quiet); font-size: .9375rem; }
 .sizes .row { display: flex; align-items: center; gap: .75rem; margin-top: .3rem; }
 /* Each bar is its size as a share of the largest, 301.3 MB; 5.5rem is the room for the number. */
-.sizes .bar { height: 1.25rem; border-radius: 0 4px 4px 0; background: var(--muted); }
-.sizes .badi .bar { background: var(--primary); width: calc((100% - 5.5rem) * .04149); }
-.sizes .freeshow .bar { width: calc((100% - 5.5rem) * .40757); }
-.sizes .praisenter .bar { width: calc((100% - 5.5rem) * .65184); }
-.sizes .quelea .bar { width: calc(100% - 5.5rem); }
+.sizes .bar { height: 1.25rem; width: var(--full); border-radius: 0 4px 4px 0; background: var(--muted); }
+.sizes .badi .bar { background: var(--primary); }
+.sizes .badi { --full: calc((100cqi - 5.5rem) * .04149); }
+.sizes .freeshow { --full: calc((100cqi - 5.5rem) * .40757); }
+.sizes .praisenter { --full: calc((100cqi - 5.5rem) * .65184); }
+.sizes .quelea { --full: calc(100cqi - 5.5rem); }
 .sizes .size { white-space: nowrap; font: 600 1.0625rem/1 var(--head); font-feature-settings: "tnum"; }
 .sizes .badi .size { font-weight: 700; }
 .sizes + .fine { margin-top: 1.5rem; }
@@ -244,8 +249,8 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 
 .frame { position: relative; }
 /* The picture under the video loads lazily, and stays until the clip really plays. */
-.shot video { visibility: hidden; position: absolute; inset: 0; height: 100%; background: none; box-shadow: none; }
-.shot video.on { visibility: visible; }
+.shot video { opacity: 0; position: absolute; inset: 0; height: 100%; background: none; box-shadow: none; transition: opacity .4s; }
+.shot video.on { opacity: 1; }
 .clip .pause { display: flex; align-items: center; min-height: 2.75rem; margin: .5rem 0 -.5rem; padding: 0; border: 0; background: none; color: var(--quiet); font: 600 1rem var(--head); cursor: pointer; }
 .clip .pause::before { content: ""; width: .75rem; height: .75rem; margin-right: .6rem; background: linear-gradient(90deg, currentColor 35%, transparent 0 65%, currentColor 0); }
 .clip .pause.off::before { background: currentColor; clip-path: polygon(10% 0, 100% 50%, 10% 100%); }
@@ -367,7 +372,8 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 
 .keys { grid-area: keys; }
 .keys .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.keys button { min-height: 4rem; border: 0; border-radius: 99px; background: var(--panel); color: var(--ink); font: 600 1.125rem var(--head); cursor: pointer; transition: background-color .15s; }
+.keys button { min-height: 4rem; border: 0; border-radius: 99px; background: var(--panel); color: var(--ink); font: 600 1.125rem var(--head); cursor: pointer; transition: background-color .15s, transform .15s; }
+.keys button:is(:active, .press) { transform: scale(.97); }
 .keys button:hover { background: #312e42; }
 .keys button:focus-visible { border-radius: 99px; }
 .keys .prev { flex: none; width: 4rem; display: grid; place-items: center; }
@@ -379,8 +385,45 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 .keys svg { width: 1.375rem; height: 1.375rem; flex: none; }
 .keys .state { margin-top: .9rem; color: var(--quiet); min-height: 2.9em; font-size: 1rem; line-height: 1.45; }
 .keys .state b { color: var(--ink); font: 600 1rem var(--head); }
+/* As in the app, one slide fades into the next. */
 .put { animation: put .45s ease-out; }
-@keyframes put { from { opacity: .15; } }
+.gone { animation: put .45s ease-out reverse both; }
+@keyframes put { from { opacity: 0; } }
+/* A ring on all four at once: one press reached every screen. */
+.hit { animation: hit .9s ease-out; }
+@keyframes hit { from { outline: 3px solid #dedbea; outline-offset: 3px; } to { outline: 3px solid transparent; outline-offset: 3px; } }
+
+/* ---- What moves on arrival and on the way down. Words never do. ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .hero .sky { animation: dawn 1.8s ease-out both; }
+  .hero .shot { animation: rise 1.1s cubic-bezier(.16, 1, .3, 1) both; }
+  /* Every bar grows at the same speed, 8 ms for a megabyte, so the small one is there first. */
+  .sizes :is(.bar, .size) { transition: clip-path var(--time) linear, translate var(--time) linear; }
+  .sizes .bar { clip-path: inset(0); }
+  .sizes .size { translate: 0; }
+  .sizes.wait .bar { clip-path: inset(0 100% 0 0); }
+  .sizes.wait .size { translate: calc(-1 * var(--full)); }
+  .sizes.wait :is(.bar, .size) { transition: none; }
+  .sizes .badi { --time: .1s; }
+  .sizes .freeshow { --time: .98s; }
+  .sizes .praisenter { --time: 1.57s; }
+  .sizes .quelea { --time: 2.41s; }
+  .film, .film::backdrop { transition: opacity .3s, transform .3s cubic-bezier(.16, 1, .3, 1), overlay .3s allow-discrete, display .3s allow-discrete; }
+  .film:not([open]), .film:not([open])::backdrop { opacity: 0; }
+  .film:not([open]) { transform: scale(.96); }
+  @starting-style {
+    .film[open], .film[open]::backdrop { opacity: 0; }
+    .film[open] { transform: scale(.96); }
+  }
+  @supports (animation-timeline: view()) {
+    section:not(.hero) .shot { animation: settle linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+    section:not(.hero) .shot.wide { animation-name: open; }
+  }
+}
+@keyframes dawn { from { opacity: .25; } }
+@keyframes rise { from { transform: translateY(5rem) scale(.97); } }
+@keyframes settle { from { transform: translateY(3.5rem); } }
+@keyframes open { from { transform: translateY(3.5rem) scale(.9); } }
 .booth + .drawn { margin-top: 1.75rem; max-width: 48em; }
 .more { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, .606fr); gap: 2.5rem clamp(2rem, 4vw, 3.5rem); align-items: center; margin-top: clamp(4rem, 7vw, 6rem); }
 .more p + h3 { margin-top: 2rem; }
@@ -436,8 +479,9 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .hero .shot, .put { animation: none; }
-  .wall img, .wall .shade, .stream .lyric { transition: none; }
+  .put, .gone, .hit { animation: none; }
+  .gone { display: none; }
+  .wall img, .wall .shade, .stream .lyric, .shot video, .btn, .keys button { transition: none; }
 }
 @media (forced-colors: active) {
   .sizes .bar { background: CanvasText; forced-color-adjust: none; }
@@ -934,6 +978,15 @@ for (const clip of document.querySelectorAll('.clip video')) {
   if (seen) seen.observe(clip);
 }
 
+// The bars of the installers wait until they are seen.
+const sizes = document.querySelector('.sizes');
+if (seen && !calm.matches) {
+  sizes.classList.add('wait');
+  new IntersectionObserver(([entry], once) => {
+    if (entry.isIntersecting) { sizes.classList.remove('wait'); once.disconnect(); }
+  }, { threshold: .7 }).observe(sizes);
+}
+
 // The live demo. [G] stands before the syllable the chord is played on, as in the app's own songs.
 const FOUNT = { title: 'Come, Thou Fount', credit: 'Come, Thou Fount · Robert Robinson · Public domain', look: 'rose' };
 const WELL = { title: 'It Is Well', credit: 'It Is Well · Horatio Spafford, Philip Bliss · Public domain', look: 'sea' };
@@ -953,11 +1006,22 @@ const make = (tag, name, text = '') => Object.assign(document.createElement(tag)
 let at = 0;
 let dark = false;
 
-function put(box, ...children) {
+function restart(box, name) {
+  box.classList.remove(name);
+  void box.offsetWidth;
+  box.classList.add(name);
+}
+function put(box, quietly, ...children) {
+  box.parentElement.querySelector('.gone')?.remove();
+  if (!quietly) {
+    const gone = box.cloneNode(true);
+    gone.classList.remove('put');
+    gone.classList.add('gone');
+    gone.addEventListener('animationend', () => gone.remove());
+    box.after(gone);
+  }
   box.replaceChildren(...children);
-  box.classList.remove('put');
-  void box.offsetWidth; // restarts the fade
-  box.classList.add('put');
+  restart(box, 'put');
 }
 function words(slide) {
   return slide.lines.map((line, i) => {
@@ -976,7 +1040,7 @@ function chords(line) {
   }
   return row;
 }
-function show(to, quietly) {
+function show(to, quietly, first) {
   at = to;
   const now = SLIDES[at];
   const then = SLIDES[at + 1];
@@ -986,7 +1050,7 @@ function show(to, quietly) {
   for (const [screen, most] of [['wall', 5.4], ['stream', 4.6]]) {
     const box = $(screen).querySelector('.lyric');
     box.style.fontSize = `${Math.min(most, 174 / longest).toFixed(2)}cqi`;
-    put(box, ...words(now), ...(now.verse ? [make('p', 'credit', now.credit)] : []));
+    put(box, first, ...words(now), ...(now.verse ? [make('p', 'credit', now.credit)] : []));
   }
   $('wall').querySelector(':scope > .credit').textContent = now.verse || SLIDES[at - 1]?.title === now.title ? '' : now.credit;
 
@@ -1010,6 +1074,7 @@ function show(to, quietly) {
   }));
   $('prev').setAttribute('aria-disabled', String(at === 0));
   $('next').firstElementChild.textContent = then ? 'Next' : 'Start again';
+  if (!first) for (const screen of demo.querySelectorAll('.screen')) restart(screen, 'hit');
   tell(quietly);
 }
 function tell(quietly) {
@@ -1042,7 +1107,21 @@ demo.addEventListener('keydown', (e) => {
 });
 demo.classList.add('live-js');
 demo.querySelector('.keys').hidden = false;
-show(0, true);
+show(0, true, true);
+
+// The demo presses Next once by itself, so nobody misses that it works. A visitor who was first keeps the lead.
+let touched = false;
+for (const act of ['pointerdown', 'keydown', 'focusin']) demo.addEventListener(act, () => { touched = true; }, { once: true });
+if (seen) new IntersectionObserver(([entry], once) => {
+  if (!entry.isIntersecting) return;
+  once.disconnect();
+  setTimeout(() => {
+    if (touched || at || dark || calm.matches) return;
+    $('next').classList.add('press');
+    setTimeout(() => $('next').classList.remove('press'), 220);
+    show(1, true);
+  }, 1500);
+}, { threshold: .8 }).observe($('wall'));
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "812e648305094a5baa2df5820c4dbfcd"}'></script>
 </body>

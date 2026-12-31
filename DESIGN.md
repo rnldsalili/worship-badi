@@ -70,7 +70,13 @@ Tokens are on `:root` in `site/public/index.html` and come from the app's palett
 
 ## Motion
 
-Things move only to show the product: a clip, a slide that fades as it does in the app. The window rises a little on arrival. Text never starts hidden or faded.
+Things move only to say something about the product, once, and calmly. Headings and text never start hidden, faded or out of place, and nothing moves with reduced motion.
+
+- **Arrival:** the sky brightens and the window rises.
+- **On the way down:** pictures settle into place with the scroll (CSS scroll timelines; browsers without them show the picture in place).
+- **Installer sizes:** every bar grows at the same speed, so the smallest is there first, with its figure at its end.
+- **The demo:** slides fade into each other as in the app, a ring marks all four screens at the same moment, and Next presses itself once when the demo is first seen.
+- **Between pages:** the header stays and the page fades. The video opens and closes with a short fade.
 
 ## Do
 

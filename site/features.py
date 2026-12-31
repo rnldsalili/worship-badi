@@ -230,7 +230,7 @@ def style_rules(css: str) -> str:
         if head.startswith('@media'):
             inner = style_rules(body)
             out += f'{head} {{\n{inner}}}\n' if inner else ''
-        elif head == '@font-face' or not head.startswith('@') and all(SHARED.match(s.strip()) for s in head.split(',')):
+        elif head in ('@font-face', '@view-transition') or not head.startswith('@') and all(SHARED.match(s.strip()) for s in head.split(',')):
             out += f'{head} {{ {" ".join(body.split())} }}\n'
     return out
 

@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-d7OF2omlajXLY4bzAg7wtCERGTKf2ZLKuUwplyaLD2g='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-ZHG8BUbXMDwvC6IkVMOXWbp5aWK+49iBsOIXkw/WlO8='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
@@ -53,12 +53,18 @@ kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radi
 .wrap { max-width: 88rem; margin: 0 auto; padding: 0 var(--pad); }
 .skip { position: absolute; left: 1rem; top: -5rem; z-index: 5; padding: .75rem 1.25rem; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); }
 .skip:focus { top: 1rem; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; max-width: 100%; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; max-width: 100%; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s, transform .15s; }
+.btn:active { transform: scale(.97); }
 .btn:hover { background: var(--primary-over); }
 .btn:focus-visible { border-radius: 99px; }
 .btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
 .top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
 .name { display: block; margin-right: auto; }
+@view-transition { navigation: auto; }
+.top { view-transition-name: top; }
+@media (prefers-reduced-motion: reduce) {
+@view-transition { navigation: none; }
+}
 .name img { display: block; width: auto; height: 3rem; }
 .top nav { display: flex; flex-wrap: wrap; gap: 0 clamp(1.1rem, 2.4vw, 2rem); }
 .top nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1rem var(--head); text-decoration: none; }
