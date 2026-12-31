@@ -10,15 +10,16 @@
     python3 -I site/assets.py --check    changes nothing; exits 1 if a name or a hash is stale
 
 public/_headers serves fonts/ and img/ as immutable for a year, so a changed file must get a new name: the first
-8 hex digits of its SHA-256 sit before the extension (logo.0123abcd.webp), and index.html, banner.html (the link
-preview's source) and the repository's README.md (which shows a screenshot) are rewritten to match.
+8 hex digits of its SHA-256 sit before the extension (logo.0123abcd.webp), and index.html, start.html (the source of
+"Getting started"), banner.html (the link preview's source) and the repository's README.md (which shows a screenshot)
+are rewritten to match.
 """
 import base64, ctypes, hashlib, html, os, re, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent
 PUBLIC, PAGE = SITE / 'public', SITE / 'public' / 'index.html'
-REFERRERS = [PAGE, SITE / 'banner.html', SITE.parent / 'README.md']
+REFERRERS = [PAGE, SITE / 'start.html', SITE / 'banner.html', SITE.parent / 'README.md']
 # The app's interface font, Manrope, for headings and buttons.
 APP_FONTS = {'manrope-600-latin': 'SemiBold.ttf', 'manrope-700-latin': 'Bold.ttf'}
 # The fonts keep ASCII, the no-break space and the typographic marks English text uses, plus anything else
@@ -147,17 +148,12 @@ def subset_fonts(pages: str) -> None:
     sources |= {stem: (SITE.parent / 'assets' / 'font' / name, tables_of) for stem, name in APP_FONTS.items()}
     for stem, (src, read) in sources.items():
         tables = read(src.read_bytes())
-        # hb-subset cannot cut an old-style kern table (Permanent Marker's only kerning) and drops it: keep the
-        # glyph ids instead, so the whole table still points at the right glyphs.
-        kern = ['--retain-gids'] if 'kern' in tables else []
         with tempfile.TemporaryDirectory() as tmp:
             full, cut = Path(tmp, 'full.ttf'), Path(tmp, 'cut.ttf')
             full.write_bytes(sfnt(tables))
             # tnum: the demo's slide count uses tabular figures; hb-subset keeps the usual features otherwise.
-            subprocess.run(['hb-subset', str(full), f'--unicodes={unicodes}', '--layout-features+=tnum', *kern, '-o', str(cut)], check=True)
+            subprocess.run(['hb-subset', str(full), f'--unicodes={unicodes}', '--layout-features+=tnum', '-o', str(cut)], check=True)
             ttf = cut.read_bytes()
-        if kern:
-            ttf = sfnt({**tables_of(ttf), 'kern': tables['kern']})
         out = woff2(ttf)
         # Decoders recompute head.checkSumAdjustment (bytes 8-11) for the font they rebuild; the rest must match.
         same = lambda t: {k: v[:8] + v[12:] if k == 'head' else v for k, v in t.items()}

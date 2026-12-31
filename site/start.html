@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Made by site/features.py from site/start.html, site/inner.css and site/public/index.html: change those. -->
+<title>Getting started with Worship Badi: install it and add a Bible</title>
+<meta name="description" content="Install Worship Badi on Mac, Windows or Linux, get past the first-open warning, add your songs and a free Bible, and run your first church service.">
+<link rel="canonical" href="https://worship.tellbadi.com/start/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Worship Badi">
+<meta property="og:url" content="https://worship.tellbadi.com/start/">
+<meta property="og:title" content="Getting started with Worship Badi">
+<meta property="og:description" content="Install the app, add your songs and a free Bible, and run your first church service.">
+{{social}}
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="">
+<meta name="theme-color" content="#14162f">
+{{links}}
+<style>
+{{style}}
+.jump { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+.jump a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1.0625rem var(--head); }
+.lede { margin-top: 1.25rem; color: var(--quiet); font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+p + .btn { margin-top: 2rem; }
+.btn + .fine { margin-top: 1rem; }
+figure { margin: 0; }
+em { font-style: normal; font-weight: 600; }
+
+.systems { margin-top: clamp(2.5rem, 5vw, 4rem); }
+.system { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.5rem clamp(2.5rem, 6vw, 6rem); padding: clamp(2.25rem, 4vw, 3.25rem) 0; border-top: 1px solid var(--line); }
+.system:last-child { padding-bottom: 0; }
+.system .fine { margin-top: 1.75rem; }
+code { white-space: normal; overflow-wrap: anywhere; }
+
+.bible { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); align-items: center; margin-top: clamp(2.5rem, 5vw, 4rem); }
+.formats { padding: 1.25rem 1.5rem; border-radius: var(--round); background: var(--panel); box-shadow: var(--shadow); }
+.formats div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); padding: .7rem 1rem; color: var(--quiet); overflow-wrap: anywhere; }
+.formats .hit { margin: .25rem 0; border-radius: .75rem; outline: 2px solid var(--ink); color: var(--ink); font-weight: 700; }
+.formats .hit span:last-child { text-decoration: underline; text-underline-offset: .22em; }
+figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+.quick { margin-top: clamp(3rem, 5vw, 4.5rem); }
+.links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(1.5rem, 3vw, 3rem); margin: 1.25rem 0 1.75rem; padding: 0; list-style: none; }
+.links a { display: block; height: 100%; padding: .9rem 0; border-top: 1px solid var(--line); line-height: 1.35; text-decoration: none; }
+.links b { display: block; font: 600 1.0625rem/1.4 var(--head); }
+.links span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+.links a:hover span { text-decoration-thickness: 2px; }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); margin-top: clamp(2rem, 4vw, 3rem); }
+.window { container-type: inline-size; margin-top: clamp(2.5rem, 5vw, 4rem); }
+.window img { display: block; width: 100%; height: auto; border-radius: 1.95cqi; box-shadow: var(--shadow); }
+.run { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem clamp(2.5rem, 6vw, 6rem); margin-top: clamp(3rem, 5vw, 4.5rem); }
+.run > li + li { margin-top: 0; }
+.after { margin-top: clamp(2.5rem, 4vw, 3.5rem); }
+
+.tell { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem clamp(2rem, 4vw, 4rem); margin: clamp(2rem, 4vw, 3rem) 0 0; }
+.tell div { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.tell dt { font: 700 1.25rem/1.3 var(--head); letter-spacing: -.01em; }
+.tell dd { margin: .5rem 0 0; color: var(--quiet); }
+.tell + .btn { margin-top: 2.5rem; }
+
+@media (max-width: 1100px) { .links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .system, .bible, .two, .run, .tell { grid-template-columns: minmax(0, 1fr); }
+  .two, .run, .tell { gap: 1.75rem; }
+}
+@media (max-width: 700px) {
+  .jump { flex-direction: column; }
+  main .btn { width: 100%; }
+  .formats { padding: .75rem; }
+  .formats div { grid-template-columns: 4rem minmax(0, 1fr); padding: .7rem .6rem; font-size: 1rem; }
+  .window { max-width: 21rem; margin-left: auto; margin-right: auto; }
+  .window img { border-radius: var(--round); }
+}
+@media (max-width: 420px) { .links { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+{{header}}
+
+<main id="main">
+
+<div class="open dusk">
+  {{sky}}
+  <div class="wrap">
+    <h1>Getting started</h1>
+    <p>Install the app, add your songs and a Bible, and run your first service. Try it all once before Sunday, with your own projector.</p>
+    <ul class="jump" role="list">
+      <li><a href="#install">Install it</a></li>
+      <li><a href="#bible">Add a Bible</a></li>
+      <li><a href="#songs">Add songs</a></li>
+      <li><a href="#service">Run a service</a></li>
+      <li><a href="#problems">Report a problem</a></li>
+    </ul>
+  </div>
+</div>
+
+<section id="install" aria-labelledby="install-h">
+  <h2 id="install-h">Install it</h2>
+  <p class="lede">The button opens the download page on GitHub, where the app is made. Look for the list called <em>Assets</em> and click the one file for your computer. It is under 15&nbsp;MB.</p>
+  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+  <p class="fine">You don’t need an account to download it, or to use it.</p>
+
+  <div class="systems">
+    <div class="system" id="mac">
+      <div>
+        <h3>Mac</h3>
+        <p>Needs macOS 12 or later.</p>
+      </div>
+      <div>
+        <ol class="steps" role="list">
+          <li><strong>Pick the file for your Mac.</strong> Open the Apple menu and choose <em>About This Mac</em>. If it says <em>Chip</em>, take the file ending in <code>macos-apple-silicon.dmg</code>. If it says <em>Processor</em>, take <code>macos-intel.dmg</code>.</li>
+          <li><strong>Install it.</strong> Open the file and drag Worship Badi to <em>Applications</em>.</li>
+          <li><strong>Allow it once.</strong> The first time you open it, your Mac stops it with a warning. Close the warning, open <em>System Settings</em>, then <em>Privacy &amp; Security</em>, scroll down and click <em>Open Anyway</em>. The button stays there for about an hour after you tried to open the app.</li>
+        </ol>
+        <p class="fine">On macOS 14 or earlier, you can also right-click the app and choose <em>Open</em>. If your Mac says it doesn’t support the app, you have the file for the other kind of Mac.</p>
+      </div>
+    </div>
+    <div class="system" id="windows">
+      <div>
+        <h3>Windows</h3>
+        <p>Needs 64-bit Windows 10 or later.</p>
+      </div>
+      <div>
+        <ol class="steps" role="list">
+          <li><strong>Pick the installer.</strong> Take the file ending in <code>x64-setup.exe</code>. If your browser holds it back, choose <em>Keep</em>.</li>
+          <li><strong>Allow it.</strong> Open the file. Windows says <em>Windows protected your PC</em>. Click <em>More info</em>, then <em>Run anyway</em>. You will see this again with each new version.</li>
+          <li><strong>Follow the installer.</strong> It needs no administrator password.</li>
+        </ol>
+        <p class="fine">No <em>Run anyway</em>? A Windows setting called Smart App Control may be on. It blocks every unsigned app and can’t make an exception. Use another computer, or ask the person who looks after this one. Turning it off lowers the protection of the whole computer, and it would have to stay off.</p>
+      </div>
+    </div>
+    <div class="system" id="linux">
+      <div>
+        <h3>Linux</h3>
+        <p>Needs a 64-bit PC or an ARM computer. The Linux version is new, so try it with your projector before a service.</p>
+      </div>
+      <div>
+        <ol class="steps" role="list">
+          <li><strong>Pick the package.</strong> On Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later, take the file ending in <code>amd64.deb</code>. On other systems, take <code>linux-x86_64.tar.xz</code>. For an ARM computer, both have a file with <code>arm64</code> in its name.</li>
+          <li><strong>Install it.</strong> Open the <code>.deb</code> with your software installer. Or unpack the <code>.tar.xz</code> and run <code>./install.sh</code> in its folder: it needs no root, and lists anything your system still lacks.</li>
+          <li><strong>Open it</strong> from your app menu.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="system" id="warning">
+      <h3>Why is there a warning?</h3>
+      <div>
+        <p>Because the app isn’t signed. A signature tells Mac and Windows who made an app. Worship Badi doesn’t have one, so they can’t vouch for it, and they ask you instead. The warning means they don’t know the app. It doesn’t mean they found something wrong with it.</p>
+        <p>Take the app only from its own page on GitHub, which the download button above opens. That page lists a checksum for each file, and anyone can read the app’s code there.</p>
+      </div>
+    </div>
+    <div class="system" id="update">
+      <h3>Getting a new version later</h3>
+      <div>
+        <p>The app never updates itself, so nothing changes until you choose. Make a backup first, in <em>Settings, Library, Back up…</em> Then quit the app and install the new version over the old one. Your songs, Bibles and services stay.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="bible" aria-labelledby="bible-h">
+  <h2 id="bible-h">Add a free Bible</h2>
+  <p class="lede">Worship Badi comes with no Bibles, and never downloads one by itself. eBible.org gives away files in over a thousand languages. It is a separate site, and you download from it in your browser.</p>
+  <div class="bible">
+    <ol class="steps" role="list">
+      <li><strong>Pick a Bible.</strong> Browse <a href="https://ebible.org/Scriptures/">the full list on eBible.org</a>, or use one of the quick links below.</li>
+      <li><strong>Download the USFX file.</strong> On that Bible’s page, find the row <em>USFX</em> in the table of formats and click the file ending in <code>_usfx.zip</code>. Do not open or unzip it. Read the Bible’s licence on the same page before showing it in church.</li>
+      <li><strong>Import it into Worship Badi.</strong> Open the <em>Bible</em> tab, click <em>Import Bible…</em> and pick the file in Downloads. The first time, that is the big button in the empty Bible tab. If Safari already unpacked the file, drag the folder onto the Worship Badi window.</li>
+    </ol>
+    <figure>
+      <div class="formats" role="img" aria-label="In the table of formats, the row to look for says USFX, and its file is named engwebp_usfx.zip. The row under it, USFM, is a different file.">
+        <div><span>PDF</span><span>PDF file list</span></div>
+        <div class="hit"><span>USFX</span><span>engwebp_usfx.zip</span></div>
+        <div><span>USFM</span><span>engwebp_usfm.zip</span></div>
+      </div>
+      <figcaption>A drawing, not a screenshot: the row to look for, here for the World English Bible.</figcaption>
+    </figure>
+  </div>
+  <div class="quick">
+    <h3 id="links-h">Quick links</h3>
+    <p>Each one opens that Bible’s page on eBible.org.</p>
+    <ul class="links" role="list" aria-labelledby="links-h">
+      <li><a href="https://ebible.org/details.php?id=engwebp"><b>English</b> <span>World English Bible</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=eng-kjv2006"><b>English</b> <span>King James Version</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=tglulb"><b>Tagalog</b> <span>Unlocked Literal Bible</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=cebulb"><b>Cebuano</b> <span>Unlocked Literal Bible</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=spaRV1909"><b>Spanish</b> <span lang="es">Reina Valera 1909</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=porbr2018"><b>Portuguese</b> <span lang="pt">Bíblia Livre</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=kor"><b>Korean</b> <span>Korean Bible 1910</span></a></li>
+      <li><a href="https://ebible.org/details.php?id=indayt"><b>Indonesian</b> <span lang="id">Alkitab Yang Terbuka</span></a></li>
+    </ul>
+    <p>If you already have a Bible file, Zefania, OSIS, Beblia and OpenSong files work too. Many modern translations belong to publishers and are not available as free files.</p>
+  </div>
+</section>
+
+<section id="songs" aria-labelledby="songs-h">
+  <h2 id="songs-h">Add your songs</h2>
+  <div class="two">
+    <div>
+      <h3>Bring the ones you have</h3>
+      <p>In the empty <em>Songs</em> tab, click <em>Import songs…</em> and pick your files. Later, the same command is in <em>Settings, Library, Import…</em> It reads songs from ProPresenter, EasyWorship, OpenLP, FreeShow and more, and PowerPoint, Word and text files.</p>
+      <p class="alone"><a href="../features/#import-songs">See every format, and which file to pick</a></p>
+    </div>
+    <div>
+      <h3>Or type one in</h3>
+      <p>In the <em>Songs</em> tab, click <em>+</em>. Paste or type the words, and put <code>[Verse 1]</code> or <code>[Chorus]</code> on a line above each part. An empty line starts a new slide. The app makes the slides, and shows them beside the words as you type.</p>
+      <p class="alone"><a href="../features/#write-a-song">How to write a song</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="service" aria-labelledby="service-h">
+  <h2 id="service-h">Run your first service</h2>
+  <p class="lede">One thing to remember: opening a song or a verse only gets it ready. The room sees nothing new until you press Next.</p>
+  <figure class="window">
+    <picture>
+      <source type="image/avif" media="(max-width: 700px)" srcset="../img/window-light-phone.864b6e35.avif" width="704" height="1264">
+      <source media="(max-width: 700px)" srcset="../img/window-light-phone.ec60ba78.webp" width="704" height="1264">
+      <source type="image/avif" srcset="../img/window-light-1000.853def17.avif 1000w, ../img/window-light.e0e98ab3.avif 1600w" sizes="(min-width: 88rem) 80rem, 90vw">
+      <img src="../img/window-light.2c3feedb.webp" srcset="../img/window-light-1000.64432188.webp 1000w, ../img/window-light.2c3feedb.webp 1600w" sizes="(min-width: 88rem) 80rem, 90vw" width="1600" height="1000" loading="lazy" decoding="async" alt="The Worship Badi window in light colours. At right, the slide on the screen, the slide that comes next, and a large Next button. On wide screens the whole window shows: the order of service at left, and Isaiah 40 in the middle with verse 31 marked Live.">
+    </picture>
+    <figcaption>What is on the screen has a red outline. What comes next is below it.</figcaption>
+  </figure>
+  <ol class="steps run" role="list">
+    <li><strong>Plan it.</strong> Point at a song and press <em>Add to service</em>, the button at its end. For a passage, look it up in the <em>Bible</em> tab and press <em>Add to service</em> above its slides. In the <em>Service</em> tab, drag the items into order.</li>
+    <li><strong>Try it with nobody watching.</strong> Open the menu beside <em>Start projecting</em> and choose <em>Practice</em>. Everything works, and the room’s screen stays empty.</li>
+    <li><strong>Turn on the projector.</strong> Pick it in the menu beside <em>Start projecting</em>, then press <em>Start projecting</em>. On some Linux desktops, the slides open in a window instead: drag it to the projector by the bar at its top, then click <em>Fill screen</em>.</li>
+    <li><strong>Press Next.</strong> The first press opens the first item, the second shows its first slide. After that, each press is one slide. At the end of a song, the next press opens the next item. The <kbd>→</kbd> key and <kbd>Space</kbd> do the same.</li>
+    <li><strong>Empty the screen when you need to.</strong> <kbd>Esc</kbd> hides the words, and <kbd>.</kbd> fades to black. Press the same key again to come back.</li>
+    <li><strong>Finish.</strong> Press <em>Stop projecting</em> and close the app. If you forget, it asks before it closes.</li>
+  </ol>
+  <p class="after">Next, set up <a href="../features/#stage-display">a screen for the band</a>, <a href="../features/#phone-remote">run the slides from your phone</a> or <a href="../features/#streaming-and-obs">send the words to your livestream</a>. The <a href="../features/">features page</a> is the whole guide.</p>
+</section>
+
+<section id="problems" aria-labelledby="problems-h">
+  <h2 id="problems-h">Something went wrong?</h2>
+  <p class="lede">Report it on GitHub, where the app is made. Include three things:</p>
+  <dl class="tell">
+    <div><dt>What happened</dt><dd>What you did, what you expected, and what you saw instead. A screenshot or a photo of the screen helps.</dd></div>
+    <div><dt>What you use</dt><dd>Your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app’s version, at the end of <em>Settings, General</em>. If the app doesn’t start, the number is in the name of the file you downloaded.</dd></div>
+    <div><dt>The logs</dt><dd>If the app closed by itself or showed an error, add <code>crash.log</code> and <code>errors.log</code>. <em>Open</em> beside <em>Problem reports</em>, at the end of <em>Settings, General</em>, takes you to them. If the app doesn’t start, the form says where they are.</dd></div>
+  </dl>
+  <a class="btn" href="https://github.com/rnldsalili/worship-badi/issues/new?template=problem.yml">Report a problem</a>
+  <p class="fine">Opens a form on GitHub, which needs a free account. Anyone can read a report, so leave out private details. The logs can hold file and folder names: look through them first. Never attach <code>library.db</code> or a backup.</p>
+</section>
+
+</main>
+
+<div class="end dusk">
+{{footer}}
+</div>
+{{analytics}}
+</body>
+</html>

@@ -1,11 +1,13 @@
-"""Makes the website's features page out of README.md, so there is one guide, and the pages that compare other apps.
+"""Makes every page of the website but the home page: the features page out of README.md, so there is one guide,
+"Getting started", and the pages that compare other apps.
 
     python3 -I site/features.py           writes those pages in site/public/
     python3 -I site/features.py --check   changes nothing; exits 1 if a page is stale
 
 The words are README.md's "User guide", "Keys" and "Command URLs"; features.toml groups them, features.html is the page
-around them, and the header, footer, fonts and shared style come from public/index.html. The pages in
-compare.toml are compare.html around their file in compare/, with the same parts. It reads only the Markdown the README
+around them, and the header, footer, sky, fonts and shared style come from public/index.html, with inner.css after them.
+"Getting started" is start.html, and the pages in compare.toml are compare.html around their file in compare/, with the
+same parts. It reads only the Markdown the README
 uses and stops at anything else, at a guide heading features.toml doesn't name, and at a link that leads nowhere.
 """
 import html, importlib.util, re, struct, sys, tomllib
@@ -18,7 +20,7 @@ REPO = 'https://github.com/rnldsalili/worship-badi'
 PARTS = ('User guide', 'Keys', 'Command URLs')
 # The home page's style rules every page shares, by what each selector starts with. The header and the footer are cut
 # out of the home page with them: the header brings its own `.dusk`, the footer needs one around it.
-SHARED = re.compile(r'(\*|html|body|h[1-3]|p|a|code|kbd|footer|:root|::selection|:focus-visible|\[(id|hidden)\]|\.(dusk|wrap|skip|vh|btn|top|name|fine))(?![\w-])')
+SHARED = re.compile(r'(\*|html|body|h[1-3]|p|a|code|kbd|footer|:root|::selection|:focus-visible|\[(id|hidden)\]|\.(dusk|wrap|skip|vh|btn|top|name|fine|sky))(?![\w-])')
 ITEM = re.compile(r'(-|\d+\.) +(?=\S)')
 MODIFIERS = {'⌘': 'Ctrl', '⌃': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift'}
 # ⌘ before a full stop ends a sentence: no key of the app is ⌘ and a full stop.
@@ -174,7 +176,9 @@ class Markdown:
                 stop(f'indent this line under its list item: {lines[i]}')
             items.append(re.sub(r'^<p>(.*?)</p>\n', r'\1', self.blocks(item), count=1).strip())
         tag = 'ol' if numbered else 'ul'
-        return f'<{tag}>\n' + ''.join(f'<li>{x}</li>\n' for x in items) + f'</{tag}>\n', i
+        def alone(x):
+            return ' class="alone"' if re.fullmatch('<a [^>]*>[^<]*</a>', x) else ''
+        return f'<{tag}>\n' + ''.join(f'<li{alone(x)}>{x}</li>\n' for x in items) + f'</{tag}>\n', i
 
 
 def read_guide(text: str, split: list[str]) -> tuple[dict[str, dict], set[str]]:
@@ -318,7 +322,8 @@ def make() -> dict[str, str]:
         return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|start/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
     fill = {k: html.escape(v) for k, v in data.items() if isinstance(v, str)}
     fill |= {'links': moved(cut(r'<link rel="(?:icon|apple-touch-icon|preload)"[^>]*>')), 'social': cut(r'<meta property="og:image[^>]*>'),
-             'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/'),
+             'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/') + (SITE / 'inner.css').read_text(encoding='utf-8'),
+             'sky': re.sub(r'srcset="[^"]*"', lambda m: m[0].replace(' img/', ' ../img/'), moved(re.search(r'<div class="sky".*?</div>', landing, re.S)[0])),
              'header': moved(cut(r'<header class="top dusk">.*?</header>')).replace('href="../#main"', 'href="../"'), 'footer': moved(cut(r'<footer>.*?</footer>')),
              'analytics': cut(r'<script type="module"[^>]*></script>'),
              'nav': nav, 'browse': browse, 'guide': guide}
@@ -331,9 +336,10 @@ def make() -> dict[str, str]:
         made = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m[1]], (SITE / template).read_text(encoding='utf-8'))
         # In the header and the footer, a link to the page itself.
         return assets.csp(made.replace(f'<a href="../{name}/">', '<a href="./" aria-current="page">'))
-    pages = {'features': page('features', 'features.html', fill)}
+    pages = {name: page(name, f'{name}.html', fill) for name in ('features', 'start')}
     for name, about in tomllib.loads((SITE / 'compare.toml').read_text(encoding='utf-8')).items():
-        own = {k: html.escape(v) for k, v in about.items()} | {'slug': name, 'body': (SITE / 'compare' / f'{name}.html').read_text(encoding='utf-8')}
+        body = (SITE / 'compare' / f'{name}.html').read_text(encoding='utf-8').replace('{{sky}}', fill['sky'])
+        own = {k: html.escape(v) for k, v in about.items()} | {'slug': name, 'body': body}
         pages[name] = page(name, 'compare.html', fill | own)
     return pages
 

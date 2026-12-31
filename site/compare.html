@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Made by site/features.py from site/compare.toml, site/compare.html and site/compare/: change those. -->
+<!-- Made by site/features.py from site/compare.toml, site/compare.html, site/compare/ and site/inner.css: change those. -->
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
 <link rel="canonical" href="https://worship.tellbadi.com/{{slug}}/">
@@ -15,61 +15,65 @@
 {{social}}
 <meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="Content-Security-Policy" content="">
-<meta name="theme-color" content="#fbf9f2">
+<meta name="theme-color" content="#14162f">
 {{links}}
 <style>
 {{style}}
-body { font-size: 1.125rem; }
-section { margin-top: clamp(3.5rem, 6vw, 5rem); }
-.intro { position: relative; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
-.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
-.intro p { margin: .9rem 0 1.6rem; max-width: 36em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
-h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
-.gain h2 { color: var(--green); }
-.lose h2 { color: var(--red); }
-.move h2 { color: var(--blue); }
-p + p, p + ul, ol + p, ul + p, table + p { margin-top: 1rem; }
-main li { max-width: 62ch; }
-main li + li { margin-top: .6rem; }
-main li::marker { color: var(--blue); font-weight: 700; }
-main :is(ul, ol) { margin: 0; padding-left: 1.5rem; }
-main p + ul { margin-top: 1rem; }
-table { width: 100%; max-width: 60rem; border-collapse: collapse; line-height: 1.45; }
-th, td { padding: .7rem 1.25rem .7rem .75rem; text-align: left; vertical-align: top; }
-thead th { font: 700 1.375rem/1.3 var(--hand); }
-tbody th { width: 22%; font-weight: 700; }
-tbody td { width: 39%; }
+section h2 { font-size: clamp(2rem, 1.5rem + 1.9vw, 3rem); }
+p + p, ul + p, ol + p, table + p { margin-top: 1.5rem; }
+.fine { max-width: 44em; }
+table { width: 100%; margin-top: clamp(1.75rem, 3vw, 2.5rem); border-collapse: collapse; line-height: 1.45; }
+th, td { padding: 1rem 2rem 1rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+thead :is(th, td) { padding-top: 0; border: 0; font: 700 1.25rem/1.3 var(--head); letter-spacing: -.01em; }
+tbody th { font: 600 1.0625rem/1.5 var(--head); }
+tbody td { color: var(--quiet); }
+.two tbody th { width: 22%; }
+.two tbody td { width: 39%; }
+.two td:nth-child(2) { color: var(--ink); }
 .apps tbody th { width: 17%; }
-.apps tbody td { width: auto; }
-tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
-.note { font-size: 1.0625rem; }
+.apps td:last-child { padding-right: 0; color: var(--ink); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(3.5rem, 7vw, 6rem) clamp(2.5rem, 6vw, 6rem); }
+.points { list-style: none; margin: clamp(1.5rem, 3vw, 2.25rem) 0 0; padding: 0; }
+.points li { padding: 1.1rem 0; border-top: 1px solid var(--line); }
+.pair li { color: var(--quiet); }
+.pair strong { display: block; margin-bottom: .15rem; color: var(--ink); font-size: 1.125rem; }
+.move { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 2rem clamp(2.5rem, 6vw, 6rem); }
+.move .points { margin-top: 1.25rem; }
+code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .pair, .move { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  .intro .btn { width: 100%; }
-  table { font-size: 1rem; }
-  th, td { padding: .6rem .5rem; }
-  tbody :is(th, td) { width: auto; }
-  thead th { font-size: 1.1875rem; }
+  /* The two apps stay side by side, with what is compared on a line above them. */
+  .two, .two :is(thead, tbody) { display: block; }
+  .two tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1.25rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+  .two :is(th, td) { padding: 0; border: 0; }
+  .two tbody :is(th, td) { width: auto; }
+  .two thead tr { padding-top: 0; border: 0; }
+  .two thead td { display: none; }
+  .two thead th { font-size: 1.125rem; }
+  .two tbody th { grid-column: 1 / -1; }
+  .two tbody td { font-size: 1.0625rem; }
   /* Four columns do not fit: each app becomes a short block. */
   .apps, .apps :is(tbody, tr, th, td) { display: block; width: auto; }
   .apps thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .apps tr { padding: .7rem .75rem; }
-  .apps tbody :is(th, td) { padding: .1rem 0; }
-  .apps tbody th { width: auto; font-size: 1.125rem; }
+  .apps tr { padding: 1rem 0; border-top: 1px solid var(--line); }
+  .apps tbody :is(th, td) { width: auto; padding: .1rem 0; border: 0; }
+  .apps tbody th { font-size: 1.1875rem; }
   .apps td:last-child::before { content: "Choose it if "; }
 }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="page">
 
 {{header}}
 
 <main id="main">
 {{body}}</main>
 
+<div class="end dusk">
 {{footer}}
-
 </div>
 {{analytics}}
 </body>

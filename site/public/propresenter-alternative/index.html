@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Made by site/features.py from site/compare.toml, site/compare.html and site/compare/: change those. -->
+<!-- Made by site/features.py from site/compare.toml, site/compare.html, site/compare/ and site/inner.css: change those. -->
 <title>Free ProPresenter alternative: Worship Badi</title>
 <meta name="description" content="Worship Badi is a free, open source ProPresenter alternative for Mac, Windows and Linux. Compare the two, and see how to bring your songs over.">
 <link rel="canonical" href="https://worship.tellbadi.com/propresenter-alternative/">
@@ -15,163 +15,205 @@
 <meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.7310b2e2.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. Free, fast and beautiful church projection software, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-NhfwtGzplzVSuF9mBDgqXBpT03VkhDEJSsSUw2C31MQ='; script-src  https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#fbf9f2">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-LseqA826KcUnusINmxJ+UyfuER8sXO6r0eG1uMPOWno='; script-src  https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#14162f">
 <link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
-<link rel="preload" href="../fonts/permanent-marker-400-latin.27c672f6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/manrope-700-latin.cd47fa68.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/manrope-600-latin.8195f72a.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/kalam-700-latin.cd0a8761.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/kalam-400-latin.8eaca793.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face { font-family: "Permanent Marker"; font-weight: 400; font-display: swap; src: url("../fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2"); }
-@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url("../fonts/kalam-400-latin.8eaca793.woff2") format("woff2"); }
-@font-face { font-family: "Kalam"; font-weight: 700; font-display: swap; src: url("../fonts/kalam-700-latin.cd0a8761.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 600; font-display: swap; src: url("../fonts/manrope-600-latin.8195f72a.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 700; font-display: swap; src: url("../fonts/manrope-700-latin.cd47fa68.woff2") format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2") format("woff2"); }
-:root { --glass: #fbf9f2; --ink: #1b1b1f; --blue: #1d3fb8; --blue-press: #17338f; --red: #d7332a; --green: #197a41; --pencil: #36457c; --sheet: rgba(255, 255, 255, .88); --edge: rgba(27, 27, 31, .14); --tape: rgba(233, 217, 166, .85); --trace: rgba(243, 237, 221, .93); --gel-cyan: rgba(57, 184, 242, .34); --gel-yellow: rgba(255, 210, 63, .6); --gel-pink: rgba(255, 111, 174, .36); --marker: "Permanent Marker", "Marker Felt", cursive; --hand: "Kalam", "Bradley Hand", cursive; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --ease: cubic-bezier(.16, 1, .3, 1); --pad: clamp(1.375rem, 7.6vw, 6.875rem); --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16); --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18); }
+:root { color-scheme: light dark; --ground: #faf7fb; --panel: #ffffff; --ink: #1c1430; --quiet: #574f69; --line: #e2dbe8; --muted: #c5bcd2; --primary: #1c1430; --primary-over: #3a3050; --primary-ink: #ffffff; --live: #c01f1f; --live-tag: #d92a2a; --sky: #14162f; --hills: #110d23; --shadow: 0 1px 2px rgba(28, 20, 48, .12), 0 18px 48px -12px rgba(28, 20, 48, .28); --head: "Manrope", system-ui, sans-serif; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --screen: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; --pad: clamp(1.25rem, 5vw, 4rem); --gap: clamp(5.5rem, 11vw, 9.5rem); --round: 1.25rem; }
+@media (prefers-color-scheme: dark) {
+:root { --ground: #1b1924; --panel: #282633; --ink: #eeedf3; --quiet: #bab6c8; --line: #373444; --muted: #5d586e; --primary: #dedbea; --primary-over: #ffffff; --primary-ink: #25222f; --live: #ff6b62; --live-tag: #c9403b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 48px -12px rgba(0, 0, 0, .6); }
+}
+.dusk { color-scheme: dark; --ground: var(--sky); --panel: #282a48; --ink: #f1f0f7; --quiet: #c3c1d8; --line: #34365a; --muted: #5b5d84; --primary: #dedbea; --primary-over: #ffffff; --primary-ink: #25222f; --live: #ff6b62; --live-tag: #c9403b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 24px 64px -12px rgba(0, 0, 0, .65); background: var(--ground); color: var(--ink); }
 * { box-sizing: border-box; }
-html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
-body { position: relative; margin: 0; overflow-x: clip; background: var(--glass); color: var(--ink); font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body); }
-body::before { content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none; background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px); mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem); }
-::selection { background: #ffd23f; color: var(--ink); }
-:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
-[id] { scroll-margin-top: 2rem; }
-.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 clamp(1.125rem, 1.08rem + .2vw, 1.25rem)/1.5 var(--body); overflow-wrap: break-word; }
+h1, h2, h3 { margin: 0; font-family: var(--head); font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(2.25rem, 1.1rem + 5vw, 5.25rem); line-height: 1.06; letter-spacing: -.035em; }
+h2 { font-size: clamp(2rem, 1.45rem + 2.3vw, 3.5rem); line-height: 1.1; letter-spacing: -.03em; }
+h3 { font-size: clamp(1.375rem, 1.25rem + .5vw, 1.625rem); line-height: 1.25; letter-spacing: -.015em; }
+p { margin: 0; max-width: 36em; text-wrap: pretty; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: 2px; }
+code, kbd { font: 600 .9em var(--head); white-space: nowrap; }
+kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radius: .45em; background: color-mix(in srgb, var(--ink) 11%, transparent); text-align: center; }
+::selection { background: var(--primary); color: var(--primary-ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: .5rem; }
+[id] { scroll-margin-top: 1.5rem; }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { max-width: 88rem; margin: 0 auto; padding: 0 var(--pad); }
+.skip { position: absolute; left: 1rem; top: -5rem; z-index: 5; padding: .75rem 1.25rem; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); }
 .skip:focus { top: 1rem; }
-.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
-h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
-h1 { font-size: clamp(1.25rem, 7.4cqi, 3.75rem); line-height: 1.08; color: var(--blue); }
-h1 .free { font-size: 2em; line-height: 1; }
-h1 .line { white-space: nowrap; }
-h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
-h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
-p { margin: 0; max-width: 62ch; }
-a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
-code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255, 210, 63, .5); color: var(--ink); padding: .1em .35em; border-radius: 3px; white-space: nowrap; }
-.sheet { position: relative; z-index: 1; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; box-shadow: var(--lift); rotate: var(--rot, 0deg); }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3.375rem; padding: .75rem 1.75rem; background: var(--blue); color: #fff; font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap; border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small); cursor: pointer; transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease); }
-.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
-.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
-.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
-.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
-.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
-.btn:disabled, .btn:disabled:hover { background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4; box-shadow: none; translate: none; cursor: not-allowed; }
-.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
-.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
-.name img { display: block; height: 2.75rem; width: auto; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
-.top nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem; font: 700 1.5rem/1 var(--hand); text-decoration: none; }
-.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-h1 .swash { width: 0; min-width: 100%; height: .16em; }
-footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
-footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
-footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
-.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
-@media (max-width: 559px) {
-.top nav .more { display: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.btn:hover { background: var(--primary-over); }
+.btn:focus-visible { border-radius: 99px; }
+.btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+.name { display: block; margin-right: auto; }
+.name img { display: block; width: auto; height: 3rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 clamp(1.1rem, 2.4vw, 2rem); }
+.top nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1rem var(--head); text-decoration: none; }
+.top nav a:hover, .top nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+footer { padding-bottom: 2.5rem; font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+footer p { color: var(--quiet); }
+h3 + p { margin-top: .6rem; color: var(--quiet); }
+p + p { margin-top: .9rem; }
+.fine { color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+.sky { position: absolute; inset: auto 0 0; pointer-events: none; mask-image: linear-gradient(transparent, #000 35%); }
+.sky img { display: block; width: 100%; height: clamp(26rem, 56.25vw, 62rem); object-fit: cover; object-position: 50% 100%; }
+@media (max-width: 860px) {
+.top .btn { display: none; }
 }
-@media (max-width: 479px) {
-.top nav a { font-size: 1.375rem; padding: 0 .5rem; }
-.top nav { margin-left: -.5rem; gap: 0 .2rem; }
-.name img { height: 2.3rem; }
+@media (max-width: 700px) {
+.top .wrap { padding-top: .9rem; padding-bottom: .25rem; }
+.name img { height: 2.75rem; }
+.top nav { order: 3; width: 100%; justify-content: space-between; gap: 0 .5rem; }
+.top nav a { font-size: .9375rem; }
+.sky img { height: 24rem; }
 }
-@media (max-width: 380px) {
-.top nav a { font-size: 1.25rem; padding: 0 .35rem; }
-.top nav { margin-left: -.35rem; }
+@media (prefers-reduced-motion: reduce) {
+html { scroll-behavior: auto; }
 }
-@media (prefers-reduced-motion: no-preference) {
-html { scroll-behavior: smooth; }
+/* What every page but the home page shares, after the home page's own rules: the opening, the sections and the end. */
+.open { position: relative; overflow: clip; padding: clamp(1.75rem, 4.5vw, 4rem) 0 clamp(10rem, 19vw, 19rem); }
+.open > .wrap { position: relative; }
+.open h1 { font-size: clamp(2.25rem, 1.3rem + 3.9vw, 4.5rem); }
+.open p { margin-top: 1.25rem; max-width: 34em; color: var(--ink); font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+.open .btn { margin-top: 2rem; }
+.open .sky { mask-image: linear-gradient(transparent, #000 60%); }
+.open .sky img { height: clamp(12rem, 24vw, 24rem); object-position: 50% 70%; }
+main > :is(section, .pair) { max-width: 88rem; margin: clamp(4.5rem, 9vw, 8rem) auto 0; padding: 0 var(--pad); }
+.end { margin-top: var(--gap); padding-top: clamp(2.5rem, 5vw, 4rem); }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.steps > li { position: relative; counter-increment: step; padding-left: 3rem; }
+.steps > li + li { margin-top: 1.75rem; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; font: 700 1.5rem/1.25 var(--head); letter-spacing: -.02em; }
+.steps strong, .points strong { font-family: var(--head); font-weight: 700; letter-spacing: -.005em; }
+.fine code { font-size: .95em; }
+/* A link that stands alone is as easy to hit as a button. */
+.alone a, .apps th a { display: inline-block; padding: .65rem 0; margin: -.65rem 0; }
+.guide .alone a { margin: -.25rem 0; }
+@media (max-width: 700px) {
+  .open .btn { width: 100%; }
+  .steps > li { padding-left: 2.25rem; }
+}
+@media print {
+  .top, .sky, .open .btn, .end { display: none; }
+  .dusk { --ink: #000; --quiet: #333; background: none; }
+  .open { padding: 0; }
 }
 
-body { font-size: 1.125rem; }
-section { margin-top: clamp(3.5rem, 6vw, 5rem); }
-.intro { position: relative; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
-.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
-.intro p { margin: .9rem 0 1.6rem; max-width: 36em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
-h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
-.gain h2 { color: var(--green); }
-.lose h2 { color: var(--red); }
-.move h2 { color: var(--blue); }
-p + p, p + ul, ol + p, ul + p, table + p { margin-top: 1rem; }
-main li { max-width: 62ch; }
-main li + li { margin-top: .6rem; }
-main li::marker { color: var(--blue); font-weight: 700; }
-main :is(ul, ol) { margin: 0; padding-left: 1.5rem; }
-main p + ul { margin-top: 1rem; }
-table { width: 100%; max-width: 60rem; border-collapse: collapse; line-height: 1.45; }
-th, td { padding: .7rem 1.25rem .7rem .75rem; text-align: left; vertical-align: top; }
-thead th { font: 700 1.375rem/1.3 var(--hand); }
-tbody th { width: 22%; font-weight: 700; }
-tbody td { width: 39%; }
+section h2 { font-size: clamp(2rem, 1.5rem + 1.9vw, 3rem); }
+p + p, ul + p, ol + p, table + p { margin-top: 1.5rem; }
+.fine { max-width: 44em; }
+table { width: 100%; margin-top: clamp(1.75rem, 3vw, 2.5rem); border-collapse: collapse; line-height: 1.45; }
+th, td { padding: 1rem 2rem 1rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+thead :is(th, td) { padding-top: 0; border: 0; font: 700 1.25rem/1.3 var(--head); letter-spacing: -.01em; }
+tbody th { font: 600 1.0625rem/1.5 var(--head); }
+tbody td { color: var(--quiet); }
+.two tbody th { width: 22%; }
+.two tbody td { width: 39%; }
+.two td:nth-child(2) { color: var(--ink); }
 .apps tbody th { width: 17%; }
-.apps tbody td { width: auto; }
-tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
-.note { font-size: 1.0625rem; }
+.apps td:last-child { padding-right: 0; color: var(--ink); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(3.5rem, 7vw, 6rem) clamp(2.5rem, 6vw, 6rem); }
+.points { list-style: none; margin: clamp(1.5rem, 3vw, 2.25rem) 0 0; padding: 0; }
+.points li { padding: 1.1rem 0; border-top: 1px solid var(--line); }
+.pair li { color: var(--quiet); }
+.pair strong { display: block; margin-bottom: .15rem; color: var(--ink); font-size: 1.125rem; }
+.move { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 2rem clamp(2.5rem, 6vw, 6rem); }
+.move .points { margin-top: 1.25rem; }
+code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .pair, .move { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  .intro .btn { width: 100%; }
-  table { font-size: 1rem; }
-  th, td { padding: .6rem .5rem; }
-  tbody :is(th, td) { width: auto; }
-  thead th { font-size: 1.1875rem; }
+  /* The two apps stay side by side, with what is compared on a line above them. */
+  .two, .two :is(thead, tbody) { display: block; }
+  .two tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1.25rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+  .two :is(th, td) { padding: 0; border: 0; }
+  .two tbody :is(th, td) { width: auto; }
+  .two thead tr { padding-top: 0; border: 0; }
+  .two thead td { display: none; }
+  .two thead th { font-size: 1.125rem; }
+  .two tbody th { grid-column: 1 / -1; }
+  .two tbody td { font-size: 1.0625rem; }
   /* Four columns do not fit: each app becomes a short block. */
   .apps, .apps :is(tbody, tr, th, td) { display: block; width: auto; }
   .apps thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .apps tr { padding: .7rem .75rem; }
-  .apps tbody :is(th, td) { padding: .1rem 0; }
-  .apps tbody th { width: auto; font-size: 1.125rem; }
+  .apps tr { padding: 1rem 0; border-top: 1px solid var(--line); }
+  .apps tbody :is(th, td) { width: auto; padding: .1rem 0; border: 0; }
+  .apps tbody th { font-size: 1.1875rem; }
   .apps td:last-child::before { content: "Choose it if "; }
 }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="page">
 
-<header class="top">
-  <a class="name" href="../"><img src="../img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
-  <nav aria-label="Page">
-    <a href="../#free">Free</a>
-    <a href="../features/"><span class="more">All&nbsp;</span>Features</a>
-    <a href="../#bibles">Bibles</a>
-    <a class="more" href="../#privacy">Privacy</a>
-    <a href="../#install">Install</a>
-    <a class="more" href="../#help">Help</a>
-    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
+<header class="top dusk">
+  <div class="wrap">
+    <a class="name" href="../"><img src="../img/logo-dark.005b5697.webp" alt="Worship Badi" width="462" height="132"></a>
+    <nav aria-label="Site">
+      <a href="../features/">Features</a>
+      <a href="../church-presentation-software/">Compare</a>
+      <a href="../start/">Getting started</a>
+      <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+    </nav>
+    <a class="btn small" href="../start/#install">Download</a>
+  </div>
 </header>
 
 <main id="main">
-<div class="intro">
+<div class="open dusk">
+<div class="sky" aria-hidden="true">
+    <picture>
+      <source type="image/avif" srcset="../img/sky-dusk-1000.f3c40f49.avif 1000w, ../img/sky-dusk.b11a988a.avif 1920w" sizes="max(100vw, 53rem)">
+      <img src="../img/sky-dusk.a33d00bb.webp" srcset="../img/sky-dusk-1000.c777e9f3.webp 1000w, ../img/sky-dusk.a33d00bb.webp 1920w" sizes="max(100vw, 53rem)" alt="" width="1920" height="1080">
+    </picture>
+  </div>
+<div class="wrap">
   <h1>A free ProPresenter alternative</h1>
   <p>Worship Badi is free, open source church projection software for Mac, Windows and Linux. It suits a church that needs words, Bible verses and media on its screens, not a full production system. It can import your songs from ProPresenter 6 and 7.</p>
-  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
+  <a class="btn" href="../start/#install">Download free</a>
+</div>
 </div>
 
 <section aria-labelledby="compare">
 <h2 id="compare">Side by side</h2>
-<table>
-<thead><tr><td></td><th scope="col">Worship Badi</th><th scope="col">ProPresenter</th></tr></thead>
-<tbody>
-<tr><th scope="row">Price</th><td>Free, on every computer</td><td>Subscription, $289 a year for each seat</td></tr>
-<tr><th scope="row">Mac</th><td>macOS 12 or later</td><td>macOS 14 or later</td></tr>
-<tr><th scope="row">Windows</th><td>64-bit Windows 10 or later</td><td>Windows 10 (version 1903) or later</td></tr>
-<tr><th scope="row">Linux</th><td>Yes, though it is new</td><td>Not listed</td></tr>
-<tr><th scope="row">Internet</th><td>The app never goes online</td><td>Needed to install, register and update</td></tr>
-<tr><th scope="row">Video outputs</th><td>Screens and projectors, and windows for OBS</td><td>Also SDI, NDI and Syphon</td></tr>
-<tr><th scope="row">Stage display</th><td>On a screen, or in a tablet’s or TV’s browser</td><td>Stage screens you can lay out yourself</td></tr>
-<tr><th scope="row">Bibles</th><td>Import your own files, many of them free</td><td>More than 130 translations, some free and some paid</td></tr>
-<tr><th scope="row">Working as a team</th><td>One service file, or a shared folder you already use</td><td>Cloud workspace that syncs between computers</td></tr>
-<tr><th scope="row">Source code</th><td>Open, under the GNU GPL, version 3</td><td>Closed</td></tr>
+<table class="two" role="table">
+<thead role="rowgroup"><tr role="row"><td role="cell"></td><th role="columnheader" scope="col">Worship Badi</th><th role="columnheader" scope="col">ProPresenter</th></tr></thead>
+<tbody role="rowgroup">
+<tr role="row"><th role="rowheader" scope="row">Price</th><td role="cell">Free, on every computer</td><td role="cell">Subscription, $289 a year for each seat</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Mac</th><td role="cell">macOS 12 or later</td><td role="cell">macOS 14 or later</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Windows</th><td role="cell">64-bit Windows 10 or later</td><td role="cell">Windows 10 (version 1903) or later</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Linux</th><td role="cell">Yes, though it is new</td><td role="cell">Not listed</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Internet</th><td role="cell">The app never goes online</td><td role="cell">Needed to install, register and update</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Video outputs</th><td role="cell">Screens and projectors, and windows for OBS</td><td role="cell">Also SDI, NDI and Syphon</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Stage display</th><td role="cell">On a screen, or in a tablet’s or TV’s browser</td><td role="cell">Stage screens you can lay out yourself</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Bibles</th><td role="cell">Import your own files, many of them free</td><td role="cell">More than 130 translations, some free and some paid</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Working as a team</th><td role="cell">One service file, or a shared folder you already use</td><td role="cell">Cloud workspace that syncs between computers</td></tr>
+<tr role="row"><th role="rowheader" scope="row">Source code</th><td role="cell">Open, under the GNU GPL, version 3</td><td role="cell">Closed</td></tr>
 </tbody>
 </table>
-<p class="note">ProPresenter details are from its own <a href="https://www.renewedvision.com/propresenter">product page</a> and <a href="https://support.renewedvision.com/hc/en-us/articles/360042186713-What-are-the-minimum-system-requirements-for-ProPresenter">requirements</a>, read on December 31, 2026.</p>
+<p class="fine">ProPresenter details are from its own <a href="https://www.renewedvision.com/propresenter">product page</a> and <a href="https://support.renewedvision.com/hc/en-us/articles/360042186713-What-are-the-minimum-system-requirements-for-ProPresenter">requirements</a>, read on December 31, 2026.</p>
 </section>
 
+<div class="pair">
 <section class="gain" aria-labelledby="gain">
 <h2 id="gain">Why churches might switch</h2>
-<ul>
+<ul class="points" role="list">
 <li><strong>No seats to count.</strong> The booth, the spare machine and every volunteer’s laptop can have the full app.</li>
 <li><strong>It keeps working.</strong> Nothing expires, so your songs open next year whatever happens to the budget.</li>
 <li><strong>There is less to learn.</strong> Songs, Bible, service and the live slide share one window. <a href="../features/#practice">Practice mode</a> lets a new volunteer rehearse while the room’s screen stays empty.</li>
@@ -181,40 +223,45 @@ tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
 
 <section class="lose" aria-labelledby="lose">
 <h2 id="lose">When to stay with ProPresenter</h2>
-<ul>
+<ul class="points" role="list">
 <li><strong>You run a production.</strong> Worship Badi has no NDI, SDI, MIDI or DMX.</li>
 <li><strong>You plan in Planning Center.</strong> ProPresenter connects to it. Worship Badi doesn’t.</li>
 <li><strong>Your team edits from many places at once.</strong> Worship Badi has no cloud workspace.</li>
 <li><strong>You design each slide by hand.</strong> Worship Badi styles words with themes, not a slide designer.</li>
 </ul>
 </section>
+</div>
 
 <section class="move" aria-labelledby="move">
 <h2 id="move">Bring your songs over</h2>
-<ol>
+<div>
+<ol class="steps" role="list">
 <li><strong>Find your ProPresenter library.</strong> It is usually in Documents, in <code>ProPresenter</code>, then <code>Libraries</code>. If yours is somewhere else, look in ProPresenter’s settings, under General.</li>
 <li><strong>Copy the song files.</strong> Quit ProPresenter, then copy the files ending in <code>.pro</code> (or <code>.pro6</code> from version 6) to a new folder. The originals stay where they are.</li>
 <li><strong>Import them.</strong> In Worship Badi, go to Songs, choose Import songs… and select all the files in your copy.</li>
 <li><strong>Look through a few songs</strong> before Sunday, and keep ProPresenter until you have run a rehearsal.</li>
 </ol>
 <p>Titles, words, writers, copyright and the order of sections come over. Playlists, slide designs, backgrounds and Bibles don’t.</p>
-<p>For a Bible, <a href="../#bibles">see how to get a free one</a>. For everything else, <a href="../features/">browse all features</a>, or <a href="../church-presentation-software/">see how other apps compare</a>.</p>
-<p class="note">Worship Badi is not connected with ProPresenter or Renewed Vision, whose names belong to their owner.</p>
+<p>For a Bible, <a href="../start/#bible">see how to get a free one</a>. For everything else, <a href="../features/">browse all features</a>, or <a href="../church-presentation-software/">see how other apps compare</a>.</p>
+<p class="fine">Worship Badi is not connected with ProPresenter or Renewed Vision, whose names belong to their owner.</p>
+</div>
 </section>
 </main>
 
+<div class="end dusk">
 <footer>
-  <p class="sign">Made for the volunteer at the back of the room.</p>
-  <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
-  <nav aria-label="More">
-    <a href="../features/">All features</a>
-    <a href="../church-presentation-software/">Compare apps</a>
-    <a href="../#privacy">Privacy</a>
-    <a href="../#help">Help</a>
-    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
-</footer>
-
+    <div class="wrap">
+      <nav aria-label="All pages">
+        <a href="../features/">Features</a>
+        <a href="../start/">Getting started</a>
+        <a href="../church-presentation-software/">Compare church apps</a>
+        <a href="../easyworship-alternative/">EasyWorship alternative</a>
+        <a href="./" aria-current="page">ProPresenter alternative</a>
+        <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+      </nav>
+      <p class="fine">Made for the volunteer at the back of the room. This website counts visits with Cloudflare Web Analytics, without cookies or ads. The app itself reports nothing.</p>
+    </div>
+  </footer>
 </div>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "812e648305094a5baa2df5820c4dbfcd"}'></script>
 </body>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Made by site/features.py from README.md, site/features.toml and site/features.html: change those. -->
+<!-- Made by site/features.py from README.md, site/features.toml, site/features.html and site/inner.css: change those. -->
 <title>Worship Badi features: browse everything the app does</title>
 <meta name="description" content="Browse every Worship Badi feature in one searchable guide: songs, Bible, services, stage display, phone remote, streaming, backups and shortcuts.">
 <link rel="canonical" href="https://worship.tellbadi.com/features/">
@@ -15,186 +15,202 @@
 <meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.7310b2e2.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. Free, fast and beautiful church projection software, written in marker on a clear sheet, beside a piece of the app's window. Free for Mac, Windows and Linux.">
+<meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-bsoR76fSeZAwkyW1+KhXtvYiWR2hNm3o8V8t0UgGzms='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#fbf9f2">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-hJ6AGvu9EM0e+Ds/sgRr8rpsTyzKclz8OdCsuMLhA8I='; script-src 'sha256-Yj229fd3a7WTs8BDsf/Or3rnazSq8rDmmrbeCiIJ/cw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#14162f">
 <link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
-<link rel="preload" href="../fonts/permanent-marker-400-latin.27c672f6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/manrope-700-latin.cd47fa68.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/manrope-600-latin.8195f72a.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/kalam-700-latin.cd0a8761.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/kalam-400-latin.8eaca793.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face { font-family: "Permanent Marker"; font-weight: 400; font-display: swap; src: url("../fonts/permanent-marker-400-latin.27c672f6.woff2") format("woff2"); }
-@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url("../fonts/kalam-400-latin.8eaca793.woff2") format("woff2"); }
-@font-face { font-family: "Kalam"; font-weight: 700; font-display: swap; src: url("../fonts/kalam-700-latin.cd0a8761.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 600; font-display: swap; src: url("../fonts/manrope-600-latin.8195f72a.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 700; font-display: swap; src: url("../fonts/manrope-700-latin.cd47fa68.woff2") format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin.b1a3a6a0.woff2") format("woff2"); }
-:root { --glass: #fbf9f2; --ink: #1b1b1f; --blue: #1d3fb8; --blue-press: #17338f; --red: #d7332a; --green: #197a41; --pencil: #36457c; --sheet: rgba(255, 255, 255, .88); --edge: rgba(27, 27, 31, .14); --tape: rgba(233, 217, 166, .85); --trace: rgba(243, 237, 221, .93); --gel-cyan: rgba(57, 184, 242, .34); --gel-yellow: rgba(255, 210, 63, .6); --gel-pink: rgba(255, 111, 174, .36); --marker: "Permanent Marker", "Marker Felt", cursive; --hand: "Kalam", "Bradley Hand", cursive; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --ease: cubic-bezier(.16, 1, .3, 1); --pad: clamp(1.375rem, 7.6vw, 6.875rem); --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16); --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18); }
+:root { color-scheme: light dark; --ground: #faf7fb; --panel: #ffffff; --ink: #1c1430; --quiet: #574f69; --line: #e2dbe8; --muted: #c5bcd2; --primary: #1c1430; --primary-over: #3a3050; --primary-ink: #ffffff; --live: #c01f1f; --live-tag: #d92a2a; --sky: #14162f; --hills: #110d23; --shadow: 0 1px 2px rgba(28, 20, 48, .12), 0 18px 48px -12px rgba(28, 20, 48, .28); --head: "Manrope", system-ui, sans-serif; --body: "Atkinson Hyperlegible Next", system-ui, sans-serif; --screen: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; --pad: clamp(1.25rem, 5vw, 4rem); --gap: clamp(5.5rem, 11vw, 9.5rem); --round: 1.25rem; }
+@media (prefers-color-scheme: dark) {
+:root { --ground: #1b1924; --panel: #282633; --ink: #eeedf3; --quiet: #bab6c8; --line: #373444; --muted: #5d586e; --primary: #dedbea; --primary-over: #ffffff; --primary-ink: #25222f; --live: #ff6b62; --live-tag: #c9403b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 48px -12px rgba(0, 0, 0, .6); }
+}
+.dusk { color-scheme: dark; --ground: var(--sky); --panel: #282a48; --ink: #f1f0f7; --quiet: #c3c1d8; --line: #34365a; --muted: #5b5d84; --primary: #dedbea; --primary-over: #ffffff; --primary-ink: #25222f; --live: #ff6b62; --live-tag: #c9403b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 24px 64px -12px rgba(0, 0, 0, .65); background: var(--ground); color: var(--ink); }
 * { box-sizing: border-box; }
-html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
-body { position: relative; margin: 0; overflow-x: clip; background: var(--glass); color: var(--ink); font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body); }
-body::before { content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none; background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px); mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem); }
-::selection { background: #ffd23f; color: var(--ink); }
-:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
-[id] { scroll-margin-top: 2rem; }
-.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 clamp(1.125rem, 1.08rem + .2vw, 1.25rem)/1.5 var(--body); overflow-wrap: break-word; }
+h1, h2, h3 { margin: 0; font-family: var(--head); font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(2.25rem, 1.1rem + 5vw, 5.25rem); line-height: 1.06; letter-spacing: -.035em; }
+h2 { font-size: clamp(2rem, 1.45rem + 2.3vw, 3.5rem); line-height: 1.1; letter-spacing: -.03em; }
+h3 { font-size: clamp(1.375rem, 1.25rem + .5vw, 1.625rem); line-height: 1.25; letter-spacing: -.015em; }
+p { margin: 0; max-width: 36em; text-wrap: pretty; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: 2px; }
+code, kbd { font: 600 .9em var(--head); white-space: nowrap; }
+kbd { display: inline-block; min-width: 1.75em; padding: .1em .45em; border-radius: .45em; background: color-mix(in srgb, var(--ink) 11%, transparent); text-align: center; }
+::selection { background: var(--primary); color: var(--primary-ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: .5rem; }
+[id] { scroll-margin-top: 1.5rem; }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { max-width: 88rem; margin: 0 auto; padding: 0 var(--pad); }
+.skip { position: absolute; left: 1rem; top: -5rem; z-index: 5; padding: .75rem 1.25rem; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); }
 .skip:focus { top: 1rem; }
-.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
-h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
-h1 { font-size: clamp(1.25rem, 7.4cqi, 3.75rem); line-height: 1.08; color: var(--blue); }
-h1 .free { font-size: 2em; line-height: 1; }
-h1 .line { white-space: nowrap; }
-h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
-h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
-p { margin: 0; max-width: 62ch; }
-a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
-code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255, 210, 63, .5); color: var(--ink); padding: .1em .35em; border-radius: 3px; white-space: nowrap; }
-.sheet { position: relative; z-index: 1; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; box-shadow: var(--lift); rotate: var(--rot, 0deg); }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3.375rem; padding: .75rem 1.75rem; background: var(--blue); color: #fff; font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap; border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small); cursor: pointer; transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease); }
-.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
-.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
-.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
-.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
-.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
-.btn:disabled, .btn:disabled:hover { background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4; box-shadow: none; translate: none; cursor: not-allowed; }
-.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1rem; }
-.name { margin-right: auto; display: flex; align-items: center; min-height: 44px; }
-.name img { display: block; height: 2.75rem; width: auto; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
-.top nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem; font: 700 1.5rem/1 var(--hand); text-decoration: none; }
-.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-h1 .swash { width: 0; min-width: 100%; height: .16em; }
-footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
-footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: .5rem; }
-footer nav a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.375rem/1 var(--hand); }
-.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
-@media (max-width: 559px) {
-.top nav .more { display: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 3.5rem; padding: .5rem 1.75rem; border: 0; border-radius: 99px; background: var(--primary); color: var(--primary-ink); font: 600 1.125rem/1.2 var(--head); text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.btn:hover { background: var(--primary-over); }
+.btn:focus-visible { border-radius: 99px; }
+.btn.small { min-height: 2.75rem; padding: .4rem 1.25rem; font-size: 1rem; }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+.name { display: block; margin-right: auto; }
+.name img { display: block; width: auto; height: 3rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 clamp(1.1rem, 2.4vw, 2rem); }
+.top nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1rem var(--head); text-decoration: none; }
+.top nav a:hover, .top nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+footer { padding-bottom: 2.5rem; font-size: 1.0625rem; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+footer p { color: var(--quiet); }
+h3 + p { margin-top: .6rem; color: var(--quiet); }
+p + p { margin-top: .9rem; }
+.fine { color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+.sky { position: absolute; inset: auto 0 0; pointer-events: none; mask-image: linear-gradient(transparent, #000 35%); }
+.sky img { display: block; width: 100%; height: clamp(26rem, 56.25vw, 62rem); object-fit: cover; object-position: 50% 100%; }
+@media (max-width: 860px) {
+.top .btn { display: none; }
 }
-@media (max-width: 479px) {
-.top nav a { font-size: 1.375rem; padding: 0 .5rem; }
-.top nav { margin-left: -.5rem; gap: 0 .2rem; }
-.name img { height: 2.3rem; }
+@media (max-width: 700px) {
+.top .wrap { padding-top: .9rem; padding-bottom: .25rem; }
+.name img { height: 2.75rem; }
+.top nav { order: 3; width: 100%; justify-content: space-between; gap: 0 .5rem; }
+.top nav a { font-size: .9375rem; }
+.sky img { height: 24rem; }
 }
-@media (max-width: 380px) {
-.top nav a { font-size: 1.25rem; padding: 0 .35rem; }
-.top nav { margin-left: -.35rem; }
+@media (prefers-reduced-motion: reduce) {
+html { scroll-behavior: auto; }
 }
-@media (prefers-reduced-motion: no-preference) {
-html { scroll-behavior: smooth; }
+/* What every page but the home page shares, after the home page's own rules: the opening, the sections and the end. */
+.open { position: relative; overflow: clip; padding: clamp(1.75rem, 4.5vw, 4rem) 0 clamp(10rem, 19vw, 19rem); }
+.open > .wrap { position: relative; }
+.open h1 { font-size: clamp(2.25rem, 1.3rem + 3.9vw, 4.5rem); }
+.open p { margin-top: 1.25rem; max-width: 34em; color: var(--ink); font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+.open .btn { margin-top: 2rem; }
+.open .sky { mask-image: linear-gradient(transparent, #000 60%); }
+.open .sky img { height: clamp(12rem, 24vw, 24rem); object-position: 50% 70%; }
+main > :is(section, .pair) { max-width: 88rem; margin: clamp(4.5rem, 9vw, 8rem) auto 0; padding: 0 var(--pad); }
+.end { margin-top: var(--gap); padding-top: clamp(2.5rem, 5vw, 4rem); }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.steps > li { position: relative; counter-increment: step; padding-left: 3rem; }
+.steps > li + li { margin-top: 1.75rem; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; font: 700 1.5rem/1.25 var(--head); letter-spacing: -.02em; }
+.steps strong, .points strong { font-family: var(--head); font-weight: 700; letter-spacing: -.005em; }
+.fine code { font-size: .95em; }
+/* A link that stands alone is as easy to hit as a button. */
+.alone a, .apps th a { display: inline-block; padding: .65rem 0; margin: -.65rem 0; }
+.guide .alone a { margin: -.25rem 0; }
+@media (max-width: 700px) {
+  .open .btn { width: 100%; }
+  .steps > li { padding-left: 2.25rem; }
+}
+@media print {
+  .top, .sky, .open .btn, .end { display: none; }
+  .dusk { --ink: #000; --quiet: #333; background: none; }
+  .open { padding: 0; }
 }
 
-/* This page is for reading and finding: straight, tight, and typed. */
+/* This page is for reading and finding. */
 html { scroll-behavior: auto; scroll-padding-top: 5.75rem; }
 body { font-size: 1.125rem; }
 [id] { scroll-margin-top: 0; }
-section { margin-top: 0; }
-[hidden] { display: none !important; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#main { overflow-x: clip; }
 .guide code { white-space: normal; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-kbd { font: 600 .95em system-ui, "Segoe UI Symbol", sans-serif; }
-.top nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-
-.intro { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem 3rem; margin-top: clamp(1.75rem, 4vw, 3.25rem); }
-.intro h1 { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 4.25rem); }
-.intro p { margin-top: .75rem; max-width: 34em; font-size: clamp(1.1875rem, 1.1rem + .3vw, 1.3125rem); line-height: 1.45; }
+.open { padding-bottom: clamp(7.5rem, 10.5vw, 11rem); }
+.open .sky img { height: clamp(9.5rem, 15vw, 15rem); }
 
 /* The search stays at the top of the window; "free" is before it gets there, where the list is still in view. */
-.finder { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-top: 1.25rem; padding: .75rem 0; }
-.finder::before { content: ""; position: absolute; inset: 0 -100vw; z-index: -1; background: var(--glass); }
+.finder { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin-top: 1.75rem; padding: .75rem 0; }
+.finder::before { content: ""; position: absolute; inset: 0 -100vw; z-index: -1; background: var(--ground); border-bottom: 1px solid var(--line); }
 .finder.free::before, .finder.free .back { display: none; }
 .field { position: relative; flex: 1 1 14rem; max-width: 38rem; }
-.field svg { position: absolute; left: 1rem; top: 50%; width: 1.35rem; translate: 0 -50%; color: var(--blue); pointer-events: none; }
+.field svg { position: absolute; left: 1.15rem; top: 50%; width: 1.25rem; translate: 0 -50%; color: var(--quiet); pointer-events: none; }
 .field input {
-  width: 100%; height: 3.25rem; margin: 0; padding: 0 1rem 0 3.1rem; appearance: none;
-  background: #fff; color: var(--ink); border: 2.5px solid var(--blue); border-radius: 10px;
-  font: 400 1.125rem/1.2 var(--body);
+  width: 100%; height: 3.25rem; margin: 0; padding: 0 1.25rem 0 3.1rem; appearance: none;
+  background: var(--panel); color: var(--ink); border: 1.5px solid var(--quiet); border-radius: 99px;
+  font: 400 1.125rem/1.2 var(--body); text-overflow: ellipsis;
 }
-.field input { text-overflow: ellipsis; }
-.field input::placeholder { color: #5f6a94; opacity: 1; }
+.field input::placeholder { color: var(--quiet); opacity: 1; }
 .found { flex: 0 1 auto; margin: 0; font-weight: 700; }
 .found:empty { display: none; }
-.back { display: none; align-items: center; min-height: 3.25rem; font-weight: 700; }
+.back { display: none; align-items: center; min-height: 3.25rem; font: 600 1rem var(--head); }
 .nothing { margin: 1.5rem 0 3rem; font-size: 1.25rem; }
 
-.layout { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0 clamp(2.5rem, 5vw, 5rem); align-items: start; margin-top: 1.5rem; }
-.rail { position: sticky; top: 5.75rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; padding: 0 .5rem 1rem 0; }
+.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 0 clamp(2.5rem, 5vw, 5rem); align-items: start; margin-top: 1.5rem; }
+.rail { position: sticky; top: 5.75rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; margin-left: -.75rem; padding: 0 .25rem 1rem 0; }
 .rail ul { list-style: none; margin: 0; padding: 0; }
-.rail a { display: flex; align-items: center; min-height: 2.5rem; padding: .25rem .6rem; border-radius: 6px; line-height: 1.25; text-decoration: none; }
-.rail a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-.rail a[aria-current] { background: rgba(255, 210, 63, .6); color: var(--ink); font-weight: 700; }
+.rail a { display: flex; align-items: center; min-height: 2.75rem; padding: .25rem .75rem; border-radius: .75rem; font: 600 1rem/1.25 var(--head); text-decoration: none; }
+.rail a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.rail a[aria-current] { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+/* The list scrolls, and would cut an outline outside the link. */
+.rail :focus-visible { outline-offset: -3px; }
 .system { margin: 0 0 1.25rem; padding: 0; border: 0; }
-.system legend { padding: 0 .6rem; font: 700 1.3125rem/1.4 var(--hand); }
-.system label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 .6rem; cursor: pointer; }
-.system input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--blue); }
+.system legend { padding: 0 .75rem; font: 700 1.125rem/1.6 var(--head); }
+.system label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 .75rem; cursor: pointer; }
+.system input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--primary); }
 
 /* Both ways to write a key are in the page; the switch shows one, also without script. */
 kbd b, kbd i { font: inherit; }
 kbd i { display: none; }
 :root:has(#pc:checked) kbd b { display: none; }
 :root:has(#pc:checked) kbd i { display: inline; }
-small.mac { display: inline-block; padding: 0 .1em; font: 700 1.0625rem/1.2 var(--body); color: var(--green); white-space: nowrap; }
+small.mac { display: inline-block; margin-left: .3em; padding: .15em .6em; border: 1px solid currentColor; border-radius: 99px; font: 600 .9375rem/1.3 var(--head); letter-spacing: 0; vertical-align: .1em; white-space: nowrap; }
 
-.browse > h2, .group > h2 { margin-bottom: 1rem; }
-.browse section + section { margin-top: 2.25rem; }
-.browse h3 { margin-bottom: .75rem; font-size: 1.625rem; }
-:is(.browse section, .group):nth-of-type(3n + 1) > :is(h2, h3) { color: var(--red); }
-:is(.browse section, .group):nth-of-type(3n + 2) > :is(h2, h3) { color: var(--green); }
-:is(.browse section, .group):nth-of-type(3n) > :is(h2, h3) { color: var(--blue); }
-.browse ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 2.75rem; margin: 0; padding: 0; }
+.browse section + section { margin-top: 2.75rem; }
+.browse h3 { margin-bottom: 1rem; }
+.browse ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2.75rem; margin: 0; padding: 0; }
 .browse li { position: relative; }
-.browse li a { font-weight: 700; }
+.browse li a { font: 600 1.125rem/1.4 var(--head); }
 .browse li a::after { content: ""; position: absolute; inset: -.3rem 0; }
-.browse li:hover a { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
-.browse li p { font-size: 1.0625rem; line-height: 1.4; }
+.browse li:hover a { text-decoration-thickness: 2px; }
+.browse li p { margin-top: .2rem; color: var(--quiet); font-size: 1.0625rem; line-height: 1.4; }
 
-.guide { margin-top: clamp(4rem, 7vw, 6rem); }
-.group + .group { margin-top: clamp(4rem, 7vw, 6rem); }
-.guide h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 2.875rem); }
-article { margin-top: 2.75rem; }
+.guide { margin-top: clamp(4.5rem, 8vw, 7rem); }
+.group + .group { margin-top: clamp(4.5rem, 8vw, 7rem); }
+.guide h2 { margin-bottom: 1.25rem; font-size: clamp(2rem, 1.5rem + 1.9vw, 3rem); }
+article { margin-top: 2.5rem; padding-top: 2.5rem; border-top: 1px solid var(--line); }
 article > div[id] { margin-top: 2rem; }
 .head { display: flex; align-items: baseline; gap: .35rem; margin-bottom: .75rem; }
-.head h3, .head h4 { margin: 0; }
-.head h3 { font-size: clamp(1.5rem, 1.35rem + .5vw, 1.75rem); }
-.head h4 { font: 700 1.25rem/1.3 var(--body); }
-.hash { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin: -.75rem 0; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.hash:hover { text-decoration: underline; }
-article:target > .head h3, div:target > .head h4 { background: rgba(255, 210, 63, .6); box-shadow: 0 0 0 .3rem rgba(255, 210, 63, .6); border-radius: 2px; }
+.head h4 { margin: 0; font: 700 1.1875rem/1.3 var(--head); letter-spacing: -.01em; }
+.hash { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin: -.75rem 0; color: var(--quiet); font: 600 1rem var(--head); text-decoration: none; white-space: nowrap; }
+.hash:hover { color: var(--ink); text-decoration: underline; }
+article:target > .head h3, div:target > .head h4 { background: var(--muted); box-shadow: 0 0 0 .3rem var(--muted); border-radius: 2px; }
 
 .guide p { max-width: 68ch; }
 .guide :is(p, ul, ol, table, pre, figure) + :is(p, ul, ol, table, pre, figure) { margin-top: 1rem; }
 .guide :is(ul, ol) { max-width: 68ch; margin-bottom: 0; padding-left: 1.5rem; }
 .guide li + li, .guide li > ul { margin-top: .45rem; }
-.guide li::marker { color: var(--blue); font-weight: 700; }
+.guide ol > li::marker { font: 700 1em var(--head); }
 .guide em { font-style: normal; font-weight: 600; }
 .guide table { width: 100%; max-width: 56rem; border-collapse: collapse; line-height: 1.45; }
-.guide :is(th, td) { padding: .55rem 1.25rem .55rem .75rem; text-align: left; vertical-align: top; }
+.guide :is(th, td) { padding: .7rem 1.5rem .7rem 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .guide td:first-child { width: 32%; }
-.guide th { font: 700 1.25rem/1.3 var(--hand); }
-.guide tbody tr:nth-child(odd) { background: rgba(27, 27, 31, .045); }
-pre { max-width: 40rem; margin: 0; padding: 1rem 1.25rem; overflow-x: auto; background: var(--sheet); border: 1.5px solid var(--edge); border-radius: 10px; line-height: 1.5; }
-.guide pre code { padding: 0; background: none; white-space: pre; }
-figure { margin: 0 0 1.25rem; max-width: 44rem; }
-figure img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
-figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
-::highlight(found) { background-color: #ffd23f; color: #1b1b1f; }
+.guide th { border: 0; font: 700 1.0625rem/1.3 var(--head); }
+pre { max-width: 40rem; margin: 0; padding: 1rem 1.25rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; line-height: 1.5; }
+.guide pre code { white-space: pre; }
+figure { margin: 0 0 1.5rem; max-width: 44rem; }
+/* Some pictures have the page's old colour outside the window's round corners: this cuts it off. */
+figure img { display: block; max-width: 100%; height: auto; border-radius: var(--round); }
+figcaption { margin-top: .75rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+::highlight(found) { background-color: var(--muted); color: var(--ink); }
 
 /* Without script there is nothing to type in, and the list stays in view by itself. */
 @media (min-width: 1001px) { .finder:has(.field[hidden]) { display: none; } }
 @media (min-width: 1400px) { .browse ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) {
   .layout { display: block; }
-  .rail { position: static; max-height: none; padding: 0; overflow: visible; }
-  .rail nav ul { display: flex; flex-wrap: wrap; gap: 0 .35rem; margin: 0 -.6rem 1rem; }
-  .rail a { min-height: 2.75rem; font-weight: 700; }
-  .rail a[aria-current] { background: none; color: var(--blue); }
-  .system { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -.6rem 2rem; }
+  .rail { position: static; max-height: none; margin-left: 0; padding: 0; overflow: visible; }
+  .rail nav ul { display: flex; flex-wrap: wrap; gap: 0 .35rem; margin: 0 -.75rem 2.25rem; }
+  .rail a[aria-current] { background: none; }
+  .system { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -.75rem 2rem; }
   .system legend { float: left; width: 100%; }
   .back { display: inline-flex; }
 }
 @media (max-width: 700px) {
-  .intro .btn { width: 100%; }
   .finder { gap: .4rem .9rem; }
   .field { flex-basis: 9rem; }
   .found { order: 1; flex-basis: 100%; }
@@ -202,16 +218,14 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
   /* A table's rows become short blocks: nothing scrolls sideways. */
   .guide :is(table, tbody, tr, td) { display: block; width: auto; }
   .guide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .guide tr { padding: .6rem .75rem; }
-  .guide td, .guide td:first-child { width: auto; padding: .1rem 0; }
+  .guide tr { padding: .75rem 0; border-top: 1px solid var(--line); }
+  .guide td, .guide td:first-child { width: auto; padding: .1rem 0; border: 0; }
   .guide td:first-child { font-weight: 700; }
 }
 @media print {
-  .top nav, .finder, .rail, .hash, .skip, .intro .btn, footer nav, body::before { display: none !important; }
+  .finder, .rail, .hash { display: none !important; }
   html { font-size: 9.5pt; }
-  body { background: none; font-size: 1.125rem; }
   .layout { display: block; }
-  .page { padding: 0; }
   h2, h3, .head { break-after: avoid; }
   tr, figure, pre, .browse li { break-inside: avoid; }
 }
@@ -219,34 +233,40 @@ figcaption { margin-top: .6rem; font: 400 1.19rem/1.3 var(--hand); color: var(--
 </head>
 <body>
 <a class="skip" href="#all">Skip to the features</a>
-<div class="page">
 
-<header class="top">
-  <a class="name" href="../"><img src="../img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
-  <nav aria-label="Page">
-    <a href="../#free">Free</a>
-    <a href="./" aria-current="page"><span class="more">All&nbsp;</span>Features</a>
-    <a href="../#bibles">Bibles</a>
-    <a class="more" href="../#privacy">Privacy</a>
-    <a href="../#install">Install</a>
-    <a class="more" href="../#help">Help</a>
-    <a class="more" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
+<header class="top dusk">
+  <div class="wrap">
+    <a class="name" href="../"><img src="../img/logo-dark.005b5697.webp" alt="Worship Badi" width="462" height="132"></a>
+    <nav aria-label="Site">
+      <a href="./" aria-current="page">Features</a>
+      <a href="../church-presentation-software/">Compare</a>
+      <a href="../start/">Getting started</a>
+      <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+    </nav>
+    <a class="btn small" href="../start/#install">Download</a>
+  </div>
 </header>
 
 <main id="main">
-<div class="intro">
-  <div>
+<div class="open dusk">
+  <div class="sky" aria-hidden="true">
+    <picture>
+      <source type="image/avif" srcset="../img/sky-dusk-1000.f3c40f49.avif 1000w, ../img/sky-dusk.b11a988a.avif 1920w" sizes="max(100vw, 53rem)">
+      <img src="../img/sky-dusk.a33d00bb.webp" srcset="../img/sky-dusk-1000.c777e9f3.webp 1000w, ../img/sky-dusk.a33d00bb.webp 1920w" sizes="max(100vw, 53rem)" alt="" width="1920" height="1080">
+    </picture>
+  </div>
+  <div class="wrap">
     <h1>Browse every feature</h1>
     <p>Look up how anything works, see what the app includes, or search the full guide below.</p>
+    <a class="btn" href="../start/#install">Download free</a>
   </div>
-  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
 </div>
 
+<div class="wrap">
 <div class="finder" role="search">
   <div class="field" id="field" hidden>
     <label class="vh" for="q">Search features and guide</label>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21.5 21.5"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21.5 21.5"/></svg>
     <input id="q" type="search" placeholder="Try chords, OBS, countdown or backup" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/">
   </div>
   <a class="back" href="#all">All features</a>
@@ -503,8 +523,8 @@ Was blind, but now I see
 <ol>
 <li><strong>Pick a Bible</strong> from the full list at <a href="https://ebible.org/Scriptures/">eBible.org</a>, or from one of these quick links (each opens the Bible's own page, where its licence is):<ul>
 <li>English: <a href="https://ebible.org/details.php?id=engwebp">World English Bible</a>, <a href="https://ebible.org/details.php?id=eng-kjv2006">King James Version</a></li>
-<li><a href="https://ebible.org/details.php?id=tglulb">Tagalog</a></li>
-<li><a href="https://ebible.org/details.php?id=cebulb">Cebuano</a></li>
+<li class="alone"><a href="https://ebible.org/details.php?id=tglulb">Tagalog</a></li>
+<li class="alone"><a href="https://ebible.org/details.php?id=cebulb">Cebuano</a></li>
 <li>Spanish: <a href="https://ebible.org/details.php?id=spaRV1909">Reina Valera 1909</a></li>
 <li>Portuguese: <a href="https://ebible.org/details.php?id=porbr2018">Bíblia Livre</a></li>
 <li>Korean: <a href="https://ebible.org/details.php?id=kor">Korean Bible 1910</a></li>
@@ -649,7 +669,7 @@ Was blind, but now I see
 </article>
 <article id="check-service">
 <div class="head"><h3>Check service</h3><a class="hash" href="#check-service" aria-label="Link to Check service">#</a></div>
-<figure><picture><source srcset="../img/feature-check-service.7d7bd5d7.avif" type="image/avif"><img src="../img/feature-check-service.c6978e11.webp" alt="A check of the service before it starts, warning that no backup has been made yet and that four songs have no CCLI number or copyright line." width="479" height="246" loading="lazy" decoding="async"></picture></figure>
+<figure><picture><source srcset="../img/check-service.aef1e957.avif" type="image/avif"><img src="../img/check-service.4b3416ba.webp" alt="Check service lists a screen that isn’t connected and a missing video, each with a button that leads to it." width="479" height="203" loading="lazy" decoding="async"></picture></figure>
 <p><em>Check service…</em> lists what would go wrong, before it does: first the screens and the computer, then the items. Most lines have a button that leads there: the item or its editor, <em>Start projecting</em>, or the page in Settings.</p>
 <p>Screens and computer:</p>
 <ul>
@@ -759,7 +779,7 @@ Was blind, but now I see
 </article>
 <article id="inbox">
 <div class="head"><h3>Inbox folder</h3><a class="hash" href="#inbox" aria-label="Link to Inbox folder">#</a></div>
-<figure><picture><source srcset="../img/feature-inbox.fcea70a0.avif" type="image/avif"><img src="../img/feature-inbox.d3fe7922.webp" alt="The Inbox menu with two new song files, It Is Well and Blessed Assurance, and a command to check the folder." width="206" height="97" loading="lazy" decoding="async"></picture></figure>
+<figure><picture><source srcset="../img/inbox-package.c7fd8a77.avif" type="image/avif"><img src="../img/inbox-package.e5df694e.webp" alt="A service file has arrived in the app’s inbox, one click from opening." width="388" height="320" loading="lazy" decoding="async"></picture></figure>
 <p>The inbox watches a shared folder, so services, songs and Bibles sent to you show up in the app.</p>
 <ol>
 <li>Choose a folder in <em>Settings → Library → Inbox folder</em>. Use one shared with iCloud Drive, Dropbox or Syncthing.</li>
@@ -833,7 +853,7 @@ Was blind, but now I see
 </article>
 <article id="practice">
 <div class="head"><h3>Practice mode</h3><a class="hash" href="#practice" aria-label="Link to Practice mode">#</a></div>
-<figure><picture><source srcset="../img/feature-practice.e1ad68c6.avif" type="image/avif"><img src="../img/feature-practice.cd256c77.webp" alt="Practice mode: a bar says the audience sees nothing while the operator steps through the verses of Amazing Grace." width="704" height="478" loading="lazy" decoding="async"></picture></figure>
+<figure><picture><source srcset="../img/practice.2385c3c3.avif" type="image/avif"><img src="../img/practice.a4822711.webp" alt="Practice mode: the app shows a live slide to the operator and says that the audience sees nothing." width="800" height="537" loading="lazy" decoding="async"></picture></figure>
 <p><em>Practice</em> in the menu beside <em>Start projecting</em> (or in <kbd><b>⌘K</b><i>Ctrl+K</i></kbd>) lets you try a service, or teach someone, with nothing on the audience's screen. If the output is on, the app asks first, then closes it.</p>
 <ul>
 <li>Everything works as in a service: the slides, the previews, the stage display and the phones. A bar across the top says <em>PRACTICE · The audience sees nothing</em> the whole time, and the stage display and the phones say it is practice too. The <a href="#words-on-peoples-phones">words on people's phones</a> and for a video stream stay empty.</li>
@@ -1083,7 +1103,7 @@ Was blind, but now I see
 </article>
 <article id="words-on-peoples-phones">
 <div class="head"><h3>Words on people's phones</h3><a class="hash" href="#words-on-peoples-phones" aria-label="Link to Words on people&#x27;s phones">#</a></div>
-<figure><picture><source srcset="../img/feature-phone-words.fa269517.avif" type="image/avif"><img src="../img/feature-phone-words.e67e44e9.webp" alt="The words of Amazing Grace on a phone in large white letters on black, with buttons for text size, light colours and captions." width="390" height="600" loading="lazy" decoding="async"></picture></figure>
+<figure><picture><source srcset="../img/phone-words.73b14b55.avif" type="image/avif"><img src="../img/phone-words.dfd61a27.webp" alt="The words of the song on a phone." width="300" height="649" loading="lazy" decoding="async"></picture></figure>
 <p>People in the room can read the words on their own phone or tablet, in its web browser: useful for someone who can't see the screen, or who reads better in larger type.</p>
 <ol>
 <li>In <em>Settings → Phones and screens</em>, turn on <em>Let phones and screens connect</em>, then <em>Show the words on people's phones</em>. It is off until you turn it on.</li>
@@ -1103,6 +1123,7 @@ Was blind, but now I see
 <h2>Sermon Listener and captions</h2>
 <article id="sermon-listener">
 <div class="head"><h3>Sermon Listener <small class="mac">Mac only</small></h3><a class="hash" href="#sermon-listener" aria-label="Link to Sermon Listener">#</a></div>
+<figure><picture><source srcset="../img/listener.0f0bba0e.avif" type="image/avif"><img src="../img/listener.76b43f2e.webp" alt="The Listen tab with Romans 8:28, Psalms 23:2 and John 3:16 in its list, each with an Open button." width="286" height="396" loading="lazy" decoding="async"></picture></figure>
 <p>The Sermon Listener hears the Bible references the preacher says and lists them for you. It needs a Mac: on Windows and Linux the app hides it, and <a href="#captions">Captions</a> too.</p>
 <p><strong>Turn it on</strong> with <kbd>⇧⌘L</kbd> (it works while typing too), or <em>Start listening</em> in the <em>Listen</em> tab. While it is on, a microphone shows in the toolbar, and its tooltip names the language. Press <kbd>⇧⌘L</kbd> or click it to stop. It is off at every launch and never starts by itself.</p>
 <p><strong>What you see.</strong> References such as "John three sixteen", "Romans 8:28" or "First Corinthians thirteen four through seven" appear in the <em>Listen</em> tab, newest first, with the verse text from the Bible tab's translation and the words heard around it.</p>
@@ -1425,20 +1446,23 @@ Was blind, but now I see
 </div>
 </div>
 </div>
+</div>
 </main>
 
+<div class="end dusk">
 <footer>
-  <p class="sign">Made for the volunteer at the back of the room.</p>
-  <p>Worship Badi is free and open source under the GNU GPL, version 3. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
-  <nav aria-label="More">
-    <a href="./" aria-current="page">All features</a>
-    <a href="../church-presentation-software/">Compare apps</a>
-    <a href="../#privacy">Privacy</a>
-    <a href="../#help">Help</a>
-    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
-  </nav>
-</footer>
-
+    <div class="wrap">
+      <nav aria-label="All pages">
+        <a href="./" aria-current="page">Features</a>
+        <a href="../start/">Getting started</a>
+        <a href="../church-presentation-software/">Compare church apps</a>
+        <a href="../easyworship-alternative/">EasyWorship alternative</a>
+        <a href="../propresenter-alternative/">ProPresenter alternative</a>
+        <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+      </nav>
+      <p class="fine">Made for the volunteer at the back of the room. This website counts visits with Cloudflare Web Analytics, without cookies or ads. The app itself reports nothing.</p>
+    </div>
+  </footer>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);

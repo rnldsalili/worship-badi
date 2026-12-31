@@ -8,5 +8,13 @@
   Cache-Control: public, max-age=0, must-revalidate
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
+/start/*
+  Cache-Control: public, max-age=0, must-revalidate
 /features/*
+  Cache-Control: public, max-age=0, must-revalidate
+/church-presentation-software/*
+  Cache-Control: public, max-age=0, must-revalidate
+/easyworship-alternative/*
+  Cache-Control: public, max-age=0, must-revalidate
+/propresenter-alternative/*
   Cache-Control: public, max-age=0, must-revalidate
