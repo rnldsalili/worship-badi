@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-L7MIgsjci3utcpd2A9xuMmAVvL9AYZvx3xugMHxejQA='; script-src 'sha256-rJNGXoJD0dK66AW5wRd4K16j1PNBqPQsy0C2I8vCPp4=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-G4Pb4IrYswBA5NGF04Yrmsy7So8TeIx/68sVwMTFdiE='; script-src 'sha256-X6+PmWq9NPxIAaT2mGl7ljugDqgE0fjrnPPm5XzdsA0=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
@@ -205,6 +205,18 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 .hero .fine { color: #dcdaea; }
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
 .get .btn { min-width: min(15.5rem, 100%); }
+.get .see { gap: .75em; min-width: 0; background: none; color: var(--ink); box-shadow: inset 0 0 0 2px #8d87a8; }
+.get .see:hover { background: rgba(255, 255, 255, .1); }
+.get .see::before { content: ""; width: .7em; height: .85em; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.get .see span { color: #dcdaea; font-weight: 600; font-size: 1rem; }
+.get .fine { width: 100%; }
+.film { width: min(80rem, 94vw, calc(82vh * 16 / 9)); max-width: none; padding: 0; border: 0; background: none; color: #f1f0f7; overflow: visible; }
+.film :focus-visible { outline-color: #f1f0f7; }
+.film::backdrop { background: rgba(10, 9, 18, .88); }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: .75rem; background: #14162f; }
+.film .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .75rem; }
+.film .bar p { margin: 0; font-size: 1rem; }
+.film .bar button { min-height: 2.75rem; padding: 0 1.25rem; border: 0; border-radius: 99px; background: #dedbea; color: #25222f; font: 600 1rem var(--head); cursor: pointer; }
 .hero .shot { margin-top: clamp(2.25rem, 4.4vw, 4rem); animation: rise .9s cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes rise { from { transform: translateY(2.5rem); } }
 
@@ -465,6 +477,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <p class="lede">Song lyrics and Bible verses on every screen.<br>Light, fast and free, for Mac, Windows and Linux.</p>
       <div class="get">
         <a class="btn" data-download href="start/#install">Download free</a>
+        <a class="btn see" id="see" href="img/promo.9b871c8c.mp4">See it run <span>45 seconds</span></a>
         <p class="fine">Under 15&nbsp;MB. Opens in under a second.<br>No account. Works offline.</p>
       </div>
     </div>
@@ -871,12 +884,33 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 
 </main>
 
+<dialog class="film" id="film" aria-label="A 45-second tour of Worship Badi">
+  <video id="promo" controls playsinline preload="none" width="1920" height="1080" poster="img/promo-poster.10b7b4c4.webp" aria-label="A 45-second tour of Worship Badi, with a narrator and music. The words are also in the picture.">
+    <source src="img/promo.9b871c8c.mp4" type="video/mp4">
+    <track kind="captions" srclang="en" label="English" src="img/promo-captions.480a5d79.vtt">
+  </video>
+  <div class="bar"><p>Voice: elevenlabs.io</p><button type="button" id="film-close">Close</button></div>
+</dialog>
+
 <script>
 // Names the visitor's own system on the download buttons. A phone or a tablet can't run the app.
 const ua = navigator.userAgent;
 const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || /Mac/.test(ua) && navigator.maxTouchPoints > 1;
 const system = handheld ? null : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'Mac' : /Linux|X11/.test(ua) && !/CrOS/.test(ua) ? 'Linux' : null;
 if (system) for (const b of document.querySelectorAll('[data-download]')) b.textContent = `Download for ${system}`;
+
+// Without script, the link opens the video by itself.
+const film = document.getElementById('film');
+const promo = document.getElementById('promo');
+document.getElementById('see').addEventListener('click', (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || !film.showModal) return;
+  e.preventDefault();
+  film.showModal();
+  promo.play().catch(() => {});
+});
+document.getElementById('film-close').addEventListener('click', () => film.close());
+film.addEventListener('click', (e) => { if (e.target === film) film.close(); });
+film.addEventListener('close', () => promo.pause());
 
 // Clips play while they are in view, until the visitor pauses one. Without script their pictures stay.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
