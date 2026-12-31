@@ -5,16 +5,17 @@
   </picture>
 </h1>
 
-**Free, fast and beautiful church projection software.**
+**Church projection built for calm Sundays.** Light, fast and free, for Mac, Windows and Linux.
 
-Worship Badi projects song lyrics and Bible verses from one clean window on **macOS, Windows and Linux**.
-It opens in a blink, comes packed with Sunday tools, and gives every church the full app with nothing held
-back. It never connects to the internet and needs no account. Built with Rust and
+Worship Badi is free church projection software: it puts song lyrics and Bible verses on your church's
+screen from one clean window. The download is under 15 MB and the app opens in under a second. Nothing hits
+the screen until you're ready, and one press of Next changes every screen you use together: the projector,
+the band's, people's phones and the livestream. It never connects to the internet and needs no account. Built with Rust and
 [GPUI](https://gpui-kit.com).
 
 See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump to [Install](#install).
 
-![The Worship Badi window: the order of service at left, the words of Amazing Grace with verse 2 marked live in the middle, and the slide on the screen and the next one over a picture of hills at dusk at right.](site/public/img/window-dark-1280.b19c09f3.webp)
+![The Worship Badi window: the order of service at left, the words of Be Thou My Vision with verse 2 marked live and verse 3 marked next in the middle, and at right the slide on the screen and the next one over hills at dusk.](site/public/img/window-hero-1600.9586424c.webp)
 
 ## Contents
 
@@ -40,14 +41,17 @@ See [worship.tellbadi.com](https://worship.tellbadi.com) for the tour, or jump t
 
 ### Why Worship Badi
 
-- **Free, with nothing held back:** a church of thirty gets the exact same app as a church of three
-  thousand, with no paid tier, no trial, no account, and open source code under the GNU GPL, version 3.
+- **Light and fast:** a download of under 15 MB that opens in under a second with 3,000 songs in the
+  library and draws the next slide in under 0.02 seconds. It uses under 200 MB of memory at rest and about
+  1% of the processor with a slide showing (from our own tests on Mac, Windows and Linux, rounded up).
+- **Safe to run live:** opening a song or a verse only gets it ready; the room sees nothing new until
+  you show it. With Lock on, only Black can change the screen, and in Practice mode it stays empty while
+  you rehearse.
 - **Easy on the eyes:** the live slide is larger and outlined, the next one sits right under it, and the
   list glides along as you press Next. Pick light or dark, one of eight window backgrounds, or your own
   photo. The room only ever sees the slides.
-- **Fast and light:** a native Rust app that opens in under a second with 3,000 songs in the library,
-  draws the next slide in under a tenth of a second, uses under 200 MB of memory at rest, and is a
-  download of under 30 MB. The same on Mac, Windows and Linux (from our own tests, rounded up).
+- **Free, with nothing held back:** a church of thirty gets the exact same app as a church of three
+  thousand, with no paid tier, no trial, no account, and open source code under the GNU GPL, version 3.
 - **Mac, Windows and Linux:** the same app and the same `.wbservice` service file across all three
   systems, so you can plan on one computer and run on another.
 
