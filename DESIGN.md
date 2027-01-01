@@ -58,6 +58,7 @@ Tokens are on `:root` in `site/public/index.html` and come from the app's palett
 - **Bars** (`.sizes`): true proportions from zero, a number at the end of each, source and date below.
 - **Opening** (`.open`) of the other pages: the page's name, one sentence and a button over the home page's hills. Shorter on the features page, where people come to search.
 - **Steps** (`.steps`): numbered, each starting with what to do in bold.
+- **Drawings of a system's own windows** (`.drawn`, on the download page): only the words and the button to click, in our colours, with an ink outline where to click. They say they are drawings.
 - **Tables**: hairlines, no stripes. On a phone the rows become blocks, and nothing scrolls sideways.
 - **Header and footer** are the same on every page. `site/features.py` copies them, and the rules it names in `SHARED`.
 

@@ -107,7 +107,8 @@ Worship Badi comes with no songs and no Bibles: type your songs in, or bring you
 
 ## Install
 
-Download the file for your system from the
+The easiest way is the [download page](https://worship.tellbadi.com/download/): it picks the file for your
+computer and has a picture of each step. Every file is also in the
 [latest release](https://github.com/rnldsalili/worship-badi/releases/latest).
 
 ### Mac

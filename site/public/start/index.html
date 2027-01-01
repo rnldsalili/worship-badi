@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Made by site/features.py from site/start.html, site/inner.css and site/public/index.html: change those. -->
 <title>Getting started with Worship Badi: install it and add a Bible</title>
-<meta name="description" content="Install Worship Badi on Mac, Windows or Linux, get past the first-open warning, add your songs and a free Bible, and run your first church service.">
+<meta name="description" content="Install Worship Badi on Mac, Windows or Linux, add your songs and a free Bible, and run your first church service.">
 <link rel="canonical" href="https://worship.tellbadi.com/start/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Worship Badi">
@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Worship Badi. Church projection built for calm Sundays. Light, fast and free, for Mac, Windows and Linux. Below, the app's window over hills at dusk.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-MJcb/wqI33qEutFwvoxpojaZ0YGAdaDL6bf4cH9U97M='; script-src  https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-iOMSvxt4/85IiKqXKQ1dimwit7Jvw+inkt7DptnjgPc='; script-src  https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <link rel="icon" href="../img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/icon-180.c1d7dd28.png">
@@ -128,10 +128,6 @@ p + .btn { margin-top: 2rem; }
 figure { margin: 0; }
 em { font-style: normal; font-weight: 600; }
 
-.systems { margin-top: clamp(2.5rem, 5vw, 4rem); }
-.system { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.5rem clamp(2.5rem, 6vw, 6rem); padding: clamp(2.25rem, 4vw, 3.25rem) 0; border-top: 1px solid var(--line); }
-.system:last-child { padding-bottom: 0; }
-.system .fine { margin-top: 1.75rem; }
 code { white-space: normal; overflow-wrap: anywhere; }
 
 .bible { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); align-items: center; margin-top: clamp(2.5rem, 5vw, 4rem); }
@@ -162,7 +158,7 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 
 @media (max-width: 1100px) { .links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
-  .system, .bible, .two, .run, .tell { grid-template-columns: minmax(0, 1fr); }
+  .bible, .two, .run, .tell { grid-template-columns: minmax(0, 1fr); }
   .two, .run, .tell { gap: 1.75rem; }
 }
 @media (max-width: 700px) {
@@ -188,7 +184,7 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
       <a href="./" aria-current="page">Getting started</a>
       <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
     </nav>
-    <a class="btn small" href="../start/#install">Download</a>
+    <a class="btn small" href="../download/">Download</a>
   </div>
 </header>
 
@@ -216,66 +212,9 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
 
 <section id="install" aria-labelledby="install-h">
   <h2 id="install-h">Install it</h2>
-  <p class="lede">The button opens the download page on GitHub, where the app is made. Look for the list called <em>Assets</em> and click the one file for your computer. It is under 15&nbsp;MB.</p>
-  <a class="btn" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download free</a>
-  <p class="fine">You don’t need an account to download it, or to use it.</p>
-
-  <div class="systems">
-    <div class="system" id="mac">
-      <div>
-        <h3>Mac</h3>
-        <p>Needs macOS 12 or later.</p>
-      </div>
-      <div>
-        <ol class="steps" role="list">
-          <li><strong>Pick the file for your Mac.</strong> Open the Apple menu and choose <em>About This Mac</em>. If it says <em>Chip</em>, take the file ending in <code>macos-apple-silicon.dmg</code>. If it says <em>Processor</em>, take <code>macos-intel.dmg</code>.</li>
-          <li><strong>Install it.</strong> Open the file and drag Worship Badi to <em>Applications</em>.</li>
-          <li><strong>Allow it once.</strong> The first time you open it, your Mac stops it with a warning. Close the warning, open <em>System Settings</em>, then <em>Privacy &amp; Security</em>, scroll down and click <em>Open Anyway</em>. The button stays there for about an hour after you tried to open the app.</li>
-        </ol>
-        <p class="fine">On macOS 14 or earlier, you can also right-click the app and choose <em>Open</em>. If your Mac says it doesn’t support the app, you have the file for the other kind of Mac.</p>
-      </div>
-    </div>
-    <div class="system" id="windows">
-      <div>
-        <h3>Windows</h3>
-        <p>Needs 64-bit Windows 10 or later.</p>
-      </div>
-      <div>
-        <ol class="steps" role="list">
-          <li><strong>Pick the installer.</strong> Take the file ending in <code>x64-setup.exe</code>. If your browser holds it back, choose <em>Keep</em>.</li>
-          <li><strong>Allow it.</strong> Open the file. Windows says <em>Windows protected your PC</em>. Click <em>More info</em>, then <em>Run anyway</em>. You will see this again with each new version.</li>
-          <li><strong>Follow the installer.</strong> It needs no administrator password.</li>
-        </ol>
-        <p class="fine">No <em>Run anyway</em>? A Windows setting called Smart App Control may be on. It blocks every unsigned app and can’t make an exception. Use another computer, or ask the person who looks after this one. Turning it off lowers the protection of the whole computer, and it would have to stay off.</p>
-      </div>
-    </div>
-    <div class="system" id="linux">
-      <div>
-        <h3>Linux</h3>
-        <p>Needs a 64-bit PC or an ARM computer. The Linux version is new, so try it with your projector before a service.</p>
-      </div>
-      <div>
-        <ol class="steps" role="list">
-          <li><strong>Pick the package.</strong> On Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later, take the file ending in <code>amd64.deb</code>. On other systems, take <code>linux-x86_64.tar.xz</code>. For an ARM computer, both have a file with <code>arm64</code> in its name.</li>
-          <li><strong>Install it.</strong> Open the <code>.deb</code> with your software installer. Or unpack the <code>.tar.xz</code> and run <code>./install.sh</code> in its folder: it needs no root, and lists anything your system still lacks.</li>
-          <li><strong>Open it</strong> from your app menu.</li>
-        </ol>
-      </div>
-    </div>
-    <div class="system" id="warning">
-      <h3>Why is there a warning?</h3>
-      <div>
-        <p>Because the app isn’t signed. A signature tells Mac and Windows who made an app. Worship Badi doesn’t have one, so your computer can’t confirm who made it and asks you instead. The warning means it doesn’t know the app. It doesn’t mean it found something wrong with it.</p>
-        <p>Take the app only from its own page on GitHub, which the download button above opens. That page lists a checksum for each file (a code to check that your download is complete and unchanged), and anyone can read the app’s code there.</p>
-      </div>
-    </div>
-    <div class="system" id="update">
-      <h3>Getting a new version later</h3>
-      <div>
-        <p>The app never updates itself, so nothing changes until you choose. Make a backup first, in <em>Settings, Library, Back up…</em> Then quit the app and install the new version over the old one. Your songs, Bibles and services stay.</p>
-      </div>
-    </div>
-  </div>
+  <p class="lede">The download page has the right file for your computer, and a picture of each step. The first time you open the app, Mac and Windows show a warning: the page shows how to get past it.</p>
+  <a class="btn" href="../download/">Download free</a>
+  <p class="fine">Already have it? <a href="../download/#update">How to get a new version</a>.</p>
 </section>
 
 <section id="bible" aria-labelledby="bible-h">
@@ -371,6 +310,7 @@ figcaption { margin-top: 1rem; color: var(--quiet); font-size: 1rem; line-height
     <div class="wrap">
       <nav aria-label="All pages">
         <a href="../features/">Features</a>
+        <a href="../download/">Download</a>
         <a href="./" aria-current="page">Getting started</a>
         <a href="../church-presentation-software/">Compare church apps</a>
         <a href="../easyworship-alternative/">EasyWorship alternative</a>

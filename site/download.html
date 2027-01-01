@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Made by site/features.py from site/download.html, site/inner.css and site/public/index.html: change those. -->
+<title>Download Worship Badi free for Mac, Windows and Linux</title>
+<meta name="description" content="Download Worship Badi, free church projection software for Mac, Windows and Linux. Under 15 MB, no account, with pictures of every step to install it.">
+<link rel="canonical" href="https://worship.tellbadi.com/download/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Worship Badi">
+<meta property="og:url" content="https://worship.tellbadi.com/download/">
+<meta property="og:title" content="Download Worship Badi">
+<meta property="og:description" content="Free church projection software for Mac, Windows and Linux. Open this page on the computer you will use at church.">
+{{social}}
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="">
+<meta name="theme-color" content="#14162f">
+{{links}}
+<script>
+// Before the page draws, so the other systems never flash by. Without script, or on a system we don't know, all three show.
+const ua = navigator.userAgent;
+const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || /Mac/.test(ua) && navigator.maxTouchPoints > 1;
+// The home page sends Windows here with #get-windows, which also starts the download.
+const asked = /^#(?:get-)?(mac|windows|linux)$/.exec(location.hash);
+const system = asked ? asked[1] : handheld ? 'phone' : /Windows/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : /Linux|X11/.test(ua) && !/CrOS/.test(ua) ? 'linux' : '';
+if (system) document.documentElement.dataset.system = system;
+</script>
+<style>
+{{style}}
+[data-system="mac"] [data-for]:not([data-for="mac"]),
+[data-system="windows"] [data-for]:not([data-for="windows"]),
+[data-system="linux"] [data-for]:not([data-for="linux"]),
+[data-system="phone"] [data-for]:not([data-for="phone"]),
+html:not([data-system="phone"]) [data-for="phone"],
+[data-system="phone"] .later { display: none; }
+[data-system="phone"] .end { margin-top: 0; }
+em { font-style: normal; font-weight: 600; }
+figure { margin: 0; }
+figcaption { margin-top: .75rem; color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+
+.pick { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+.pick a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 600 1.0625rem var(--head); }
+.pick a[aria-current] { text-decoration-thickness: 3px; }
+.open .get { margin-top: 1.75rem; }
+.open .get h2 { font-size: clamp(1.375rem, 1.25rem + .5vw, 1.625rem); line-height: 1.25; letter-spacing: -.015em; }
+html[data-system] .get h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.open .get .btn { margin-top: 1rem; }
+.open .get .fine { margin-top: .75rem; color: var(--ink); font-size: 1rem; line-height: 1.45; }
+.open .get .phone { margin-top: 0; }
+.choices { display: flex; flex-wrap: wrap; gap: 1rem clamp(1.5rem, 3vw, 2.5rem); }
+.choices > div { flex: 0 1 21rem; }
+.choices .btn { width: 100%; }
+.yours { font-weight: 600; }
+details { max-width: 46rem; margin-top: 1.5rem; padding: .35rem 1.25rem; border-radius: var(--round); background: var(--panel); font-size: 1.0625rem; }
+summary { min-height: 2.75rem; padding: .6rem 0; font: 600 1.0625rem/1.5 var(--head); cursor: pointer; }
+details .in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem 2rem; align-items: center; padding: .5rem 0 1.25rem; }
+.open details p { margin-top: 0; font-size: 1.0625rem; }
+.open details p + p { margin-top: .75rem; }
+.open details code { white-space: normal; overflow-wrap: anywhere; }
+.more { margin: 0; padding: .25rem 0 1rem; list-style: none; }
+.more a { display: inline-block; padding: .5rem 0; }
+
+.walk { margin-top: clamp(2.5rem, 5vw, 4rem); max-width: 72rem; }
+.steps.walk > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem clamp(2.5rem, 6vw, 6rem); padding: 2rem 0 2rem 3rem; border-top: 1px solid var(--line); }
+.steps.walk > li + li { margin-top: 0; }
+.steps.walk > li::before { top: 2rem; }
+.walk h3 { margin-bottom: .5rem; }
+.walk p { color: var(--quiet); }
+.walk code, .note code { white-space: normal; overflow-wrap: anywhere; }
+.note { margin-top: 1rem; }
+.started { margin-top: 1.25rem; font-size: clamp(1.1875rem, 1.1rem + .4vw, 1.4375rem); line-height: 1.45; }
+
+/* Drawings of what the computer shows. The outline marks where to click. */
+.drawn { padding: 1.25rem 1.5rem; border-radius: var(--round); background: var(--panel); box-shadow: var(--shadow); color: var(--quiet); font-size: 1rem; line-height: 1.45; }
+.drawn b { display: block; margin-bottom: .35rem; color: var(--ink); font: 700 1.125rem/1.35 var(--head); }
+.drawn .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1rem; margin-top: 1.1rem; }
+.drawn .key { padding: .4rem 1rem; border-radius: .6rem; background: color-mix(in srgb, var(--ink) 9%, transparent); font: 600 1rem/1.4 var(--head); }
+.drawn .hit { outline: 3px solid var(--ink); outline-offset: 3px; color: var(--ink); }
+.drawn .word { display: inline-block; margin-top: .6rem; border-radius: .25rem; font-weight: 600; text-decoration: underline; text-underline-offset: .22em; }
+.drawn .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
+.about { box-shadow: none; background: var(--ground); }
+.about div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); padding: .45rem .75rem; }
+.about .hit { border-radius: .5rem; font-weight: 700; outline-width: 2px; outline-offset: 0; }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); }
+.two h2 { font-size: clamp(1.625rem, 1.35rem + 1.2vw, 2.25rem); line-height: 1.2; }
+.two p { margin-top: 1rem; }
+.next p { margin-top: 1.25rem; }
+.next .btn { margin-top: 2rem; }
+
+@media (max-width: 900px) {
+  .steps.walk > li, .two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .steps.walk > li { padding-left: 2.25rem; }
+  .choices > div { flex-basis: 100%; }
+  details .in { grid-template-columns: minmax(0, 1fr); }
+  main .btn { width: 100%; }
+}
+@media (forced-colors: active) { .drawn, details { border: 1px solid CanvasText; } }
+@media print { .open .get, .pick { display: none; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+{{header}}
+
+<main id="main">
+
+<div class="open dusk">
+  {{sky}}
+  <div class="wrap">
+    <h1>Download Worship&nbsp;Badi</h1>
+    <p>Free, and under 15&nbsp;MB. You don’t need an account.</p>
+    <ul class="pick" role="list" aria-label="Your computer">
+      <li><a href="#mac">Mac</a></li>
+      <li><a href="#windows">Windows</a></li>
+      <li><a href="#linux">Linux</a></li>
+    </ul>
+
+    <div class="get" data-for="phone">
+      <p class="phone">Worship Badi runs on a computer, not on a phone or a tablet. Send yourself this page, and open it on the computer you use at church.</p>
+      <a class="btn" id="send" href="mailto:?subject=Worship%20Badi&amp;body=Open%20this%20on%20the%20computer%20you%20use%20at%20church%3A%20https%3A%2F%2Fworship.tellbadi.com%2Fdownload%2F">Send the link</a>
+      <p class="fine">Or type <strong>worship.tellbadi.com/download</strong> in that computer’s browser.</p>
+    </div>
+
+    <div class="get" id="mac" data-for="mac">
+      <h2>For a Mac</h2>
+      <div class="choices">
+        <div>
+          <a class="btn" data-file data-chip="arm" href="{{files}}macos-apple-silicon.dmg">Mac with Apple chip</a>
+          <p class="fine">Most Macs made since late 2020: M1, M2 and newer.</p>
+        </div>
+        <div>
+          <a class="btn" data-file data-chip="x86" href="{{files}}macos-intel.dmg">Mac with Intel</a>
+          <p class="fine">Most older Macs.</p>
+        </div>
+      </div>
+      <details>
+        <summary>Which Mac do I have?</summary>
+        <div class="in">
+          <div>
+            <p>Open the Apple menu at the top left of your screen and choose <em>About This Mac</em>.</p>
+            <p>If it says <em>Chip</em>, take <em>Mac with Apple chip</em>. If it says <em>Processor</em>, take <em>Mac with Intel</em>.</p>
+          </div>
+          <figure>
+            <div class="drawn about" role="img" aria-label="In About This Mac, look for the line that says Chip, here Apple M2. On an Intel Mac that line says Processor.">
+              <div class="hit"><span>Chip</span><span>Apple M2</span></div>
+              <div><span>Memory</span><span>8 GB</span></div>
+              <div><span>macOS</span><span>…</span></div>
+            </div>
+            <figcaption>A drawing of the line to look for.</figcaption>
+          </figure>
+        </div>
+      </details>
+      <p class="fine">Needs macOS 12 or later.</p>
+    </div>
+
+    <div class="get" id="windows" data-for="windows">
+      <h2>For Windows</h2>
+      <a class="btn" id="windows-file" data-file href="{{files}}x64-setup.exe">Download for Windows</a>
+      <p class="fine">Needs 64-bit Windows 10 or later.</p>
+    </div>
+
+    <div class="get" id="linux" data-for="linux">
+      <h2>For Linux</h2>
+      <a class="btn" data-file href="{{files}}amd64.deb">Download for Linux</a>
+      <p class="fine">A <code>.deb</code> file for Ubuntu 22.04, Linux Mint 21, Debian 12, LMDE 6 or later.</p>
+      <details>
+        <summary>Another Linux, or an ARM computer?</summary>
+        <ul class="more" role="list">
+          <li><a data-file href="{{files}}arm64.deb">Ubuntu, Mint or Debian on an ARM computer</a> (<code>.deb</code>)</li>
+          <li><a data-file href="{{files}}linux-x86_64.tar.xz">Any other Linux on a PC</a> (<code>.tar.xz</code>)</li>
+          <li><a data-file href="{{files}}linux-arm64.tar.xz">Any other Linux on an ARM computer</a> (<code>.tar.xz</code>)</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</div>
+
+<section data-for="mac" aria-labelledby="mac-h">
+  <h2 id="mac-h">Install it on your Mac</h2>
+  <p class="started" role="status"></p>
+  <ol class="steps walk" role="list">
+    <li>
+      <div>
+        <h3>Move it to Applications</h3>
+        <p>In your <em>Downloads</em> folder, open the file that starts with <code>Worship-Badi</code>. Drag Worship Badi onto <em>Applications</em>.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Open it, and click Done</h3>
+        <p>Open Worship Badi from <em>Applications</em>. Your Mac stops it with a warning, because it doesn’t know who made the app. Click <em>Done</em>, not <em>Move to Trash</em>.</p>
+      </div>
+      <figure>
+        <div class="drawn" role="img" aria-label="The warning says Worship Badi was not opened. It has two buttons, Move to Trash and Done. Done is the one to click.">
+          <b>“Worship Badi” Not Opened</b>
+          Apple could not verify that it is free of malware.
+          <div class="row"><span class="key">Move to Trash</span><span class="key hit">Done</span></div>
+        </div>
+        <figcaption>A drawing. The outline shows where to click.</figcaption>
+      </figure>
+    </li>
+    <li>
+      <div>
+        <h3>Click Open Anyway</h3>
+        <p>Open <em>System Settings</em>, then <em>Privacy &amp; Security</em>, and scroll down. Click <em>Open Anyway</em>. The button stays there for about an hour after you tried to open the app.</p>
+      </div>
+      <figure>
+        <div class="drawn" role="img" aria-label="Under Privacy and Security, a line says Worship Badi was blocked. The Open Anyway button beside it is the one to click.">
+          <b>Privacy &amp; Security</b>
+          <div class="line"><span>“Worship Badi” was blocked to protect your Mac.</span><span class="key hit">Open Anyway</span></div>
+        </div>
+      </figure>
+    </li>
+    <li>
+      <div>
+        <h3>Say yes once more</h3>
+        <p>Your Mac may ask again, and want your password. After that, Worship Badi opens like any other app.</p>
+      </div>
+    </li>
+  </ol>
+  <p class="fine note">On macOS 14 or earlier, you can also right-click the app and choose <em>Open</em>. If your Mac says it doesn’t support the app, you have the file for the other kind of Mac.</p>
+</section>
+
+<section data-for="windows" aria-labelledby="windows-h">
+  <h2 id="windows-h">Install it on Windows</h2>
+  <p class="started" role="status"></p>
+  <ol class="steps walk" role="list">
+    <li>
+      <div>
+        <h3>Open the file</h3>
+        <p>It is in your <em>Downloads</em> folder, and its name starts with <code>Worship-Badi</code>. If your browser holds the file back, choose <em>Keep</em>.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Click More info</h3>
+        <p>Windows says <em>Windows protected your PC</em>, because it doesn’t know who made the app. Click the words <em>More info</em>.</p>
+      </div>
+      <figure>
+        <div class="drawn" role="img" aria-label="The warning says Windows protected your PC. The words More info, under the text, are what to click. The only button says Don’t run.">
+          <b>Windows protected your PC</b>
+          SmartScreen prevented an unrecognized app from starting.<br>
+          <span class="word hit">More info</span>
+          <div class="row"><span class="key">Don’t run</span></div>
+        </div>
+        <figcaption>A drawing. The outline shows where to click.</figcaption>
+      </figure>
+    </li>
+    <li>
+      <div>
+        <h3>Click Run anyway</h3>
+        <p>The button appears after you click <em>More info</em>. You will see this warning again with each new version.</p>
+      </div>
+      <figure>
+        <div class="drawn" role="img" aria-label="The same warning now has two buttons, Run anyway and Don’t run. Run anyway is the one to click.">
+          <b>Windows protected your PC</b>
+          Publisher: Unknown publisher
+          <div class="row"><span class="key hit">Run anyway</span><span class="key">Don’t run</span></div>
+        </div>
+      </figure>
+    </li>
+    <li>
+      <div>
+        <h3>Follow the installer</h3>
+        <p>It needs no administrator password.</p>
+      </div>
+    </li>
+  </ol>
+  <p class="fine note">No <em>Run anyway</em>? A Windows setting called Smart App Control may be on. It blocks every unsigned app and can’t make an exception. Use another computer, or ask the person who looks after this one. Turning it off lowers the protection of the whole computer, and it would have to stay off.</p>
+</section>
+
+<section data-for="linux" aria-labelledby="linux-h">
+  <h2 id="linux-h">Install it on Linux</h2>
+  <p class="started" role="status"></p>
+  <ol class="steps walk" role="list">
+    <li>
+      <div>
+        <h3>Open the file</h3>
+        <p>Open the <code>.deb</code> in your <em>Downloads</em> folder with your software installer, and install it.</p>
+      </div>
+      <div>
+        <p>With a <code>.tar.xz</code>, unpack it and run <code>./install.sh</code> in its folder instead. It needs no root, and lists anything your system still lacks.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Open Worship Badi</h3>
+        <p>It is in your app menu.</p>
+      </div>
+    </li>
+  </ol>
+  <p class="fine note">The Linux version is new, so try it with your projector before a service.</p>
+</section>
+
+<section class="next later" aria-labelledby="next-h">
+  <h2 id="next-h">Once it’s open</h2>
+  <p>Add your songs and a free Bible, then run a practice service. It takes a few steps, and the room sees none of it.</p>
+  <a class="btn" href="../start/">Getting started</a>
+</section>
+
+<section class="later">
+  <div class="two">
+    <div id="warning">
+      <h2>Why is there a warning?</h2>
+      <p>Because the app isn’t signed. A signature tells Mac and Windows who made an app. Worship Badi doesn’t have one, so your computer can’t confirm who made it and asks you instead. The warning means it doesn’t know the app. It doesn’t mean it found something wrong with it.</p>
+      <p>Take the app only from this page. The files come from <a href="https://github.com/rnldsalili/worship-badi/releases/tag/v{{version}}">its page on GitHub</a>, which lists a checksum for each one (a code to check that your download is complete and unchanged). Anyone can read the app’s code there.</p>
+    </div>
+    <div id="update">
+      <h2>Getting a new version later</h2>
+      <p>This page has version {{version}}. The app never updates itself, so nothing changes until you choose.</p>
+      <p>Make a backup first, in <em>Settings, Library, Back up…</em> Then quit the app, download the new version here and install it over the old one. Your songs, Bibles and services stay.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<div class="end dusk">
+{{footer}}
+</div>
+<script>
+const root = document.documentElement;
+const tabs = [...document.querySelectorAll('.pick a')];
+function show(name) {
+  root.dataset.system = name;
+  for (const a of tabs) a.hash === `#${name}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+}
+if (system) show(system);
+for (const a of tabs) a.addEventListener('click', (e) => {
+  e.preventDefault();
+  show(a.hash.slice(1));
+  history.replaceState(null, '', a.hash);
+});
+
+function started(link) {
+  const steps = document.querySelector(`section[data-for="${link.closest('[data-for]').dataset.for}"]`);
+  const again = Object.assign(document.createElement('a'), { href: link.href, textContent: 'start it again' });
+  steps.querySelector('.started').replaceChildren('Your download is starting. When it’s done, follow these steps. If nothing happens, ', again, '.');
+  steps.scrollIntoView();
+}
+for (const a of document.querySelectorAll('[data-file]')) a.addEventListener('click', () => started(a));
+if (location.hash === '#get-windows') {
+  // So that a reload or a shared link doesn't download again.
+  history.replaceState(null, '', './');
+  const file = document.getElementById('windows-file');
+  addEventListener('load', () => { location.href = file.href; setTimeout(started, 300, file); });
+}
+
+// Only Chrome and Edge tell a page which chip the Mac has.
+if (system === 'mac') navigator.userAgentData?.getHighEntropyValues(['architecture']).then(({ architecture }) => {
+  const yours = document.querySelector(`[data-chip="${architecture}"]`);
+  if (yours) yours.nextElementSibling.prepend(Object.assign(document.createElement('span'), { className: 'yours', textContent: 'This looks like your Mac. ' }));
+}).catch(() => {});
+
+const send = document.getElementById('send');
+if (navigator.share) send.addEventListener('click', (e) => {
+  e.preventDefault();
+  navigator.share({ title: 'Worship Badi', url: 'https://worship.tellbadi.com/download/' }).catch(() => {});
+});
+</script>
+{{analytics}}
+</body>
+</html>

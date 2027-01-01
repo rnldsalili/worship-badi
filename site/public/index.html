@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Worship Badi: free church projection software">
 <meta name="twitter:description" content="Light, fast and free, for Mac, Windows and Linux. Songs and Bible verses on the projector, the band's screen, phones and the livestream.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-zDzr/0syHJC9gH7yU1zjCEzFYCZYoIbPEC6zgbS6e3c='; script-src 'sha256-zhJhZg94Hrg+cICm2UcoFeqUkQxCHAneDOrDy97wN10=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-zDzr/0syHJC9gH7yU1zjCEzFYCZYoIbPEC6zgbS6e3c='; script-src 'sha256-js5gecHJymAXosIHYbNW1sU5wlhH+x7oq6O2JXPD4yw=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14162f">
 <script type="application/ld+json">
 {
@@ -36,7 +36,7 @@
       "description": "Free church projection software built for calm Sundays: song lyrics and Bible verses on every screen, offline and free.",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "macOS, Windows, Linux",
-      "downloadUrl": "https://github.com/rnldsalili/worship-badi/releases/latest",
+      "downloadUrl": "https://worship.tellbadi.com/download/",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
     }
@@ -502,7 +502,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <a href="start/">Getting started</a>
       <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
     </nav>
-    <a class="btn small" href="start/#install">Download</a>
+    <a class="btn small" href="download/">Download</a>
   </div>
 </header>
 
@@ -520,7 +520,7 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
     <div class="offer">
       <p class="lede">Song lyrics and Bible verses on every screen.<br>Light, fast and free, for Mac, Windows and Linux.</p>
       <div class="get">
-        <a class="btn" data-download href="start/#install">Download free</a>
+        <a class="btn" data-download href="download/">Download free</a>
         <a class="btn see" id="see" href="img/promo.9b871c8c.mp4">See it run <span>45 seconds</span></a>
         <p class="fine">Under 15&nbsp;MB. Opens in under a second.<br>No account. Works offline.</p>
       </div>
@@ -906,15 +906,16 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
       <div><dt>Open source</dt><dd>Anyone can read the code and change it, under the GNU GPL, version 3.</dd></div>
     </dl>
     <div class="get" id="install">
-      <a class="btn" data-download href="start/#install">Download free</a>
+      <a class="btn" data-download href="download/">Download free</a>
       <p class="fine">Mac, Windows and Linux.<br>Under 15&nbsp;MB.</p>
     </div>
-    <p class="honest" id="help">Two things to know first. Mac and Windows show a warning the first time you open the app, because it doesn’t carry a developer’s signature. And it comes with no songs or Bibles: you bring your own. <a href="start/">Getting started</a> shows how to open it past the warning, and <a href="start/#bible">where to find a free Bible</a>.</p>
+    <p class="honest" id="help">Two things to know first. Mac and Windows show a warning the first time you open the app, because it doesn’t carry a developer’s signature. And it comes with no songs or Bibles: you bring your own. The <a href="download/">download page</a> shows how to open it past the warning, and <a href="start/#bible">Getting started</a> where to find a free Bible.</p>
   </div>
   <footer>
     <div class="wrap">
       <nav aria-label="All pages">
         <a href="features/">Features</a>
+        <a href="download/">Download</a>
         <a href="start/">Getting started</a>
         <a href="church-presentation-software/">Compare church apps</a>
         <a href="easyworship-alternative/">EasyWorship alternative</a>
@@ -937,11 +938,15 @@ sup { font-size: .55em; line-height: 0; margin-right: .2em; }
 </dialog>
 
 <script>
-// Names the visitor's own system on the download buttons. A phone or a tablet can't run the app.
+// Names the visitor's own system on the download buttons. A phone or a tablet can't run the app. Windows has a single file,
+// so its download starts as the next page opens; a Mac has two to pick from.
 const ua = navigator.userAgent;
 const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || /Mac/.test(ua) && navigator.maxTouchPoints > 1;
 const system = handheld ? null : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'Mac' : /Linux|X11/.test(ua) && !/CrOS/.test(ua) ? 'Linux' : null;
-if (system) for (const b of document.querySelectorAll('[data-download]')) b.textContent = `Download for ${system}`;
+if (system) for (const b of document.querySelectorAll('[data-download]')) {
+  b.textContent = `Download for ${system}`;
+  if (system === 'Windows') b.href = 'download/#get-windows';
+}
 
 // Without script, the link opens the video by itself.
 const film = document.getElementById('film');

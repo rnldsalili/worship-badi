@@ -1,14 +1,14 @@
 """Makes every page of the website but the home page: the features page out of README.md, so there is one guide,
-"Getting started", and the pages that compare other apps.
+"Getting started", the download page, and the pages that compare other apps.
 
     python3 -I site/features.py           writes those pages in site/public/
     python3 -I site/features.py --check   changes nothing; exits 1 if a page is stale
 
 The words are README.md's "User guide", "Keys" and "Command URLs"; features.toml groups them, features.html is the page
 around them, and the header, footer, sky, fonts and shared style come from public/index.html, with inner.css after them.
-"Getting started" is start.html, and the pages in compare.toml are compare.html around their file in compare/, with the
-same parts. It reads only the Markdown the README
-uses and stops at anything else, at a guide heading features.toml doesn't name, and at a link that leads nowhere.
+"Getting started" is start.html, the download page is download.html with the files of the version in Cargo.toml, and the
+pages in compare.toml are compare.html around their file in compare/, with the same parts. It reads only the Markdown
+the README uses and stops at anything else, at a guide heading features.toml doesn't name, and at a link that leads nowhere.
 """
 import html, importlib.util, re, struct, sys, tomllib
 from pathlib import Path
@@ -319,8 +319,10 @@ def make() -> dict[str, str]:
         return '\n'.join(found) if found else stop(f'public/index.html has nothing like {pattern}')
 
     def moved(part):
-        return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|start/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
+        return re.sub(r'(href|src|srcset)="(#|img/|fonts/|features/|start/|download/|[a-z]+(?:-[a-z]+)+/")', r'\1="../\2', part)
+    version = tomllib.loads((SITE.parent / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
     fill = {k: html.escape(v) for k, v in data.items() if isinstance(v, str)}
+    fill |= {'version': version, 'files': f'{REPO}/releases/download/v{version}/Worship-Badi-{version}-'}
     fill |= {'links': moved(cut(r'<link rel="(?:icon|apple-touch-icon|preload)"[^>]*>')), 'social': cut(r'<meta property="og:image[^>]*>'),
              'style': style_rules(cut(r'<style>(.*?)</style>')).replace('url("fonts/', 'url("../fonts/') + (SITE / 'inner.css').read_text(encoding='utf-8'),
              'sky': re.sub(r'srcset="[^"]*"', lambda m: m[0].replace(' img/', ' ../img/'), moved(re.search(r'<div class="sky".*?</div>', landing, re.S)[0])),
@@ -336,7 +338,7 @@ def make() -> dict[str, str]:
         made = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m[1]], (SITE / template).read_text(encoding='utf-8'))
         # In the header and the footer, a link to the page itself.
         return assets.csp(made.replace(f'<a href="../{name}/">', '<a href="./" aria-current="page">'))
-    pages = {name: page(name, f'{name}.html', fill) for name in ('features', 'start')}
+    pages = {name: page(name, f'{name}.html', fill) for name in ('features', 'start', 'download')}
     for name, about in tomllib.loads((SITE / 'compare.toml').read_text(encoding='utf-8')).items():
         body = (SITE / 'compare' / f'{name}.html').read_text(encoding='utf-8').replace('{{sky}}', fill['sky'])
         own = {k: html.escape(v) for k, v in about.items()} | {'slug': name, 'body': body}

@@ -27,7 +27,7 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 ## 3. Bump
 
 - `Cargo.toml` `version`, and the `Version X.Y.Z.` sentence in `PRODUCT.md` (it states what the app is today).
-- `grep -rn '<old version>' --include='*.md' --include='*.toml' --include='*.html' . | grep -v target` finds any other copy. The site links to `releases/latest`, so it needs no change.
+- `grep -rn '<old version>' --include='*.md' --include='*.toml' --include='*.html' . | grep -v target` finds any other copy. Then run `python3 -I site/features.py`: the download page links to the files of this version, and the gates fail while it names the old one.
 - `Cargo.lock` follows on the next cargo command.
 
 ## 4. Gates
@@ -101,7 +101,7 @@ Never name the branch `vX.Y.Z`: with a tag of the same name, git refuses to push
 
 ## 10. Tell the user what the site needs
 
-The landing page ([development](../../../docs/development.md#landing-page)) links to `releases/latest`, so a release needs no change there by itself, apart from the Bible file of step 4. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
+The landing page ([development](../../../docs/development.md#landing-page)) has a download page whose buttons go straight to one version's files. Step 3 already moved it to this one, but visitors keep getting the old version until the site is deployed: ask the user to approve `npx wrangler deploy`, and only after the release is published, or the buttons lead nowhere. When this one adds a system, an import format, a language or a feature the page should show, or changes the install steps, list those changes for the user. Make them only if asked, and deploy only when the user says so.
 
 ## Hotfix
 
@@ -110,7 +110,7 @@ A fix to released version A.B.C ships as the next free patch version, from the b
 1. Work in a separate worktree, never by switching the main checkout: `git fetch origin && git worktree add <dir> -b release/A.B.C origin/release/A.B.C`. A release from before these branches existed has none: make it first with the push in step 9.
 2. Put the fix there. If `main` already has it, `git cherry-pick -x <commit>`. **Never add a migration or raise `SCHEMA_VERSION`**: `main` may already use that number for another change, and a library that ran the hotfix's would skip it. A fix that needs one ships from `main`.
 3. Push the branch; CI runs on `release/**`. Then follow steps 1 to 9 with `release/A.B.C` in place of `main`. The new version gets its own `release/` branch in step 9, and the next hotfix starts from that one.
-4. When a higher version is already published, add `--latest=false` to `gh release create`: the site and the README send people to `releases/latest`.
+4. When a higher version is already published, add `--latest=false` to `gh release create`: the README sends people to `releases/latest`.
 5. Merge the released commit back, so the fix and its tag are in `main`: `git merge vX.Y.Z` on `main`. In a version conflict (`Cargo.toml`, `Cargo.lock`, `PRODUCT.md`) keep the higher one. Run the gates of step 4 again, then push.
 
 ## Hand-off
