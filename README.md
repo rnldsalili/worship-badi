@@ -638,7 +638,7 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. Under the live preview, pause it, drag the bar to another place in it (the screen jumps there when you let go), and set its volume. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. Under the live preview, pause it, drag the bar to another place in it (the screen jumps there when you let go), set its volume, and mute it with the speaker button. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume at the bottom of the library panel. It plays on until you stop it. |
 
 The app remembers the volume of each video and audio file, so it plays the same next time. A video

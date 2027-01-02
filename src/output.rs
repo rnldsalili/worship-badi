@@ -189,7 +189,7 @@ impl OutputView {
                 this.hand_over(&new, now, cx.reduce_motion());
             }
             if sound {
-                crate::video::set_sound(self::sound(&new), cx);
+                crate::video::set_sound(heard(&new, cx), cx);
             }
             if let Some(parts) = &this.parts {
                 let (old, layers) = (&this.shown.layers, &new.layers);
@@ -217,7 +217,8 @@ impl OutputView {
         cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
-            crate::video::set_sound(self::sound(&shown), cx);
+            cx.observe_global::<Muted>(|this, cx| crate::video::set_sound(heard(&this.shown, cx), cx)).detach();
+            crate::video::set_sound(heard(&shown, cx), cx);
         }
         Self {
             media: shown.media.clone(),
@@ -518,6 +519,26 @@ pub fn fades(old: &Live, new: &Live) -> (bool, bool) {
 
 fn sound(live: &Live) -> Option<(&std::path::Path, u64)> {
     live.media.as_deref().filter(|_| !live.black).and_then(Shown::sound)
+}
+
+/// The showing of a video (`Shown.take`) the operator has muted: its next one is heard again.
+struct Muted(u64);
+
+impl Global for Muted {}
+
+pub fn muted(take: u64, cx: &App) -> bool {
+    cx.try_global::<Muted>().is_some_and(|muted| muted.0 == take)
+}
+
+/// One at a time. False for a showing that isn't muted changes nothing.
+pub fn set_muted(take: u64, mute: bool, cx: &mut App) {
+    if muted(take, cx) != mute {
+        cx.set_global(Muted(if mute { take } else { 0 }));
+    }
+}
+
+fn heard<'a>(live: &'a Live, cx: &App) -> Option<(&'a std::path::Path, u64)> {
+    sound(live).filter(|(_, take)| !muted(*take, cx))
 }
 
 /// None = Clear background's black.

@@ -1116,6 +1116,20 @@ _version: 2
   pt-BR: "Volume do vídeo"
   ko: "동영상 음량"
   id: "Volume video"
+"Mute":
+  en: "Mute"
+  fil: "I-mute"
+  es: "Silenciar"
+  pt-BR: "Silenciar"
+  ko: "음소거"
+  id: "Bisukan"
+"Unmute":
+  en: "Unmute"
+  fil: "I-unmute"
+  es: "Activar sonido"
+  pt-BR: "Ativar som"
+  ko: "음소거 해제"
+  id: "Bunyikan"
 "Add media":
   en: "Add media"
   fil: "Magdagdag ng media"

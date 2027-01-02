@@ -58,7 +58,8 @@ gpui_kit::assets::icon_assets!(
     [
         CircleStop, Clock, Ear, FileUp, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
         ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSmartphone,
-        MonitorSpeaker, Music, Pencil, Presentation, Save, Sparkles, StickyNote, Timer, TimerReset, Trash, Volume2, X,
+        MonitorSpeaker, Music, Pencil, Presentation, Save, Sparkles, StickyNote, Timer, TimerReset, Trash, Volume2,
+        VolumeX, X,
     ]
 );
 
