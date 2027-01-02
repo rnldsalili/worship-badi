@@ -33,16 +33,21 @@ body {
   --amber: #fbbf24;
   /* The height of #bar (words.js). */
   --bar: 72px;
+  /* The bottom safe area. An env() an old browser doesn't know would take a whole rule with var() in it away. */
+  --safe: 0px;
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
 }
+@supports (bottom: env(safe-area-inset-bottom)) {
+  .words { --safe: env(safe-area-inset-bottom); }
+}
 .words.light { --bg: #ffffff; --text: #0a0a0a; --dim: #4d4d4d; --edge: #808080; --raised: #e8e8e8; }
 .words #message, .words #status { flex: none; padding: .7rem 1rem; text-align: center; background: var(--amber); color: #000; font-size: 1.15rem; font-weight: 600; overflow-wrap: break-word; }
 .words #status { background: var(--raised); color: var(--text); }
-.words #page { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; }
-.words #box { margin: auto; width: 100%; box-sizing: border-box; padding: 1.2rem calc(1.2rem + env(safe-area-inset-right, 0px)) calc(1.2rem + var(--bar)) calc(1.2rem + env(safe-area-inset-left, 0px)); text-align: center; overflow-wrap: break-word; }
+.words #page { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; -webkit-tap-highlight-color: transparent; display: flex; }
+.words #box { margin: auto; width: 100%; box-sizing: border-box; padding: 1.2rem 1.2rem calc(1.2rem + var(--bar)); padding-right: calc(1.2rem + env(safe-area-inset-right, 0px)); padding-left: calc(1.2rem + env(safe-area-inset-left, 0px)); text-align: center; overflow-wrap: break-word; }
 .words #lines { font-weight: 600; line-height: 1.35; text-wrap: balance; }
 .words #lines div + div { margin-top: .25em; }
 .words .second { font-size: .8em; font-style: italic; font-weight: 400; margin-top: 0 !important; }
@@ -52,11 +57,13 @@ body {
 /* Seen only where the script never came to replace it. */
 #stuck { animation: late 0s 4s both; }
 @keyframes late { from { visibility: hidden; } to { visibility: visible; } }
-.words.lost #page, .words.lost #captions, .words.lost #message { opacity: .3; }
-.words #captions { flex: none; max-height: 30%; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--edge); background: var(--bg); -webkit-transform: translateY(calc(env(safe-area-inset-bottom, 0px) - var(--bar))); transform: translateY(calc(env(safe-area-inset-bottom, 0px) - var(--bar))); -webkit-transition: -webkit-transform .4s; transition: transform .4s; font-size: 1.15rem; line-height: 1.35; overflow-wrap: break-word; }
+.words.lost #page, .words.lost #message { opacity: .3; }
+.words #captions { flex: none; max-height: 30%; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: .7rem 1rem calc(.7rem + var(--safe)); border-top: 1px solid var(--edge); background: var(--bg); -webkit-transform: translateY(calc(var(--safe) - var(--bar))); transform: translateY(calc(var(--safe) - var(--bar))); -webkit-transition: -webkit-transform .4s; transition: transform .4s; -webkit-tap-highlight-color: transparent; font-size: 1.15rem; line-height: 1.35; overflow-wrap: break-word; }
+/* Not see-through like the rest: the buttons put it over the words. */
+.words.lost #captions { color: var(--edge); }
 .words.resting #captions { -webkit-transform: none; transform: none; }
 /* Over the words' empty end, so they stay where they are when it fades. */
-.words #bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); -webkit-transition: opacity .4s; transition: opacity .4s; display: flex; justify-content: center; flex-wrap: wrap; padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px)); }
+.words #bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); -webkit-transition: opacity .4s; transition: opacity .4s; display: flex; justify-content: center; flex-wrap: wrap; padding: .5rem .5rem calc(.5rem + var(--safe)); }
 .words.resting #bar { opacity: 0; pointer-events: none; }
 /* In the buttons' place, before the words get it: nothing of them is covered that wasn't. */
 .words #hint { position: absolute; top: 0; left: 1rem; right: 1rem; bottom: env(safe-area-inset-bottom, 0px); display: flex; align-items: center; justify-content: center; margin: 0; text-align: center; color: var(--dim); opacity: 0; pointer-events: none; }
