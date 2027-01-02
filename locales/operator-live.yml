@@ -1067,6 +1067,13 @@ _version: 2
   pt-BR: "Posição do áudio"
   ko: "오디오 위치"
   id: "Posisi audio"
+"Video position":
+  en: "Video position"
+  fil: "Posisyon ng video"
+  es: "Posición del video"
+  pt-BR: "Posição do vídeo"
+  ko: "동영상 위치"
+  id: "Posisi video"
 "Pause":
   en: "Pause"
   fil: "I-pause"

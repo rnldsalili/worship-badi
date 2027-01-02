@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 #[path = "video_frame.rs"]
 mod frame;
-pub use frame::Clip;
+pub use frame::{Clip, Progress};
 use frame::{Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Also copies at a size nobody drew.
@@ -175,12 +175,39 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// In seconds. None until it has loaded, or when nobody draws it.
-pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
+/// None until it has loaded, or when nobody draws it.
+pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
     let player = players.map.get(&(path, take))?.player.as_ref()?;
-    Some((player.position(), player.duration()?))
+    Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
+}
+
+/// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
+/// The views are to be redrawn.
+pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
+    with_player(path, take, cx, |player| {
+        let Some(length) = player.duration() else { return };
+        let ended = player.ended();
+        player.seek(frame::short_of_end(to, length));
+        if ended {
+            player.play();
+        }
+    });
+}
+
+/// Played after its end, it starts over. The views are to be redrawn.
+pub fn set_paused(path: &Path, take: u64, paused: bool, cx: &mut App) {
+    with_player(path, take, cx, |player| if paused { player.pause() } else { player.play() });
+}
+
+/// Nothing without a player: one is only opened where it is drawn.
+fn with_player(path: &Path, take: u64, cx: &mut App, change: impl FnOnce(&mut Player)) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    if let Some(player) = players.map.get_mut(&key).and_then(|entry| entry.player.as_mut()) {
+        change(player);
+    }
 }
 
 /// 0 when the file doesn't say. Errors when GStreamer is missing, can't read the file or has no decoder for part of it,

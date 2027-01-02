@@ -7,7 +7,7 @@ use std::time::Duration;
 #[allow(dead_code)]
 #[path = "video_frame.rs"]
 mod frame;
-pub use frame::Clip;
+pub use frame::{Clip, Progress};
 
 /// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
 pub fn goes_under(_video: Option<f32>, _window: &mut Window, _cx: &mut App) -> bool {
@@ -59,9 +59,13 @@ pub fn set_sound(_sound: Option<(&Path, u64)>, _cx: &mut App) {}
 
 pub fn set_clip(_path: &Path, _clip: Clip, _cx: &mut App) {}
 
-pub fn progress(_path: &Path, _take: u64, _cx: &App) -> Option<(f64, f64)> {
+pub fn progress(_path: &Path, _take: u64, _cx: &App) -> Option<Progress> {
     None
 }
+
+pub fn seek(_path: &Path, _take: u64, _to: f64, _cx: &mut App) {}
+
+pub fn set_paused(_path: &Path, _take: u64, _paused: bool, _cx: &mut App) {}
 
 pub fn length_ms(_path: &Path) -> Result<u64> {
     Ok(0)
@@ -104,5 +108,5 @@ impl Player {
         None
     }
 
-    pub(crate) fn seek(&self, _to: f64) {}
+    pub(crate) fn seek(&mut self, _to: f64) {}
 }

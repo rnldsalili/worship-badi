@@ -61,7 +61,7 @@ use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, implement,
 
 #[path = "video_frame.rs"]
 mod frame;
-pub use frame::Clip;
+pub use frame::{Clip, Progress};
 use frame::{Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Also copies at a size nobody drew.
@@ -314,12 +314,39 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// In seconds. None until it has loaded, or when nobody draws it.
-pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
+/// None until it has loaded, or when nobody draws it.
+pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
     let player = players.map.get(&(path, take))?.player.as_ref()?;
-    Some((player.position(), player.duration()?))
+    Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
+}
+
+/// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
+/// The views are to be redrawn.
+pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
+    with_player(path, take, cx, |player| {
+        let Some(length) = player.duration() else { return };
+        let ended = player.ended();
+        player.seek(frame::short_of_end(to, length));
+        if ended {
+            player.play();
+        }
+    });
+}
+
+/// Played after its end, it starts over. The views are to be redrawn.
+pub fn set_paused(path: &Path, take: u64, paused: bool, cx: &mut App) {
+    with_player(path, take, cx, |player| if paused { player.pause() } else { player.play() });
+}
+
+/// Nothing without a player: one is only opened where it is drawn.
+fn with_player(path: &Path, take: u64, cx: &mut App, change: impl FnOnce(&mut Player)) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    if let Some(player) = players.map.get_mut(&key).and_then(|entry| entry.player.as_mut()) {
+        change(player);
+    }
 }
 
 /// 0 when the file doesn't say. Errors when Media Foundation is missing or can't read the file. Blocks while it reads
@@ -1135,7 +1162,9 @@ pub(crate) struct Player {
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
-    /// `poll_part` had to step to the frame it was last sent to.
+    /// Sent somewhere by `seek` in a whole file, and no frame has come since.
+    sought: bool,
+    /// It had to step to the frame it was last sent to (`step`).
     stepped: bool,
     length: Option<f64>,
     /// Holds there until `play`.
@@ -1187,6 +1216,7 @@ impl Player {
             clip: Clip::default(),
             part: None,
             held: false,
+            sought: false,
             stepped: false,
             length: None,
             ended: false,
@@ -1247,6 +1277,36 @@ impl Player {
         }
         if self.new_frame().is_some() {
             self.frames += 1;
+            self.sought = false;
+        } else if self.sought {
+            self.step()?;
+        }
+        self.play_after_step()?;
+        Ok(())
+    }
+
+    /// Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands the frame
+    /// over, even when sent there again: a step to it does.
+    fn step(&mut self) -> windows::core::Result<()> {
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            let arrived = self.engine.IsPaused().as_bool() && !self.engine.IsSeeking().as_bool();
+            if arrived && !self.stepped {
+                self.stepped = true;
+                self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A step pauses the engine when it completes, a moment after its frame: maybe after a `Play`.
+    fn play_after_step(&self) -> windows::core::Result<()> {
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            let file_ends = self.engine.IsEnded().as_bool();
+            if self.stepped && !self.paused && !self.ended && !file_ends && self.engine.IsPaused().as_bool() {
+                self.engine.Play()?;
+            }
         }
         Ok(())
     }
@@ -1287,20 +1347,12 @@ impl Player {
                 }
             }
             if self.held {
-                // Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands
-                // the frame over, even when sent there again: a step to it does.
-                let arrived = self.engine.IsPaused().as_bool() && !self.engine.IsSeeking().as_bool();
-                if new.is_none() && arrived && !self.stepped {
-                    self.stepped = true;
-                    self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
+                if new.is_none() {
+                    self.step()?;
                 }
                 return Ok(());
             }
-            // A step pauses the engine when it completes, a moment after its frame: maybe after a `Play`.
-            let file_ends = self.engine.IsEnded().as_bool();
-            if self.stepped && !self.paused && !self.ended && !file_ends && self.engine.IsPaused().as_bool() {
-                self.engine.Play()?;
-            }
+            self.play_after_step()?;
             let past = new.is_some_and(|at| at >= part.to);
             // Mid-seek the engine may still report the end it is leaving.
             let file_ended = self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool();
@@ -1404,12 +1456,23 @@ impl Player {
     }
 
     /// Jumps to `to` seconds into what it plays: exactly, not to the nearest key frame (the engine's normal
-    /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one). Not while `held`.
-    pub(crate) fn seek(&self, to: f64) {
-        let Some(length) = self.length.filter(|_| !self.held) else { return };
-        let from = self.part.map_or(0.0, |part| part.from + LATER);
-        // SAFETY: plain Media Foundation call, on the thread that made the engine.
-        check("SetCurrentTime", unsafe { self.engine.SetCurrentTime(from + to.clamp(0.0, length)) });
+    /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one). After the end of a file played
+    /// once it waits there, paused, for `play`. Not before a part's own start is known.
+    pub(crate) fn seek(&mut self, to: f64) {
+        let Some(length) = self.length.filter(|_| self.part.is_none_or(|part| part.first.is_some())) else { return };
+        if std::mem::take(&mut self.ended) {
+            self.pause();
+        }
+        let to = to.clamp(0.0, length);
+        let sought = match self.part {
+            Some(part) => self.go(part.from + to),
+            None => {
+                (self.sought, self.stepped) = (true, false);
+                // SAFETY: plain Media Foundation call, on the thread that made the engine.
+                unsafe { self.engine.SetCurrentTime(to) }
+            }
+        };
+        check("SetCurrentTime", sought);
     }
 
     /// None until the file has loaded.

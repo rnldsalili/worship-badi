@@ -3724,6 +3724,103 @@ def s_video_times(t: Run) -> None:
     t.do('item/1', 'next', wait={'media_times': 'Video 0:30 left'})
 
 
+def s_video_position(t: Run) -> None:
+    """The controls of the live video under LIVE, with two outputs: a click on the bar moves it, also paused, under Black
+    and after its end, from where it plays on; Pause stops it and a slide show's countdown; the lock holds all of it. The
+    keys go back to the slides after each click, and a bar reached with Tab takes the arrows."""
+    app = t.start('songs,pair')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 60, sound=60)
+    names = {1: ('Long', {}), 2: ('Part', {'clip': {'start_ms': 20000, 'end_ms': 30000}})}
+    media = [{'id': n, 'name': name, 'kind': 'video', 'file': 'clip.mp4', **more} for n, (name, more) in names.items()]
+    items = [{'kind': 'media', 'ids': [1], 'name': 'Long'}, {'kind': 'media', 'ids': [2], 'name': 'Part'},
+             {'kind': 'media', 'ids': [2], 'name': 'Loop', 'repeat': True},
+             {'kind': 'media', 'ids': [1, 2], 'name': 'Show', 'advance': 4}]
+    import_service(t, 'Position', items, files={'clip.mp4': clip.read_bytes()}, media=media)
+    t.do('output', wait={'outputs_open': 2}, video_slider=None)
+    heights = iter(range(801, 900))
+
+    def show(item: int) -> None:
+        t.do(f'item/{item}', 'next', live_item=item, wait={'video_playing': True})
+        # A covered window is drawn when its size changes.
+        t.do(f'resize/1280/{next(heights)}', 'quiet/100')
+        t.eventually(lambda: app.state()['video_slider'], 'the video has no position bar')
+
+    def click(share: float) -> dict:
+        left, y, width = app.state()['video_slider']
+        return t.do(f'click/left/{left + round(share * width)}/{y}', 'quiet/300')
+
+    def pause(**fields) -> dict:
+        left, y, _ = app.state()['video_slider']
+        return t.do(f'click/left/{left - 28}/{y}', 'quiet/300', **fields)
+
+    def near(state: dict, at: float, what: str, late: float = 1.5) -> None:
+        t.check(at - 0.7 <= state['video_at'] <= at + late, f'{what}: at {state["video_at"]} s, not {at}')
+
+    show(1)
+    near(click(0.5), 30, 'a click in the middle')
+    t.expect(video_playing=True)
+    pause(video_playing=False)
+    still = app.state()
+    time.sleep(1.2)
+    t.expect(video_at=still['video_at'], media_times=still['media_times'])
+    near(click(0.25), 15, 'paused, a click at a quarter', 0.7)
+    t.expect(video_playing=False, media_times='Video 0:45 left')
+    t.do('lock', locked=True)
+    near(click(0.75), 15, 'locked, a click on the bar', 0.7)
+    pause(video_playing=False)
+    t.do('lock', locked=False)
+    pause(video_playing=True)
+    t.do('lock', locked=True)
+    pause(video_playing=True)
+    near(click(0.75), 16, 'locked and playing, a click on the bar', 4)
+    t.do('lock', 'black', black=True, locked=False)
+    near(click(0.5), 30, 'under Black')
+    pause(black=True, video_playing=False)
+    t.do('black', black=False, video_playing=False)
+    # Space is Next after a click on either control.
+    t.do('key/space', item=2, live_item=1, video_playing=False)
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True})
+    near(app.state(), 0, 'shown again')
+    click(0.5)
+    t.do('key/space', item=2, live_item=1)
+
+    show(2)
+    near(click(0.5), 5, 'the middle of a part')
+    for _ in range(2):
+        click(1.)
+        app.wait({'video_playing': False, 'media_times': 'Video 0:00 left'}, 8)
+        near(click(0.5), 5, 'a click after the end')
+        t.expect(video_playing=True)
+    click(1.)
+    app.wait({'video_playing': False}, 8)
+    pause(video_playing=True)
+    near(app.state(), 0, 'played again after its end')
+
+    show(3)
+    click(0.95)
+    t.eventually(lambda: app.state()['video_at'] < 5, 'a loop sent near its end never started over')
+    t.expect(video_playing=True)
+
+    show(4)
+    pause(video_playing=False, live_ix=0)
+    times = app.state()['media_times']
+    t.check('Next slide in' in times, f'no countdown: {times}')
+    time.sleep(5.)
+    t.expect(live_ix=0, media_times=times)
+    near(click(0.5), 30, 'paused in a slide show', 0.7)
+    pause(video_playing=True)
+    app.wait({'live_ix': 1}, 6)
+
+    show(1)
+    t.reach('slides')
+    t.do('key/tab', 'key/space', 'quiet/300', item=1, video_playing=False)
+    at = app.state()['video_at']
+    near(t.do('key/tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
+    near(t.do('key/home', 'quiet/300', item=1), 0, 'Home on the bar', 0.3)
+    t.do('key/escape', cleared=True, video_at=None)
+
+
 def s_song_track(t: Run) -> None:
     """A song's backing track starts with its first slide, not when it is loaded, and plays on through its other slides,
     Black, Clear and the next song; another song's track takes its place."""

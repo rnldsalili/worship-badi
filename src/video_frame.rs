@@ -111,6 +111,20 @@ impl Clip {
     }
 }
 
+/// How far a showing is. In seconds, from the start of its `Clip`'s part.
+#[derive(Clone, Copy, Debug)]
+pub struct Progress {
+    pub at: f64,
+    pub length: f64,
+    pub paused: bool,
+    pub ended: bool,
+}
+
+/// Where a seek to `to` goes: there is a picture, and something left to play, a tenth of a second before the end.
+pub fn short_of_end(to: f64, length: f64) -> f64 {
+    to.min(length - 0.1).max(0.)
+}
+
 /// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused. Longer
 /// than the once-a-second redraw of a macOS output's video layer (`KEEP_ALIVE`), which still draws it.
 pub const HOLD: Duration = Duration::from_millis(1500);
@@ -166,6 +180,14 @@ mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s.
     #[allow(unused_imports)]
     use super::*;
+
+    #[test]
+    fn a_seek_to_the_end_leaves_a_picture_and_something_to_play() {
+        assert_eq!(short_of_end(3., 10.), 3.);
+        assert_eq!(short_of_end(10., 10.), 9.9);
+        assert_eq!(short_of_end(-1., 10.), 0.);
+        assert_eq!(short_of_end(0.05, 0.05), 0.);
+    }
 
     #[test]
     fn copies_are_the_drawn_size_but_never_bigger_than_the_video() {
