@@ -6633,6 +6633,37 @@ def s_stage_look(t: Run) -> None:
         t.do(f'stage_menu/layout/{layout}', 'window/stage', 'draw', stage_open=True)
 
 
+def s_stage_chart_in_view(t: Run) -> None:
+    """*Chords* on the stage display with capitals, and with more chords in a row than fit: in every *Text size* and *Next
+    slide*, each line and each chord is in the window. Counted in its pixels: rows of white words and of blue chords."""
+    t.start()
+    verse = lambda text: f'[Verse 1]\n{text}\n\n[Verse 2]\nHoly'
+    import_song(t, 'Capitals', verse('\n'.join(['[G]WORTHY MY LORD AND [D]MY GOD NOW', '[G]WHO MAKES ME WHOLE [D]AND WOMEN'] * 2)))
+    import_song(t, 'Nine', verse('[Gmaj7] [Cmaj7] [Em7] [Dsus4] [Gmaj7] [Cmaj7] [Em7] [D7] [G]\nHoly holy'))
+    import_song(t, 'Twelve', verse('[Gmaj7] [Cmaj7] [Em7] [Dsus4] ' * 3 + '\nHoly holy'))
+    t.do('stage', wait={'stage_open': True})
+    t.do('stage_menu/layout/chords')
+    bar = 32 if sys.platform == 'darwin' else 0  # a picture of a Mac's window has its title bar
+    looks = [(text, next_) for text in ('normal', 'large') for next_ in ('whole', 'first')]
+    # The fewest rows of words and of chords that show all of it: Large, or a system's wider letters, may take more.
+    for song, least in (('Capitals', (4, 4)), ('Nine', (1, 1)), ('Twelve', (1, 2))):
+        t.do(f'song/{song}', 'next', live_ix=0)
+        for text, next_ in looks:
+            t.do(f'stage_menu/text/{text}', f'stage_menu/next/{next_}', 'window/stage', 'resize/960/541', 'quiet/100', 'resize/960/540', 'quiet/100')
+            if not PIXELS:
+                continue
+            # The words now lie under the title's row and above the next slide's.
+            shown = grab(t.app, f'chart-{song}-{text}-{next_}', window='stage', size=(960, 540 + bar))[bar + 44:bar + (365 if next_ == 'whole' else 441)]
+            pixels = [list(zip(row[::3], row[1::3], row[2::3])) for row in shown]  # blue, green, red
+            words = [any(min(p) > 200 for p in row) for row in pixels]
+            chords = [any(p[0] > 180 and p[0] - p[2] > 80 for p in row) for row in pixels]
+            bands = lambda lit: sum(now and not before for before, now in zip([False] + lit, lit))
+            seen = bands(words), bands(chords)
+            t.check(seen[0] >= least[0] and seen[1] >= least[1], f'{song}, {text}, {next_}: {seen} rows of words and of chords, not {least}')
+            edge = [p for row in pixels for p in row[:4] + row[-4:] if max(p) > 120]
+            t.check(not edge, f'{song}, {text}, {next_}: cut at the side')
+
+
 def s_stage_under_logo(t: Run) -> None:
     """The band keeps the words of the slide and of the next one while the audience sees the logo, and is told of the logo
     and of the test pattern. Before another item, NEXT is named by the item."""
