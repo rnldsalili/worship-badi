@@ -4894,7 +4894,7 @@ def s_settings_pages(t: Run) -> None:
     off in any language, with large text too."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680')
     for page in reversed(pages):
@@ -5039,7 +5039,7 @@ def s_settings_fit(t: Run) -> None:
     edit_song_theme(app, outline={'color': 0, 'width': 4})
     app.launch()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     # A look of one's own, from the fold at the end of the page, then two more outputs: only those have a bin.
     to_end = 'scroll/600/400/3000'
@@ -5094,7 +5094,7 @@ def s_screen_reader(t: Run) -> None:
         t.do(dialog, 'resize/1280/800', 'resize/980/600', 'key/escape', 'quiet/500')
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
     read('settings')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', 'listener']
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', 'listener']
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680', row['outputs'], settings_page='outputs')
     t.do('click/left/875/83', outputs=2)
@@ -5119,7 +5119,7 @@ def s_duplicate_songs(t: Run) -> None:
     count = len(SONGS) + 2
     t.do(f'import/{folder}', wait={'songs': count})
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='library')
+    t.do('window/settings', 'resize/960/680', 'click/left/100/240', settings_page='library')
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
@@ -6756,7 +6756,7 @@ def s_stage_language(t: Run) -> None:
 
 
 def s_stage_look(t: Run) -> None:
-    """*Text size* and *Next slide* in the Stage menu: a stage screen is told both, and gets the whole next slide and its
+    """*Text size*, *Next slide* and the colour of the words: a stage screen is told them, and gets the whole next slide and its
     first line whatever they are, so a device can choose its own; they are saved and the audience's slide is untouched."""
     t.start('service,remote')
     import_song(t, 'Opens', '[Verse 1]\n[G]Holy [C]holy\nLord God\n\n[Verse 2]\n[G]Early [C]morning\nSong shall rise')
@@ -6764,19 +6764,63 @@ def s_stage_look(t: Run) -> None:
     stream = stage_events(address, kept)
     t.do('song/Opens', 'next', live_ix=0, text='Holy holy\nLord God')
     up = until(t, stream, 'stage', lambda s: s['title'].startswith('Opens'))
-    t.check((up['text'], up['next']) == ('normal', 'whole'), f'it starts with {up["text"]}, {up["next"]}')
+    t.check((up['text'], up['next'], up['color']) == ('normal', 'whole', 'white'), f'it starts with {up}')
     t.check(len(up['next_slide']['lines']) == 2 and up['next_first']['lines'] == [['Early morning', False]], f'next: {up}')
     t.check(up['next_first']['chords'] == [{'words': [[['G', 'Early']], [['C', 'morning']]]}], f'its chords: {up["next_first"]}')
     t.do('stage_menu/text/large', text='Holy holy\nLord God')
     until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'whole'))
     t.do('stage_menu/next/first', text='Holy holy\nLord God')
     until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'first') and len(s['next_slide']['lines']) == 2)
+    t.do('stage_menu/color/warm', text='Holy holy\nLord God')
+    until(t, stream, 'stage', lambda s: (s['text'], s['next'], s['color']) == ('large', 'first', 'warm'))
     saved = query(t.app.dir / 'library.db', "select value from settings where key = 'stage_look'")
-    t.check(json.loads(saved) == {'text': 'large', 'next': 'first'}, f'saved: {saved}')
+    t.check(json.loads(saved) == {'text': 'large', 'next': 'first', 'color': 'warm'}, f'saved: {saved}')
     t.do('item/2', 'next', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
     t.do('stage', wait={'stage_open': True})
     for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
         t.do(f'stage_menu/layout/{layout}', 'window/stage', 'draw', stage_open=True)
+
+
+def s_settings_stage(t: Run) -> None:
+    """Settings' *Stage display* page: what an older version saved still counts, each click reaches a stage screen and is
+    saved, and the preview shows it: each layout unlike the others, the words in their colour, blue chords only where the
+    layout has them, and its 12:34 over in red for a sermon of 10 minutes."""
+    app = t.start('service,remote')
+    app.stop()
+    app.settings(stage_look='{"text":"large","next":"first"}', stage_sermon_minutes='10')
+    app.launch()
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    look = lambda s: (s['text'], s['next'], s['color'])
+    until(t, stream, 'stage', lambda s: look(s) == ('large', 'first', 'white'))
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='stage')
+    for click, want in (('click/left/885/561', ('large', 'first', 'yellow')), ('click/left/798/561', ('large', 'first', 'warm')),
+                        ('click/left/826/427', ('normal', 'first', 'warm')), ('click/left/790/495', ('normal', 'whole', 'warm'))):
+        t.step = str(want)
+        t.do(click)
+        until(t, stream, 'stage', lambda s: look(s) == want)
+    saved = json.loads(query(app.library, "select value from settings where key = 'stage_look'"))
+    t.check(saved == {'text': 'normal', 'next': 'whole', 'color': 'warm'}, f'saved: {saved}')
+    if not PIXELS:
+        return
+    warm = lambda p: p[2] > 200 and p[2] - p[0] > 50 and p[1] > 180
+    chord = lambda p: p[0] > 150 and p[0] - p[2] > 70
+    red = lambda p: p[2] > 170 and p[2] - p[1] > 70 and p[2] - p[0] > 70
+
+    def preview(name: str) -> tuple[list, dict]:
+        # A covered window on a Mac shows what it drew last, which a new size makes it draw.
+        t.do('window/settings', 'resize/970/680', 'quiet/200', 'resize/960/680', 'quiet/200', settings_page='stage')
+        rows = grab(t.app, f'preview-{name}', window='settings', size=(960, 680))[82:286]
+        pixels = [list(zip(row[::3], row[1::3], row[2::3]))[276:644] for row in rows]
+        return pixels, {kind: sum(map(seen, sum(pixels, []))) > 8 for kind, seen in (('warm', warm), ('chord', chord), ('red', red))}
+
+    drawn = []
+    for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
+        t.do(f'stage_menu/layout/{layout}')
+        want = {'warm': layout != 'timer', 'chord': layout in ('chords', 'song_chords'), 'red': True}
+        t.eventually(lambda: (shown := preview(layout))[1] == want and shown[0] not in drawn and not drawn.append(shown[0]),
+                     f'the preview of {layout} is not {want}, or looks as another')
 
 
 def s_stage_chart_in_view(t: Run) -> None:
@@ -7565,7 +7609,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{636 if sys.platform == "win32" else 643}'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/279', f'click/left/900/{636 if sys.platform == "win32" else 643}'
 
 
 def s_remote_words(t: Run) -> None:
@@ -7662,6 +7706,118 @@ def s_remote_words(t: Run) -> None:
         t.step = 'the room empties'
         app.wait({'remote_readers': 1})
         t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
+
+
+def s_words_start(t: Run) -> None:
+    """*Colours to start with* and *Church name* in Settings reach the phones: the name only while there are no words, never
+    the video stream, and not before it is typed out."""
+    t.start('songs,remote,words,window')
+    address = remote_address(t)
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        phones, obs = events(reader), events(video)
+        first = until(t, phones, 'words', lambda w: True)
+        t.check(first['colors'] == 'dark' and 'church' not in first, f'it starts with {first}')
+        t.do('key/secondary-,', wait={'settings_open': True})
+        t.do('window/settings', 'resize/960/1000', SETTINGS_REMOTE, 'click/left/885/708', settings_page='remote')
+        until(t, phones, 'words', lambda w: w['colors'] == 'warm')
+        t.do('click/left/807/809', 'type/Grace Chapel', 'key/enter')
+        named = until(t, phones, 'words', lambda w: 'church' in w)
+        t.check((named['church'], named['state']) == ('Grace Chapel', 'nothing'), f'the name came as {named}')
+        t.do('key/secondary-w', wait={'settings_open': False})
+        t.do('output', 'song/Amazing Grace', 'next', wait={'outputs_open': 1}, text=VERSE[0])
+        up = until(t, phones, 'words', lambda w: w['state'] == 'words')
+        t.check('church' not in up and up['colors'] == 'warm', f'with the words: {up}')
+        stream = until(t, obs, 'stream', lambda w: w['state'] == 'words')
+        t.check('church' not in stream and 'colors' not in stream, f'the video stream got {stream}')
+        t.do('clear')
+        until(t, phones, 'words', lambda w: w.get('church') == 'Grace Chapel')
+
+
+# The least of a browser that words.js needs, with a clock of its own. `say` sends the page an event, `press` is a tap.
+WORDS_PAGE = """
+var now = 1e6, due = [], made = {}, heard = {}, results = [];
+Date.now = function () { return now; };
+function setTimeout(does, ms) { due.push({ at: now + (ms || 0), does: does }); return due.length; }
+function clearTimeout(id) { if (id) due[id - 1].does = null; }
+function setInterval() {}
+function pass(ms) {
+  for (var end = now + ms; ;) {
+    var next = due.filter(function (d) { return d.does && d.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+    if (!next) break;
+    var does = next.does;
+    now = next.at; next.does = null; does();
+  }
+  now = end;
+}
+function El(id) { this.id = id; this.has = {}; this.on = {}; this.style = { setProperty: function () {} }; this.textContent = ''; }
+El.prototype = {
+  setAttribute: function (name, value) { this.has[name] = value; }, removeAttribute: function (name) { delete this.has[name]; },
+  hasAttribute: function (name) { return name in this.has; }, getAttribute: function (name) { return this.has[name]; },
+  addEventListener: function (name, does) { (this.on[name] = this.on[name] || []).push(does); },
+  fire: function (name, event) { (this.on[name] || []).forEach(function (does) { does(event); }); },
+  appendChild: function () {}, querySelector: function () { return new El(); }, contains: function () { return true; },
+  focus: function () { document.activeElement = this; made.bar.fire('focusin', {}); }
+};
+var document = new El('document'), window = new El('window'), stored = {};
+document.documentElement = new El(); document.createElement = function () { return new El(); };
+document.getElementById = function (id) { return made[id] = made[id] || new El(id); };
+window.EventSource = EventSource;
+function EventSource() { this.addEventListener = function (name, does) { heard[name] = does; }; this.close = function () {}; }
+var localStorage = {
+  getItem: function (key) { return key in stored ? stored[key] : null; }, removeItem: function (key) { delete stored[key]; },
+  setItem: function (key, value) { stored[key] = String(value); }
+};
+function say(name, data) { heard[name]({ data: JSON.stringify(data) }); }
+function press(id) {
+  var stopped = false;
+  if (made[id].onclick) {
+    made.bar.fire('click', { stopPropagation: function () { stopped = true; } });
+    if (!stopped) made[id].onclick();
+  } else made[id].fire('click', {});
+}
+function church(colors) { say('words', { state: 'words', lines: [['Holy', false]], count: null, colors: colors, v: CONFIG.v, lang: CONFIG.lang }); }
+function open(keep, colors) {
+  made = {}; stored = keep; document.on = {}; document.body = new El('body'); document.body.className = 'words';
+  document.getElementById('config').textContent = JSON.stringify(CONFIG);
+  page();
+  church(colors);
+}
+function colours() { return (/light|warm/.exec(document.body.className) || ['dark'])[0]; }
+function picking() { return !made.sets.hasAttribute('hidden') && !/resting/.test(document.body.className); }
+function expect(what, is, want) { if (is !== want) results.push(what + ': ' + is + ', not ' + want); }
+"""
+WORDS_STEPS = """
+open({}, 'warm'); expect('the church starts in warm', colours(), 'warm');
+church('light'); expect('the church changes to light', colours(), 'light');
+open({ 'words.light': '1' }, 'warm'); expect('Light was on before the update', colours(), 'light');
+open({ 'words.light': '0' }, 'warm'); expect('Light was turned off before the update', colours(), 'dark');
+press('colors'); press('reset'); expect('Reset', colours(), 'warm');
+open(stored, 'warm'); expect('Reset, opened again', colours(), 'warm');
+press('colors'); press('dark'); expect('dark picked', colours(), 'dark'); expect('closed by the choice', picking(), false);
+church('light'); expect('dark picked, the church changes', colours(), 'dark');
+open(stored, 'warm'); expect('dark picked, opened again', colours(), 'dark');
+press('colors'); pass(60000); expect('open after a minute', picking(), true);
+press('page'); expect('closed by a tap on the words', picking(), false);
+press('page'); press('colors'); press('reset'); open(stored, 'warm'); expect('dark picked, then Reset, opened again', colours(), 'warm');
+"""
+
+
+def s_words_own_colours(t: Run) -> None:
+    """On a phone a person's own colours win over the church's, one picked before an update too, and are kept until Reset;
+    the choice of colours stays open until it is made. The page's own script runs in the Mac's JavaScript."""
+    if sys.platform != 'darwin':
+        return
+    t.start('remote,words')
+    connection = http.client.HTTPConnection(*remote_address(t), timeout=10)
+    connection.request('GET', '/words')
+    page = connection.getresponse().read().decode()
+    connection.close()
+    config = re.search(r'<script type="application/json" id="config">(.*?)</script>', page, re.S).group(1)
+    script = re.search(r'<script nonce="[^"]*">(.*?)</script>', page, re.S).group(1)
+    source = t.app.dir / 'words_page.js'
+    source.write_text(f'var CONFIG = {config};\n{WORDS_PAGE}\nfunction page() {{\n{script}\n}}\n{WORDS_STEPS}\nresults.join("; ");', encoding='utf-8')
+    wrong = run(['osascript', '-l', 'JavaScript', str(source)]).strip()
+    t.check(not wrong, wrong)
 
 
 SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}

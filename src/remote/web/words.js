@@ -145,7 +145,13 @@
   var SIZES = [1.1, 1.35, 1.65, 2, 2.5, 3.1, 3.9, 5];
   var size = Number(saved('size') || 3);
   if (!(SIZES[size] > 0)) size = 3;
-  var light = saved('light') === '1';
+  var SETS = ['dark', 'light', 'warm'];
+  function known(set) { return SETS.indexOf(set) < 0 ? '' : set; }
+  // This person's own colours, '' for the church's. Before there were three, `light` was 1 or 0.
+  var own = known(saved('colors')) || { 1: 'light', 0: 'dark' }[saved('light')] || '';
+  // The church's, kept so that the page opens in them.
+  var church = known(saved('church')) || SETS[0];
+  var picking = false;
   var wanted = saved('captions') === '1' && !stream && !$('captions-on').hasAttribute('hidden');
 
   var root = document.documentElement;
@@ -160,6 +166,7 @@
   function rest(on) {
     clearTimeout(idle);
     resting = on;
+    if (on) picking = false;
     // Fading away it stays the hint, or the buttons would flash up in its place.
     if (!on) {
       hinting = false;
@@ -169,7 +176,7 @@
   }
 
   function rested() {
-    if (!words || byKeys && $('bar').contains(document.activeElement)) return rest(false);
+    if (!words || picking || byKeys && $('bar').contains(document.activeElement)) return rest(false);
     if (hinted) return rest(true);
     hinted = hinting = true;
     idle = setTimeout(function () { rest(true); }, REST);
@@ -178,6 +185,19 @@
 
   function measureBar() { document.body.style.setProperty('--bar', $('bar').offsetHeight + 'px'); }
 
+  /* A button with only a picture: its name is read out, and shown to a mouse that rests on it. */
+  function name(button, text) {
+    button.setAttribute('aria-label', text);
+    button.title = text;
+  }
+
+  function pick(open) {
+    picking = open;
+    draw();
+    measureBar();
+    $(open ? own || church : 'colors').focus();
+  }
+
   function note(text) {
     setText($('note'), text);
     show($('note'), !!text);
@@ -185,13 +205,20 @@
 
   function drawPhone() {
     var lost = connection === 'lost' || connection === 'full';
-    document.body.className = 'words' + (light ? ' light' : '') + (lost ? ' lost' : '') + (resting ? ' resting' : '') + (hinting ? ' hinting' : '');
+    if (words && known(words.colors) && words.colors !== church) save('church', church = words.colors);
+    var colors = own || church;
+    document.body.className = 'words' + (colors === SETS[0] ? '' : ' ' + colors) + (lost ? ' lost' : '') + (resting ? ' resting' : '') + (hinting ? ' hinting' : '');
     $('lines').style.fontSize = SIZES[size] + 'rem';
     $('smaller').disabled = size === 0;
     $('larger').disabled = size === SIZES.length - 1;
-    $('light').setAttribute('aria-pressed', String(light));
+    show($('buttons'), !picking);
+    show($('sets'), picking);
+    $('colors').setAttribute('aria-expanded', String(picking));
+    SETS.forEach(function (set) { $(set).setAttribute('aria-pressed', String(set === colors)); });
+    $('reset').disabled = !own;
     $('captions-on').setAttribute('aria-pressed', String(wanted));
-    $('full').setAttribute('aria-pressed', String(isFull()));
+    name($('full'), isFull() ? t('Leave full screen') : t('Full screen'));
+    $('full').querySelector('path').setAttribute('d', isFull() ? 'M7 3v4H3M17 7h-4V3M13 17v-4h4M3 13h4v4' : 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4');
     var status = connection === 'lost' ? t('Reconnecting…')
       : connection === 'full' ? t('Too many people are connected. This page keeps trying.') : '';
     setText($('status'), status);
@@ -209,8 +236,12 @@
     show($('footer'), up && !!on.footer);
     setText($('message'), on && on.message || '');
     show($('message'), !!on && !!on.message);
+    var title = on && !up && on.church || '';
+    setText($('church'), title);
+    show($('church'), !!title);
     if (up) note('');
-    else if (on) note(on.state === 'picture' ? t('A picture or video is on the screen') : t('Nothing on screen right now'));
+    else if (on && on.state === 'picture') note(t('A picture or video is on the screen'));
+    else if (on) note(title ? t('The words will appear here') : t('Nothing on screen right now'));
     else if (connection === 'off') note(t('The words aren\'t shown on phones right now'));
     else if (connection !== 'new') note('');
     var text = wanted && on ? captions || t('No captions right now') : '';
@@ -322,18 +353,36 @@
   } else {
     $('smaller').setAttribute('aria-label', t('Smaller text'));
     $('larger').setAttribute('aria-label', t('Larger text'));
-    setText($('light'), t('Light'));
+    name($('colors'), t('Colours'));
+    $('sets').setAttribute('aria-label', t('Colours'));
+    name($('dark'), t('Dark'));
+    name($('light'), t('Light'));
+    name($('warm'), t('Warm'));
+    setText($('reset'), t('Reset'));
     setText($('captions-on'), t('Captions'));
     $('smaller').onclick = function () { save('size', size = Math.max(0, size - 1)); draw(); };
     $('larger').onclick = function () { save('size', size = Math.min(SIZES.length - 1, size + 1)); draw(); };
-    $('light').onclick = function () { save('light', (light = !light) ? '1' : '0'); draw(); };
+    $('colors').onclick = function () { pick(true); };
+    SETS.forEach(function (set) {
+      $(set).onclick = function () {
+        save('colors', own = set);
+        pick(false);
+      };
+    });
+    $('reset').onclick = function () {
+      own = '';
+      try {
+        localStorage.removeItem('words.colors');
+        localStorage.removeItem('words.light');
+      } catch (e) { /* as in save */ }
+      pick(false);
+    };
     $('captions-on').onclick = function () {
       save('captions', (wanted = !wanted) ? '1' : '0');
       captions = null;
       draw();
       connect();
     };
-    $('full').setAttribute('aria-label', t('Full screen'));
     show($('full'), document.fullscreenEnabled || document.webkitFullscreenEnabled);
     $('full').onclick = function () {
       var change = isFull() ? document.exitFullscreen || document.webkitExitFullscreen : root.requestFullscreen || root.webkitRequestFullscreen;
@@ -360,6 +409,7 @@
       if ((resting || hinting) && $('bar').contains(document.activeElement)) focused = Date.now();
       // 32 to 40 scroll the words: Space, Page Up and Down, End, Home and the arrows.
       if (event.keyCode < 32 || event.keyCode > 40) rest(false);
+      if (event.keyCode === 27 && picking) pick(false);
     });
     ['touchstart', 'mousedown'].forEach(function (name) {
       document.addEventListener(name, function () { byKeys = false; }, { passive: true });

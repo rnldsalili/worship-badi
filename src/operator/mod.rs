@@ -31,6 +31,8 @@ mod stage_look;
 
 pub use menu_bar::menus;
 pub use remote::ConnectDevices;
+pub use stage::{SERMON_LENGTHS, StageChoices, StageLanguage, StageLayout, StagePreview};
+pub use stage_look::{StageColor, StageLook, StageNext, StageText};
 pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};

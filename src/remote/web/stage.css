@@ -112,6 +112,9 @@ body {
 }
 #next { color: #a3a3a3; }
 #now { color: #fff; font-weight: 700; }
+/* The same as `StageColor` in stage_look.rs. */
+#page.in-warm #now, .in-warm .verse.on { color: #ffe3b3; }
+#page.in-yellow #now, .in-yellow .verse.on { color: #ffff66; }
 .text { -webkit-flex: none; flex: none; text-align: center; line-height: 1.2; }
 .text.nowrap { white-space: nowrap; }
 /* Wrapped between words only: a long word makes the size smaller (`fit`), and is broken only when it can't fit at the
@@ -156,7 +159,7 @@ body {
 .song #song { display: block; }
 .song #now, .song #next-bar, .song #next { display: none; }
 .verse { margin: 0 0 .6em; padding-left: .3em; border-left: .12em solid transparent; overflow-wrap: break-word; word-wrap: break-word; }
-.verse.on { border-left-color: #fff; color: #fff; }
+.verse.on { border-left-color: currentColor; color: #fff; }
 .verse .label { font-size: .7em; font-weight: 700; }
 .verse .chart { text-align: left; line-height: inherit; }
 .verse .cline.chords .chord { margin: 0 .66em 0 0; }
@@ -197,6 +200,7 @@ body {
 #status.stuck { white-space: normal; text-align: center; max-width: 80%; bottom: 45%; }
 
 #buttons {
+  display: -webkit-box; display: -webkit-flex; display: flex;
   position: fixed;
   right: .2rem;
   bottom: .2rem;
@@ -219,6 +223,7 @@ button {
   font-size: max(.25rem, 15px);
 }
 button:focus { outline: 3px solid #fbbf24; }
+#full svg { display: block; margin: auto; width: 1.35em; height: 1.35em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 #panel {
   position: fixed;

@@ -15,6 +15,7 @@
 <div id="status" role="status" hidden></div>
 <main id="page">
   <div id="box" aria-live="polite">
+    <p id="church" hidden></p>
     <p id="note"><span id="stuck">{{stuck}}</span></p>
     <div id="caption" hidden></div>
     <div id="lines" hidden></div>
@@ -23,11 +24,19 @@
 </main>
 <div id="captions" hidden></div>
 <div id="bar">
-  <button id="smaller" type="button">A−</button>
-  <button id="larger" type="button">A+</button>
-  <button id="light" type="button"></button>
-  <button id="captions-on" type="button" {{no_captions}}></button>
-  <button id="full" type="button" hidden><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+  <div id="buttons">
+    <button id="smaller" type="button">A−</button>
+    <button id="larger" type="button">A+</button>
+    <button id="colors" type="button" aria-expanded="false" aria-controls="sets"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path class="half" d="M10 2.5a7.5 7.5 0 0 1 0 15z"/></svg></button>
+    <button id="captions-on" type="button" {{no_captions}}></button>
+    <button id="full" type="button" hidden><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+  </div>
+  <div id="sets" role="group" hidden>
+    <button id="dark" type="button">Aa</button>
+    <button id="light" type="button">Aa</button>
+    <button id="warm" type="button">Aa</button>
+    <button id="reset" type="button"></button>
+  </div>
   <p id="hint" aria-hidden="true"></p>
 </div>
 <script type="application/json" id="config">{{config}}</script>

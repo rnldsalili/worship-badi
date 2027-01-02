@@ -1988,6 +1988,13 @@ _version: 2
   pt-BR: "Sem efeito neste layout"
   ko: "이 레이아웃에서는 효과 없음"
   id: "Tidak berpengaruh di tata letak ini"
+"Stage display settings…":
+  en: "Stage display settings…"
+  fil: "Mga setting ng stage display…"
+  es: "Ajustes de la pantalla de escenario…"
+  pt-BR: "Ajustes da tela de palco…"
+  ko: "무대 화면 설정…"
+  id: "Pengaturan layar panggung…"
 
 "Language · %{name}":
   en: "Language · %{name}"

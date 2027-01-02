@@ -545,6 +545,27 @@ _version: 2
   pt-BR: "Tela cheia"
   ko: "전체 화면"
   id: "Layar penuh"
+"Leave full screen":
+  en: "Leave full screen"
+  fil: "Umalis sa full screen"
+  es: "Salir de pantalla completa"
+  pt-BR: "Sair da tela cheia"
+  ko: "전체 화면 끝내기"
+  id: "Keluar dari layar penuh"
+"Colours":
+  en: "Colours"
+  fil: "Mga kulay"
+  es: "Colores"
+  pt-BR: "Cores"
+  ko: "색"
+  id: "Warna"
+"The words will appear here":
+  en: "The words will appear here"
+  fil: "Lalabas dito ang mga salita"
+  es: "La letra aparecerá aquí"
+  pt-BR: "As palavras aparecerão aqui"
+  ko: "가사가 여기에 표시됩니다"
+  id: "Kata-kata akan muncul di sini"
 "This browser can't show the stage display. Try another one.":
   en: "This browser can't show the stage display. Try another one."
   fil: "Hindi kayang ipakita ng browser na ito ang stage display. Sumubok ng iba."

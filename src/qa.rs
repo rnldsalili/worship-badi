@@ -58,7 +58,7 @@
 //! | `theme_background/<colour, image, own, picture or file>` | In the theme editor's Background tab: *Colour*, *Image* (which only shows the pictures), the user's own picture shown there, an included picture (`theme_background/dusk`), or *Add…* with this file (`theme_background//home/me/Hills.jpg`) |
 //! | `theme_long_lines/<one_row, automatic or big>` | That choice of *Long lines* in the theme editor's Text tab |
 //! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
-//! | `stage_menu/<layout, text, next, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/text/large`, `stage_menu/next/first`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
+//! | `stage_menu/<layout, text, next, color, language or transpose>/<value>` | That choice in the Stage menu or in Settings → Stage display, by its settings value: `stage_menu/layout/chords`, `stage_menu/text/large`, `stage_menu/next/first`, `stage_menu/color/warm`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
@@ -155,7 +155,7 @@
 //! | `font_widths` | How wide a line is in the interface's font at the weights 400, 500, 600, 700 and 800, in points: the last four differ when each is drawn in its own |
 //! | `inbox` | The files the Inbox menu offers, by name, newest first: without those about to be imported by themselves |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
-//! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
+//! | `settings_page`, `settings_names_over` | The page Settings shows (`general`, `outputs`, `stage`, `listener`, `library`, `remote` or `themes`), null while it is closed, and how many points the longest name in its list of pages is cut off |
 //! | `settings_tab`, `settings_track`, `settings_label_over`, `settings_card_over` | The tab of the theme editor (0 to 4) while Settings shows one, else null; of the page as Settings drew it last, in points: the width of its shortest slider's track (null without a slider), how much of a row's name is under its control, and how far something is past the edge of its card |
 //! | `theme_pictures`, `theme_picture_chosen` | The pictures the theme editor's Background tab offers (included ones by key, then the user's own by file name) and the one that is chosen, or null |
 //! | `settings_theme_live` | The theme editor, as drawn last, says that its theme is on the screen now |
@@ -479,7 +479,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "stage_menu" => {
             let (what, value) = arg.trim().split_once('/').filter(|(what, value)| match *what {
                 "transpose" => value.parse().is_ok_and(|by: i32| (-11..=11).contains(&by)),
-                what => matches!(what, "layout" | "text" | "next" | "language"),
+                what => matches!(what, "layout" | "text" | "next" | "color" | "language"),
             })?;
             Command::StageMenu(what.into(), value.into())
         }

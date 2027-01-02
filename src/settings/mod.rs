@@ -7,6 +7,7 @@ mod library;
 mod outputs;
 mod overlay;
 mod remote;
+mod stage;
 mod themes;
 mod tiles;
 mod usage;
@@ -43,6 +44,7 @@ pub enum Section {
     #[default]
     General,
     Outputs,
+    Stage,
     Listener,
     Library,
     Remote,
@@ -55,6 +57,7 @@ impl Section {
         match self {
             Section::General => t!("General"),
             Section::Outputs => t!("Outputs"),
+            Section::Stage => t!("Stage display"),
             Section::Listener => t!("Listener and captions"),
             Section::Library => t!("Library"),
             Section::Remote => t!("Phones and screens"),
@@ -63,10 +66,11 @@ impl Section {
     }
 }
 
-const NAV: [(IconName, Section); 6] = [
+const NAV: [(IconName, Section); 7] = [
     (IconName::Settings, Section::General),
     (IconName::Palette, Section::Themes(None)),
     (IconName::Monitor, Section::Outputs),
+    (IconName::MonitorSpeaker, Section::Stage),
     (IconName::Folder, Section::Library),
     (IconName::MonitorSmartphone, Section::Remote),
     (IconName::Mic, Section::Listener),
@@ -81,6 +85,7 @@ const MAX_LINES: usize = 20;
 const MARGIN: f32 = 14.;
 /// The most a picker beside its row's words takes, at the Normal text size.
 const PICKER_W: f32 = 260.;
+const SWATCH_H: f32 = 38.;
 const TITLE_H: f32 = 56.;
 
 /// Of the window, for the list of pages and the space around it.
@@ -207,6 +212,7 @@ pub fn qa_pages(window: &Window, cx: &App) -> Option<(&'static str, Option<usize
     let page = match view.page {
         Section::General => "general",
         Section::Outputs => "outputs",
+        Section::Stage => "stage",
         Section::Listener => "listener",
         Section::Library => "library",
         Section::Remote => "remote",
@@ -511,6 +517,8 @@ pub struct SettingsView {
     backup_keep: Entity<InputState>,
     /// Empty = automatic.
     remote_port: Entity<InputState>,
+    church: Entity<InputState>,
+    stage: Option<Entity<stage::StageGroups>>,
     /// Made when first shown: it reads every font and makes about 45 controls.
     themes: Option<Entity<ThemesPage>>,
     overlay: Option<Entity<overlay::OverlayGroup>>,
@@ -543,7 +551,13 @@ impl SettingsView {
         let backup_keep = library::keep_input(window, cx);
         let port = prefs.remote_port.map_or(String::new(), |p| p.to_string());
         let remote_port = cx.new(|cx| InputState::new(window, cx).default_value(port).placeholder(t!("Automatic")));
+        let church = remote::church_input(&prefs.church_name, window, cx);
         let subscriptions = vec![
+            cx.subscribe_in(&church, window, |_, input, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    report(remote::save_church(&input.read(cx).value(), cx), window, cx);
+                }
+            }),
             // Saved when done typing, not at each digit: each change restarts the server.
             cx.subscribe_in(&remote_port, window, |_, input, event, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
@@ -571,10 +585,15 @@ impl SettingsView {
                 window.set_window_title(&t!("Settings"));
                 this.ccli.update(cx, |s, cx| s.set_placeholder(t!("None yet"), window, cx));
                 this.remote_port.update(cx, |s, cx| s.set_placeholder(t!("Automatic"), window, cx));
+                this.church.update(cx, |s, cx| s.set_placeholder(t!("None yet"), window, cx));
             }),
         ];
-        cx.on_release(|_, cx| {
+        cx.on_release(|this, cx| {
             cx.set_global(SettingsWindow(None));
+            // Typed, and the window closed before the field was left.
+            if let Err(e) = remote::save_church(&this.church.read(cx).value(), cx) {
+                log::error!("{e:#}");
+            }
             if let Err(e) = write_held(cx) {
                 log::error!("{e:#}");
             }
@@ -592,6 +611,8 @@ impl SettingsView {
             ccli,
             backup_keep,
             remote_port,
+            church,
+            stage: None,
             themes: None,
             overlay: None,
             background: None,
@@ -622,6 +643,7 @@ impl SettingsView {
                 });
             }
             Section::Outputs if self.overlay.is_none() => self.overlay = Some(cx.new(|cx| overlay::OverlayGroup::new(window, cx))),
+            Section::Stage if self.stage.is_none() => self.stage = Some(cx.new(stage::StageGroups::new)),
             Section::Listener if self.captions.is_none() => {
                 self.captions = Some(cx.new(|cx| captions::CaptionsGroup::new(window, cx)));
             }
@@ -989,9 +1011,10 @@ impl Render for SettingsView {
         let page = match self.page {
             Section::General => self.render_general(cx),
             Section::Outputs => self.render_outputs(window, cx),
+            Section::Stage => page("stage", self.stage.clone().map(IntoElement::into_any_element), cx),
             Section::Listener => self.render_listener(cx),
             Section::Library => library::render(&self.backup_keep, cx),
-            Section::Remote => remote::render(&self.remote_port, cx),
+            Section::Remote => remote::render(&self.remote_port, &self.church, cx),
             Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
         let themes = self.themes.clone().filter(|_| matches!(self.page, Section::Themes(_)));
@@ -1127,6 +1150,30 @@ fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, co
             .child(row_title(title, help, cx).flex_1().min_w(scaled(180.)))
             .child(control),
     )
+}
+
+/// Fixed pairs of colours to choose from, each shown by letters in it: a name, the background and the letters.
+fn swatches<const N: usize>(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    colors: [(SharedString, u32, u32); N],
+    chosen: usize,
+    on_click: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    let swatch = |(ix, (name, background, letters)): (usize, (SharedString, u32, u32))| {
+        let on_click = on_click.clone();
+        let button = tiles::choice((id, ix), name.clone(), ix == chosen, cx)
+            .w(scaled(74.))
+            .h(scaled(SWATCH_H))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(rgb(background))
+            .child(div().typed(Type::Heading).text_color(rgb(letters)).child("Aa"))
+            .on_click(move |_, window, cx| on_click(ix, window, cx));
+        v_flex().items_center().gap_2().child(button).child(div().typed(Type::Label).child(name))
+    };
+    h_flex().id(id).role(Role::RadioGroup).aria_label(label).flex_none().items_start().gap_3().children(colors.into_iter().enumerate().map(swatch))
 }
 
 fn row_title(title: impl Into<SharedString>, help: impl Into<SharedString>, cx: &App) -> Div {

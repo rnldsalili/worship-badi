@@ -1,6 +1,6 @@
 //! The stage display only reads the operator's state, so the audience output never changes because of it.
 use super::chord_chart::Fit;
-use super::stage_look::{StageLook, StageNext, StageText, opening, opening_chart, strip};
+use super::stage_look::{StageColor, StageLook, StageNext, StageText, opening, opening_chart, strip};
 use super::output_window::{Placement, display_uuid, projection_window, screen_list};
 use super::*;
 use crate::theme::LongLines;
@@ -67,14 +67,14 @@ const CLOSING: u64 = 5 * 60;
 /// The loaded item's time left turns amber this many seconds before its planned end.
 const ITEM_CLOSING: i64 = 60;
 const FLASH: Duration = Duration::from_secs(3);
-/// Sermon lengths offered in the Stage menu, in minutes.
-const SERMON_LENGTHS: [u32; 10] = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60];
+/// Sermon lengths offered in the Stage menu and in Settings, in minutes.
+pub const SERMON_LENGTHS: [u32; 10] = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60];
 /// Sent in the language showing: the app's words, not the operator's.
 pub(super) const MESSAGE_PRESETS: [&str; 5] =
     [tk!("Repeat chorus"), tk!("One more time"), tk!("Wrap up"), tk!("5 minutes"), tk!("2 minutes")];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) enum StageLayout {
+pub enum StageLayout {
     #[default]
     Lyrics,
     Large,
@@ -92,7 +92,7 @@ pub(super) fn item_layouts() -> impl Iterator<Item = (Option<&'static str>, &'st
 }
 
 impl StageLayout {
-    const ALL: [(StageLayout, &str, &str); 7] = [
+    pub const ALL: [(StageLayout, &str, &str); 7] = [
         (StageLayout::Lyrics, "lyrics", tk!("Lyrics")),
         (StageLayout::Large, "large", tk!("Lyrics, large")),
         (StageLayout::NextUp, "next", tk!("Next up")),
@@ -107,11 +107,11 @@ impl StageLayout {
     }
 
     /// *Whole song*'s lines break already, at a size of its own.
-    fn sizes_text(self) -> bool {
+    pub fn sizes_text(self) -> bool {
         !matches!(self, Self::Timer | Self::Song | Self::SongChords)
     }
 
-    fn shortens_next(self) -> bool {
+    pub fn shortens_next(self) -> bool {
         matches!(self, Self::Lyrics | Self::Chords)
     }
 
@@ -125,7 +125,7 @@ impl StageLayout {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum StageLanguage {
+pub enum StageLanguage {
     #[default]
     Both,
     First,
@@ -133,7 +133,7 @@ enum StageLanguage {
 }
 
 impl StageLanguage {
-    const ALL: [(StageLanguage, &str, &str); 3] = [
+    pub const ALL: [(StageLanguage, &str, &str); 3] = [
         (StageLanguage::Both, "both", tk!("Both")),
         (StageLanguage::First, "first", tk!("First language only")),
         (StageLanguage::Second, "second", tk!("Second language only")),
@@ -233,6 +233,15 @@ pub(super) struct StageControls {
     item: (SharedString, Option<StageLayout>),
 }
 
+/// What the operator sets for the stage and the app remembers.
+#[derive(Clone, Copy, PartialEq)]
+pub struct StageChoices {
+    pub layout: StageLayout,
+    pub language: StageLanguage,
+    pub look: StageLook,
+    pub sermon_minutes: u32,
+}
+
 /// The service's time and the sermon's.
 type Readouts = (Option<SharedString>, Option<(SharedString, Pace)>);
 
@@ -299,7 +308,12 @@ impl Operator {
         self.stage_controls.item = found.or_else(elsewhere).unwrap_or_default();
     }
 
-    fn set_stage_layout(&mut self, layout: StageLayout, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn stage_choices(&self) -> StageChoices {
+        let StageControls { layout, language, look, sermon_minutes, .. } = self.stage_controls;
+        StageChoices { layout, language, look, sermon_minutes }
+    }
+
+    pub fn set_stage_layout(&mut self, layout: StageLayout, window: &mut Window, cx: &mut Context<Self>) {
         let key = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("lyrics", |l| l.1);
         let saved = self.db.set_setting("stage_layout", key);
         self.report(saved, window, cx);
@@ -307,7 +321,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn set_stage_look(&mut self, look: StageLook, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_stage_look(&mut self, look: StageLook, window: &mut Window, cx: &mut Context<Self>) {
         let saved = self.db.set_setting("stage_look", &serde_json::to_string(&look).unwrap_or_default());
         self.report(saved, window, cx);
         self.stage_controls.look = look;
@@ -319,7 +333,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn set_stage_language(&mut self, language: StageLanguage, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_stage_language(&mut self, language: StageLanguage, window: &mut Window, cx: &mut Context<Self>) {
         let key = StageLanguage::ALL.iter().find(|l| l.0 == language).map_or("both", |l| l.1);
         let saved = self.db.set_setting("stage_language", key);
         self.report(saved, window, cx);
@@ -327,7 +341,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn set_sermon_minutes(&mut self, minutes: u32, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_sermon_minutes(&mut self, minutes: u32, window: &mut Window, cx: &mut Context<Self>) {
         let saved = self.db.set_setting("stage_sermon_minutes", &minutes.to_string());
         self.report(saved, window, cx);
         self.stage_controls.sermon_minutes = minutes;
@@ -485,6 +499,7 @@ impl Operator {
                 menu.item(item(&on, t!(label), act).checked(language == l))
             })
         });
+        let menu = menu.item(item(&entity, t!("Stage display settings…"), Box::new(|_, _, cx| settings::open(Section::Stage, cx))));
         let on = entity.clone();
         let heading = match transpose {
             0 => t!("Transpose for the band · none"),
@@ -875,9 +890,10 @@ impl Operator {
         match what {
             "layout" => self.set_stage_layout(StageLayout::parse(Some(value)), window, cx),
             "transpose" => self.set_transpose(value.parse().unwrap_or(0), cx),
-            "text" | "next" => {
+            "text" | "next" | "color" => {
                 let mut look = self.stage_controls.look;
                 match what {
+                    "color" => look.color = StageColor::ALL.iter().find(|l| l.1 == value).map_or(StageColor::White, |l| l.0),
                     "text" => look.text = StageText::ALL.iter().find(|l| l.1 == value).map_or(StageText::Normal, |l| l.0),
                     _ => look.next = StageNext::ALL.iter().find(|l| l.1 == value).map_or(StageNext::Whole, |l| l.0),
                 }
@@ -934,6 +950,7 @@ impl Operator {
             layout: StageLayout::ALL.iter().find(|l| l.0 == info.layout).map_or("lyrics", |l| l.1),
             text: StageText::ALL.iter().find(|l| l.0 == info.look.text).map_or("normal", |l| l.1),
             next: StageNext::ALL.iter().find(|l| l.0 == info.look.next).map_or("whole", |l| l.1),
+            color: StageColor::ALL.iter().find(|l| l.0 == info.look.color).map_or("white", |l| l.1),
             language: StageLanguage::ALL.iter().find(|l| l.0 == info.language).map_or("both", |l| l.1),
             title: joined([&info.title, &info.section]),
             practice: info.practice,
@@ -1093,12 +1110,7 @@ impl StageView {
         let every = tick_every(&info);
         let shown = Slides::of(&info);
         crate::qa::stage_song(shown.lit());
-        let slides = cx.new(|_| StageSlides {
-            shown,
-            now_theme: stage_theme(0xffffff, true, 24.),
-            next_theme: stage_theme(DIM, false, 24.),
-            large_theme: stage_theme(0xffffff, true, 45.),
-        });
+        let slides = cx.new(|_| StageSlides { themes: StageThemes::new(shown.color), shown });
         Self {
             operator,
             info,
@@ -1157,6 +1169,9 @@ impl StageView {
         crate::qa::stage_song(slides.lit());
         self.slides.update(cx, |this, cx| {
             if this.shown != slides {
+                if this.shown.color != slides.color {
+                    this.themes = StageThemes::new(slides.color);
+                }
                 this.shown = slides;
                 cx.notify();
             }
@@ -1173,12 +1188,27 @@ impl StageView {
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::qa::render("stage", cx);
-        let viewport = window.viewport_size();
-        let captions = self.info.captions.clone().map(|c| {
+        // Drawn fresh while assistive technology is on: a reused view drops out of its tree (`cached_pane`).
+        let slides = match window.is_a11y_active() {
+            true => self.slides.clone().into_any_element(),
+            false => self.slides.clone().cached(StyleRefinement::default().w_full().flex_1()).into_any_element(),
+        };
+        let drawn = self.info.draw(self.clock.clone(), slides, window.viewport_size(), window, cx);
+        match &self.by_hand {
+            Some(by_hand) => by_hand.decorate(drawn, window, cx),
+            None => drawn.into_any_element(),
+        }
+    }
+}
+
+impl StageInfo {
+    /// The whole display, `viewport` large, with the words as `slides`.
+    fn draw(&self, clock: SharedString, slides: AnyElement, viewport: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
+        let captions = self.captions.clone().map(|c| {
             crate::layers::render_captions(&c, None, viewport, window, cx).absolute().inset_0()
         });
         let vh = f32::from(viewport.height) / 100.;
-        let info = &self.info;
+        let info = self;
         let now_line = joined([&info.title, &info.section]);
         let badge = badge(info).map(|badge| match badge {
             "black" => (t!("BLACK"), rgb(0x525252), white()),
@@ -1186,7 +1216,7 @@ impl Render for StageView {
             "test" => (t!("TEST PATTERN"), rgb(0x525252), white()),
             _ => (t!("CLEARED"), rgb(0xfbbf24), black()),
         });
-        let (timer, clock) = (info.layout == StageLayout::Timer, self.clock.clone());
+        let timer = info.layout == StageLayout::Timer;
         let header = bar(8., vh)
             .child(div().flex_auto().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
             .children(info.practice.then(|| (t!("PRACTICE"), rgb(AMBER), black())).into_iter().chain(badge).map(|(text, bg, fg)| {
@@ -1271,15 +1301,58 @@ impl Render for StageView {
                 )
                 .children(banner)
             }
-            // Drawn fresh while assistive technology is on: a reused view drops out of its tree (`cached_pane`).
-            _ if window.is_a11y_active() => page.children(banner).child(self.slides.clone()),
-            _ => page.children(banner).child(self.slides.clone().cached(StyleRefinement::default().w_full().flex_1())),
+            _ => page.children(banner).child(slides),
         };
-        let drawn = page.children(captions);
-        match &self.by_hand {
-            Some(by_hand) => by_hand.decorate(drawn, window, cx),
-            None => drawn.into_any_element(),
-        }
+        page.children(captions)
+    }
+}
+
+/// The stage display with an example on it, drawn as the real one is: what the operator's choices look like.
+pub struct StagePreview {
+    info: StageInfo,
+    slides: Slides,
+    themes: StageThemes,
+}
+
+/// Public domain, and as a user's own words never translated.
+const EXAMPLE: [&str; 2] = [
+    "[D]Holy, [Bm]holy, [A]holy! [D]Lord God Al[G]might[D]y!\n[A]Early in the [D]morning our [E]song shall rise to [A]Thee",
+    "[D]Holy, [Bm]holy, [A]holy! [D]All the saints a[G]dore [D]Thee,\n[A]Casting down their [D]golden crowns a[E]round the glassy [A]sea",
+];
+
+impl StagePreview {
+    pub fn new(StageChoices { layout, look, sermon_minutes, .. }: StageChoices) -> Self {
+        let (sermon, pace) = sermon_text(Duration::from_secs(754), sermon_minutes);
+        let words = |ix: usize| SharedString::from(EXAMPLE[ix].lines().map(crate::chords::strip).collect::<Vec<_>>().join("\n"));
+        let live = |ix| Live { text: words(ix), ..Live::default() };
+        let label = |ix| SharedString::from(format!("Verse {}", ix + 1));
+        let song = matches!(layout, StageLayout::Song | StageLayout::SongChords).then(|| {
+            let chart = layout.has_chords();
+            let slide = |ix: usize| SongSlide { label: label(ix), text: if chart { SharedString::from(EXAMPLE[ix]) } else { words(ix) }, chart };
+            ((0..EXAMPLE.len()).map(slide).collect(), 0)
+        });
+        let info = StageInfo {
+            layout,
+            look,
+            title: "Holy, Holy, Holy".into(),
+            section: label(0),
+            now: live(0),
+            now_chords: EXAMPLE[0].into(),
+            next: live(1),
+            next_chords: EXAMPLE[1].into(),
+            next_section: label(1),
+            next_item: "Amazing Grace".into(),
+            sermon_timer: Some((sermon.into(), pace)),
+            song,
+            ..StageInfo::default()
+        };
+        Self { slides: Slides::of(&info), themes: StageThemes::new(look.color), info }
+    }
+
+    pub fn draw(&self, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
+        let slides = self.slides.draw(&self.themes, size, window).into_any_element();
+        let clock = time_of_day(crate::platform::now()).into();
+        self.info.draw(clock, slides, size, window, cx)
     }
 }
 
@@ -1318,6 +1391,7 @@ struct Slides {
     next_section: SharedString,
     next_item: SharedString,
     large: bool,
+    color: StageColor,
     /// Only the first line of the slide coming next, which `next` and `next_chords` then are.
     first: bool,
     /// Captions lie over the foot of the screen: the next slide keeps its room, or they would lie over the words now.
@@ -1351,6 +1425,7 @@ impl Slides {
             now_chords: info.now_chords.clone(),
             next_chords,
             large: info.look.text == StageText::Large,
+            color: info.look.color,
             first,
             captioned: info.captions.as_ref().is_some_and(|c| !c.style.top),
             next_section: info.next_section.clone(),
@@ -1377,20 +1452,35 @@ impl Slides {
 
 struct StageSlides {
     shown: Slides,
-    now_theme: Arc<Theme>,
-    next_theme: Arc<Theme>,
-    large_theme: Arc<Theme>,
+    themes: StageThemes,
+}
+
+struct StageThemes {
+    now: Arc<Theme>,
+    next: Arc<Theme>,
+    large: Arc<Theme>,
+}
+
+impl StageThemes {
+    fn new(color: StageColor) -> Self {
+        Self { now: stage_theme(color.rgb(), true, 24.), next: stage_theme(DIM, false, 24.), large: stage_theme(color.rgb(), true, 45.) }
+    }
 }
 
 impl Render for StageSlides {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::qa::render("stage_slides", cx);
-        let viewport = window.viewport_size();
+        self.shown.draw(&self.themes, window.viewport_size(), window)
+    }
+}
+
+impl Slides {
+    fn draw(&self, themes: &StageThemes, viewport: Size<Pixels>, window: &mut Window) -> Div {
         let vh = f32::from(viewport.height) / 100.;
-        let info = &self.shown;
+        let info = self;
         let taken = info.taken;
         let slide = |live: &Live, theme: &Arc<Theme>, height: f32, window: &mut Window| {
-            let strip = info.first && Arc::ptr_eq(theme, &self.next_theme);
+            let strip = info.first && Arc::ptr_eq(theme, &themes.next);
             let theme = match strip || info.large {
                 // Its letters are as large as a whole next slide's may be.
                 true if strip => Arc::new(Theme { max_text_size: NEXT_TEXT * 100. / height, ..breaks_lines(theme) }),
@@ -1415,22 +1505,22 @@ impl Render for StageSlides {
         let edge = || div().flex_none().h(px(2. * vh));
         let page = v_flex().size_full();
         if let Some((slides, at)) = &info.song {
-            return page.child(whole_song(slides, *at, viewport.width, 92. - taken, vh));
+            return page.child(whole_song(slides, *at, info.color, viewport.width, 92. - taken, vh));
         }
         match info.layout {
             StageLayout::Lyrics | StageLayout::Song | StageLayout::SongChords => {
                 let (now, next) = info.heights(&info.next.text);
-                page.child(slide(&info.now, &self.now_theme, now, window))
+                page.child(slide(&info.now, &themes.now, now, window))
                     .child(next_bar(bar(6., vh)))
-                    .child(slide(&info.next, &self.next_theme, next, window))
+                    .child(slide(&info.next, &themes.next, next, window))
                     .child(edge())
             }
             StageLayout::Large => {
-                page.child(slide(&info.now, &self.large_theme, 90. - taken, window)).child(edge())
+                page.child(slide(&info.now, &themes.large, 90. - taken, window)).child(edge())
             }
             StageLayout::Chords => {
                 let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
-                    let (theme, max) = if now { (&self.now_theme, 9. * vh) } else { (&self.next_theme, 6. * vh) };
+                    let (theme, max) = if now { (&themes.now, 9. * vh) } else { (&themes.next, 6. * vh) };
                     if !crate::chords::has_chords(text) {
                         return slide(live, theme, height, window);
                     }
@@ -1440,7 +1530,8 @@ impl Render for StageSlides {
                         false if info.first => Fit::Larger(larger),
                         false => Fit::Guessed,
                     };
-                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max, theme, how, window)
+                    let usual = if info.first && now { 60. - taken } else { height };
+                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), px(usual * vh), max, theme, how, window)
                 };
                 let chorded = crate::chords::has_chords(&info.next_chords);
                 let (now, next) = info.heights(if chorded { &info.next_chords } else { &info.next.text });
@@ -1451,9 +1542,9 @@ impl Render for StageSlides {
             }
             StageLayout::NextUp => {
                 let half = (84. - taken) / 2.;
-                page.child(slide(&info.now, &self.now_theme, half, window))
+                page.child(slide(&info.now, &themes.now, half, window))
                     .child(next_bar(bar(6., vh)))
-                    .child(slide(&info.next, &self.next_theme, half, window))
+                    .child(slide(&info.next, &themes.next, half, window))
                     .child(edge())
             }
             StageLayout::Timer => page,
@@ -1469,7 +1560,7 @@ const SONG_LARGER: f32 = 1.6;
 
 /// The slides of *Whole song* from a little before `at`, its slide bright and marked, in an area `height` hundredths of
 /// the window's height (`vh` points each) tall. Only what can be seen is laid out: Psalm 119 has 176 slides.
-fn whole_song(slides: &[SongSlide], at: usize, width: Pixels, height: f32, vh: f32) -> Div {
+fn whole_song(slides: &[SongSlide], at: usize, color: StageColor, width: Pixels, height: f32, vh: f32) -> Div {
     let size = SONG_TEXT * vh;
     // Rows are estimated from an average letter's width: with very wide or narrow text the slide on screen stands a row
     // or two higher or lower than meant.
@@ -1497,8 +1588,8 @@ fn whole_song(slides: &[SongSlide], at: usize, width: Pixels, height: f32, vh: f
             .mb(px(0.6 * size))
             .pl(px(1.5 * vh))
             .border_l(px(0.6 * vh))
-            .border_color(if ix == at { white() } else { black() })
-            .when(ix == at, |d| d.text_color(white()))
+            .border_color(if ix == at { rgb(color.rgb()).into() } else { black() })
+            .when(ix == at, |d| d.text_color(rgb(color.rgb())))
             .when(named, |d| d.child(div().text_size(px(0.7 * size)).font_weight(FontWeight::BOLD).child(slide.label.clone())))
             .when(slide.chart, |d| d.children(chord_chart::chart_rows(&slide.text, size)))
             .children(words.lines().map(|line| match line.strip_prefix(SECONDARY) {
@@ -1554,7 +1645,7 @@ fn first_shown(rows: &[f32], at: usize, above: f32, seen: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, Slides, SongSlide, StageInfo, StageLanguage, StageLayout, StageLook, StageNext, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, song_scale, first_shown, song_rows,
+        Pace, Slides, SongSlide, StageChoices, StageInfo, StagePreview, StageLanguage, StageLayout, StageLook, StageNext, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, song_scale, first_shown, song_rows,
         tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
@@ -1609,6 +1700,11 @@ mod tests {
         assert_eq!(sermon_text(secs(33 * 60 + 12), 30), ("+3:12".into(), Pace::Over));
         assert_eq!(sermon_text(secs(90 * 60), 20), ("+1:10:00".into(), Pace::Over));
         assert_eq!(sermon_text(secs(0), 3).1, Pace::Closing);
+        let preview = |sermon_minutes| {
+            let choices = StageChoices { layout: StageLayout::Timer, language: StageLanguage::Both, look: StageLook::default(), sermon_minutes };
+            StagePreview::new(choices).info.sermon_timer.unwrap()
+        };
+        assert_eq!([10, 15, 30].map(preview), [("+2:34".into(), Pace::Over), ("12:34".into(), Pace::Closing), ("12:34".into(), Pace::OnTime)]);
     }
 
     #[test]

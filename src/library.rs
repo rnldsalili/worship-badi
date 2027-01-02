@@ -28,6 +28,10 @@ pub struct Prefs {
     pub remote_words: bool,
     /// People's phones get the words while the output is hidden too: a church without a projector.
     pub remote_words_hidden: bool,
+    /// What those phones start with, one of `remote::wire::COLORS`, until a person picks their own.
+    pub remote_words_colors: &'static str,
+    /// Shown on them while there are no words; empty = none.
+    pub church_name: String,
 }
 
 pub fn use_theme(db: &Db, prefs: &Entity<Prefs>, key: &str, id: i64, cx: &mut App) -> Result<()> {
@@ -61,6 +65,8 @@ impl Prefs {
             remote_pin: setting("remote_pin").unwrap_or_default(),
             remote_words: setting("remote_words").as_deref() == Some("on"),
             remote_words_hidden: setting("remote_words_hidden").as_deref() == Some("on"),
+            remote_words_colors: crate::remote::wire::colors(setting("remote_words_colors").as_deref()),
+            church_name: setting("church_name").unwrap_or_default(),
         })
     }
 

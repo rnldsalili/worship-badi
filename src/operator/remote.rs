@@ -547,6 +547,11 @@ impl Operator {
         }
     }
 
+    fn phones_words(&self, cx: &App) -> wire::Words {
+        let prefs = self.prefs.read(cx);
+        wire::Words::for_phones(&self.phones_live(cx), prefs.remote_words_colors, &prefs.church_name)
+    }
+
     /// `output_open`, without the windows themselves.
     fn output_shown(&self, cx: &App) -> bool {
         (0..self.outputs.len()).any(|i| self.shows_output(i, cx))
@@ -758,7 +763,7 @@ impl RemoteFeed {
             send(&mut self.sent_pages, server, "stream", json("stream", &operator.stream_words(cx)));
         }
         if counts.readers > 0 {
-            send(&mut self.sent_pages, server, "words", json("words", &wire::Words::for_phones(&operator.phones_live(cx))));
+            send(&mut self.sent_pages, server, "words", json("words", &operator.phones_words(cx)));
         }
         if counts.captioned == 0 {
             return;
