@@ -1175,7 +1175,9 @@ pub(crate) struct Player {
     pub(crate) blank: bool,
     /// Until it is there: the engine says for a moment that it is still where it was.
     sought: Option<Sought>,
-    /// It had to step to the frame it was last sent to (`step`).
+    /// Paused here, in seconds into what it plays, where no frame came: looking for one, the engine ran to the file's end.
+    rest: Option<f64>,
+    /// It had to step to the frame it was last sent to (`settle`).
     stepped: bool,
     length: Option<f64>,
     /// Holds there until `play`.
@@ -1256,6 +1258,7 @@ impl Player {
             held: false,
             blank: false,
             sought: None,
+            rest: None,
             stepped: false,
             length: None,
             ended: false,
@@ -1311,7 +1314,8 @@ impl Player {
                 return Ok(());
             }
             // Mid-seek the engine may still report the end it is leaving.
-            if !self.repeat && !self.ended && !self.on_its_way() && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
+            let here = self.rest.is_some() || self.on_its_way();
+            if !self.repeat && !self.ended && !here && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
                 self.ended = true;
             }
         }
@@ -1334,7 +1338,7 @@ impl Player {
     }
 
     fn sent(&mut self, to: f64) {
-        self.stepped = false;
+        (self.stepped, self.rest) = (false, None);
         self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false, last: false });
     }
 
@@ -1381,22 +1385,36 @@ impl Player {
                 self.sought = Some(Sought { at: Instant::now(), ..sought });
                 return self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true);
             }
-            self.send(sought.to)?;
-            self.stepped = true;
-            self.sought = Some(Sought { to: sought.to, at: Instant::now(), wary: false, unsure: false, again: true, last: true });
+        }
+        self.send_last(sought.to)
+    }
+
+    /// Plays at once if it is to: at the file's end again a moment later, the engine would start over.
+    fn send_last(&mut self, to: f64) -> windows::core::Result<()> {
+        self.send(to)?;
+        self.stepped = true;
+        self.sought = Some(Sought { to, at: Instant::now(), wary: false, unsure: false, again: true, last: true });
+        if !self.paused && !self.ended {
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            unsafe { self.engine.Play()? };
         }
         Ok(())
     }
 
     /// It is at `to`, though no frame came.
     fn land(&mut self, to: f64) -> windows::core::Result<()> {
+        self.rest = self.sought.filter(|sought| sought.last && self.paused && !self.ended).map(|_| to);
         (self.sought, self.blank) = (None, true);
         if let Some(part) = &mut self.part {
             part.last = part.from + to;
         }
         if std::mem::take(&mut self.held) && !self.paused && !self.ended {
-            // SAFETY: plain Media Foundation call, on the thread that made the engine.
-            unsafe { self.engine.Play()? };
+            // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+            unsafe {
+                if self.engine.IsPaused().as_bool() && !self.engine.IsEnded().as_bool() {
+                    self.engine.Play()?;
+                }
+            }
         }
         Ok(())
     }
@@ -1478,6 +1496,9 @@ impl Player {
                 }
                 return Ok(());
             }
+            if self.rest.is_some() {
+                return Ok(());
+            }
             self.play_after_step()?;
             let past = new.is_some_and(|at| at >= part.to);
             // Mid-seek the engine may still report the end it is leaving.
@@ -1556,14 +1577,15 @@ impl Player {
 
     /// Plays on; at the end of a file played once, from the start again.
     pub(crate) fn play(&mut self) {
-        self.paused = false;
+        let was_paused = std::mem::take(&mut self.paused);
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
+            let ended = self.stepped && self.engine.IsEnded().as_bool();
+            let ran_on = self.sought.filter(|sought| was_paused && (sought.last || ended)).map(|sought| sought.to);
             if std::mem::take(&mut self.ended) {
                 check("SetCurrentTime", self.send(0.0));
-            } else if let Some(Sought { to, .. }) = self.sought.filter(|_| self.stepped && self.engine.IsEnded().as_bool()) {
-                // A step ended the file, which would start over.
-                check("SetCurrentTime", self.send(to));
+            } else if let Some(to) = self.rest.or(ran_on) {
+                return check("Play", self.send_last(to));
             }
             // Held, `poll` plays it once it is where it starts.
             if !self.held {
@@ -1578,6 +1600,7 @@ impl Player {
         match self.length {
             Some(length) if self.ended => length,
             Some(_) if let Some(Sought { to, .. }) = self.sought.filter(|_| self.on_its_way()) => to,
+            Some(_) if let Some(to) = self.rest => to,
             Some(length) if let Some(part) = self.part => {
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 (unsafe { self.engine.GetCurrentTime() } - part.from).clamp(0.0, length)
