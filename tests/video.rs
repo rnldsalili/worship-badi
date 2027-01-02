@@ -441,35 +441,33 @@ fn last_picture(dir: &Path) -> Vec<String> {
     problems
 }
 
-/// Where the sound goes on without a picture: Play right after a paused move there plays the rest of it, whenever it comes;
-/// paused, the video stays there with the picture that was up, looping too, also in a window that takes it anew.
+/// Where the sound goes on without a picture, a paused video stays with the picture that was up, looping too, also in a
+/// window that takes it anew. Play plays on from there, whenever it comes: checked where there is a sound device, without
+/// which the engine ends with the picture (GitHub's).
 #[cfg(target_os = "windows")]
 fn sound_alone(dir: &Path) -> Vec<String> {
     let clip = "color=c=red:size=320x180:rate=30:d=1.5[r];color=c=blue:size=320x180:rate=30:d=1.5[b];\
                 [r][b]concat=n=2:v=1[out0];anullsrc=d=6[out1]";
     let clip = make_clip(dir, "sound-alone.mp4", clip, &["-t", "6", "-pix_fmt", "yuv420p", "-bf", "0", "-c:a", "aac"]).unwrap();
     let (secs, ms) = (Duration::from_secs, Duration::from_millis);
-    for silent in [true, false] {
-        let mut player = if silent { Player::open_silent(&clip, false) } else { Player::open_here(&clip, false) }.unwrap();
-        let (opened, mut seen) = (Instant::now(), vec![]);
-        let done = run(&mut player, secs(9), |p| {
-            if seen.len() as u128 <= opened.elapsed().as_millis() / 250 {
-                seen.push(format!("{:.2}{}", p.position(), if p.ended() { " ended" } else { "" }));
-            }
-            true
-        });
-        println!("video: with sound alone at its end, played with silent {silent}, every 0.25 s at {}, {done:?}", seen.join(", "));
-    }
+    let mut player = Player::open_here(&clip, false).unwrap();
+    let mut plays_on = false;
+    run(&mut player, secs(12), |p| {
+        plays_on |= (4. ..5.).contains(&p.position());
+        !plays_on && !p.ended()
+    })
+    .unwrap();
+    println!("video: where the sound is alone, the engine plays on: {plays_on}");
     let mut problems = vec![];
     for (start_ms, repeat) in [(0, false), (0, true), (1000, false), (1000, true)] {
         let what = format!("sound alone, from {start_ms} ms, looping {repeat}");
         let from = start_ms as f64 / 1000.;
         let (picture, alone) = (2.5 - from, 4. - from);
-        let mut player = Player::open_silent(&clip, repeat).unwrap();
+        let mut player = Player::open_here(&clip, repeat).unwrap();
         player.pause();
         player.set_clip(Clip { volume: 0., start_ms, end_ms: 0 });
         run(&mut player, secs(5), |p| p.duration().is_none() || colour(p).is_none()).unwrap();
-        for wait in (0..600).step_by(40) {
+        for wait in (0..600).step_by(40).filter(|_| plays_on) {
             player.pause();
             player.seek(picture);
             run(&mut player, secs(1), |p| colour(p) != Some("blue")).unwrap();
@@ -494,14 +492,15 @@ fn sound_alone(dir: &Path) -> Vec<String> {
         for _ in 0..4 {
             player.pause();
             player.seek(picture);
-            run(&mut player, secs(1), |p| colour(p) != Some("blue")).unwrap();
+            run(&mut player, secs(2), |p| colour(p) != Some("blue")).unwrap();
             player.seek(alone);
-            let (sent, mut odd) = (Instant::now(), None);
+            let (sent, mut odd, mut frames) = (Instant::now(), None, player.frames);
             run(&mut player, ms(1500), |p| {
-                let seen = (p.position(), colour(p));
-                let right = (seen.0 - alone).abs() < 0.11 && seen.1.is_none_or(|colour| colour == "blue") && !p.ended();
+                let new = (p.frames != frames).then(|| colour(p));
+                frames = p.frames;
+                let right = (p.position() - alone).abs() < 0.11 && new.is_none_or(|new| new == Some("blue")) && !p.ended();
                 if !right && odd.is_none() {
-                    odd = Some(format!("after {:?}: {seen:?}, ended {}", sent.elapsed(), p.ended()));
+                    odd = Some(format!("after {:?} at {} s, a new picture {new:?}, ended {}", sent.elapsed(), p.position(), p.ended()));
                 }
                 true
             })
@@ -518,9 +517,19 @@ fn sound_alone(dir: &Path) -> Vec<String> {
             !there
         })
         .unwrap();
-        let blue = there && matches!(shown_by(&chain.swap).2[..3], [b, _, r] if b > 180 && r < 60);
-        if !blue {
-            problems.push(format!("{what}, paused at {alone} s: a window that takes it anew shows its picture: {there}, blue: {blue}"));
+        let shown = there.then(|| shown_by(&chain.swap).2[..3].to_vec());
+        if !matches!(shown.as_deref(), Some([b, _, r]) if *b > 180 && *r < 60) {
+            problems.push(format!("{what}, paused at {alone} s: a window that takes it anew shows {shown:?} (blue, green, red)"));
+        }
+        player.play();
+        let (played, mut moved) = (Instant::now(), false);
+        run(&mut player, secs(4), |p| {
+            moved |= p.ended() || p.position() > alone + 0.3 || repeat && p.position() < alone - 0.5;
+            !moved
+        })
+        .unwrap();
+        if !moved {
+            problems.push(format!("{what}: {:?} after Play it is still at {} s", played.elapsed(), player.position()));
         }
     }
     println!("video: paused and played on where the sound is alone, {} problems", problems.len());
@@ -545,9 +554,9 @@ fn opened_elsewhere(dir: &Path) -> Vec<String> {
             if !paused {
                 player.play();
             }
-            let (mut seen, mut first) = (vec![], None);
+            let (mut seen, mut first, mut frames) = (vec![], None, 0);
             let mut look = |p: &Player| {
-                if p.frames > 0
+                if std::mem::replace(&mut frames, p.frames) != p.frames
                     && let Some(colour) = colour(p)
                 {
                     first.get_or_insert(p.position());
