@@ -449,6 +449,17 @@ fn sound_alone(dir: &Path) -> Vec<String> {
                 [r][b]concat=n=2:v=1[out0];anullsrc=d=6[out1]";
     let clip = make_clip(dir, "sound-alone.mp4", clip, &["-t", "6", "-pix_fmt", "yuv420p", "-bf", "0", "-c:a", "aac"]).unwrap();
     let (secs, ms) = (Duration::from_secs, Duration::from_millis);
+    for silent in [true, false] {
+        let mut player = if silent { Player::open_silent(&clip, false) } else { Player::open_here(&clip, false) }.unwrap();
+        let (opened, mut seen) = (Instant::now(), vec![]);
+        let done = run(&mut player, secs(9), |p| {
+            if seen.len() as u128 <= opened.elapsed().as_millis() / 250 {
+                seen.push(format!("{:.2}{}", p.position(), if p.ended() { " ended" } else { "" }));
+            }
+            true
+        });
+        println!("video: with sound alone at its end, played with silent {silent}, every 0.25 s at {}, {done:?}", seen.join(", "));
+    }
     let mut problems = vec![];
     for (start_ms, repeat) in [(0, false), (0, true), (1000, false), (1000, true)] {
         let what = format!("sound alone, from {start_ms} ms, looping {repeat}");
