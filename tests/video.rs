@@ -469,7 +469,9 @@ fn sound_alone(dir: &Path) -> Vec<String> {
             run(&mut player, ms(900), |p| {
                 let at = p.position() - alone;
                 let right = !p.ended() && (-0.1..played.elapsed().as_secs_f64() + 0.15).contains(&at);
-                odd = odd.or((!right).then(|| format!("{:?} later it is at {} s, ended {}", played.elapsed(), p.position(), p.ended())));
+                if !right && odd.is_none() {
+                    odd = Some(format!("{:?} later it is at {} s, ended {}", played.elapsed(), p.position(), p.ended()));
+                }
                 true
             })
             .unwrap();
@@ -487,7 +489,9 @@ fn sound_alone(dir: &Path) -> Vec<String> {
             run(&mut player, ms(1500), |p| {
                 let seen = (p.position(), colour(p));
                 let right = (seen.0 - alone).abs() < 0.11 && seen.1.is_none_or(|colour| colour == "blue") && !p.ended();
-                odd = odd.or((!right).then(|| format!("after {:?}: {seen:?}, ended {}", sent.elapsed(), p.ended())));
+                if !right && odd.is_none() {
+                    odd = Some(format!("after {:?}: {seen:?}, ended {}", sent.elapsed(), p.ended()));
+                }
                 true
             })
             .unwrap();
