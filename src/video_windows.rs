@@ -1189,7 +1189,7 @@ struct Part {
 const LATER: f64 = 0.001;
 
 /// For sound alone to begin a seek and land it: no frame says that it has.
-const LANDS: Duration = Duration::from_millis(100);
+const SOUND_LANDS: Duration = Duration::from_millis(100);
 
 impl Player {
     /// Call it on the main thread: its engine is used there.
@@ -1287,7 +1287,7 @@ impl Player {
             let (video, seeking) = unsafe { (self.engine.HasVideo().as_bool(), self.engine.IsSeeking().as_bool()) };
             if video {
                 self.step()?;
-            } else if !seeking && at.elapsed() >= LANDS {
+            } else if !seeking && at.elapsed() >= SOUND_LANDS {
                 self.sought = None;
             }
         }
