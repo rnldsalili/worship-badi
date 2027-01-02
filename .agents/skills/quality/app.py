@@ -1381,6 +1381,61 @@ def s_ahead_once(t: Run) -> None:
         t.check(drawn['preview'] <= 4, f'{step}: the preview drew again and again: {drawn}')
 
 
+def s_video_keeps_place(t: Run) -> None:
+    """A live video nobody draws for a while (the logo is up, or every output is closed) has its player closed. Back, it
+    is where it would be had it played on unseen, as under Black: paused, where it was; played out, at its end."""
+    app = t.start('window,songs,logo')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 60, sound=60)
+    names = {1: ('Long', {}), 2: ('Part', {'clip': {'start_ms': 20000, 'end_ms': 26000}})}
+    media = [{'id': n, 'name': name, 'kind': 'video', 'file': 'clip.mp4', **more} for n, (name, more) in names.items()]
+    items = [{'kind': 'media', 'ids': [1], 'name': 'Long'}, {'kind': 'media', 'ids': [2], 'name': 'Part'},
+             {'kind': 'media', 'ids': [2], 'name': 'Loop', 'repeat': True}]
+    import_service(t, 'Place', items, files={'clip.mp4': clip.read_bytes()}, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    toggle = 'key/secondary-shift-p'
+
+    def at(since: float, before: float, what: str) -> None:
+        now = app.state()['video_at']
+        late = now - before - (time.monotonic() - since)
+        t.check(-0.7 <= late <= 0.7, f'{what}: at {now} s, {late:+.1f} s from where it should be')
+
+    def away(*lines: str, back: dict) -> tuple[float, float]:
+        """Out of sight until its player is closed, then back: when it left and where it was then."""
+        since, before = time.monotonic(), app.state()['video_at']
+        t.do(lines[0])
+        time.sleep(8.)
+        t.do(lines[0], wait=back)
+        time.sleep(0.5)
+        return since, before
+
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True})
+    time.sleep(3.)
+    at(*away('logo', back={'logo': False, 'video_playing': True}), 'played on under the logo')
+    still = t.do(toggle, 'quiet/300', video_playing=False)['video_at']
+    t.check(still > 10, f'paused at {still} s')
+    away('logo', back={'logo': False, 'video_at': still})
+    t.expect(video_playing=False, video_at=still)
+    away('output', back={'outputs_open': 1, 'video_at': still})
+    t.expect(video_playing=False, video_at=still)
+    t.do(toggle, wait={'video_playing': True})
+    at(time.monotonic(), still, 'played on after the output was closed')
+    # With nothing drawing it, the key works all the same.
+    t.do('output', wait={'outputs_open': 0})
+    time.sleep(7.)
+    still = t.do(toggle, 'quiet/300', video_playing=False)['video_at']
+    t.do('output', wait={'outputs_open': 1, 'video_at': still})
+    t.expect(video_playing=False)
+
+    t.do('item/2', 'next', live_item=2, wait={'video_playing': True})
+    away('logo', back={'logo': False, 'media_times': 'Video 0:00 left', 'video_playing': False})
+    t.do(toggle, wait={'video_playing': True})
+    at(time.monotonic(), 0, 'played again after it ended under the logo')
+    t.do('item/3', 'next', live_item=3, wait={'video_playing': True})
+    since, before = away('logo', back={'logo': False, 'video_playing': True})
+    at(since, before - 6, 'a loop that came round under the logo')
+
+
 @alone
 def s_video_stills(t: Run) -> None:
     """A video background in the grid view: the thumbnails and NEXT show a still, so
