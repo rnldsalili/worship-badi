@@ -1198,6 +1198,8 @@ struct Sought {
     at: Instant,
     /// Sent on before it was where it was sent first, whose frame may come yet.
     overtook: bool,
+    /// A frame came that may have been that one, or this place's own, which began long before it.
+    unsure: bool,
 }
 
 /// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
@@ -1301,12 +1303,14 @@ impl Player {
             self.frames += 1;
             if self.arrived(at) {
                 self.sought = None;
+            } else if let Some(sought) = &mut self.sought {
+                sought.unsure = true;
             }
         } else if let Some(Sought { at, .. }) = self.sought {
             // SAFETY: plain Media Foundation calls, on the thread that made the engine.
             let (video, seeking) = unsafe { (self.engine.HasVideo().as_bool(), self.engine.IsSeeking().as_bool()) };
             if video {
-                self.step()?;
+                self.settle()?;
             } else if !seeking && at.elapsed() >= SEEKS {
                 self.sought = None;
             }
@@ -1317,7 +1321,7 @@ impl Player {
 
     fn sent(&mut self, to: f64) {
         self.stepped = false;
-        self.sought = Some(Sought { to, at: Instant::now(), overtook: self.on_its_way() });
+        self.sought = Some(Sought { to, at: Instant::now(), overtook: self.sought.is_some(), unsure: false });
     }
 
     /// Not for long: where a file has sound but no picture, no frame says that it is there.
@@ -1335,12 +1339,17 @@ impl Player {
     }
 
     /// Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands the frame
-    /// over, even when sent there again: a step to it does.
-    fn step(&mut self) -> windows::core::Result<()> {
+    /// over, even when sent there again: a step to it does. But after an `unsure` frame a step could go one too far.
+    fn settle(&mut self) -> windows::core::Result<()> {
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
             let arrived = self.engine.IsPaused().as_bool() && !self.engine.IsSeeking().as_bool();
-            if arrived && !self.stepped {
+            if let Some(Sought { to, at, .. }) = self.sought.filter(|sought| sought.unsure) {
+                if arrived && at.elapsed() >= SEEKS {
+                    self.sought = None;
+                    return self.send(to);
+                }
+            } else if arrived && !self.stepped {
                 self.stepped = true;
                 self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
             }
@@ -1388,7 +1397,8 @@ impl Player {
                 }
             }
             // Sent somewhere, the engine may hand over a frame of where it was first.
-            if let Some(at) = new.filter(|at| (part.from..part.to).contains(at) && self.arrived(at - part.from)) {
+            let inside = new.filter(|at| (part.from..part.to).contains(at));
+            if let Some(at) = inside.filter(|at| self.arrived(at - part.from)) {
                 self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
                 self.sought = None;
@@ -1398,7 +1408,9 @@ impl Player {
             }
             if self.held {
                 if new.is_none() {
-                    self.step()?;
+                    self.settle()?;
+                } else if let Some(sought) = self.sought.as_mut().filter(|_| inside.is_some()) {
+                    sought.unsure = true;
                 }
                 return Ok(());
             }
@@ -1431,6 +1443,16 @@ impl Player {
         self.sent(at - self.part.map_or(0.0, |part| part.from));
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         unsafe { self.engine.SetCurrentTime(at + LATER) }
+    }
+
+    /// To `to` seconds into what it plays.
+    fn send(&mut self, to: f64) -> windows::core::Result<()> {
+        if let Some(part) = self.part {
+            return self.go(part.from + to);
+        }
+        self.sent(to);
+        // SAFETY: plain Media Foundation call, on the thread that made the engine.
+        unsafe { self.engine.SetCurrentTime(to) }
     }
 
     pub(crate) fn set_muted(&mut self, muted: bool) {
@@ -1474,14 +1496,7 @@ impl Player {
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
             if std::mem::take(&mut self.ended) {
-                let sought = match self.part {
-                    Some(part) => self.go(part.from),
-                    None => {
-                        self.sent(0.0);
-                        self.engine.SetCurrentTime(0.0)
-                    }
-                };
-                check("SetCurrentTime", sought);
+                check("SetCurrentTime", self.send(0.0));
             }
             // Held, `poll` plays it once it is where it starts.
             if !self.held {
@@ -1517,16 +1532,7 @@ impl Player {
         if std::mem::take(&mut self.ended) {
             self.pause();
         }
-        let to = to.clamp(0.0, length);
-        let sought = match self.part {
-            Some(part) => self.go(part.from + to),
-            None => {
-                self.sent(to);
-                // SAFETY: plain Media Foundation call, on the thread that made the engine.
-                unsafe { self.engine.SetCurrentTime(to) }
-            }
-        };
-        check("SetCurrentTime", sought);
+        check("SetCurrentTime", self.send(to.clamp(0.0, length)));
     }
 
     /// None until the file has loaded.
