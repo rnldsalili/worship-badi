@@ -516,6 +516,52 @@ fn sound_alone(dir: &Path) -> Vec<String> {
     problems
 }
 
+/// Opened to start at a place, as one that was closed there: its first picture is that place's, paused it stays there, and
+/// played it goes on from there to its end, or round again.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn opened_elsewhere(dir: &Path) -> Vec<String> {
+    let colours = "color=c=red:size=320x180:rate=30:d=1[r];color=c=lime:size=320x180:rate=30:d=1[g];\
+                   color=c=blue:size=320x180:rate=30:d=1[b];[r][g][b]concat=n=3:v=1";
+    let clip = make_clip(dir, "opened.mp4", colours, &["-t", "3", "-pix_fmt", "yuv420p", "-g", "300", "-sc_threshold", "0"]).unwrap();
+    let mut problems = vec![];
+    for (start_ms, end_ms, to) in [(0, 0, 1.3), (600, 2400, 0.7)] {
+        for (repeat, paused) in [(false, true), (false, false), (true, true), (true, false)] {
+            let what = format!("opened {to} s into {start_ms}–{end_ms} ms, looping {repeat}, paused {paused}");
+            let mut player = Player::open_here(&clip, repeat).unwrap();
+            player.pause();
+            player.set_clip(Clip { volume: 0., start_ms, end_ms });
+            player.start_at(to);
+            if !paused {
+                player.play();
+            }
+            let (mut seen, mut first) = (vec![], None);
+            let mut look = |p: &Player| {
+                if p.frames > 0
+                    && let Some(colour) = colour(p)
+                {
+                    first.get_or_insert(p.position());
+                    if seen.last() != Some(&colour) {
+                        seen.push(colour);
+                    }
+                }
+                seen.len() < if paused { 9 } else { 3 } && !p.ended()
+            };
+            run(&mut player, Duration::from_secs(if paused { 2 } else { 6 }), &mut look).unwrap();
+            let (at, ended) = (player.position(), player.ended());
+            let right = match (paused, repeat) {
+                (true, _) => seen == ["green"] && (at - to).abs() < 0.1 && player.paused() && !ended,
+                (false, false) => seen == ["green", "blue"] && ended,
+                (false, true) => seen == ["green", "blue", "red"] && !ended,
+            };
+            if !right || first.is_none_or(|at| (at - to).abs() > 0.3) {
+                problems.push(format!("{what}: it showed {seen:?}, first at {first:?}, and is at {at} s, ended {ended}"));
+            }
+        }
+    }
+    println!("video: opened at a place, {} problems", problems.len());
+    problems
+}
+
 /// Paused where the sound plays on without a picture, none is waited for long.
 #[cfg(target_os = "macos")]
 fn no_picture_there(dir: &Path) {
@@ -738,7 +784,7 @@ fn main() {
     sent_elsewhere(&dir);
     no_picture_there(&dir);
     long_pictures(&dir);
-    let problems = [last_picture(&dir), slow_moves(&dir)].concat();
+    let problems = [opened_elsewhere(&dir), last_picture(&dir), slow_moves(&dir)].concat();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     phone_video(&dir);
     on_a_layer(&clip, mtm);
@@ -1247,7 +1293,7 @@ fn main() {
     parts(&dir);
     sent_elsewhere(&dir);
     long_pictures(&dir);
-    let problems = [last_picture(&dir), slow_moves(&dir), sound_alone(&dir)].concat();
+    let problems = [opened_elsewhere(&dir), last_picture(&dir), slow_moves(&dir), sound_alone(&dir)].concat();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     phone_video(&dir);
     under_a_window(&dir);
@@ -1483,7 +1529,7 @@ fn main() {
     parts(&dir);
     sent_elsewhere(&dir);
     long_pictures(&dir);
-    let problems = [last_picture(&dir), slow_moves(&dir)].concat();
+    let problems = [opened_elsewhere(&dir), last_picture(&dir), slow_moves(&dir)].concat();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     phone_video(&dir);
     loop_transport_stream(&dir);

@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 #[path = "video_frame.rs"]
 mod frame;
 pub use frame::{Clip, Progress};
-use frame::{Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
+use frame::{Closed, ClosedPlayers, Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Also copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
@@ -122,7 +122,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
     player.set_muted(!loud);
@@ -140,7 +140,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.play();
     if !std::mem::replace(&mut players.ticking, true) {
@@ -175,15 +175,18 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// None until it has loaded, or when nobody draws it.
+/// None until it has loaded, the first time.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
-    let player = players.map.get(&(path, take))?.player.as_ref()?;
-    Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
+    let key = (path, take);
+    let Some(entry) = players.map.get(&key) else { return players.closed.get(&key).map(|closed| closed.progress(Instant::now())) };
+    let player = entry.player.as_ref()?;
+    let Some(length) = player.duration() else { return entry.from.map(|from| from.progress(Instant::now())) };
+    Some(Progress { at: player.position(), length, paused: player.paused(), ended: player.ended() })
 }
 
-/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again, paused.
+/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again.
 pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
     let Some(players) = cx.try_global::<Players>() else { return false };
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
@@ -193,7 +196,7 @@ pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
 /// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
 /// The views are to be redrawn.
 pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
-    with_player(path, take, cx, |player| {
+    with_player(path, take, cx, |closed| closed.seek(to, Instant::now()), |player| {
         let Some(length) = player.duration() else { return };
         let ended = player.ended();
         player.seek(frame::short_of_end(to, length));
@@ -205,15 +208,25 @@ pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
 
 /// Played after its end, it starts over. The views are to be redrawn.
 pub fn set_paused(path: &Path, take: u64, paused: bool, cx: &mut App) {
-    with_player(path, take, cx, |player| if paused { player.pause() } else { player.play() });
+    let change = |player: &mut Player| if paused { player.pause() } else { player.play() };
+    with_player(path, take, cx, |closed| closed.set_paused(paused, Instant::now()), change);
 }
 
 /// Nothing without a player: one is only opened where it is drawn.
-fn with_player(path: &Path, take: u64, cx: &mut App, change: impl FnOnce(&mut Player)) {
+fn with_player(path: &Path, take: u64, cx: &mut App, closed: impl FnOnce(&mut Closed), change: impl FnOnce(&mut Player)) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    if let Some(player) = players.map.get_mut(&key).and_then(|entry| entry.player.as_mut()) {
-        change(player);
+    if let Some(entry) = players.map.get_mut(&key) {
+        let Some(player) = &mut entry.player else { return };
+        match &mut entry.from {
+            Some(from) if player.duration().is_none() => {
+                closed(from);
+                from.open(player);
+            }
+            _ => change(player),
+        }
+    } else if let Some(showing) = players.closed.get_mut(&key) {
+        closed(showing);
     }
 }
 
@@ -272,14 +285,17 @@ fn canonical(path: &Path) -> PathBuf {
 fn entry<'a>(
     map: &'a mut HashMap<(PathBuf, u64), Entry>,
     clips: &HashMap<PathBuf, Clip>,
+    closed: &mut ClosedPlayers,
     path: &Path,
     key: (PathBuf, u64),
     repeat: bool,
 ) -> &'a mut Entry {
     let (take, now) = (key.1, Instant::now());
-    let entry = map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, clips.get(path), Failed::default()));
+    let entry = map.entry(key).or_insert_with_key(|key| {
+        Entry::open(path, take, repeat, clips.get(path), Failed::default(), closed.remove(key))
+    });
     if take == 0 && entry.player.is_none() && entry.failure.over(now) {
-        *entry = Entry::open(path, take, repeat, clips.get(path), entry.failure);
+        *entry = Entry::open(path, take, repeat, clips.get(path), entry.failure, None);
     }
     entry.drawn = now;
     entry
@@ -299,7 +315,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed, path, key, repeat);
     if entry.hold.drawn(entry.drawn)
         && let Some(player) = &mut entry.player
     {
@@ -333,13 +349,17 @@ fn tick(cx: &mut App) {
             let ticking = cx.update(|cx| {
                 let players = cx.global_mut::<Players>();
                 let (mut freed, mut redraw) = (vec![], vec![]);
-                players.map.retain(|(path, _), entry| {
+                let closed = &mut players.closed;
+                players.map.retain(|key, entry| {
                     // Failed entries stay, so each bad file is logged once (`Failed`).
                     if entry.player.is_some() && entry.drawn.elapsed() >= IDLE {
                         freed.extend(entry.targets.drain(..).filter_map(|t| t.image));
+                        if let Some(showing) = entry.closed(key.1) {
+                            closed.insert(key.clone(), showing);
+                        }
                         return false;
                     }
-                    entry.tick(path, &mut freed, &mut redraw);
+                    entry.tick(&key.0, &mut freed, &mut redraw);
                     true
                 });
                 players.ticking = players.map.values().any(|e| e.player.is_some());
@@ -382,6 +402,7 @@ struct Players {
     ticking: bool,
     /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
     clips: HashMap<PathBuf, Clip>,
+    closed: ClosedPlayers,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
 }
@@ -412,6 +433,8 @@ struct Entry {
     viewers: Viewers<ViewId>,
     hold: Hold,
     failure: Failed,
+    /// What its player started from, until that has loaded.
+    from: Option<Closed>,
 }
 
 impl Default for Entry {
@@ -423,21 +446,35 @@ impl Default for Entry {
             viewers: Viewers::default(),
             hold: Hold::default(),
             failure: Failed::default(),
+            from: None,
         }
+    }
+}
+
+impl Closed {
+    /// Its next player, before that has loaded, goes to where it would be by now.
+    fn open(&self, player: &mut Player) {
+        let (at, plays) = self.opens(Instant::now());
+        player.start_at(at);
+        if plays { player.play() } else { player.pause() }
     }
 }
 
 impl Entry {
     /// Take 0 (backgrounds, previews, thumbnails) is never heard, so it decodes no sound at all.
-    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed) -> Self {
-        let mut entry = Entry { failure, ..Entry::default() };
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed, from: Option<Closed>) -> Self {
+        let mut entry = Entry { failure, from, ..Entry::default() };
         match Player::open(path, repeat, take != 0) {
             Ok(player) => {
                 let player = entry.player.insert(player);
                 // A media take waits on its first frame (for NEXT) until `start`.
                 if take != 0 {
                     player.pause();
-                    player.set_clip(clip.copied().unwrap_or_default());
+                    let clip = clip.copied().unwrap_or_default();
+                    player.set_clip(from.map_or(clip, |from| from.clip(clip.volume)));
+                    if let Some(from) = from {
+                        from.open(player);
+                    }
                 }
             }
             Err(e) => _ = entry.fail(path, &e),
@@ -522,6 +559,14 @@ impl Entry {
         });
     }
 
+    /// For its next player, as this one is closed; take 0 starts over.
+    fn closed(&self, take: u64) -> Option<Closed> {
+        let player = self.player.as_ref().filter(|_| take != 0)?;
+        let Some(length) = player.duration() else { return self.from };
+        let was = Progress { at: player.position(), length, paused: player.paused(), ended: player.ended() };
+        Some(Closed::new(was, player.repeat, player.clip, Instant::now()))
+    }
+
     fn fail(&mut self, path: &Path, e: &anyhow::Error) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
         let played = self.player.take().is_some_and(|player| player.frames > 0);
         if self.failure.failed(Instant::now(), played) {
@@ -566,6 +611,8 @@ pub(crate) struct Player {
     clip: Clip,
     /// Where the part it plays starts in the file, in seconds, once loaded.
     from: f64,
+    /// Where in that part it starts, the first time.
+    start: f64,
     length: Option<f64>,
     /// Holds there until `play`.
     ended: bool,
@@ -639,6 +686,7 @@ impl Player {
                 paused: false,
                 clip: Clip::default(),
                 from: 0.0,
+                start: 0.0,
                 length: None,
                 ended: false,
                 frames: 0,
@@ -774,12 +822,13 @@ impl Player {
                 // SAFETY: `n-video` is a gint property, read into a gint.
                 unsafe { (gst.object_get)(self.playbin, c"n-video".as_ptr(), &mut videos as *mut c_int, null::<c_char>()) };
                 self.has_video = Some(videos > 0);
-                if from > 0.0 {
+                let start = std::mem::take(&mut self.start).min(to - from);
+                if from + start > 0.0 {
                     // The file's first frame. Paused since it opened, the sink is given no other until the seek.
                     self.shared.sample.lock().unwrap_or_else(|e| e.into_inner()).take();
                 }
-                if self.repeat || from > 0.0 || to < length {
-                    self.seek_to(0.0);
+                if self.repeat || from + start > 0.0 || to < length {
+                    self.seek_to(start);
                 }
                 if !self.paused {
                     self.set_state(STATE_PLAYING);
@@ -824,9 +873,15 @@ impl Player {
         self.set_volume(clip.volume);
     }
 
+    /// Opened, it goes there before anything of it is seen or heard.
+    pub(crate) fn start_at(&mut self, to: f64) {
+        self.start = to;
+        self.at.set(to);
+    }
+
     /// Still loading, at the file's first frame, with a start of its own to go to: nothing of it may be seen or heard.
     fn waits(&self) -> bool {
-        self.clip.start_ms > 0 && self.length.is_none()
+        (self.clip.start_ms > 0 || self.start > 0.0) && self.length.is_none()
     }
 
     pub(crate) fn paused(&self) -> bool {
