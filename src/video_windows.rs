@@ -724,7 +724,7 @@ impl Chain {
         if self.picture != picture {
             (self.picture, self.frame) = (picture, 0);
         }
-        if self.frame == player.frames || player.held || self.frame > 0 && !self.landed(Duration::ZERO)? {
+        if self.frame == player.frames || player.held || player.blank || self.frame > 0 && !self.landed(Duration::ZERO)? {
             return Ok(());
         }
         let Picture { size, whole, .. } = self.picture;
@@ -1024,14 +1024,16 @@ impl Entry {
         target.drawn = now;
         let every = refresh_every(copy);
         // A new copy's first frame comes at once; after that, small copies wait their turn.
-        if player.frames > target.frame && !player.held && (target.image.is_none() || now.duration_since(target.made) >= every) {
+        if player.frames > target.frame && !player.held && !player.blank && (target.image.is_none() || now.duration_since(target.made) >= every) {
             let pixels = target.read(player)?;
             let frame = image::RgbaImage::from_raw(copy.0, copy.1, pixels).context("a frame of the wrong size")?;
             freed.extend(target.image.replace(Arc::new(RenderImage::new([image::Frame::new(frame)]))));
             (target.frame, target.made) = (player.frames, now);
         }
         self.viewers.drew(view, target.frame, now, every);
-        Ok(target.image.clone().map(|image| (image, at)))
+        // At a new size, where there is none to copy: one of another size.
+        let image = target.image.clone().or_else(|| self.targets.iter().filter(|_| player.blank).find_map(|t| t.image.clone()));
+        Ok(image.map(|image| (image, at)))
     }
 
     /// Its player and the shape its video is to be shown in, once it has a picture.
@@ -1169,6 +1171,8 @@ pub(crate) struct Player {
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
+    /// The engine may have an empty picture, green when copied: no frame came where it was last sent.
+    pub(crate) blank: bool,
     /// Until it is there: the engine says for a moment that it is still where it was.
     sought: Option<Sought>,
     /// It had to step to the frame it was last sent to (`step`).
@@ -1202,6 +1206,8 @@ struct Sought {
     unsure: bool,
     /// Sent there again as a step from there went too far.
     again: bool,
+    /// Sent there after all else brought no frame: there is none to wait for.
+    last: bool,
 }
 
 /// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
@@ -1209,6 +1215,9 @@ const LATER: f64 = 0.001;
 
 /// How long the engine may take to say that it seeks.
 const SEEKS: Duration = Duration::from_millis(100);
+
+/// Past this a move is over, whatever the engine says: one in a 4K file with one key frame takes up to 4 s.
+const LOST: Duration = Duration::from_secs(10);
 
 /// A frame this far from where it was sent, in seconds, is that place's.
 const NEAR: f64 = 0.1;
@@ -1245,6 +1254,7 @@ impl Player {
             clip: Clip::default(),
             part: None,
             held: false,
+            blank: false,
             sought: None,
             stepped: false,
             length: None,
@@ -1278,6 +1288,7 @@ impl Player {
                 if from > 0.0 || to < length {
                     let to = if to < length { to } else { f64::INFINITY };
                     self.part = Some(Part { from, to, first: None, last: 0.0 });
+                    self.sent(0.0);
                 } else if std::mem::take(&mut self.held) && !self.paused {
                     self.engine.Play()?;
                 }
@@ -1309,19 +1320,14 @@ impl Player {
                 return Ok(());
             }
             self.frames += 1;
+            self.blank = false;
             if self.arrived(at) {
                 self.sought = None;
             } else if let Some(sought) = &mut self.sought {
                 sought.unsure = true;
             }
-        } else if let Some(Sought { at, .. }) = self.sought {
-            // SAFETY: plain Media Foundation calls, on the thread that made the engine.
-            let (video, seeking) = unsafe { (self.engine.HasVideo().as_bool(), self.engine.IsSeeking().as_bool()) };
-            if video {
-                self.settle()?;
-            } else if !seeking && at.elapsed() >= SEEKS {
-                self.sought = None;
-            }
+        } else {
+            self.settle()?;
         }
         self.play_after_step()?;
         Ok(())
@@ -1329,12 +1335,15 @@ impl Player {
 
     fn sent(&mut self, to: f64) {
         self.stepped = false;
-        self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false });
+        self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false, last: false });
     }
 
-    /// Not for long: where a file has sound but no picture, no frame says that it is there.
     fn on_its_way(&self) -> bool {
-        self.sought.is_some_and(|sought| sought.at.elapsed() < KEEP_ALIVE)
+        self.sought.is_some_and(|sought| {
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            let seeking = unsafe { self.engine.IsSeeking() }.as_bool();
+            sought.at.elapsed() < if seeking { LOST } else { KEEP_ALIVE }
+        })
     }
 
     /// Whether the frame at `at` seconds into what it plays is of where it was last sent.
@@ -1347,20 +1356,47 @@ impl Player {
     }
 
     /// Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands the frame
-    /// over, even when sent there again: a step to it does. But after an `unsure` frame a step could go one too far.
+    /// over, even when sent there again: a step to it does. But after an `unsure` frame a step could go one too far. Where
+    /// the sound goes on without a picture there is none at all, and the step ends the file: sent there a last time, it
+    /// has landed. Each try has its time, as until one ends `held` keeps it from playing.
     fn settle(&mut self) -> windows::core::Result<()> {
+        let Some(sought) = self.sought else { return Ok(()) };
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
-            let waited = self.sought.is_none_or(|sought| sought.at.elapsed() >= SEEKS);
-            if !waited || !self.engine.IsPaused().as_bool() || self.engine.IsSeeking().as_bool() {
+            let (waited, seeking) = (sought.at.elapsed(), self.engine.IsSeeking().as_bool());
+            if waited < SEEKS || seeking && waited < LOST {
                 return Ok(());
             }
-            if let Some(Sought { to, .. }) = self.sought.take_if(|sought| sought.unsure) {
-                self.send(to)?;
-            } else if !self.stepped {
-                self.stepped = true;
-                self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
+            // Playing, it hands over the next ones by itself.
+            let frames_come = self.engine.HasVideo().as_bool() && self.engine.IsPaused().as_bool();
+            if !frames_come || seeking || sought.last {
+                return self.land(sought.to);
             }
+            if sought.unsure {
+                self.sought = None;
+                return self.send(sought.to);
+            }
+            if !self.stepped {
+                self.stepped = true;
+                self.sought = Some(Sought { at: Instant::now(), ..sought });
+                return self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true);
+            }
+            self.send(sought.to)?;
+            self.stepped = true;
+            self.sought = Some(Sought { to: sought.to, at: Instant::now(), wary: false, unsure: false, again: true, last: true });
+        }
+        Ok(())
+    }
+
+    /// It is at `to`, though no frame came.
+    fn land(&mut self, to: f64) -> windows::core::Result<()> {
+        (self.sought, self.blank) = (None, true);
+        if let Some(part) = &mut self.part {
+            part.last = part.from + to;
+        }
+        if std::mem::take(&mut self.held) && !self.paused && !self.ended {
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            unsafe { self.engine.Play()? };
         }
         Ok(())
     }
@@ -1409,9 +1445,12 @@ impl Player {
             // Asked while it seeks too: paused, the engine arrives only once it is asked for the frame it was sent to.
             let new = self.new_frame();
             if part.first.is_none() {
-                let Some(first) = new else { return Ok(()) };
-                let starts = part.from > 0.0;
-                part = Part { from: part.from + first, to: part.to + first, first: new, ..part };
+                // None for so long: the file's own clock will do.
+                let lost = self.sought.is_some_and(|sought| sought.at.elapsed() >= LOST);
+                let Some(first) = new.or(lost.then_some(0.0)) else { return Ok(()) };
+                self.sought = None;
+                let starts = part.from > 0.0 || new.is_none();
+                part = Part { from: part.from + first, to: part.to + first, first: Some(first), ..part };
                 self.part = Some(part);
                 if starts {
                     return Ok(self.go(part.from)?);
@@ -1425,6 +1464,7 @@ impl Player {
             if let Some(at) = inside.filter(|at| self.arrived(at - part.from)) {
                 self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
+                self.blank = false;
                 self.sought = None;
                 if std::mem::take(&mut self.held) && !self.paused && !self.ended {
                     self.engine.Play()?;
@@ -1521,6 +1561,9 @@ impl Player {
         unsafe {
             if std::mem::take(&mut self.ended) {
                 check("SetCurrentTime", self.send(0.0));
+            } else if let Some(Sought { to, .. }) = self.sought.filter(|_| self.stepped && self.engine.IsEnded().as_bool()) {
+                // A step ended the file, which would start over.
+                check("SetCurrentTime", self.send(to));
             }
             // Held, `poll` plays it once it is where it starts.
             if !self.held {
