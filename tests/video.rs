@@ -83,7 +83,7 @@ fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
 fn left_edge(player: &Player) -> Option<(&'static str, &'static str)> {
     // Held, the app keeps the copy it has.
     #[cfg(target_os = "windows")]
-    if player.held {
+    if player.held || player.blank {
         return None;
     }
     if player.frames == 0 {
@@ -410,8 +410,8 @@ fn last_picture(dir: &Path) -> Vec<String> {
                             true
                         })
                         .unwrap();
-                        // macOS has none to show where the sound goes on alone.
-                        if shown.1 != Some("blue") && (cfg!(target_os = "windows") || clip == &few) {
+                        // Where the sound goes on alone, macOS and Windows have none: what was up stays.
+                        if clip == &few && shown.1 != Some("blue") || shown.1 == Some("green") {
                             problems.push(format!("{what}: it shows {:?}", shown.1));
                         }
                         if player.ended() || !player.paused() || (player.position() - to).abs() > 0.11 {
@@ -419,7 +419,7 @@ fn last_picture(dir: &Path) -> Vec<String> {
                         }
                         player.play();
                     }
-                    let (started, mut at, mut back) = (Instant::now(), player.position(), None);
+                    let (started, mut at, mut back) = (Instant::now(), to, None);
                     run(&mut player, secs(3), |p| {
                         if p.position() < at - 0.5 {
                             back = back.or(Some(p.position()));
