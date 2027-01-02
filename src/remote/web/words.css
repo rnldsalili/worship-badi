@@ -58,6 +58,10 @@ body {
 /* Over the words' empty end, so they stay where they are when it fades. */
 .words #bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); -webkit-transition: opacity .4s; transition: opacity .4s; display: flex; justify-content: center; flex-wrap: wrap; padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom, 0px)); }
 .words.resting #bar { opacity: 0; pointer-events: none; }
+/* In the buttons' place, before the words get it: nothing of them is covered that wasn't. */
+.words #hint { position: absolute; top: 0; left: 1rem; right: 1rem; bottom: env(safe-area-inset-bottom, 0px); display: flex; align-items: center; justify-content: center; margin: 0; text-align: center; color: var(--dim); opacity: 0; pointer-events: none; }
+.words.hinting #hint { opacity: 1; }
+.words.hinting #bar button { opacity: 0; }
 .words button { min-width: 52px; min-height: 48px; margin: .25rem; padding: 0 1rem; border: 1px solid var(--edge); border-radius: .6rem; background: var(--raised); color: var(--text); font: inherit; font-size: 1rem; touch-action: manipulation; }
 .words button[aria-pressed=true] { background: var(--text); color: var(--bg); }
 .words button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
