@@ -3825,6 +3825,12 @@ def s_video_position(t: Run) -> None:
     at = app.state()['video_at']
     near(t.do('key/tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
     near(t.do('key/home', 'quiet/300', item=1), 0, 'Home on the bar', 0.3)
+    # A right click moves nothing, and the arrows are the slides'.
+    near(click(0.5), 30, 'a click in the middle of the paused video', 0.7)
+    left, y, width = app.state()['video_slider']
+    t.do(f'click/right/{left + width // 4}/{y}', 'key/right', 'quiet/300', item=2, live_item=1)
+    near(app.state(), 30, 'a right click and Right', 0.7)
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True})
     t.do('resize/980/600', 'quiet/300', 'draw', item=1)
     t.expect(right_panel_over=0)
     t.do('key/escape', cleared=True, video_at=None)
@@ -5182,10 +5188,13 @@ def s_output_lock(t: Run) -> None:
 
 
 def s_audio_lock(t: Run) -> None:
-    """The lock holds the background audio's place against its slider, which moves it again once unlocked."""
+    """The lock holds the background audio's place against its slider, which moves it again once unlocked. Moved back
+    after its end, the audio waits there for Play, and its slide chosen again starts it over."""
     t.start('songs')
-    import_service(t, 'Quiet', [{'kind': 'media', 'ids': [1], 'name': 'Quiet'}], files={'quiet.wav': silence(60)},
-                   media=[{'id': 1, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav'}])
+    names = {1: ('Quiet', 'quiet.wav', 60), 2: ('Short', 'short.wav', 6)}
+    import_service(t, 'Quiet', [{'kind': 'media', 'ids': [n], 'name': name} for n, (name, _, _) in names.items()],
+                   files={file: silence(secs) for _, file, secs in names.values()},
+                   media=[{'id': n, 'name': name, 'kind': 'audio', 'file': file} for n, (name, file, _) in names.items()])
     t.do('item/1', 'next', wait={'audio_playing': True})
     # The line with the time left, which comes once the length is known, moves the slider.
     t.eventually(lambda: t.app.state()['media_times'], 'the audio has no length')
@@ -5205,6 +5214,14 @@ def s_audio_lock(t: Run) -> None:
     t.do('key/enter', 'quiet/600', live_ix=0, audio_playing=True)
     at = t.app.state()['audio_at']
     t.check(at >= 25, f'Enter on the slides started the audio over: at {at} s')
+    x, y = t.app.state()['audio_slider']
+    t.do('item/2', 'next', live_item=2, wait={'audio': 'Short', 'audio_playing': True})
+    t.app.wait({'audio_playing': False}, 12)
+    t.do(f'click/left/{x}/{y}', 'quiet/600', audio_playing=False, audio_at=3)
+    t.reach('slides')
+    t.do('key/enter', live_ix=0, wait={'audio_playing': True})
+    at = t.app.state()['audio_at']
+    t.check(at < 3, f'its slide chosen again left the audio at {at} s')
 
 
 def s_library_panel(t: Run) -> None:

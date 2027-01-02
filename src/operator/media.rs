@@ -75,8 +75,17 @@ struct Audio {
     shown: Readout,
     /// Started in practice: it stops when practice ends.
     practice: bool,
+    /// Sent back after its end, and not played since.
+    sent_back: bool,
     _poll: Task<()>,
     _sliders: [Subscription; 2],
+}
+
+impl Audio {
+    /// Shown again, it starts over.
+    fn over(&self) -> bool {
+        self.player.ended() || self.sent_back
+    }
 }
 
 /// Keeps its own slides, so loading another item doesn't stop it.
@@ -160,6 +169,12 @@ fn starts_track(paused: Option<bool>, again: bool) -> bool {
         None => true,
         Some(paused) => paused && !again,
     }
+}
+
+/// Whether a slide show waits at this slide: its video is paused.
+fn holds(live: &Live, cx: &App) -> bool {
+    let video = live.media.as_deref().and_then(Shown::sound);
+    video.and_then(|(path, take)| crate::video::progress(path, take, cx)).is_some_and(|video| video.paused)
 }
 
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
@@ -402,8 +417,7 @@ impl Operator {
             return;
         }
         let every = Duration::from_secs(secs.into());
-        let paused = slides[ix].media.as_deref().and_then(Shown::sound);
-        let paused = paused.and_then(|(path, take)| crate::video::progress(path, take, cx)).is_some_and(|video| video.paused);
+        let paused = holds(&slides[ix], cx);
         let (due, tick) = (Instant::now() + every, self.slideshow_ticks(cx));
         let (rows, left) = ((0..slides.len()).collect(), paused.then_some(every));
         self.bin.slideshow = Some(Slideshow { rows, slides, at: ix, every, due, left, _tick: tick });
@@ -455,6 +469,10 @@ impl Operator {
             return cx.notify();
         }
         if show.left.is_some() {
+            // A paused video that failed can't be played on.
+            if !holds(live, cx) {
+                self.hold_slideshow(false, cx);
+            }
             return;
         }
         let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) else {
@@ -492,7 +510,7 @@ impl Operator {
     pub(super) fn track_to_start(&self) -> Option<i64> {
         let song = self.song.as_ref().filter(|_| self.live_ix.is_none())?;
         let track = self.media_file(song.track_id?).filter(|m| m.kind == MediaKind::Audio)?;
-        let playing = self.bin.audio.as_ref().filter(|a| a.path == track.path && !a.player.ended());
+        let playing = self.bin.audio.as_ref().filter(|a| a.path == track.path && !a.over());
         let again = self.song_on_screen() == Some(song.id);
         starts_track(playing.map(|a| a.player.paused()), again).then_some(track.id)
     }
@@ -514,7 +532,7 @@ impl Operator {
 
     pub(super) fn audio_over(&self, ix: usize) -> bool {
         let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| &m.source) else { return false };
-        !self.bin.audio.as_ref().is_some_and(|audio| audio.path == *path && !audio.player.ended())
+        !self.bin.audio.as_ref().is_some_and(|audio| audio.path == *path && !audio.over())
     }
 
     fn play_audio(&mut self, path: PathBuf, name: SharedString, repeat: bool, cx: &mut Context<Self>) {
@@ -540,6 +558,7 @@ impl Operator {
                             return;
                         }
                         let length = audio.player.duration().unwrap_or(0.);
+                        audio.sent_back = audio.over();
                         audio.player.seek(f64::from(v.start()) * length);
                     }
                 }
@@ -584,6 +603,7 @@ impl Operator {
             seeking: false,
             shown: Readout::default(),
             practice: self.practice.is_some() && !before,
+            sent_back: false,
             _poll: poll,
             _sliders: sliders,
         });
@@ -624,6 +644,7 @@ impl Operator {
                 return;
             }
             if let Some(audio) = &mut self.bin.audio {
+                audio.sent_back = false;
                 audio.player.play();
             }
         } else if let Some(audio) = &mut self.bin.audio {
@@ -1117,10 +1138,6 @@ impl Operator {
     }
 
     fn seek_video(&mut self, take: u64, to: f64, window: &mut Window, cx: &mut Context<Self>) {
-        // Moved with the mouse, the slider gives the keys back; reached with Tab, it keeps them for the next step.
-        if !self.pressing(window) {
-            self.rest_focus(window, cx);
-        }
         let Some(path) = self.bin.video.as_ref().filter(|video| video.take == take).map(|video| video.path.clone()) else { return };
         if !self.locked_out(window, cx) {
             crate::video::seek(&path, take, to, cx);
@@ -1192,6 +1209,11 @@ impl Operator {
                 .child(
                     div()
                         .key_context("Position")
+                        // Only Tab gives it the keys: a press with any button leaves them with the slides.
+                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                            window.prevent_default();
+                            this.rest_focus(window, cx);
+                        }))
                         .relative()
                         .flex_1()
                         .child(Slider::new(&slider).accessibility_label(t!("Video position")).disabled(progress.is_none()))
