@@ -189,13 +189,16 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
 }
 
 /// For `platform::keep_drawing`: every refresh while a video plays in the window, about once a second while one was
-/// drawn or kept there lately (so its player stays), else None.
+/// drawn or kept there lately (so its player stays), else None. Every refresh too while a seek lands: paused, its one
+/// picture comes a moment after it.
 pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
     let players = cx.try_global::<Players>()?;
     if players.watching.keys().any(|((w, _), _)| *w == window) {
         return Some(Duration::ZERO);
     }
-    players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
+    let landing = players.map.values().filter_map(|e| e.player.as_ref()?.sought.as_ref()).any(|s| s.at.elapsed() < KEEP_ALIVE);
+    let wait = if landing { Duration::ZERO } else { KEEP_ALIVE };
+    players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| wait)
 }
 
 /// Its volume in those open too, its start and end in those opened after this. A theme's background of the same file
