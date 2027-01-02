@@ -268,6 +268,82 @@ fn parts(dir: &Path) {
     assert!(near(whole.duration().unwrap(), 3.) && colour(&whole) == Some("red"), "{:?} s, {:?}", whole.duration(), colour(&whole));
 }
 
+/// The position bar: a video played once to its end goes on from where a seek sends it then, more than once; paused, a
+/// seek shows the picture there and stays paused. The clip is red, green and blue, a second each; its parts start and
+/// end inside a colour.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn sent_elsewhere(dir: &Path) {
+    let colours = "color=c=red:size=320x180:rate=30:d=1[r];color=c=lime:size=320x180:rate=30:d=1[g];\
+                   color=c=blue:size=320x180:rate=30:d=1[b];[r][g][b]concat=n=3:v=1";
+    let clip = make_clip(dir, "sent.mp4", colours, &["-t", "3", "-pix_fmt", "yuv420p", "-g", "300", "-sc_threshold", "0"]).unwrap();
+    let long = Duration::from_secs(10);
+    // (start, end) in ms; then a place in the red, the green and the blue, in seconds from the start.
+    for (start_ms, end_ms, [red, green, blue]) in [(0, 0, [0.5, 1.5, 2.5]), (600, 2400, [0.2, 0.9, 1.6])] {
+        for repeat in [false, true] {
+            let what = format!("{start_ms}–{end_ms} ms, looping {repeat}");
+            let mut player = Player::open_here(&clip, repeat).unwrap();
+            player.pause();
+            player.set_clip(Clip { volume: 0., start_ms, end_ms });
+            run(&mut player, long, |p| p.duration().is_none() || colour(p).is_none()).unwrap();
+            let length = player.duration().unwrap();
+
+            // Paused, back and forth. Now and then a system loses one of them, so many.
+            for round in 0..8 {
+                for (to, expected) in [(green, "green"), (red, "red"), (blue, "blue")] {
+                    player.seek(to);
+                    assert!((player.position() - to).abs() < 0.1, "{what}: sent to {to} s, it says {} s", player.position());
+                    run(&mut player, long, |p| colour(p) != Some(expected)).unwrap();
+                    assert_eq!(colour(&player), Some(expected), "{what}, round {round}: paused, sent to {to} s");
+                    assert!(player.paused() && (player.position() - to).abs() < 0.1, "{what}: at {} s, not {to}", player.position());
+                }
+            }
+            player.seek(green);
+            player.play();
+            run(&mut player, long, |p| p.position() < green + 0.2).unwrap();
+            assert!(!player.paused() && !player.ended() && player.position() < green + 0.6, "{what}: at {} s", player.position());
+
+            if repeat {
+                // The next pass starts at the beginning, not where this one was sent to.
+                player.seek(length - 0.3);
+                let (mut at, mut began) = (player.position(), None);
+                run(&mut player, long, |p| {
+                    began = (p.position() < at - 0.5).then(|| p.position());
+                    at = p.position();
+                    began.is_none()
+                })
+                .unwrap();
+                let began = began.unwrap_or_else(|| panic!("{what}: sent near its end, it never started over"));
+                assert!(began < 0.3 && !player.ended(), "{what}: the next pass began at {began} s");
+                continue;
+            }
+            for _ in 0..3 {
+                run(&mut player, long, |p| !p.ended()).unwrap();
+                assert!(player.ended() && player.position() == length, "{what}: ended {}, at {} s", player.ended(), player.position());
+                player.seek(green);
+                assert!(player.paused() && !player.ended() && (player.position() - green).abs() < 0.1, "{what}: after its end");
+                player.play();
+                run(&mut player, long, |p| !p.ended() && colour(p) != Some("green")).unwrap();
+                assert_eq!(colour(&player), Some("green"), "{what}: sent to {green} s after its end, at {} s", player.position());
+                let started = Instant::now();
+                run(&mut player, long, |p| !p.ended() && colour(p) != Some("blue")).unwrap();
+                assert_eq!(colour(&player), Some("blue"), "{what}: it didn't play on after its end");
+                assert!(started.elapsed() < Duration::from_secs(2), "{what}: the blue came after {:?}", started.elapsed());
+            }
+            run(&mut player, long, |p| !p.ended()).unwrap();
+            // Waiting there: the picture of that place comes before it plays.
+            player.seek(red);
+            run(&mut player, long, |p| colour(p) != Some("red")).unwrap();
+            assert!(player.paused() && colour(&player) == Some("red"), "{what}: {:?} after its end", colour(&player));
+            player.play();
+            run(&mut player, long, |p| !p.ended()).unwrap();
+            player.play();
+            run(&mut player, long, |p| !p.ended() && colour(p) != Some("red")).unwrap();
+            assert!(!player.ended() && player.position() < 0.6, "{what}: played after its end, at {} s", player.position());
+        }
+        println!("video: {start_ms}–{end_ms} ms went wherever it was sent, paused, playing and after its end");
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<u32> {
     let start = Instant::now();
@@ -381,6 +457,7 @@ fn main() {
     assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
     assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
     parts(&dir);
+    sent_elsewhere(&dir);
     phone_video(&dir);
     on_a_layer(&clip, mtm);
     undisturbed_on_a_layer(&dir, mtm);
@@ -418,6 +495,15 @@ fn on_a_layer(clip: &Path, mtm: MainThreadMarker) {
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay on a layer at {} s", once.position());
     run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
     assert!(once.ended(), "never ended again");
+    for to in [0.3, 0.6, 0.1] {
+        once.seek(to);
+        assert!(once.paused() && !once.ended() && (once.position() - to).abs() < 0.05, "sent to {to} s, it is at {} s", once.position());
+        once.play();
+        let started = Instant::now();
+        run(&mut once, Duration::from_secs(5), |p| !p.ended()).unwrap();
+        let (took, left) = (started.elapsed().as_secs_f64(), length - to);
+        assert!(once.ended() && (left - 0.15..left + 0.5).contains(&took), "from {to} s after its end it played {took} s on a layer");
+    }
 }
 
 /// The windows share a player, so what one of them asks for must not move the picture in the others. Only the file's first
@@ -877,6 +963,7 @@ fn main() {
     assert!(!on_first(&cued), "Go left the first frame up");
     drop(cued);
     parts(&dir);
+    sent_elsewhere(&dir);
     phone_video(&dir);
     under_a_window(&dir);
     filled_to_the_edges(&dir);
@@ -1095,6 +1182,7 @@ fn main() {
     }
     stills(&dir, &clip, &garbage);
     parts(&dir);
+    sent_elsewhere(&dir);
     phone_video(&dir);
     loop_transport_stream(&dir);
     no_network(&dir);

@@ -110,6 +110,8 @@ const NOT_TYPING: &str = "Operator && !Input && !PopupMenu && !Editor";
 /// The slides' own, which also stay off in the library while an editor is open: only a click on the slides brings them
 /// back.
 const SLIDE_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside";
+/// Those the video's position bar takes once Tab has reached it.
+const STEP_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside && !Position";
 
 /// Those that press a button reached with Tab, else run the service (`Operator::pressing`).
 const PRESS_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Button";
@@ -126,13 +128,13 @@ const ESC_SPENT: Duration = Duration::from_millis(500);
 pub fn bind_keys(cx: &mut App) {
     menu_bar::bind_keys(cx);
     cx.bind_keys([
-        KeyBinding::new("right", NextSlide, Some(SLIDE_KEYS)),
-        KeyBinding::new("down", NextSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("right", NextSlide, Some(STEP_KEYS)),
+        KeyBinding::new("down", NextSlide, Some(STEP_KEYS)),
         KeyBinding::new("space", NextSlide, Some(ADVANCE_KEY)),
-        KeyBinding::new("left", PrevSlide, Some(SLIDE_KEYS)),
-        KeyBinding::new("up", PrevSlide, Some(SLIDE_KEYS)),
-        KeyBinding::new("home", FirstSlide, Some(SLIDE_KEYS)),
-        KeyBinding::new("end", LastSlide, Some(SLIDE_KEYS)),
+        KeyBinding::new("left", PrevSlide, Some(STEP_KEYS)),
+        KeyBinding::new("up", PrevSlide, Some(STEP_KEYS)),
+        KeyBinding::new("home", FirstSlide, Some(STEP_KEYS)),
+        KeyBinding::new("end", LastSlide, Some(STEP_KEYS)),
         KeyBinding::new("escape", ToggleClear, Some(SLIDE_KEYS)),
         KeyBinding::new(".", ToggleBlack, Some(COVER_KEYS)),
         KeyBinding::new("l", controls::ToggleLogo, Some(COVER_KEYS)),
@@ -1769,10 +1771,11 @@ impl Operator {
             Waits::None => Some((t!("Press %{keys} to show it.", keys = key_label("secondary-shift-o")).into(), 1)),
         };
         let live = self.live.read(cx).clone();
-        let media_times = self.render_media_times(&live, cx);
+        let video_position = self.render_video_position(&live, window, cx);
+        let media_times = self.render_media_times(cx);
         let frame = Frame::of(window);
         let lines = hint.as_ref().map_or(0, |hint| hint.1) + media_times.is_some() as usize + if self.went_back() { 2 } else { 0 };
-        let preview = self.preview_size(lines, self.timers_shown(window, cx), window, cx);
+        let preview = self.preview_size(lines, video_position.is_some(), self.timers_shown(window, cx), window, cx);
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
         let (next, section) = next.unwrap_or_else(|| self.nothing_next());
@@ -1861,6 +1864,7 @@ impl Operator {
                     .when_some(overlay.filter(|_| !words_up), |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
+            .children(video_position.map(|position| small_line(div()).child(position)))
             .children(media_times.map(|times| small_line(div()).child(times)))
             .children(hint.map(|(words, lines)| {
                 small_line(div()).typed(Type::Small).text_color(palette.secondary).when(lines == 1, |d| d.truncate()).child(words)
@@ -1994,8 +1998,9 @@ impl Operator {
     }
 
     /// A preview's slide, inside its outline: as wide as the panel, but never so high that Next would leave the
-    /// window. `lines` of small text come between the two, with room for one always: the output's hint comes and goes; `timers`: the clock and the timers are under them.
-    fn preview_size(&self, lines: usize, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
+    /// window. `lines` of small text come between the two, with room for one always: the output's hint comes and goes;
+    /// `video`: so do a video's controls; `timers`: the clock and the timers are under them.
+    fn preview_size(&self, lines: usize, video: bool, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
         let line = |what: Type| (what.line() * k).ceil();
         let practice = if self.practice.is_some() { practice::STRIP_H * k + frame.margin } else { 0. };
@@ -2004,6 +2009,7 @@ impl Operator {
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
         let rest = 2. * frame.pad_y() + 2. * line(Type::Heading) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
             + lines.max(1) as f32 * (line(Type::Small) + PREVIEW_GAP);
+        let rest = rest + if video { f32::from(scaled_px(parts::NORMAL, cx)) + PREVIEW_GAP } else { 0. };
         let aspect = self.output_aspect(cx);
         let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let w = frame.preview_w().min(h * aspect).max(120.).floor();

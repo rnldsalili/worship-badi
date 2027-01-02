@@ -25,7 +25,7 @@ use std::collections::HashMap;
 #[allow(dead_code)]
 #[path = "video_frame.rs"]
 mod frame;
-pub use frame::Clip;
+pub use frame::{Clip, Progress};
 use frame::{Failed, Hold};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -213,12 +213,39 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// In seconds. None until it has loaded, or when nobody draws it.
-pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
+/// None until it has loaded, or when nobody draws it.
+pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
     let player = players.map.get(&(path, take))?.player.as_ref()?;
-    Some((player.position(), player.duration()?))
+    Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
+}
+
+/// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
+/// The views are to be redrawn.
+pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
+    with_player(path, take, cx, |player| {
+        let Some(length) = player.duration() else { return };
+        let ended = player.ended();
+        player.seek(frame::short_of_end(to, length));
+        if ended {
+            player.play();
+        }
+    });
+}
+
+/// Played after its end, it starts over. The views are to be redrawn.
+pub fn set_paused(path: &Path, take: u64, paused: bool, cx: &mut App) {
+    with_player(path, take, cx, |player| if paused { player.pause() } else { player.play() });
+}
+
+/// Nothing without a player: one is only opened where it is drawn.
+fn with_player(path: &Path, take: u64, cx: &mut App, change: impl FnOnce(&mut Player)) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    if let Some(player) = players.map.get_mut(&key).and_then(|entry| entry.player.as_mut()) {
+        change(player);
+    }
 }
 
 /// 0 when AVFoundation can't tell. Blocks while it reads the file: run it off the main thread.
@@ -544,8 +571,20 @@ pub(crate) struct Player {
     muted: bool,
     paused: bool,
     length: Option<f64>,
-    /// Nothing is queued again until `play`.
+    /// Nothing is queued again until `play` or `seek`.
     ended: bool,
+    /// Where the next copy queued starts, in the part it plays, if not at the beginning: its last one was gone.
+    resume: Option<f64>,
+    sought: Option<Sought>,
+}
+
+/// On its way to where `seek` sent it, macOS says that it is still where it was.
+struct Sought {
+    to: f64,
+    at: Instant,
+    there: Arc<AtomicBool>,
+    /// `Player.frames` then.
+    frames: u64,
 }
 
 struct Copy {
@@ -555,6 +594,8 @@ struct Copy {
     /// on it, an item now and then stops on its way there, or hands over a frame from before it. Not the other copies:
     /// having waited, a loop starts over on the frame before its start.
     added: bool,
+    /// Where it starts in the file, in seconds.
+    start: f64,
     /// What waits for its tracks is done: its sound turned off (`Player.sound`), sent to the start (`Player.from`).
     ready: bool,
     /// At the start: none of it may be seen or heard before.
@@ -619,6 +660,8 @@ impl Player {
             paused: false,
             length: None,
             ended: false,
+            resume: None,
+            sought: None,
         })
     }
 
@@ -669,7 +712,8 @@ impl Player {
                         AVPlayerItemVideoOutput::alloc(),
                         Some(&self.attributes),
                     );
-                    let whole = self.from == 0.0;
+                    let start = self.from + self.resume.take().unwrap_or(0.0);
+                    let whole = start == 0.0;
                     let added = whole || !self.queue.is_empty();
                     if added {
                         item.addOutput(&output);
@@ -679,14 +723,14 @@ impl Player {
                         item.setForwardPlaybackEndTime(self.time(to));
                     }
                     self.player.insertItem_afterItem(&item, None);
-                    self.queue.push(Copy { item, output, added, ready: self.sound && whole, placed: Arc::new(whole.into()), sent: None });
+                    self.queue.push(Copy { item, output, added, start, ready: self.sound && whole, placed: Arc::new(whole.into()), sent: None });
                 }
                 if !self.paused {
                     self.player.play();
                 }
             }
             // An item's tracks are known once it is ready, before it plays (the second copy is ready well before).
-            let (from, zero) = (self.time(self.from), self.time(0.0));
+            let zero = self.time(0.0);
             for copy in self.queue.iter_mut().filter(|copy| !copy.ready && copy.item.status() == AVPlayerItemStatus::ReadyToPlay) {
                 copy.ready = true;
                 if !self.sound {
@@ -703,14 +747,9 @@ impl Player {
                 if copy.sent.replace((Instant::now(), wait)).is_some() && std::mem::take(&mut copy.added) {
                     copy.item.removeOutput(&copy.output);
                 }
-                let placed = copy.placed.clone();
-                // Not finished: sent again before it got there.
-                let there = RcBlock::new(move |finished: Bool| {
-                    if finished.as_bool() {
-                        placed.store(true, Ordering::Release);
-                    }
-                });
-                copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
+                let mut start = zero;
+                start.value = (copy.start * f64::from(zero.timescale.max(1))).round() as i64;
+                copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(start, zero, zero, Some(&arrives(&copy.placed)));
             }
             for copy in self.queue.iter_mut().filter(|copy| !copy.added && copy.placed.load(Ordering::Acquire)) {
                 copy.added = true;
@@ -793,7 +832,7 @@ impl Player {
     /// Plays on; at the end of a file played once, from the start again.
     pub(crate) fn play(&mut self) {
         if self.ended && !self.queue.is_empty() {
-            self.seek(0.0);
+            self.go(0.0);
         }
         self.paused = false;
         self.ended = false;
@@ -806,14 +845,18 @@ impl Player {
 
     /// Its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
+        if let Some(sought) = self.sought.as_ref().filter(|s| !s.there.load(Ordering::Acquire) && s.at.elapsed() < KEEP_ALIVE) {
+            return sought.to;
+        }
         match self.queue.first().filter(|_| !self.ended) {
+            Some(copy) if !copy.placed.load(Ordering::Acquire) => copy.start - self.from,
             Some(copy) => {
                 // SAFETY: plain AVFoundation call, on the main thread.
                 let time = unsafe { copy.item.currentTime() };
                 (seconds(time.value, time.timescale) - self.from).max(0.0)
             }
             None if self.ended => self.length.unwrap_or(0.0),
-            None => 0.0,
+            None => self.resume.unwrap_or(0.0),
         }
     }
 
@@ -821,12 +864,32 @@ impl Player {
         self.length
     }
 
-    /// Exactly, not to the nearest key frame.
-    pub(crate) fn seek(&self, to: f64) {
+    /// Exactly, not to the nearest key frame. After the end of a file played once it waits there, paused, for `play`.
+    pub(crate) fn seek(&mut self, to: f64) {
         let Some(length) = self.length else { return };
-        let (time, zero) = (self.time(self.from + to.clamp(0.0, length)), self.time(0.0));
-        // SAFETY: plain AVFoundation call, on the main thread.
-        unsafe { self.player.seekToTime_toleranceBefore_toleranceAfter(time, zero, zero) };
+        if std::mem::take(&mut self.ended) {
+            self.pause();
+        }
+        self.go(to.clamp(0.0, length));
+    }
+
+    fn go(&mut self, to: f64) {
+        let (start, time, zero) = (self.from + to, self.time(self.from + to), self.time(0.0));
+        match self.queue.first_mut() {
+            None => self.resume = Some(to),
+            // `poll` sends it, once it is ready.
+            Some(copy) if !copy.placed.load(Ordering::Acquire) => {
+                (copy.start, copy.sent, copy.placed) = (start, None, Arc::default());
+            }
+            Some(_) => {
+                let there = Arc::default();
+                // SAFETY: plain AVFoundation call, on the main thread; the handler only stores a flag, on any thread.
+                unsafe {
+                    self.player.seekToTime_toleranceBefore_toleranceAfter_completionHandler(time, zero, zero, &arrives(&there));
+                }
+                self.sought = Some(Sought { to, at: Instant::now(), there, frames: self.frames });
+            }
+        }
     }
 
     /// Only once the file has loaded.
@@ -841,7 +904,9 @@ impl Player {
     /// Paused with a frame, or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
         // Opened paused (a cued media video), the first frame is still worth a quick look.
-        if (self.paused && self.frame.is_some()) || self.ended {
+        let coming = self.sought.as_ref().is_some_and(|s| s.frames == self.frames && s.at.elapsed() < KEEP_ALIVE)
+            || self.queue.first().is_some_and(|copy| !copy.placed.load(Ordering::Acquire));
+        if (self.paused && self.frame.is_some() && !coming) || self.ended {
             return KEEP_ALIVE;
         }
         match self.next_frame.saturating_duration_since(Instant::now()) {
@@ -959,6 +1024,16 @@ unsafe fn silence(item: &AVPlayerItem) {
             }
         }
     }
+}
+
+/// For a seek: sets `there` when it has arrived, not when another was sent before it did.
+fn arrives(there: &Arc<AtomicBool>) -> RcBlock<dyn Fn(Bool)> {
+    let there = there.clone();
+    RcBlock::new(move |finished: Bool| {
+        if finished.as_bool() {
+            there.store(true, Ordering::Release);
+        }
+    })
 }
 
 fn seconds(value: i64, timescale: i32) -> f64 {

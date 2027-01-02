@@ -584,7 +584,7 @@ impl Operator {
     /// of their width.
     pub(super) fn timers_shown(&self, window: &Window, cx: &App) -> bool {
         let frame = Frame::of(window);
-        self.timer_readouts().is_some() || f32::from(self.preview_size(0, true, window, cx).width) >= 0.85 * frame.preview_w()
+        self.timer_readouts().is_some() || f32::from(self.preview_size(0, false, true, window, cx).width) >= 0.85 * frame.preview_w()
     }
 }
 

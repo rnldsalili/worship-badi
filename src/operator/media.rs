@@ -44,10 +44,22 @@ pub(super) struct Bin {
     /// The media of the slide that went up last, also while it is cleared or something covers it. None for one without.
     pub(super) up: Option<Arc<Shown>>,
     audio: Option<Audio>,
-    video: Option<(PathBuf, Entity<SliderState>, Subscription)>,
+    video: Option<Video>,
     slideshow: Option<Slideshow>,
     /// The operator window, for the audio sliders, which want one to change.
     window: AnyWindowHandle,
+}
+
+/// The controls under LIVE of one showing of a video.
+struct Video {
+    path: PathBuf,
+    take: u64,
+    /// In seconds.
+    position: Entity<SliderState>,
+    volume: Entity<SliderState>,
+    /// The position slider is held: the video's own place leaves it alone.
+    seeking: bool,
+    _sliders: [Subscription; 2],
 }
 
 struct Audio {
@@ -77,6 +89,8 @@ struct Slideshow {
     at: usize,
     every: Duration,
     due: Instant,
+    /// What was left of it when the video on screen was paused: nothing moves on until that plays.
+    left: Option<Duration>,
     _tick: Task<()>,
 }
 
@@ -388,12 +402,21 @@ impl Operator {
             return;
         }
         let every = Duration::from_secs(secs.into());
-        let tick = cx.spawn(async move |this, cx| {
+        let paused = slides[ix].media.as_deref().and_then(Shown::sound);
+        let paused = paused.and_then(|(path, take)| crate::video::progress(path, take, cx)).is_some_and(|video| video.paused);
+        let (due, tick) = (Instant::now() + every, self.slideshow_ticks(cx));
+        let (rows, left) = ((0..slides.len()).collect(), paused.then_some(every));
+        self.bin.slideshow = Some(Slideshow { rows, slides, at: ix, every, due, left, _tick: tick });
+    }
+
+    fn slideshow_ticks(&self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             loop {
                 // Wakes at least once a second for the time left, else when the next slide is due.
                 let wait = this.update(cx, |this, _| {
                     let show = this.bin.slideshow.as_ref()?;
-                    Some(show.due.saturating_duration_since(Instant::now()).min(Duration::from_secs(1)))
+                    let left = show.left.map(|_| Duration::from_secs(1));
+                    Some(left.unwrap_or_else(|| show.due.saturating_duration_since(Instant::now()).min(Duration::from_secs(1))))
                 });
                 let Ok(Some(wait)) = wait else { break };
                 cx.background_executor().timer(wait).await;
@@ -401,9 +424,19 @@ impl Operator {
                     break;
                 }
             }
-        });
-        let due = Instant::now() + every;
-        self.bin.slideshow = Some(Slideshow { rows: (0..slides.len()).collect(), slides, at: ix, every, due, _tick: tick });
+        })
+    }
+
+    /// Its countdown stands still while the video on screen is paused.
+    fn hold_slideshow(&mut self, paused: bool, cx: &mut Context<Self>) {
+        let tick = self.slideshow_ticks(cx);
+        let Some(show) = &mut self.bin.slideshow else { return };
+        let now = Instant::now();
+        if paused {
+            show.left.get_or_insert(show.due.saturating_duration_since(now));
+        } else if let Some(left) = show.left.take() {
+            (show.due, show._tick) = (now + left, tick);
+        }
     }
 
     pub(super) fn slides_edited(&mut self, to: impl Fn(usize) -> Option<usize>) {
@@ -420,6 +453,9 @@ impl Operator {
         if self.cleared || self.over.is_some() || !up {
             self.bin.slideshow = None;
             return cx.notify();
+        }
+        if show.left.is_some() {
+            return;
         }
         let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) else {
             // The time left under LIVE; the stage display and the phones' feed tick on their own.
@@ -1013,14 +1049,14 @@ impl Operator {
         let mut clocks = vec![];
         let live = self.live.read(cx);
         if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
-            && let Some((at, length)) = crate::video::progress(path, take, cx)
+            && let Some(video) = crate::video::progress(path, take, cx)
         {
-            // A live video counts as playing: the operator has no pause for one.
-            clocks.push(MediaClock { text: tk!("Video %{time} left"), left: length - at, running: true });
+            let running = !video.paused && !video.ended;
+            clocks.push(MediaClock { text: tk!("Video %{time} left"), left: video.length - video.at, running });
         }
         if let Some(show) = self.bin.slideshow.as_ref().filter(|show| show.slides.len() > 1) {
-            let left = show.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil();
-            clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: true });
+            let left = show.left.unwrap_or_else(|| show.due.saturating_duration_since(Instant::now())).as_secs_f64().ceil();
+            clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: show.left.is_none() });
         }
         if let Some(audio) = &self.bin.audio
             && let Some(length) = audio.player.duration()
@@ -1032,8 +1068,8 @@ impl Operator {
         clocks
     }
 
-    pub(super) fn render_media_times(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let volume = self.render_video_volume(live, cx);
+    pub(super) fn render_media_times(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let volume = self.bin.video.as_ref().map(|video| volume_row(&video.volume, t!("Video volume"), cx));
         let times = self.media_times(cx);
         let times = (!times.is_empty()).then(|| {
             div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(SharedString::from(times.join(" · ")))
@@ -1043,34 +1079,135 @@ impl Operator {
             .then(|| h_flex().gap_3().children(times).children(volume.map(|v| v.flex_1().min_w(px(80.)))))
     }
 
-    /// The slider is made here, not when the video goes up, off the key's way to the output.
-    fn render_video_volume(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<Div> {
-        let path = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| path);
-        if self.bin.video.as_ref().map(|(shown, ..)| shown.as_path()) != path {
-            self.bin.video = path.map(|path| {
-                let slider = volume_slider(self.clip_of(path).volume, cx);
-                let changed = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
-                    let Some(path) = this.bin.video.as_ref().map(|(path, ..)| path.clone()) else { return };
-                    match event {
-                        SliderEvent::Change(v) => {
-                            let clip = Clip { volume: v.start(), ..this.clip_of(&path) };
-                            crate::video::set_clip(&path, clip, cx);
-                        }
-                        SliderEvent::Release(v) => this.save_volume(&path, v.start()),
-                    }
-                });
-                (path.to_path_buf(), slider, changed)
+    /// The sliders are made here, not when the video goes up, off the key's way to the output.
+    fn video_controls(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<&Video> {
+        let shown = live.media.as_deref().and_then(Shown::sound);
+        if self.bin.video.as_ref().map(|video| (video.path.as_path(), video.take)) != shown {
+            self.bin.video = shown.map(|(path, take)| {
+                let position = cx.new(|_| SliderState::new().min(0.).max(1.));
+                let volume = volume_slider(self.clip_of(path).volume, cx);
+                let sliders = [cx.subscribe(&position, Self::video_position), cx.subscribe(&volume, Self::video_volume)];
+                Video { path: path.to_path_buf(), take, position, volume, seeking: false, _sliders: sliders }
             });
         }
-        let (_, slider, _) = self.bin.video.as_ref()?;
-        Some(volume_row(slider, t!("Video volume"), cx))
+        self.bin.video.as_ref()
+    }
+
+    fn video_volume(&mut self, _: Entity<SliderState>, event: &SliderEvent, cx: &mut Context<Self>) {
+        let Some(path) = self.bin.video.as_ref().map(|video| video.path.clone()) else { return };
+        match event {
+            SliderEvent::Change(v) => {
+                let clip = Clip { volume: v.start(), ..self.clip_of(&path) };
+                crate::video::set_clip(&path, clip, cx);
+            }
+            SliderEvent::Release(v) => self.save_volume(&path, v.start()),
+        }
+    }
+
+    /// The room sees one jump, when it is let go.
+    fn video_position(&mut self, _: Entity<SliderState>, event: &SliderEvent, cx: &mut Context<Self>) {
+        let Some(video) = &mut self.bin.video else { return };
+        video.seeking = matches!(event, SliderEvent::Change(_));
+        if let SliderEvent::Release(to) = event {
+            let (to, take, this, window) = (f64::from(to.start()), video.take, cx.weak_entity(), self.bin.window);
+            cx.defer(move |cx| {
+                _ = window.update(cx, |_, window, cx| this.update(cx, |this, cx| this.seek_video(take, to, window, cx)));
+            });
+        }
+        self.redraw([Some(&self.panes.preview)], cx);
+    }
+
+    fn seek_video(&mut self, take: u64, to: f64, window: &mut Window, cx: &mut Context<Self>) {
+        // Moved with the mouse, the slider gives the keys back; reached with Tab, it keeps them for the next step.
+        if !self.pressing(window) {
+            self.rest_focus(window, cx);
+        }
+        let Some(path) = self.bin.video.as_ref().filter(|video| video.take == take).map(|video| video.path.clone()) else { return };
+        if !self.locked_out(window, cx) {
+            crate::video::seek(&path, take, to, cx);
+            self.video_moved(cx);
+        }
+    }
+
+    fn toggle_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, take)) = self.bin.video.as_ref().map(|video| (video.path.clone(), video.take)) else { return };
+        let Some(video) = crate::video::progress(&path, take, cx).filter(|_| !self.locked_out(window, cx)) else { return };
+        let pause = !video.paused && !video.ended;
+        crate::video::set_paused(&path, take, pause, cx);
+        self.hold_slideshow(pause, cx);
+        self.video_moved(cx);
+    }
+
+    /// The outputs and the stage draw what the video does now: one that had stopped is drawn only once a second.
+    fn video_moved(&mut self, cx: &mut Context<Self>) {
+        self.live.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
+    /// Pause and the position, there as long as the video is, so nothing under them moves as it loads.
+    pub(super) fn render_video_position(&mut self, live: &Live, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let Video { path, take, position, seeking, .. } = self.video_controls(live, cx)?;
+        let (slider, seeking) = (position.clone(), *seeking);
+        let progress = crate::video::progress(path, *take, cx).filter(|video| video.length > 0.);
+        if let Some(video) = progress {
+            let (at, length) = (video.at as f32, video.length as f32);
+            slider.update(cx, |s, cx| {
+                if s.max_value() != length {
+                    s.set_max(length, window, cx);
+                    s.set_step((length / 100.).clamp(0.1, 1.), window, cx);
+                }
+                if !seeking && (s.value().start() - at).abs() > 0.05 {
+                    s.set_value(at, window, cx);
+                }
+            });
+        }
+        let held = slider.read(cx);
+        let (to, share) = (f64::from(held.value().start()), held.value().start() / held.max_value());
+        // Over the thumb, for the place the video goes to.
+        let time = seeking.then(|| {
+            let time = parts::tag(clock(to), parts::Tag::Strong, cx).flex_none();
+            h_flex().absolute().left(relative(share)).bottom(relative(1.)).w(px(0.)).justify_center().child(time)
+        });
+        let playing = progress.is_none_or(|video| !video.paused && !video.ended);
+        let name = if playing { t!("Pause") } else { t!("Play") };
+        Some(
+            h_flex()
+                .gap_3()
+                .child(
+                    parts::round(Button::new("video-play"), true)
+                        .primary()
+                        .icon(if playing { IconName::Pause } else { IconName::Play })
+                        .accessibility_label(name.clone())
+                        .tooltip(name)
+                        .disabled(progress.is_none())
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_video(window, cx))),
+                )
+                .child(
+                    div()
+                        .key_context("Position")
+                        .relative()
+                        .flex_1()
+                        .child(Slider::new(&slider).accessibility_label(t!("Video position")).disabled(progress.is_none()))
+                        .children(time),
+                ),
+        )
     }
 
     pub(super) fn qa_media(&self, state: &mut crate::qa::State, cx: &App) {
         let live = self.live.read(cx);
         state.video_volume = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| self.clip_of(path).volume);
         if let crate::theme::Background::Video(path) = &live.theme.background {
-            state.background_at = crate::video::progress(path, 0, cx).map(|(at, _)| (at * 10.).round() / 10.);
+            state.background_at = crate::video::progress(path, 0, cx).map(|video| (video.at * 10.).round() / 10.);
+        }
+        if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
+            && let Some(video) = crate::video::progress(path, take, cx)
+        {
+            state.video_at = Some((video.at * 10.).round() / 10.);
+            state.video_playing = !video.paused && !video.ended;
+        }
+        if let Some(video) = &self.bin.video {
+            let bar = video.position.read(cx).bounds();
+            state.video_slider = Some([bar.left(), bar.center().y, bar.size.width].map(|at| f32::from(at).round() as u16));
         }
         state.media_details = self.bin.files.iter().map(detail).collect();
         state.media_times = self.media_times(cx).join(" · ");
