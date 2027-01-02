@@ -275,24 +275,32 @@ fn parts(dir: &Path) {
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn overtake(player: &mut Player, first: f64, between: Duration, to: f64, expected: &str, what: &str) -> Duration {
     let what = format!("{what}: sent to {first} s, {between:?} later to {to} s");
+    // As the app shows it: a picture the player doesn't count isn't drawn.
+    let mut shown = (player.frames, colour(player));
+    let mut shows = |p: &Player| {
+        if p.frames != shown.0 {
+            shown = (p.frames, colour(p));
+        }
+        shown.1
+    };
     player.seek(first);
     if !between.is_zero() {
-        run(player, between, |_| true).unwrap();
+        run(player, between, |p| shows(p).is_some()).unwrap();
     }
     player.seek(to);
     let (sent, mut back) = (Instant::now(), None);
     run(player, Duration::from_secs(20), |p| {
         back = back.or(Some(p.position()).filter(|at| sent.elapsed() < Duration::from_millis(900) && (at - to).abs() > 0.1));
-        colour(p) != Some(expected)
+        shows(p) != Some(expected)
     })
     .unwrap();
     let took = sent.elapsed();
-    assert_eq!(colour(player), Some(expected), "{what}");
+    assert_eq!(shows(player), Some(expected), "{what}");
     assert_eq!(back, None, "{what}: it said another place");
     // Nothing of the first comes after it, nor the picture after it.
-    run(player, Duration::from_millis(50), |_| true).unwrap();
+    run(player, Duration::from_millis(50), |p| shows(p).is_some()).unwrap();
     player.poll().unwrap();
-    assert_eq!(colour(player), Some(expected), "{what}, a moment later");
+    assert_eq!(shows(player), Some(expected), "{what}, a moment later");
     took
 }
 
