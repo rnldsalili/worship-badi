@@ -1234,6 +1234,9 @@ pub(crate) struct Player {
     /// Paused here, in seconds into what it plays, where no frame came. Looking for one, the engine ran to the file's end,
     /// so it was sent back to the picture that is up, for a window that takes it anew.
     rest: Option<f64>,
+    /// Where it was sent to play on without a picture. Played just as its file ends, the engine starts over by itself: behind
+    /// this it has.
+    least: Option<f64>,
     /// Where its last frame counted is, in seconds into what it plays.
     shown: Option<f64>,
     /// It had to step to the frame it was last sent to (`settle`).
@@ -1322,6 +1325,7 @@ impl Player {
             sought: None,
             rest: None,
             shown: None,
+            least: None,
             stepped: false,
             length: None,
             ended: false,
@@ -1369,6 +1373,7 @@ impl Player {
                 }
             }
             self.set_loop()?;
+            self.ends_if_over()?;
             if let Some(part) = self.part {
                 return self.poll_part(part);
             }
@@ -1413,7 +1418,7 @@ impl Player {
     }
 
     fn sent(&mut self, to: f64) {
-        self.stepped = false;
+        (self.stepped, self.least) = (false, None);
         self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false, last: false });
     }
 
@@ -1470,6 +1475,7 @@ impl Player {
         self.stepped = true;
         self.sought = Some(Sought { to, at: Instant::now(), wary: false, unsure: false, again: true, last: true });
         if !self.paused && !self.ended {
+            self.least = Some(to);
             self.set_loop()?;
             // SAFETY: plain Media Foundation call, on the thread that made the engine.
             unsafe { self.engine.Play()? };
@@ -1509,6 +1515,31 @@ impl Player {
             // SAFETY: plain Media Foundation calls, on the thread that made the engine.
             unsafe {
                 if self.engine.IsPaused().as_bool() && !self.engine.IsEnded().as_bool() {
+                    self.engine.Play()?;
+                }
+            }
+        }
+        self.ends_if_over()
+    }
+
+    /// The engine started over by itself (`least`): a whole file that loops may, else it has ended.
+    fn ends_if_over(&mut self) -> windows::core::Result<()> {
+        let from = self.part.map_or(0.0, |part| part.from);
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            let behind = |least: &mut f64| self.sought.is_none() && self.engine.GetCurrentTime() - from < *least - 0.5;
+            if self.least.take_if(behind).is_none() {
+                return Ok(());
+            }
+            if !self.repeat {
+                self.ended = true;
+                self.engine.Pause()?;
+                // With the picture that is up, for a window that takes it anew.
+                return self.shown.map_or(Ok(()), |shown| self.send(shown + LATER));
+            }
+            if self.part.is_some() {
+                self.go(from)?;
+                if !self.paused {
                     self.engine.Play()?;
                 }
             }
