@@ -1051,8 +1051,7 @@ impl Operator {
         if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
             && let Some(video) = crate::video::progress(path, take, cx)
         {
-            let running = !video.paused && !video.ended;
-            clocks.push(MediaClock { text: tk!("Video %{time} left"), left: video.length - video.at, running });
+            clocks.push(MediaClock { text: tk!("Video %{time} left"), left: video.length - video.at, running: video.plays() });
         }
         if let Some(show) = self.bin.slideshow.as_ref().filter(|show| show.slides.len() > 1) {
             let left = show.left.unwrap_or_else(|| show.due.saturating_duration_since(Instant::now())).as_secs_f64().ceil();
@@ -1129,10 +1128,18 @@ impl Operator {
         }
     }
 
-    fn toggle_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((path, take)) = self.bin.video.as_ref().map(|video| (video.path.clone(), video.take)) else { return };
-        let Some(video) = crate::video::progress(&path, take, cx).filter(|_| !self.locked_out(window, cx)) else { return };
-        let pause = !video.paused && !video.ended;
+    /// None while it loads too.
+    pub(super) fn live_video(&self, cx: &App) -> Option<(PathBuf, u64, crate::video::Progress)> {
+        let (path, take) = self.live.read(cx).media.as_deref().and_then(Shown::sound)?;
+        Some((path.to_path_buf(), take, crate::video::progress(path, take, cx)?))
+    }
+
+    pub(super) fn toggle_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, take, video)) = self.live_video(cx) else { return };
+        if self.locked_out(window, cx) {
+            return;
+        }
+        let pause = video.plays();
         crate::video::set_paused(&path, take, pause, cx);
         self.hold_slideshow(pause, cx);
         self.video_moved(cx);
@@ -1168,7 +1175,7 @@ impl Operator {
             let time = parts::tag(clock(to), parts::Tag::Strong, cx).flex_none();
             h_flex().absolute().left(relative(share)).bottom(relative(1.)).w(px(0.)).justify_center().child(time)
         });
-        let playing = progress.is_none_or(|video| !video.paused && !video.ended);
+        let playing = progress.is_none_or(|video| video.plays());
         let name = if playing { t!("Pause") } else { t!("Play") };
         Some(
             h_flex()
@@ -1178,7 +1185,7 @@ impl Operator {
                         .primary()
                         .icon(if playing { IconName::Pause } else { IconName::Play })
                         .accessibility_label(name.clone())
-                        .tooltip(name)
+                        .tooltip(format!("{name} ({})", key_label("secondary-shift-p")))
                         .disabled(progress.is_none())
                         .on_click(cx.listener(|this, _, window, cx| this.toggle_video(window, cx))),
                 )
@@ -1203,7 +1210,7 @@ impl Operator {
             && let Some(video) = crate::video::progress(path, take, cx)
         {
             state.video_at = Some((video.at * 10.).round() / 10.);
-            state.video_playing = !video.paused && !video.ended;
+            state.video_playing = video.plays();
         }
         if let Some(video) = &self.bin.video {
             let bar = video.position.read(cx).bounds();

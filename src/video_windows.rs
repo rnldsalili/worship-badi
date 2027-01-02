@@ -1162,8 +1162,9 @@ pub(crate) struct Player {
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
-    /// Sent somewhere by `seek` in a whole file, and no frame has come since.
-    sought: bool,
+    /// Where in its part it was last sent, and when, until a frame has come since: the engine says for a moment that it
+    /// is still where it was.
+    sought: Option<(f64, Instant)>,
     /// It had to step to the frame it was last sent to (`step`).
     stepped: bool,
     length: Option<f64>,
@@ -1186,6 +1187,9 @@ struct Part {
 
 /// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
 const LATER: f64 = 0.001;
+
+/// For sound alone to begin a seek and land it: no frame says that it has.
+const LANDS: Duration = Duration::from_millis(100);
 
 impl Player {
     /// Call it on the main thread: its engine is used there.
@@ -1216,7 +1220,7 @@ impl Player {
             clip: Clip::default(),
             part: None,
             held: false,
-            sought: false,
+            sought: None,
             stepped: false,
             length: None,
             ended: false,
@@ -1277,9 +1281,15 @@ impl Player {
         }
         if self.new_frame().is_some() {
             self.frames += 1;
-            self.sought = false;
-        } else if self.sought {
-            self.step()?;
+            self.sought = None;
+        } else if let Some((_, at)) = self.sought {
+            // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+            let (video, seeking) = unsafe { (self.engine.HasVideo().as_bool(), self.engine.IsSeeking().as_bool()) };
+            if video {
+                self.step()?;
+            } else if !seeking && at.elapsed() >= LANDS {
+                self.sought = None;
+            }
         }
         self.play_after_step()?;
         Ok(())
@@ -1342,6 +1352,7 @@ impl Player {
             if let Some(at) = new.filter(|at| (part.from..part.to).contains(at)) {
                 self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
+                self.sought = None;
                 if std::mem::take(&mut self.held) && !self.paused && !self.ended {
                     self.engine.Play()?;
                 }
@@ -1355,8 +1366,8 @@ impl Player {
             self.play_after_step()?;
             let past = new.is_some_and(|at| at >= part.to);
             // Mid-seek the engine may still report the end it is leaving.
-            let file_ended = self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool();
-            if !self.ended && (past || self.engine.GetCurrentTime() >= part.to || file_ended) {
+            let over = self.engine.IsEnded().as_bool() || self.engine.GetCurrentTime() >= part.to;
+            if !self.ended && (past || over && !self.engine.IsSeeking().as_bool()) {
                 if self.repeat {
                     self.go(part.from)?;
                     if !self.paused {
@@ -1379,6 +1390,7 @@ impl Player {
     fn go(&mut self, at: f64) -> windows::core::Result<()> {
         self.held = true;
         self.stepped = false;
+        self.sought = Some((at - self.part.map_or(0.0, |part| part.from), Instant::now()));
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         unsafe { self.engine.SetCurrentTime(at + LATER) }
     }
@@ -1442,6 +1454,7 @@ impl Player {
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
+            Some(_) if let Some((to, _)) = self.sought.filter(|(_, at)| at.elapsed() < KEEP_ALIVE) => to,
             Some(length) if let Some(part) = self.part => {
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 (unsafe { self.engine.GetCurrentTime() } - part.from).clamp(0.0, length)
@@ -1467,7 +1480,7 @@ impl Player {
         let sought = match self.part {
             Some(part) => self.go(part.from + to),
             None => {
-                (self.sought, self.stepped) = (true, false);
+                (self.sought, self.stepped) = (Some((to, Instant::now())), false);
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 unsafe { self.engine.SetCurrentTime(to) }
             }

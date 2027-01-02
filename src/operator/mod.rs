@@ -82,6 +82,7 @@ actions!(
         ToggleOutput,
         ToggleStage,
         ToggleSermonTimer,
+        ToggleVideo,
         NewSong,
         SaveSong,
         FindFocus,
@@ -150,6 +151,7 @@ pub fn bind_keys(cx: &mut App) {
         binding("secondary-shift-o", ToggleOutput, Some("Operator"), cx),
         binding("secondary-shift-m", ToggleStage, Some("Operator"), cx),
         binding("secondary-shift-t", ToggleSermonTimer, Some("Operator"), cx),
+        binding("secondary-shift-p", ToggleVideo, Some("Operator"), cx),
         binding("secondary-n", NewSong, Some("Operator"), cx),
         binding("secondary-s", SaveSong, Some("Operator"), cx),
         binding("secondary-f", FindFocus, Some("Operator"), cx),
@@ -2009,7 +2011,9 @@ impl Operator {
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
         let rest = 2. * frame.pad_y() + 2. * line(Type::Heading) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
             + lines.max(1) as f32 * (line(Type::Small) + PREVIEW_GAP);
-        let rest = rest + if video { f32::from(scaled_px(parts::NORMAL, cx)) + PREVIEW_GAP } else { 0. };
+        // And the line with the volume is as tall as its slider. 2: the layout rounds what it places to whole points.
+        let controls = parts::NORMAL * k + PREVIEW_GAP + (SLIDER_H * k - line(Type::Small)).max(0.) + 2.;
+        let rest = rest + if video { controls } else { 0. };
         let aspect = self.output_aspect(cx);
         let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
         let w = frame.preview_w().min(h * aspect).max(120.).floor();
@@ -2055,6 +2059,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
+            .on_action(cx.listener(|this, _: &ToggleVideo, window, cx| this.toggle_video(window, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &PutBackItem, window, cx| this.put_back_last(window, cx)))
@@ -2399,6 +2404,8 @@ const PANES_GAP: f32 = 8.;
 /// The width a dragged library pane leaves the slides in a small window.
 const CENTER_LEAST: f32 = 400.;
 const PREVIEW_GAP: f32 = 10.;
+/// The kit's `Slider`.
+const SLIDER_H: f32 = 24.;
 const PREVIEW_LINE: f32 = 3.;
 const PREVIEW_RADIUS: Pixels = parts::PICTURE;
 

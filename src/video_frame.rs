@@ -120,6 +120,12 @@ pub struct Progress {
     pub ended: bool,
 }
 
+impl Progress {
+    pub fn plays(&self) -> bool {
+        !self.paused && !self.ended
+    }
+}
+
 /// Where a seek to `to` goes: there is a picture, and something left to play, a tenth of a second before the end.
 pub fn short_of_end(to: f64, length: f64) -> f64 {
     to.min(length - 0.1).max(0.)

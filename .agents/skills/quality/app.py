@@ -3813,12 +3813,22 @@ def s_video_position(t: Run) -> None:
     app.wait({'live_ix': 1}, 6)
 
     show(1)
+    toggle = 'key/secondary-shift-p'
+    t.do(toggle, video_playing=False)
+    t.do(toggle, wait={'video_playing': True})
+    t.do('lock', toggle, 'quiet/300', locked=True, video_playing=True)
+    t.do('lock', 'key/secondary-k', 'type/pause the video', 'key/enter', locked=False, wait={'video_playing': False})
+    t.do('key/secondary-1', 'type/p', toggle, item=1, live_item=1, wait={'video_playing': True})
+    t.do('key/escape', 'key/secondary-3')
     t.reach('slides')
     t.do('key/tab', 'key/space', 'quiet/300', item=1, video_playing=False)
     at = app.state()['video_at']
     near(t.do('key/tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
     near(t.do('key/home', 'quiet/300', item=1), 0, 'Home on the bar', 0.3)
+    t.do('resize/980/600', 'quiet/300', 'draw', item=1)
+    t.expect(right_panel_over=0)
     t.do('key/escape', cleared=True, video_at=None)
+    t.do(toggle, 'lock', toggle, 'lock', cleared=True, video_at=None, locked=False)
 
 
 def s_song_track(t: Run) -> None:

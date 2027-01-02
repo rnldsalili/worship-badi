@@ -458,7 +458,8 @@ impl Operator {
             (on(self.practice.is_some(), tk!("Practice"), tk!("End practice")), Some(Box::new(practice::TogglePractice))),
         ];
         // What the audience or the band sees changes with these.
-        let live: [Row; 13] = [
+        let video = self.live_video(cx).map(|(_, _, video)| video);
+        let live: [Row; 14] = [
             (on(self.cleared, tk!("Clear text"), tk!("Show the text again")), Some(Box::new(ToggleClear))),
             (on(live.black, tk!("Black|screen"), tk!("Back from black")), None),
             (on(logo, tk!("Show the logo"), tk!("Hide the logo")), None),
@@ -478,6 +479,10 @@ impl Operator {
                 on(layers.hide_background, tk!("Clear background"), tk!("Show the background again")),
                 Some(Box::new(output_layers::ToggleClearBackground)),
             ),
+            (
+                on(video.as_ref().is_some_and(|video| video.plays()), tk!("Play the video"), tk!("Pause the video")),
+                Some(Box::new(ToggleVideo)),
+            ),
         ];
         let clear_all: Row = (tk!("Clear all"), Some(Box::new(output_layers::ClearAll)));
         let (listen, captions) = listener::palette_actions(self.listener.listening(), layers.captions.is_some());
@@ -485,11 +490,12 @@ impl Operator {
         let editable = self.slides_editable() && self.live_ix.or(self.cue).is_some();
         let not_now = |label: &str| {
             !crate::platform::PRINT && label == tk!("Print…")
+                || video.is_none() && [tk!("Play the video"), tk!("Pause the video")].contains(&label)
                 || !resumes && label == tk!("Resume where you stopped")
                 || !editable && label == tk!("Edit this slide")
         };
-        let harmless = harmless.into_iter().filter(|(label, _)| !not_now(label));
-        let actions = harmless.chain(listen).chain(live).chain([clear_all]).chain(captions);
+        let actions = harmless.into_iter().chain(listen).chain(live).chain([clear_all]).chain(captions)
+            .filter(|(label, _)| !not_now(label));
         // Black and Logo name their one key, not the chord Black has as well.
         // Labels are English keys (from `tk!` here, the shortcuts sheet and the listener).
         let locale = rust_i18n::locale();
