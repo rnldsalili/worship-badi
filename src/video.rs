@@ -227,6 +227,13 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
 }
 
+/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again, paused.
+pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
+    let Some(players) = cx.try_global::<Players>() else { return false };
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    players.map.get(&(path, take)).is_some_and(|entry| entry.player.is_none())
+}
+
 /// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
 /// The views are to be redrawn.
 pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
@@ -589,8 +596,8 @@ struct Sought {
     to: f64,
     at: Instant,
     there: Arc<AtomicBool>,
-    /// `Player.frames` when it was seen to be there: one that came earlier may be of a seek before it.
-    frames: Option<u64>,
+    /// When it was seen to be there, and `Player.frames` then: one that came earlier may be of a seek before it.
+    seen: Option<(Instant, u64)>,
 }
 
 struct Copy {
@@ -779,7 +786,7 @@ impl Player {
     fn take_frame(&mut self) {
         let frames = self.frames;
         if let Some(sought) = self.sought.as_mut().filter(|sought| sought.there.load(Ordering::Acquire)) {
-            sought.frames.get_or_insert(frames);
+            sought.seen.get_or_insert((Instant::now(), frames));
         }
         let from = self.time(self.from);
         let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
@@ -890,7 +897,7 @@ impl Player {
             // `poll` sends it, once it is ready.
             Some(copy) if !copy.placed.load(Ordering::Acquire) => {
                 (copy.start, copy.sent, copy.placed) = (start, None, Arc::default());
-                self.sought = Some(Sought { to, at: Instant::now(), there: copy.placed.clone(), frames: None });
+                self.sought = Some(Sought { to, at: Instant::now(), there: copy.placed.clone(), seen: None });
             }
             Some(_) => {
                 let there = Arc::default();
@@ -898,7 +905,7 @@ impl Player {
                 unsafe {
                     self.player.seekToTime_toleranceBefore_toleranceAfter_completionHandler(time, zero, zero, &arrives(&there));
                 }
-                self.sought = Some(Sought { to, at: Instant::now(), there, frames: None });
+                self.sought = Some(Sought { to, at: Instant::now(), there, seen: None });
             }
         }
     }
@@ -911,7 +918,9 @@ impl Player {
             let before = self.from + sought.to - seconds(shown.value, shown.timescale);
             (-0.001..self.period.unwrap_or(1.0 / 30.0)).contains(&before)
         });
-        !sought.there.load(Ordering::Acquire) || !shows && sought.frames.is_none_or(|frames| frames == self.frames)
+        // None comes where the sound is longer than the picture, or within a picture that was up already.
+        let waits = |(at, frames): (Instant, u64)| frames == self.frames && at.elapsed() < KEEP_ALIVE;
+        !sought.there.load(Ordering::Acquire) || !shows && sought.seen.is_none_or(waits)
     }
 
     /// Only once the file has loaded.
@@ -932,7 +941,7 @@ impl Player {
             return KEEP_ALIVE;
         }
         match self.next_frame.saturating_duration_since(Instant::now()) {
-            Duration::ZERO => RETRY,
+            wait if coming || wait.is_zero() => RETRY,
             wait => wait,
         }
     }

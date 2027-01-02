@@ -183,6 +183,13 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
 }
 
+/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again, paused.
+pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
+    let Some(players) = cx.try_global::<Players>() else { return false };
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    players.map.get(&(path, take)).is_some_and(|entry| entry.player.is_none())
+}
+
 /// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
 /// The views are to be redrawn.
 pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
