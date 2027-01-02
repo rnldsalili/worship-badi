@@ -1866,7 +1866,7 @@ impl Operator {
                     .when_some(overlay.filter(|_| !words_up), |d, text| d.child(over_preview(text, cx)))
                     .child(live_shield),
             )
-            .children(video_position.map(|position| small_line(div()).child(position)))
+            .children(video_position.map(|position| div().w_full().max_w(outer_w.max(px(260.))).mx_auto().pt(px(VIDEO_GAP)).child(position)))
             .children(media_times.map(|times| small_line(div()).child(times)))
             .children(hint.map(|(words, lines)| {
                 small_line(div()).typed(Type::Small).text_color(palette.secondary).when(lines == 1, |d| d.truncate()).child(words)
@@ -2000,8 +2000,8 @@ impl Operator {
     }
 
     /// A preview's slide, inside its outline: as wide as the panel, but never so high that Next would leave the
-    /// window. `lines` of small text come between the two, with room for one always: the output's hint comes and goes;
-    /// `video`: so do a video's controls; `timers`: the clock and the timers are under them.
+    /// window. `lines` of small text come between the two, with room for one always, but under a video: the output's hint
+    /// comes and goes; `video`: so do a video's controls; `timers`: the clock and the timers are under them.
     fn preview_size(&self, lines: usize, video: bool, timers: bool, window: &Window, cx: &App) -> Size<Pixels> {
         let (frame, k) = (Frame::of(window), f32::from(scaled_px(1., cx)));
         let line = |what: Type| (what.line() * k).ceil();
@@ -2010,9 +2010,9 @@ impl Operator {
         let timers = if timers { above + 1. + readouts * k + below } else { 0. };
         let panel = f32::from(window.viewport_size().height) - frame.bar - frame.margin - 2. - practice - timers;
         let rest = 2. * frame.pad_y() + 2. * line(Type::Heading) + preview_gaps(frame).iter().sum::<f32>() + frame.transport()
-            + lines.max(1) as f32 * (line(Type::Small) + PREVIEW_GAP);
-        // And the line with the volume is as tall as its slider. 2: the layout rounds what it places to whole points.
-        let controls = parts::NORMAL * k + PREVIEW_GAP + (SLIDER_H * k - line(Type::Small)).max(0.) + 2.;
+            + lines.max(!video as usize) as f32 * (line(Type::Small) + PREVIEW_GAP);
+        // 2: the layout rounds what it places to whole points.
+        let controls = (SLIDER_H + parts::NORMAL) * k + VIDEO_GAP + 2.;
         let rest = rest + if video { controls } else { 0. };
         let aspect = self.output_aspect(cx);
         let h = (panel - rest) / 2. - 2. * PREVIEW_LINE;
@@ -2404,6 +2404,8 @@ const PANES_GAP: f32 = 8.;
 /// The width a dragged library pane leaves the slides in a small window.
 const CENTER_LEAST: f32 = 400.;
 const PREVIEW_GAP: f32 = 10.;
+/// Between a video's preview and its position bar, which has room of its own above it.
+const VIDEO_GAP: f32 = 2.;
 /// The kit's `Slider`.
 const SLIDER_H: f32 = 24.;
 const PREVIEW_LINE: f32 = 3.;

@@ -3684,10 +3684,10 @@ def silence(seconds: int) -> bytes:
 
 def s_media_volume(t: Run) -> None:
     """A video's and an audio file's volume is the file's own: each plays at the one saved with it, and the slider under
-    LIVE goes with the video."""
+    LIVE goes with the video. The speaker mutes one showing, also while locked, and leaves the saved volume alone."""
     app = t.start('songs,window')
     clip = app.dir / 'seed' / 'clip.mp4'
-    make_clip(clip, 5)
+    make_clip(clip, 30)
     media = [{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'volume': 0.4}},
              {'id': 2, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav', 'clip': {'volume': 0.25}}]
     items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'))]
@@ -3697,6 +3697,21 @@ def s_media_volume(t: Run) -> None:
     t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
     t.do('item/2', 'next', wait={'audio': 'Quiet', 'audio_playing': True, 'video_volume': None}, audio_volume=0.25)
     t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
+
+    t.do('resize/1280/801', 'quiet/300')
+    t.eventually(lambda: app.state()['video_slider'], 'the video has no position bar')
+    left, y, width = app.state()['video_slider']
+    speaker = f'click/left/{left + 44}/{y + 29}'
+    t.do(speaker, 'quiet/300', video_muted=True, video_volume=0.4, video_playing=True)
+    t.do('black', 'black', video_muted=True)
+    t.do('lock', speaker, 'quiet/300', locked=True, video_muted=False, video_volume=0.4)
+    t.do('lock', speaker, 'quiet/300', locked=False, video_muted=True)
+    # Shown again, it is heard.
+    t.do('item/2', 'next', 'item/1', 'next', 'quiet/300', wait={'video_volume': 0.4}, video_muted=False)
+    # The volume's own slider unmutes.
+    t.do(speaker, 'quiet/300', video_muted=True)
+    t.do(f'click/left/{left + width // 2}/{y + 29}', 'quiet/300', video_muted=False)
+    t.check(0. < app.state()['video_volume'] < 1., f'the volume is {app.state()["video_volume"]}')
 
 
 def s_video_times(t: Run) -> None:
@@ -3748,11 +3763,11 @@ def s_video_position(t: Run) -> None:
 
     def click(share: float) -> dict:
         left, y, width = app.state()['video_slider']
-        return t.do(f'click/left/{left + round(share * width)}/{y}', 'quiet/300')
+        return t.do(f'click/left/{left + min(round(share * width), width - 1)}/{y}', 'quiet/300')
 
     def pause(**fields) -> dict:
         left, y, _ = app.state()['video_slider']
-        return t.do(f'click/left/{left - 28}/{y}', 'quiet/300', **fields)
+        return t.do(f'click/left/{left + 9}/{y + 29}', 'quiet/300', **fields)
 
     def near(state: dict, at: float, what: str, late: float = 1.5) -> None:
         t.check(at - 0.7 <= state['video_at'] <= at + late, f'{what}: at {state["video_at"]} s, not {at}')
@@ -3828,9 +3843,9 @@ def s_video_position(t: Run) -> None:
     t.do('key/secondary-1', 'type/p', toggle, item=1, live_item=1, wait={'video_playing': True})
     t.do('key/escape', 'key/secondary-3')
     t.reach('slides')
-    t.do('key/tab', 'key/space', 'quiet/300', item=1, video_playing=False)
+    t.do('key/tab', 'key/tab', 'key/space', 'quiet/300', item=1, video_playing=False)
     at = app.state()['video_at']
-    near(t.do('key/tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
+    near(t.do('key/shift-tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
     near(t.do('key/home', 'quiet/300', item=1), 0, 'Home on the bar', 0.3)
     # A right click moves nothing, and the arrows are the slides'.
     near(click(0.5), 30, 'a click in the middle of the paused video', 0.7)

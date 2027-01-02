@@ -56,7 +56,10 @@ struct Video {
     take: u64,
     /// In seconds.
     position: Entity<SliderState>,
+    /// At 0 while it is muted, which leaves the saved volume alone.
     volume: Entity<SliderState>,
+    /// The last volume above 0, for the speaker button to go back to.
+    audible: f32,
     /// The position slider is held: the video's own place leaves it alone.
     seeking: bool,
     _sliders: [Subscription; 2],
@@ -180,6 +183,16 @@ fn holds(live: &Live, held: bool, cx: &App) -> bool {
 
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
     cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
+}
+
+fn clock_texts(clocks: Vec<MediaClock>) -> Vec<SharedString> {
+    clocks.into_iter().map(|c| t!(c.text, time = clock(c.left)).into()).collect()
+}
+
+/// With zeros, the widest digits, so nothing moves as the time runs.
+fn times_width(times: &str, window: &Window, cx: &App) -> f32 {
+    let digits: String = times.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+    typed_width(&digits, Type::Small, window, cx).ceil()
 }
 
 fn volume_row(volume: &Entity<SliderState>, label: impl Into<SharedString>, cx: &App) -> Div {
@@ -1062,7 +1075,7 @@ impl Operator {
     }
 
     pub(super) fn media_times(&self, cx: &App) -> Vec<SharedString> {
-        self.media_clocks(cx).into_iter().map(|c| t!(c.text, time = clock(c.left)).into()).collect()
+        clock_texts(self.media_clocks(cx))
     }
 
     /// What `media_times` says, as numbers: a wireless stage screen ticks them itself.
@@ -1074,6 +1087,12 @@ impl Operator {
         {
             clocks.push(MediaClock { text: tk!("Video %{time} left"), left: video.length - video.at, running: video.plays() });
         }
+        clocks.extend(self.clocks_beside_video());
+        clocks
+    }
+
+    fn clocks_beside_video(&self) -> Vec<MediaClock> {
+        let mut clocks = vec![];
         if let Some(show) = self.bin.slideshow.as_ref().filter(|show| show.slides.len() > 1) {
             let left = show.left.unwrap_or_else(|| show.due.saturating_duration_since(Instant::now())).as_secs_f64().ceil();
             clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: show.left.is_none() });
@@ -1088,15 +1107,12 @@ impl Operator {
         clocks
     }
 
-    pub(super) fn render_media_times(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let volume = self.bin.video.as_ref().map(|video| volume_row(&video.volume, t!("Video volume"), cx));
-        let times = self.media_times(cx);
-        let times = (!times.is_empty()).then(|| {
+    /// The live video's own time is with its controls.
+    pub(super) fn render_media_times(&self, cx: &App) -> Option<Div> {
+        let times = clock_texts(self.clocks_beside_video());
+        (!times.is_empty()).then(|| {
             div().typed(Type::Small).text_color(crate::look::secondary(false, cx)).child(SharedString::from(times.join(" · ")))
-        });
-        // On one line: with audio playing too, a small window has no room under LIVE for another.
-        (times.is_some() || volume.is_some())
-            .then(|| h_flex().gap_3().children(times).children(volume.map(|v| v.flex_1().min_w(px(80.)))))
+        })
     }
 
     /// The sliders are made here, not when the video goes up, off the key's way to the output.
@@ -1105,23 +1121,53 @@ impl Operator {
         if self.bin.video.as_ref().map(|video| (video.path.as_path(), video.take)) != shown {
             self.bin.video = shown.map(|(path, take)| {
                 let position = cx.new(|_| SliderState::new().min(0.).max(1.));
-                let volume = volume_slider(self.clip_of(path).volume, cx);
+                let saved = self.clip_of(path).volume;
+                let volume = volume_slider(saved, cx);
+                let audible = if saved > 0. { saved } else { 1. };
                 let sliders = [cx.subscribe(&position, Self::video_position), cx.subscribe(&volume, Self::video_volume)];
-                Video { path: path.to_path_buf(), take, position, volume, seeking: false, _sliders: sliders }
+                Video { path: path.to_path_buf(), take, position, volume, audible, seeking: false, _sliders: sliders }
             });
         }
         self.bin.video.as_ref()
     }
 
     fn video_volume(&mut self, _: Entity<SliderState>, event: &SliderEvent, cx: &mut Context<Self>) {
-        let Some(path) = self.bin.video.as_ref().map(|video| video.path.clone()) else { return };
+        let Some((path, take)) = self.bin.video.as_ref().map(|video| (video.path.clone(), video.take)) else { return };
         match event {
             SliderEvent::Change(v) => {
                 let clip = Clip { volume: v.start(), ..self.clip_of(&path) };
                 crate::video::set_clip(&path, clip, cx);
+                crate::output::set_muted(take, false, cx);
             }
-            SliderEvent::Release(v) => self.save_volume(&path, v.start()),
+            SliderEvent::Release(v) => {
+                if let Some(video) = self.bin.video.as_mut().filter(|_| v.start() > 0.) {
+                    video.audible = v.start();
+                }
+                self.save_volume(&path, v.start());
+            }
         }
+        // The speaker shows whether it is heard.
+        self.redraw([Some(&self.panes.preview)], cx);
+    }
+
+    /// Also while the output is locked, like the volume.
+    fn toggle_mute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Video { path, take, volume, audible, .. }) = &self.bin.video else { return };
+        let (path, take, slider, audible) = (path.clone(), *take, volume.clone(), *audible);
+        let clip = self.clip_of(&path);
+        let to = if crate::output::muted(take, cx) {
+            crate::output::set_muted(take, false, cx);
+            clip.volume
+        } else if clip.volume > 0. {
+            crate::output::set_muted(take, true, cx);
+            0.
+        } else {
+            crate::video::set_clip(&path, Clip { volume: audible, ..clip }, cx);
+            self.save_volume(&path, audible);
+            audible
+        };
+        slider.update(cx, |s, cx| s.set_value(to, window, cx));
+        self.redraw([Some(&self.panes.preview)], cx);
     }
 
     /// The room sees one jump, when it is let go.
@@ -1168,10 +1214,12 @@ impl Operator {
         cx.notify();
     }
 
-    /// Pause and the position, there as long as the video is, so nothing under them moves as it loads.
+    /// The position, and Pause, the volume and the time under it, there as long as the video is, so nothing under them
+    /// moves as it loads.
     pub(super) fn render_video_position(&mut self, live: &Live, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let Video { path, take, position, seeking, .. } = self.video_controls(live, cx)?;
-        let (slider, seeking) = (position.clone(), *seeking);
+        let on_screen = self.seen(cx) == Tally::Live;
+        let Video { path, take, position, volume, seeking, .. } = self.video_controls(live, cx)?;
+        let (slider, volume, seeking) = (position.clone(), volume.clone(), *seeking);
         let progress = crate::video::progress(path, *take, cx).filter(|video| video.length > 0.);
         if let Some(video) = progress {
             let (at, length) = (video.at as f32, video.length as f32);
@@ -1194,18 +1242,15 @@ impl Operator {
         });
         let playing = progress.is_none_or(|video| video.plays());
         let name = if playing { t!("Pause") } else { t!("Play") };
+        let silent = volume.read(cx).value().start() == 0.;
+        let speaker = if silent { IconName::VolumeX } else { IconName::Volume2 };
+        let palette = crate::look::palette(cx);
+        let color = if on_screen { palette.live } else { palette.primary };
+        let times = progress.map(|video| format!("{} / {}", clock(if seeking { to } else { video.at }), clock(video.length)));
+        // As long as its end will be: 9:59 becomes 10:00.
+        let times_w = progress.map_or(0., |video| times_width(&format!("{0} / {0}", clock(video.length)), window, cx));
         Some(
-            h_flex()
-                .gap_3()
-                .child(
-                    parts::round(Button::new("video-play"), true)
-                        .primary()
-                        .icon(if playing { IconName::Pause } else { IconName::Play })
-                        .accessibility_label(name.clone())
-                        .tooltip(format!("{name} ({})", key_label("secondary-shift-p")))
-                        .disabled(progress.is_none())
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle_video(window, cx))),
-                )
+            v_flex()
                 .child(
                     div()
                         .key_context("Position")
@@ -1215,9 +1260,44 @@ impl Operator {
                             this.rest_focus(window, cx);
                         }))
                         .relative()
-                        .flex_1()
-                        .child(Slider::new(&slider).accessibility_label(t!("Video position")).disabled(progress.is_none()))
+                        .child(
+                            Slider::new(&slider)
+                                .bg(color)
+                                .text_color(color)
+                                .accessibility_label(t!("Video position"))
+                                .disabled(progress.is_none()),
+                        )
                         .children(time),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            parts::round(Button::new("video-play"), true)
+                                .ghost()
+                                // Its icon, not its round edge, starts where the bar does.
+                                .ml(px(-8.))
+                                .icon(if playing { IconName::Pause } else { IconName::Play })
+                                .accessibility_label(name.clone())
+                                .tooltip(format!("{name} ({})", key_label("secondary-shift-p")))
+                                .disabled(progress.is_none())
+                                .on_click(cx.listener(|this, _, window, cx| this.toggle_video(window, cx))),
+                        )
+                        .child(
+                            parts::icon_button("video-mute", speaker, if silent { t!("Unmute") } else { t!("Mute") })
+                                .on_click(cx.listener(|this, _, window, cx| this.toggle_mute(window, cx))),
+                        )
+                        .child(div().flex_1().mx_2().child(Slider::new(&volume).accessibility_label(t!("Video volume"))))
+                        .children(times.map(|times| {
+                            div()
+                                .flex_none()
+                                .min_w(px(times_w))
+                                .text_right()
+                                .typed(Type::Small)
+                                .text_color(palette.secondary)
+                                .whitespace_nowrap()
+                                .child(times)
+                        })),
                 ),
         )
     }
@@ -1233,6 +1313,7 @@ impl Operator {
         {
             state.video_at = Some((video.at * 10.).round() / 10.);
             state.video_playing = video.plays();
+            state.video_muted = crate::output::muted(take, cx);
         }
         if let Some(video) = &self.bin.video {
             let bar = video.position.read(cx).bounds();
@@ -1300,10 +1381,8 @@ impl Operator {
             None => clock(at),
         };
         let name = audio.name.clone();
-        // Zeros: the widest digits, so nothing moves as the time runs. The time is whole; the volume gives way to it, and
-        // goes beside the position when nothing worth having is left.
-        let digits: String = times.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
-        let times_w = typed_width(&digits, Type::Small, window, cx).ceil();
+        // The time is whole; the volume gives way to it, and goes beside the position when nothing worth having is left.
+        let times_w = times_width(&times, window, cx);
         let room = f32::from(self.library_inner(cx)) - 4. * LIST_PAD - f32::from(scaled_px(parts::NORMAL + parts::SMALL + 3. * 8., cx)) - times_w;
         let volume = |w: f32| volume_row(&audio.volume, t!("Audio volume"), cx).flex_none().w(px(w));
         let above = room >= 62.;
