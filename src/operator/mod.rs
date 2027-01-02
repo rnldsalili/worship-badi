@@ -27,6 +27,7 @@ mod shortcuts;
 mod slides;
 mod songs;
 mod stage;
+mod stage_look;
 
 pub use menu_bar::menus;
 pub use remote::ConnectDevices;
@@ -464,7 +465,7 @@ impl Operator {
         let setting = |key: &str| db.setting(key).ok().flatten();
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
         let output_layout = output_window::layout(prefs.read(cx));
-        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_language"), setting("stage_sermon_minutes"));
+        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_look"), setting("stage_language"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let second_bible = setting("second_bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
@@ -823,6 +824,7 @@ impl Operator {
             group: self.group.clone(),
             prose: slide.verses.is_some(),
             rows: 0,
+            whole_words: false,
             theme: self.theme.clone(),
             black: false,
             countdown: countdown_end,

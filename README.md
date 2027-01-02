@@ -1127,6 +1127,13 @@ An item can have a layout of its own, such as *Timer* for the sermon: right-clic
 has it while that item is on screen, then goes back to the one chosen in the menu (*As chosen in the Stage
 menu*). A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
+In *Stage*, beside *Layout*, two more choices change how these look. Both are remembered.
+
+- *Text size*: *Normal* keeps a long line on one row, smaller. *Large* breaks it instead, so the letters are larger. Bible
+  passages break already, and *Whole song* and *Timer* have sizes of their own.
+- *Next slide*: *Whole slide*, or only its *First line*, which leaves more room for the slide now. Of a long Bible verse it
+  shows the first words. It works in *Lyrics* and *Chords*.
+
 #### One language
 
 For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
@@ -1176,12 +1183,12 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
 - *This screen*, the button in its corner, changes that device only and is remembered there. Pick
-  its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
-  *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
+  its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own *Text size*,
+  *Next slide* and *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
   band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
-  chords shown. On a TV, use the remote's arrows, OK and Back.
+  chords shown. *Same as the computer* goes back. On a TV, use the remote's arrows, OK and Back.
 - In *Whole song*, with or without chords, a player can scroll ahead; the next slide brings the page back. *This screen*
-  then also has a *Text size*.
+  then has *A−* and *A+* for its text size.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the

@@ -32,6 +32,8 @@ pub struct Live {
     pub prose: bool,
     /// The most rows, a second language's counted apart; 0 = any number. Only a look sets it (`Look::apply`).
     pub rows: u8,
+    /// Wrapped, every word stays whole and every row in sight: smaller, rather than a word broken or a row cut off.
+    pub whole_words: bool,
     pub theme: Arc<Theme>,
     pub black: bool,
     /// When a running countdown reaches 0:00; the operator rewrites `text` as it ticks.
@@ -1180,7 +1182,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
         })
 }
 
-fn line_width(window: &Window) -> impl Fn(&str, &Font, f32) -> f32 {
+pub fn line_width(window: &Window) -> impl Fn(&str, &Font, f32) -> f32 {
     |line, font, at| {
         let (font, color) = (font.clone(), white());
         let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
@@ -1239,6 +1241,7 @@ fn fitted(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f
         theme: live.theme.clone(),
         prose: live.prose,
         rows: live.rows,
+        whole_words: live.whole_words,
         footer_room: footer_room(live),
         caption: !live.caption.is_empty(),
         size: (w.to_bits(), h.to_bits()),
@@ -1263,8 +1266,8 @@ thread_local! {
 const FITS_KEPT: usize = 256;
 
 /// All `fit_text` reads, so a new input of `fit_text` belongs here too: the slide and its group, the whole theme
-/// (fonts, sizes, margins, outline, case), whether a caption and a footer take room, prose, the most rows, and the
-/// screen size.
+/// (fonts, sizes, margins, outline, case), whether a caption and a footer take room, prose, the most rows, whole words,
+/// and the screen size.
 #[derive(PartialEq)]
 struct FitKey {
     text: SharedString,
@@ -1272,6 +1275,7 @@ struct FitKey {
     theme: Arc<Theme>,
     prose: bool,
     rows: u8,
+    whole_words: bool,
     footer_room: bool,
     caption: bool,
     size: (u32, u32),
@@ -1311,12 +1315,12 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
         let lines: Vec<_> = ratios.iter().map(|(r, scale)| (r + 2.0 * outline * scale, *scale)).collect();
         let mut measured = None;
         let within = |size: f32| {
-            live.rows == 0 || {
+            (live.rows == 0 && !live.whole_words) || {
                 let lines = measured.get_or_insert_with(|| text.lines().map(|l| (l.starts_with(SECONDARY), pieces(l))).collect::<Vec<_>>());
-                [false, true].iter().all(|second| {
-                    let rows = lines.iter().filter(|l| l.0 == *second).map(|l| l.1.rows(text_w / size));
-                    rows.sum::<Option<usize>>().is_some_and(|rows| rows <= live.rows.into())
-                })
+                let rows = |second: bool| lines.iter().filter(|l| l.0 == second).map(|l| l.1.rows(text_w / size)).sum::<Option<usize>>();
+                let (Some(first), Some(second)) = (rows(false), rows(true)) else { return false };
+                let height = (first as f32 + second as f32 * secondary_scale(t)) * size * t.line_spacing.max(0.5);
+                (live.rows == 0 || first.max(second) <= live.rows.into()) && (!live.whole_words || height <= box_h)
             }
         };
         fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), long, within)
@@ -1448,7 +1452,7 @@ impl Pieces {
     }
 }
 
-fn slide_font(t: &Theme) -> Font {
+pub fn slide_font(t: &Theme) -> Font {
     let family = t.font_family.trim();
     let family = if family.is_empty() { ".SystemUIFont" } else { family };
     Font {
@@ -2215,6 +2219,8 @@ mod tests {
         let second = Live { text: "a\n\u{1f}a translation that is much longer than its line".into(), ..tall.clone() };
         let themed = |live: &Live, t: Theme| Live { theme: Arc::new(t), ..live.clone() };
         let captioned = Live { caption: "John 3:16".into(), ..tall.clone() };
+        let word = Theme { long_lines: LongLines::Big, max_text_size: 45., ..theme.clone() };
+        let word = themed(&Live { text: "Hallelujah".repeat(3).into(), ..tall.clone() }, word);
         let changes = [
             (wide.clone(), Live { text: "Was blind but now I see, and I will sing it".into(), ..wide.clone() }),
             (wide.clone(), Live { group: Arc::from(["one long line of a hymn that goes on and on and on".into()]), ..wide.clone() }),
@@ -2222,6 +2228,7 @@ mod tests {
              Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), prose: true, ..wide.clone() }),
             (Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), ..wide.clone() },
              Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), rows: 1, ..wide.clone() }),
+            (word.clone(), Live { whole_words: true, ..word.clone() }),
             (tall.clone(), Live { item_footer: "© 1779".into(), ..tall.clone() }),
             (tall.clone(), Live { footer: "(c) 1779".into(), ..tall.clone() }),
             (tall.clone(), captioned.clone()),
@@ -2509,6 +2516,33 @@ mod tests {
         // A passage breaks where it always did.
         let verse = "Let this mind be in you, which was also in Christ Jesus";
         assert_eq!(fit(verse, LongLines::OneRow, true), fit(verse, LongLines::Big, true));
+    }
+
+    #[test]
+    fn whole_words_stay_whole_and_every_row_in_sight() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| line.chars().map(|c| if c == 'W' { 0.9 } else { 0.5 }).sum::<f32>() * at;
+        let theme = Arc::new(Theme { long_lines: LongLines::Big, max_text_size: 45., shadow: None, ..Theme::default() });
+        let fit = |text: &str, whole_words, screen| {
+            super::fit_text(&Live { text: text.to_string().into(), whole_words, theme: theme.clone(), ..Live::default() }, screen, width)
+        };
+        let long = "WWWWWWWW WW WWWWWWW W WWWWWWWWW WWW";
+        for screen in [(1920., 1080.), (1024., 700.), (1280., 300.), (390., 400.), (320., 90.)] {
+            let room = screen.0 * (1. - 2. * theme.margin_x / 100.);
+            let high = screen.1 * (1. - 2. * theme.margin_y / 100.);
+            let both = format!("{long}\n{SECONDARY}{long}");
+            for text in ["Hallelujah", "Amen", "Hallelujah, hallelujah\nAmen", long, &both, &format!("{long}\n{long}\n{long}")] {
+                let fit = fit(text, true, screen);
+                let words = |text: &str| text.split_whitespace().map(|w| w.trim_start_matches(SECONDARY).to_string()).collect::<Vec<_>>();
+                assert_eq!(words(&fit.text), words(text), "{text:?} at {screen:?}");
+                let second = |line: &str| if line.starts_with(SECONDARY) { theme.secondary_size / 100. } else { 1. };
+                let rows: f32 = fit.text.lines().map(second).sum();
+                assert!(rows * fit.size * theme.line_spacing <= high * 1.001, "{text:?} at {screen:?}: {fit:?}");
+                let widest = fit.text.lines().map(|l| width(l.trim_start_matches(SECONDARY), &gpui_kit::font(""), fit.size) * second(l));
+                assert!(widest.fold(0., f32::max) <= room, "{text:?} at {screen:?}: {fit:?}");
+            }
+        }
+        // Without it a lone word breaks in two where that makes it larger.
+        assert!(fit("Hallelujah", false, (1000., 1000.)).size > fit("Hallelujah", true, (1000., 1000.)).size);
     }
 
     #[test]

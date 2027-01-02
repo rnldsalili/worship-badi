@@ -6609,6 +6609,30 @@ def s_stage_language(t: Run) -> None:
     t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_language'") == 'first', 'not saved')
 
 
+def s_stage_look(t: Run) -> None:
+    """*Text size* and *Next slide* in the Stage menu: a stage screen is told both, and gets the whole next slide and its
+    first line whatever they are, so a device can choose its own; they are saved and the audience's slide is untouched."""
+    t.start('service,remote')
+    import_song(t, 'Opens', '[Verse 1]\n[G]Holy [C]holy\nLord God\n\n[Verse 2]\n[G]Early [C]morning\nSong shall rise')
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('song/Opens', 'next', live_ix=0, text='Holy holy\nLord God')
+    up = until(t, stream, 'stage', lambda s: s['title'].startswith('Opens'))
+    t.check((up['text'], up['next']) == ('normal', 'whole'), f'it starts with {up["text"]}, {up["next"]}')
+    t.check(len(up['next_slide']['lines']) == 2 and up['next_first']['lines'] == [['Early morning', False]], f'next: {up}')
+    t.check(up['next_first']['chords'] == [{'words': [[['G', 'Early']], [['C', 'morning']]]}], f'its chords: {up["next_first"]}')
+    t.do('stage_menu/text/large', text='Holy holy\nLord God')
+    until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'whole'))
+    t.do('stage_menu/next/first', text='Holy holy\nLord God')
+    until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'first') and len(s['next_slide']['lines']) == 2)
+    saved = query(t.app.dir / 'library.db', "select value from settings where key = 'stage_look'")
+    t.check(json.loads(saved) == {'text': 'large', 'next': 'first'}, f'saved: {saved}')
+    t.do('item/2', 'next', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+    t.do('stage', wait={'stage_open': True})
+    for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
+        t.do(f'stage_menu/layout/{layout}', 'window/stage', 'draw', stage_open=True)
+
+
 def s_stage_under_logo(t: Run) -> None:
     """The band keeps the words of the slide and of the next one while the audience sees the logo, and is told of the logo
     and of the test pattern. Before another item, NEXT is named by the item."""

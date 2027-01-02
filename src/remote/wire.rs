@@ -11,6 +11,9 @@ pub struct Stage {
     /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
     /// lines sent are always both, so a device can choose for itself.
     pub language: &'static str,
+    /// `normal` or `large`, and `whole` or `first`: the `stage_look` setting's values.
+    pub text: &'static str,
+    pub next: &'static str,
     pub title: String,
     pub practice: bool,
     /// What the audience sees instead of the words: `black`, `logo` or `cleared`.
@@ -18,6 +21,8 @@ pub struct Stage {
     pub on_screen: Option<String>,
     pub now_slide: Slide,
     pub next_slide: Slide,
+    /// Its first line, sent in every look: a device can choose its own.
+    pub next_first: Slide,
     pub next_section: String,
     pub next_item: String,
     pub countdown: Option<i64>,

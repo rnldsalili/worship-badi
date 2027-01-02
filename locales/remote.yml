@@ -316,6 +316,13 @@ _version: 2
   pt-BR: "Igual ao computador"
   ko: "컴퓨터와 같게"
   id: "Sama seperti komputer"
+"Next slide":
+  en: "Next slide"
+  fil: "Susunod na slide"
+  es: "Siguiente diapositiva"
+  pt-BR: "Próximo slide"
+  ko: "다음 슬라이드"
+  id: "Slide berikutnya"
 "My chords":
   en: "My chords"
   fil: "Mga chord ko"

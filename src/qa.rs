@@ -58,7 +58,7 @@
 //! | `theme_background/<colour, image, own, picture or file>` | In the theme editor's Background tab: *Colour*, *Image* (which only shows the pictures), the user's own picture shown there, an included picture (`theme_background/dusk`), or *Add…* with this file (`theme_background//home/me/Hills.jpg`) |
 //! | `theme_long_lines/<one_row, automatic or big>` | That choice of *Long lines* in the theme editor's Text tab |
 //! | `song_themes/<theme>` | Gives every listed song the theme of that name (nothing after the `/`: the default song theme), as *Use for songs…* in Settings → Themes does |
-//! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
+//! | `stage_menu/<layout, text, next, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/text/large`, `stage_menu/next/first`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
@@ -476,7 +476,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "stage_menu" => {
             let (what, value) = arg.trim().split_once('/').filter(|(what, value)| match *what {
                 "transpose" => value.parse().is_ok_and(|by: i32| (-11..=11).contains(&by)),
-                what => matches!(what, "layout" | "language"),
+                what => matches!(what, "layout" | "text" | "next" | "language"),
             })?;
             Command::StageMenu(what.into(), value.into())
         }
@@ -1381,6 +1381,7 @@ mod tests {
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("stage_menu/language/second"), Some(Command::StageMenu("language".into(), "second".into())));
+        assert_eq!(parse("stage_menu/text/large"), Some(Command::StageMenu("text".into(), "large".into())));
         assert_eq!(parse("stage_menu/transpose/-2"), Some(Command::StageMenu("transpose".into(), "-2".into())));
         assert_eq!(["stage_menu/second", "stage_menu/transpose/12", "stage_menu/size/2"].map(parse), [None, None, None]);
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
