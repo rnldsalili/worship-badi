@@ -297,6 +297,34 @@ fn sent_elsewhere(dir: &Path) {
                     assert!(player.paused() && (player.position() - to).abs() < 0.1, "{what}: at {} s, not {to}", player.position());
                 }
             }
+            // Sent on before it is there, each time to two places it isn't at: the last one counts, and its picture comes
+            // as soon as one alone would, also when the first one's comes in between.
+            for round in 0..2 {
+                for between in [0, 5, 10, 15, 20, 25, 30, 40, 60].map(Duration::from_millis) {
+                    for (first, to, expected) in [(red, green, "green"), (blue, red, "red"), (green, blue, "blue")] {
+                        player.seek(first);
+                        if !between.is_zero() {
+                            run(&mut player, between, |_| true).unwrap();
+                        }
+                        player.seek(to);
+                        let (sent, mut back) = (Instant::now(), None);
+                        run(&mut player, long, |p| {
+                            back = back.or(Some(p.position()).filter(|at| (at - to).abs() > 0.1));
+                            colour(p) != Some(expected)
+                        })
+                        .unwrap();
+                        let what = format!("{what}, round {round}: sent to {first} s, {between:?} later to {to} s");
+                        assert_eq!(colour(&player), Some(expected), "{what}");
+                        assert_eq!(back, None, "{what}: it said another place");
+                        #[cfg(target_os = "macos")]
+                        assert!(sent.elapsed() < Duration::from_millis(600), "{what}: its picture came after {:?}", sent.elapsed());
+                        // Nothing of the first comes after it.
+                        run(&mut player, Duration::from_millis(50), |_| true).unwrap();
+                        assert_eq!(colour(&player), Some(expected), "{what}, a moment later");
+                        _ = sent;
+                    }
+                }
+            }
             player.seek(green);
             player.play();
             run(&mut player, long, |p| p.position() < green + 0.2).unwrap();
@@ -1029,6 +1057,20 @@ fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     let paused_at = audio.position();
     run(&mut audio, Duration::from_millis(300), |_| true).unwrap();
     assert!((audio.position() - paused_at).abs() < 0.05, "audio moved while paused: {paused_at} → {}", audio.position());
+    // After its end it waits where it is sent, for `play`.
+    audio.play();
+    run(&mut audio, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(audio.ended(), "audio played on never ended");
+    audio.seek(0.3);
+    run(&mut audio, Duration::from_millis(300), |_| true).unwrap();
+    let at = audio.position();
+    assert!(audio.paused() && !audio.ended() && (at - 0.3).abs() < 0.05, "audio sent to 0.3 s after its end: at {at} s");
+    audio.play();
+    let started = Instant::now();
+    run(&mut audio, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(audio.ended() && started.elapsed() > Duration::from_millis(400), "audio played on from 0.3 s for {:?}", started.elapsed());
+    audio.play();
+    audio.pause();
     audio.seek(0.8);
     audio.play();
     let started = Instant::now();
