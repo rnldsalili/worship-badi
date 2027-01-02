@@ -654,7 +654,7 @@ The menu in the slide header sets:
 
 - *Fit, with black bars* (the default) or *Fill the screen*
 - how a slide show moves on: *By hand*, or by itself every 5 to 30 seconds, looping until you show something
-  else
+  else (a video you pause holds it)
 - *Play again at the end*, for video and audio
 
 The time left, or the time to the next slide, shows under the live preview and on the stage display, which shows
