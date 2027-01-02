@@ -39,6 +39,8 @@ const SEEK_WAIT: Duration = Duration::from_millis(250);
 /// Drawing a view tells the idle sweep its video is still shown, so a paused, ended or kept video holds its frame or
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// For a seek to land: 2 s in a 4K file with one key frame.
+const LANDS: Duration = Duration::from_secs(10);
 
 /// Whether a video can go under all that GPUI paints in an output's window: only on Windows.
 pub fn goes_under(_video: Option<f32>, _window: &mut Window, _cx: &mut App) -> bool {
@@ -196,7 +198,8 @@ pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
     if players.watching.keys().any(|((w, _), _)| *w == window) {
         return Some(Duration::ZERO);
     }
-    let landing = players.map.values().filter_map(|e| e.player.as_ref()?.sought.as_ref()).any(|s| s.at.elapsed() < KEEP_ALIVE);
+    let sent = |p: &Player| p.sought.as_ref().is_some_and(|s| s.at.elapsed() < KEEP_ALIVE);
+    let landing = players.map.values().filter_map(|e| e.player.as_ref()).any(|p| sent(p) || p.landing());
     let wait = if landing { Duration::ZERO } else { KEEP_ALIVE };
     players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| wait)
 }
@@ -586,8 +589,8 @@ struct Sought {
     to: f64,
     at: Instant,
     there: Arc<AtomicBool>,
-    /// `Player.frames` then.
-    frames: u64,
+    /// `Player.frames` when it was seen to be there: one that came earlier may be of a seek before it.
+    frames: Option<u64>,
 }
 
 struct Copy {
@@ -774,6 +777,10 @@ impl Player {
 
     /// The one due now, if a new one is decoded.
     fn take_frame(&mut self) {
+        let frames = self.frames;
+        if let Some(sought) = self.sought.as_mut().filter(|sought| sought.there.load(Ordering::Acquire)) {
+            sought.frames.get_or_insert(frames);
+        }
         let from = self.time(self.from);
         let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
         // SAFETY: plain AVFoundation calls, on the main thread.
@@ -848,7 +855,7 @@ impl Player {
 
     /// Its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
-        if let Some(sought) = self.sought.as_ref().filter(|s| !s.there.load(Ordering::Acquire) && s.at.elapsed() < KEEP_ALIVE) {
+        if let Some(sought) = self.sought.as_ref().filter(|s| !s.there.load(Ordering::Acquire) && s.at.elapsed() < LANDS) {
             return sought.to;
         }
         match self.queue.first().filter(|_| !self.ended) {
@@ -883,6 +890,7 @@ impl Player {
             // `poll` sends it, once it is ready.
             Some(copy) if !copy.placed.load(Ordering::Acquire) => {
                 (copy.start, copy.sent, copy.placed) = (start, None, Arc::default());
+                self.sought = Some(Sought { to, at: Instant::now(), there: copy.placed.clone(), frames: None });
             }
             Some(_) => {
                 let there = Arc::default();
@@ -890,9 +898,20 @@ impl Player {
                 unsafe {
                     self.player.seekToTime_toleranceBefore_toleranceAfter_completionHandler(time, zero, zero, &arrives(&there));
                 }
-                self.sought = Some(Sought { to, at: Instant::now(), there, frames: self.frames });
+                self.sought = Some(Sought { to, at: Instant::now(), there, frames: None });
             }
         }
+    }
+
+    /// Its picture is still to come.
+    fn landing(&self) -> bool {
+        let Some(sought) = self.sought.as_ref().filter(|sought| sought.at.elapsed() < LANDS) else { return false };
+        // That picture may come just before macOS says that it is there.
+        let shows = self.frame_time.is_some_and(|shown| {
+            let before = self.from + sought.to - seconds(shown.value, shown.timescale);
+            (-0.001..self.period.unwrap_or(1.0 / 30.0)).contains(&before)
+        });
+        !sought.there.load(Ordering::Acquire) || !shows && sought.frames.is_none_or(|frames| frames == self.frames)
     }
 
     /// Only once the file has loaded.
@@ -907,7 +926,7 @@ impl Player {
     /// Paused with a frame, or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
         // Opened paused (a cued media video), the first frame is still worth a quick look.
-        let coming = self.sought.as_ref().is_some_and(|s| s.frames == self.frames && s.at.elapsed() < KEEP_ALIVE)
+        let coming = self.landing()
             || self.queue.first().is_some_and(|copy| !copy.placed.load(Ordering::Acquire));
         if (self.paused && self.frame.is_some() && !coming) || self.ended {
             return KEEP_ALIVE;

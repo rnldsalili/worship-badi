@@ -1162,9 +1162,8 @@ pub(crate) struct Player {
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
-    /// Where in its part it was last sent, and when, until a frame has come since: the engine says for a moment that it
-    /// is still where it was.
-    sought: Option<(f64, Instant)>,
+    /// Until it is there: the engine says for a moment that it is still where it was.
+    sought: Option<Sought>,
     /// It had to step to the frame it was last sent to (`step`).
     stepped: bool,
     length: Option<f64>,
@@ -1185,11 +1184,23 @@ struct Part {
     last: f64,
 }
 
+/// Where it was last sent, in seconds into what it plays.
+#[derive(Clone, Copy)]
+struct Sought {
+    to: f64,
+    at: Instant,
+    /// Sent on before it was where it was sent first, whose frame may come yet.
+    overtook: bool,
+}
+
 /// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
 const LATER: f64 = 0.001;
 
-/// For sound alone to begin a seek and land it: no frame says that it has.
-const SOUND_LANDS: Duration = Duration::from_millis(100);
+/// How long the engine may take to say that it seeks.
+const SEEKS: Duration = Duration::from_millis(100);
+
+/// A frame this far from where it was sent, in seconds, is that place's.
+const NEAR: f64 = 0.1;
 
 impl Player {
     /// Call it on the main thread: its engine is used there.
@@ -1275,24 +1286,45 @@ impl Player {
                 return Ok(());
             }
             // Mid-seek the engine may still report the end it is leaving.
-            if !self.repeat && !self.ended && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
+            if !self.repeat && !self.ended && !self.on_its_way() && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
                 self.ended = true;
             }
         }
-        if self.new_frame().is_some() {
+        if let Some(at) = self.new_frame() {
             self.frames += 1;
-            self.sought = None;
-        } else if let Some((_, at)) = self.sought {
+            if self.arrived(at) {
+                self.sought = None;
+            }
+        } else if let Some(Sought { at, .. }) = self.sought {
             // SAFETY: plain Media Foundation calls, on the thread that made the engine.
             let (video, seeking) = unsafe { (self.engine.HasVideo().as_bool(), self.engine.IsSeeking().as_bool()) };
             if video {
                 self.step()?;
-            } else if !seeking && at.elapsed() >= SOUND_LANDS {
+            } else if !seeking && at.elapsed() >= SEEKS {
                 self.sought = None;
             }
         }
         self.play_after_step()?;
         Ok(())
+    }
+
+    fn sent(&mut self, to: f64) {
+        self.stepped = false;
+        self.sought = Some(Sought { to, at: Instant::now(), overtook: self.on_its_way() });
+    }
+
+    /// Not for long: where a file has sound but no picture, no frame says that it is there.
+    fn on_its_way(&self) -> bool {
+        self.sought.is_some_and(|sought| sought.at.elapsed() < KEEP_ALIVE)
+    }
+
+    /// Whether the frame at `at` seconds into what it plays is of where it was last sent.
+    fn arrived(&self, at: f64) -> bool {
+        self.sought.filter(|sought| sought.overtook).is_none_or(|sought| {
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            let seeking = sought.at.elapsed() < SEEKS || unsafe { self.engine.IsSeeking() }.as_bool();
+            (at - sought.to).abs() < NEAR || !seeking
+        })
     }
 
     /// Paused, a seek ends when its frame is taken. Now and then the engine ends it without, and never hands the frame
@@ -1349,7 +1381,7 @@ impl Player {
                 }
             }
             // Sent somewhere, the engine may hand over a frame of where it was first.
-            if let Some(at) = new.filter(|at| (part.from..part.to).contains(at)) {
+            if let Some(at) = new.filter(|at| (part.from..part.to).contains(at) && self.arrived(at - part.from)) {
                 self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
                 self.sought = None;
@@ -1389,8 +1421,7 @@ impl Player {
     /// Sends the engine to the frame at `at` on its clock; until it is there, `held`.
     fn go(&mut self, at: f64) -> windows::core::Result<()> {
         self.held = true;
-        self.stepped = false;
-        self.sought = Some((at - self.part.map_or(0.0, |part| part.from), Instant::now()));
+        self.sent(at - self.part.map_or(0.0, |part| part.from));
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         unsafe { self.engine.SetCurrentTime(at + LATER) }
     }
@@ -1438,7 +1469,10 @@ impl Player {
             if std::mem::take(&mut self.ended) {
                 let sought = match self.part {
                     Some(part) => self.go(part.from),
-                    None => self.engine.SetCurrentTime(0.0),
+                    None => {
+                        self.sent(0.0);
+                        self.engine.SetCurrentTime(0.0)
+                    }
                 };
                 check("SetCurrentTime", sought);
             }
@@ -1454,7 +1488,7 @@ impl Player {
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
-            Some(_) if let Some((to, _)) = self.sought.filter(|(_, at)| at.elapsed() < KEEP_ALIVE) => to,
+            Some(_) if let Some(Sought { to, .. }) = self.sought.filter(|_| self.on_its_way()) => to,
             Some(length) if let Some(part) = self.part => {
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 (unsafe { self.engine.GetCurrentTime() } - part.from).clamp(0.0, length)
@@ -1480,7 +1514,7 @@ impl Player {
         let sought = match self.part {
             Some(part) => self.go(part.from + to),
             None => {
-                (self.sought, self.stepped) = (Some((to, Instant::now())), false);
+                self.sent(to);
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 unsafe { self.engine.SetCurrentTime(to) }
             }
