@@ -1196,9 +1196,9 @@ struct Part {
 struct Sought {
     to: f64,
     at: Instant,
-    /// Sent on before it was where it was sent first, whose frame may come yet.
-    overtook: bool,
-    /// A frame came that may have been that one, or this place's own, which began long before it.
+    /// A frame of an earlier place may come first: sent by `seek`, maybe again and again, or before the last one landed.
+    wary: bool,
+    /// A frame came that may have been such a one, or this place's own, which began long before it.
     unsure: bool,
 }
 
@@ -1321,7 +1321,7 @@ impl Player {
 
     fn sent(&mut self, to: f64) {
         self.stepped = false;
-        self.sought = Some(Sought { to, at: Instant::now(), overtook: self.sought.is_some(), unsure: false });
+        self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false });
     }
 
     /// Not for long: where a file has sound but no picture, no frame says that it is there.
@@ -1331,7 +1331,7 @@ impl Player {
 
     /// Whether the frame at `at` seconds into what it plays is of where it was last sent.
     fn arrived(&self, at: f64) -> bool {
-        self.sought.filter(|sought| sought.overtook).is_none_or(|sought| {
+        self.sought.filter(|sought| sought.wary).is_none_or(|sought| {
             // SAFETY: plain Media Foundation call, on the thread that made the engine.
             let seeking = sought.at.elapsed() < SEEKS || unsafe { self.engine.IsSeeking() }.as_bool();
             (at - sought.to).abs() < NEAR || !seeking
@@ -1533,6 +1533,9 @@ impl Player {
             self.pause();
         }
         check("SetCurrentTime", self.send(to.clamp(0.0, length)));
+        if let Some(sought) = &mut self.sought {
+            sought.wary = true;
+        }
     }
 
     /// None until the file has loaded.
