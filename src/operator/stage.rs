@@ -1,4 +1,5 @@
 //! The stage display only reads the operator's state, so the audience output never changes because of it.
+use super::chord_chart::Fit;
 use super::stage_look::{StageLook, StageNext, StageText, opening, opening_chart, strip};
 use super::output_window::{Placement, display_uuid, projection_window, screen_list};
 use super::*;
@@ -1429,16 +1430,17 @@ impl Render for StageSlides {
             }
             StageLayout::Chords => {
                 let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
-                    let (theme, max) = match now {
-                        true if info.first => (&self.now_theme, (height * 0.15).max(9.)),
-                        true => (&self.now_theme, 9.),
-                        false => (&self.next_theme, 6.),
-                    };
+                    let (theme, max) = if now { (&self.now_theme, 9. * vh) } else { (&self.next_theme, 6. * vh) };
                     if !crate::chords::has_chords(text) {
                         return slide(live, theme, height, window);
                     }
-                    let wraps = info.large || info.first && !now;
-                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max * vh, theme, wraps, window)
+                    let larger = if info.first && now { max.max(height * vh * 0.15) } else { max };
+                    let how = match info.large || info.first && !now {
+                        true => Fit::Broken(larger),
+                        false if info.first => Fit::Larger(larger),
+                        false => Fit::Guessed,
+                    };
+                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max, theme, how, window)
                 };
                 let chorded = crate::chords::has_chords(&info.next_chords);
                 let (now, next) = info.heights(if chorded { &info.next_chords } else { &info.next.text });
