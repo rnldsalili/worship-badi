@@ -62,6 +62,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIVE, &["l"], tk!("Show the logo; press again to hide it"), &["ToggleLogo"]),
     row(LIVE, &["secondary-t"], tk!("Quick text: show a line typed now"), &["QuickText"]),
     row(LIVE, &["secondary-l"], tk!("Lock or unlock the output"), &["ToggleLock"]),
+    row(LIVE, &["secondary-shift-p"], tk!("Pause or play the video on the screen"), &["ToggleVideo"]),
     row(LIVE, &["secondary-j"], tk!("Message for the audience"), &["OpenMessages"]),
     row_if(
         platform::SPEECH,

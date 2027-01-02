@@ -787,7 +787,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 - Bible passages
 - the open service's items
 - actions, each with its key: Black, clear text, logo, text instead of the slide, output lock, test pattern,
-  a number on each screen, output, practice, stage display, sermon timer, Sermon Listener, captions,
+  a number on each screen, output, practice, stage display, sermon timer, pause or play the video, Sermon Listener, captions,
   next/previous service item, edit this slide, resume where you stopped, new song, new service from a list,
   print, Settings, the tabs, connect a phone or screen, message over the slide, hide audience message, corner
   logo, clear background, clear all, keyboard shortcuts
@@ -1606,6 +1606,7 @@ key in the app, grouped, with a search field. On a Mac the menu bar has the live
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | search everything: songs, Bible, service items and actions |
 | ⇧⌘T | start or pause the sermon timer |
+| ⇧⌘P | pause or play the video on the screen |
 | ⌘T | quick text: show a line typed now |
 | ⌘L | lock or unlock the output |
 | ⌘J | message for the audience |

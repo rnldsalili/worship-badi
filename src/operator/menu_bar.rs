@@ -94,6 +94,7 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action(t!("Text Instead of the Slide…"), controls::QuickText),
             MenuItem::action(t!("Message Over the Slide…"), output_layers::OpenMessages),
             run(t!("Show or Hide the Corner Logo"), UrlCommand::Overlay),
+            MenuItem::action(t!("Pause or Play the Video"), ToggleVideo),
             MenuItem::action(t!("Show or Hide Captions"), listener::ToggleCaptions),
             MenuItem::action(t!("Start or Stop the Sermon Listener"), listener::ToggleListening),
             MenuItem::separator(),

@@ -1568,6 +1568,22 @@ _version: 2
   ko: "설교 타이머 시작"
   id: "Mulai timer khotbah"
 
+"Play the video":
+  en: "Play the video"
+  fil: "I-play ang video"
+  es: "Reproducir el video"
+  pt-BR: "Reproduzir o vídeo"
+  ko: "동영상 재생"
+  id: "Putar video"
+
+"Pause the video":
+  en: "Pause the video"
+  fil: "I-pause ang video"
+  es: "Pausar el video"
+  pt-BR: "Pausar o vídeo"
+  ko: "동영상 일시정지"
+  id: "Jeda video"
+
 "Pause the sermon timer":
   en: "Pause the sermon timer"
   fil: "I-pause ang timer ng sermon"

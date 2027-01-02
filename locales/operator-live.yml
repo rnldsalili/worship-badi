@@ -1587,6 +1587,13 @@ _version: 2
   pt-BR: "Mostrar ou ocultar a tela de palco"
   ko: "무대 화면 보기 또는 숨기기"
   id: "Tampilkan atau sembunyikan layar panggung"
+"Pause or play the video on the screen":
+  en: "Pause or play the video on the screen"
+  fil: "I-pause o i-play ang video sa screen"
+  es: "Pausar o reproducir el video en la pantalla"
+  pt-BR: "Pausar ou reproduzir o vídeo na tela"
+  ko: "화면의 동영상 일시정지 또는 재생"
+  id: "Jeda atau putar video di layar"
 "Start or pause the sermon timer":
   en: "Start or pause the sermon timer"
   fil: "Simulan o i-pause ang timer ng sermon"
