@@ -145,10 +145,13 @@ pub(super) enum Fit {
 fn sized(lines: &[Line], area: Size<Pixels>, max: f32, how: Fit, (full, dot): (f32, f32), width: impl Fn(&str, f32) -> f32) -> (f32, bool) {
     let guess = fit(lines, area, max);
     match how {
-        // Never smaller than the guess where that shows all of it, though it may break a line of wide letters.
+        // Never smaller than what `Guessed` shows all of.
         Fit::Larger(max) | Fit::Broken(max) => {
             let breaks = matches!(how, Fit::Broken(_));
-            (fit_measured(lines, area, max, breaks, &width).max(fit_measured(lines, area, guess, true, &width)), true)
+            let size = fit_measured(lines, area, max, breaks, &width).max(fit_measured(lines, area, guess, true, &width));
+            // `cut` lets a line into the margins, where its chord-only lines must not break.
+            let mut sizes = std::iter::successors(Some(guess), |size| Some(size * 0.98)).take_while(|&at| at > size);
+            sizes.find(|&at| !cut(lines, area, at, (full, dot), &width)).map_or((size, true), |at| (at, false))
         }
         Fit::Guessed => match cut(lines, area, guess, (full, dot), &width) {
             true => (fit_measured(lines, area, guess, true, width), true),
@@ -326,14 +329,16 @@ mod tests {
             let area = size(px(w), px(h));
             for text in [long, CAPITALS, NINE, &NINE.replace("[G]\n", &"[Gmaj7] ".repeat(9)), "[G]圣哉圣哉圣哉 [C]全能的主神", "[G]Holy"] {
                 let lines: Vec<_> = text.lines().map(Line::parse).collect();
-                let sized = |how| super::sized(&lines, area, h * 0.15, how, (w * 1.06, 0.), width).0;
+                let sized = |how| super::sized(&lines, area, h * 0.15, how, (w * 1.06, 0.), width);
                 let (larger, broken) = (sized(Fit::Larger(h * 0.2)), sized(Fit::Broken(h * 0.2)));
+                let cut = |at| super::cut(&lines, area, at, (w * 1.06, 0.), &width);
                 let guess = fit(text, area, h * 0.15);
-                assert!(!rows_at(text, area, guess / 0.98).1 || larger >= guess, "{text:?} in {area:?}: {larger} < {guess}");
-                for at in [larger, broken] {
-                    assert!(rows_at(text, area, at).1 && at <= h * 0.2, "{text:?} in {area:?}: {at}");
+                assert!(cut(guess) || larger.0 >= guess, "{text:?} in {area:?}: {larger:?} < {guess}");
+                for (at, breaks) in [larger, broken] {
+                    let in_view = if breaks { rows_at(text, area, at).1 } else { !cut(at) };
+                    assert!(in_view && at <= h * 0.2, "{text:?} in {area:?}: {at}");
                 }
-                assert!(broken >= larger, "{text:?} in {area:?}: {broken} < {larger}");
+                assert!(broken.0 >= larger.0, "{text:?} in {area:?}: {broken:?} < {larger:?}");
             }
         }
         let area = size(px(1000.), px(600.));

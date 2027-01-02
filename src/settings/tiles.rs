@@ -111,6 +111,17 @@ pub fn button(
     chosen: bool,
     cx: &App,
 ) -> Button {
+    choice(id, name, chosen, cx)
+        .relative()
+        .w_full()
+        .h(height)
+        .bg(look::palette(cx).raised)
+        .children(picture.map(|p| img(p).absolute().inset_0().size_full().rounded(parts::PICTURE).object_fit(ObjectFit::Cover)))
+        .when(chosen, |d| d.child(parts::chosen_mark(cx).right_2().bottom_2()))
+}
+
+/// One of a group, with a ring around it while it is `chosen`.
+pub fn choice(id: impl Into<ElementId>, name: SharedString, chosen: bool, cx: &App) -> Button {
     let palette = look::palette(cx);
     let around = |color: Rgba, spread: f32| BoxShadow {
         color: color.into(),
@@ -124,15 +135,9 @@ pub fn button(
         .role(Role::RadioButton)
         .toggled(chosen)
         .accessibility_label(name)
-        .relative()
-        .w_full()
-        .h(height)
         .p_0()
         .rounded(parts::PICTURE)
-        .bg(palette.raised)
         .when(chosen, |d| d.shadow(vec![around(palette.ring, 4.), around(palette.popup, 2.)]))
-        .children(picture.map(|p| img(p).absolute().inset_0().size_full().rounded(parts::PICTURE).object_fit(ObjectFit::Cover)))
-        .when(chosen, |d| d.child(parts::chosen_mark(cx).right_2().bottom_2()))
 }
 
 pub fn add_button(id: &'static str, height: Pixels, adding: bool, cx: &App) -> Button {

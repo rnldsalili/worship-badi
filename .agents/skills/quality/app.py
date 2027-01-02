@@ -4894,7 +4894,7 @@ def s_settings_pages(t: Run) -> None:
     off in any language, with large text too."""
     t.start()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680')
     for page in reversed(pages):
@@ -5039,7 +5039,7 @@ def s_settings_fit(t: Run) -> None:
     edit_song_theme(app, outline={'color': 0, 'width': 4})
     app.launch()
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', *(['listener'] if sys.platform == 'darwin' else [])]
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     # A look of one's own, from the fold at the end of the page, then two more outputs: only those have a bin.
     to_end = 'scroll/600/400/3000'
@@ -5094,7 +5094,7 @@ def s_screen_reader(t: Run) -> None:
         t.do(dialog, 'resize/1280/800', 'resize/980/600', 'key/escape', 'quiet/500')
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
     read('settings')
-    pages = ['general', 'themes', 'outputs', 'library', 'remote', 'listener']
+    pages = ['general', 'themes', 'outputs', 'stage', 'library', 'remote', 'listener']
     row = {page: f'click/left/100/{84 + 39 * n}' for n, page in enumerate(pages)}
     t.do('window/settings', 'resize/960/680', row['outputs'], settings_page='outputs')
     t.do('click/left/875/83', outputs=2)
@@ -5119,7 +5119,7 @@ def s_duplicate_songs(t: Run) -> None:
     count = len(SONGS) + 2
     t.do(f'import/{folder}', wait={'songs': count})
     t.do('key/secondary-,', wait={'settings_open': True}, settings_page='general')
-    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='library')
+    t.do('window/settings', 'resize/960/680', 'click/left/100/240', settings_page='library')
     for language in ('fil', 'es', 'pt-BR', 'ko', 'id', 'en'):
         t.step = language
         t.do('general/text_size/normal', 'general/language/en', 'resize/970/680', 'resize/960/680')
@@ -7565,7 +7565,7 @@ def words_stream(address: tuple[str, int], query: str) -> socket.socket:
 
 
 # In Settings at 960 points wide: its Remote page, and there the switch for the words while the output is hidden.
-SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/240', f'click/left/900/{636 if sys.platform == "win32" else 643}'
+SETTINGS_REMOTE, WORDS_WHILE_HIDDEN = 'click/left/100/279', f'click/left/900/{636 if sys.platform == "win32" else 643}'
 
 
 def s_remote_words(t: Run) -> None:

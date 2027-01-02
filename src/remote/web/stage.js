@@ -69,20 +69,21 @@
   var stage = null, reloading = false, layout = null, charts = false;
   /* `large`: long lines break rather than shrink. `first`: of the next slide, its first line. `captioned`: captions lie
      over the foot of the screen, so the next slide keeps its room, or they would lie over the words now. */
-  var large = false, first = false, captioned = false, looks = '';
+  var large = false, first = false, captioned = false, color = 'white', looks = '';
   var song = null;
   var drawn = { now: null, next: null, song: null, room: null, whole: false, at: null, flashed: null };
 
   /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
-     has it. `chords`: semitones this device moves the chords by. `text`, `next`: the values of `stage.text` and
-     `stage.next`. `size`: steps of Whole song's text size. */
+     has it. `chords`: semitones this device moves the chords by. `text`, `next`, `color`: the values of the stage's
+     own. `size`: steps of Whole song's text size. */
   var OWN_KEY = 'worship-badi-stage';
   var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
     ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')], ['song_chords', t('Whole song, chords')]];
   var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First language only')], ['second', t('Second language only')]];
   var TEXTS = [['', t('Same as the computer')], ['normal', t('Normal')], ['large', t('Large')]];
   var NEXTS = [['', t('Same as the computer')], ['whole', t('Whole slide')], ['first', t('First line')]];
-  var own = { layout: '', text: '', next: '', language: '', chords: 0, size: 0 };
+  var COLORS = [['', t('Same as the computer')], ['white', t('White')], ['warm', t('Warm')], ['yellow', t('Yellow')]];
+  var own = { layout: '', text: '', next: '', color: '', language: '', chords: 0, size: 0 };
   var SIZES = 5;
   function within(most, value) { return Math.max(-most, Math.min(most, Math.round(value) || 0)); }
   function known(choices, value) {
@@ -93,6 +94,7 @@
     own.layout = known(LAYOUTS, saved.layout);
     own.text = known(TEXTS, saved.text);
     own.next = known(NEXTS, saved.next);
+    own.color = known(COLORS, saved.color);
     own.language = known(LANGUAGES, saved.language);
     own.chords = within(11, saved.chords);
     own.size = within(SIZES, saved.size);
@@ -111,6 +113,7 @@
     }
     large = (own.text || next.text) === 'large';
     first = (own.next || next.next) === 'first' && shortensNext();
+    color = own.color || next.color;
     dress();
     if (chooserOpen()) mark();
     // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
@@ -150,7 +153,7 @@
   function shortensNext() { return layout === 'lyrics' || layout === 'chords'; }
 
   function dress() {
-    var now = layout + (large ? ' breaks' : '') + (first ? ' first' : '') + (captioned ? ' captioned' : '');
+    var now = layout + (large ? ' breaks' : '') + (first ? ' first' : '') + (captioned ? ' captioned' : '') + ' in-' + color;
     if (now === looks) return;
     page.className = looks = now;
     drawn.now = drawn.next = drawn.at = null;
@@ -678,7 +681,11 @@
   function wake() {
     buttons.className = '';
     document.body.classList.remove('idle');
-    show(full, canFull && !isFull());
+    show(full, canFull);
+    var name = isFull() ? t('Leave full screen') : t('Full screen');
+    full.setAttribute('aria-label', name);
+    full.title = name;
+    full.querySelector('path').setAttribute('d', isFull() ? 'M7 3v4H3M17 7h-4V3M13 17v-4h4M3 13h4v4' : 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4');
     placeFull();
     if (idle) clearTimeout(idle);
     idle = setTimeout(function () {
@@ -696,10 +703,9 @@
     }
     if (buttons.style.bottom !== bottom) buttons.style.bottom = bottom;
   }
-  full.textContent = t('Full screen');
   full.addEventListener('click', function () {
-    if (root.requestFullscreen) root.requestFullscreen();
-    else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+    var change = isFull() ? document.exitFullscreen || document.webkitExitFullscreen : root.requestFullscreen || root.webkitRequestFullscreen;
+    change.call(isFull() ? document : root);
   });
   ['mousemove', 'touchstart', 'keydown'].forEach(function (name) {
     document.addEventListener(name, wake, { passive: true });
@@ -733,6 +739,7 @@
     show($('size'), layout === 'song');
     show($('text'), layout !== 'song' && layout !== 'timer');
     show($('first'), shortensNext());
+    show($('color'), layout !== 'timer');
   }
 
   function choice(parent, label, does) {
@@ -774,6 +781,7 @@
     oneOf(t('Layout'), 'layout', LAYOUTS);
     oneOf(t('Text size'), 'text', TEXTS).id = 'text';
     oneOf(t('Next slide'), 'next', NEXTS).id = 'first';
+    oneOf(t('Colour of the words'), 'color', COLORS).id = 'color';
     var el = group(t('My chords')), value = document.createElement('span');
     var step = function (name, most, by) {
       return function () {

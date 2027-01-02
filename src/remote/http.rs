@@ -91,7 +91,7 @@ pub const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
 }
 
 /// Every key stage.js passes to `t`: unlike the remote's scripts, the stage page's isn't scanned for them.
-const PAGE_WORDS: [&str; 51] = [
+const PAGE_WORDS: [&str; 56] = [
     tk!("NEXT"),
     tk!("PRACTICE"),
     tk!("BLACK"),
@@ -112,6 +112,7 @@ const PAGE_WORDS: [&str; 51] = [
     tk!("SERMON"),
     tk!("Reconnecting…"),
     tk!("Full screen"),
+    tk!("Leave full screen"),
     tk!("This browser can't show the stage display. Try another one."),
     tk!("Stage display"),
     tk!("This screen"),
@@ -123,6 +124,10 @@ const PAGE_WORDS: [&str; 51] = [
     tk!("Next slide"),
     tk!("Whole slide"),
     tk!("First line"),
+    tk!("Colour of the words"),
+    tk!("White"),
+    tk!("Warm"),
+    tk!("Yellow"),
     tk!("Lyrics"),
     tk!("Lyrics, large"),
     tk!("Next up"),

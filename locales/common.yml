@@ -314,6 +314,34 @@ _version: 2
   pt-BR: "Tela de palco"
   ko: "무대 화면"
   id: "Layar panggung"
+"White":
+  en: "White"
+  fil: "Puti"
+  es: "Blanco"
+  pt-BR: "Branco"
+  ko: "흰색"
+  id: "Putih"
+"Warm":
+  en: "Warm"
+  fil: "Mainit"
+  es: "Cálido"
+  pt-BR: "Quente"
+  ko: "따뜻한 색"
+  id: "Hangat"
+"Yellow":
+  en: "Yellow"
+  fil: "Dilaw"
+  es: "Amarillo"
+  pt-BR: "Amarelo"
+  ko: "노란색"
+  id: "Kuning"
+"Colour of the words":
+  en: "Colour of the words"
+  fil: "Kulay ng mga salita"
+  es: "Color de la letra"
+  pt-BR: "Cor das palavras"
+  ko: "글자 색"
+  id: "Warna kata-kata"
 
 "Inbox":
   en: "Inbox"

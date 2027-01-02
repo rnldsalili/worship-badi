@@ -1,9 +1,10 @@
 use crate::look::notice::Notice;
-use super::{group, library, page, report, scaled, section, setting_row};
+use super::{group, library, page, report, scaled, section, setting_row, swatches};
 use crate::look::dialog::{self, Dialog, Question, ask_final};
 use crate::look::parts::{self, Type, Typed, field, heading, pill, switch};
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
+use crate::remote::wire::COLORS;
 use crate::remote::{self, Status};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::InputState;
@@ -46,6 +47,39 @@ fn set_words_hidden(on: bool, window: &mut Window, cx: &mut App) {
             cx.notify();
         });
     }
+}
+
+fn set_words_colors(colors: &'static str, window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    if report(db.set_setting("remote_words_colors", colors), window, cx).is_some() {
+        prefs.update(cx, |p, cx| {
+            p.remote_words_colors = colors;
+            cx.notify();
+        });
+    }
+}
+
+const CHURCH_MAX: usize = 80;
+
+pub fn church_input(name: &str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    let name = name.to_string();
+    cx.new(|cx| {
+        InputState::new(window, cx).default_value(name).placeholder(t!("None yet")).validate(|s, _| s.chars().count() <= CHURCH_MAX)
+    })
+}
+
+/// Once it is typed, not with each letter: a room full of phones shows it.
+pub fn save_church(name: &str, cx: &mut App) -> anyhow::Result<()> {
+    let (db, prefs) = library(cx);
+    let name = name.trim();
+    if prefs.read(cx).church_name != name {
+        db.set_setting("church_name", name)?;
+        prefs.update(cx, |p, cx| {
+            p.church_name = name.to_string();
+            cx.notify();
+        });
+    }
+    Ok(())
 }
 
 /// Asks first while anything is connected.
@@ -187,7 +221,7 @@ fn signed_in_text(status: &Status) -> SharedString {
     }
 }
 
-pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
+pub fn render(port: &Entity<InputState>, church: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let on = library(cx).1.read(cx).remote;
     let status = status(cx);
     let allow = switch("remote-on", t!("Let phones and screens connect"), on)
@@ -251,6 +285,17 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
                 .on_click(|on: &bool, window, cx| set_words_hidden(*on, window, cx));
             let help = t!("Turn this on if you don't use a projector. When it is off, people's phones stay blank until an output is showing.");
             words.push(setting_row(name, help, hidden, cx).into_any_element());
+            let now = library(cx).1.read(cx).remote_words_colors;
+            // As in words.css, in the order of `COLORS`.
+            let sets = [(t!("Dark").into(), 0x0a0a0a, 0xf5f5f5), (t!("Light").into(), 0xffffff, 0x0a0a0a), (t!("Warm").into(), 0xf6ecd9, 0x2b2118)];
+            let chosen = COLORS.iter().position(|colors| *colors == now).unwrap_or(0);
+            let choose = |ix: usize, window: &mut Window, cx: &mut App| set_words_colors(COLORS[ix], window, cx);
+            let colors = swatches("remote-words-colors", t!("Colours to start with"), sets, chosen, choose, cx);
+            let help = t!("Until a person picks their own on their phone.");
+            words.push(setting_row(t!("Colours to start with"), help, colors, cx).into_any_element());
+            let help = t!("Shown on people's phones while there are no words. Leave it empty to show none.");
+            let name = field(church, t!("Church name"), parts::NORMAL).w(scaled(230.));
+            words.push(setting_row(t!("Church name"), help, name, cx).into_any_element());
         }
         if let Some(code) = address().filter(|_| reading).map(|ip| remote::words_qr(&ip, port)) {
             let add = pill(Button::new("remote-words-code"), true)

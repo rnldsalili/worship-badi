@@ -1,4 +1,4 @@
-//! How large the stage sets the words, and how much of the next slide it shows.
+//! How large and in which colour the stage sets the words, and how much of the next slide it shows.
 use crate::chords::{Kind, Line};
 use crate::output::SECONDARY;
 use gpui_kit::SharedString;
@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 /// The `stage_look` setting, as JSON.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub(super) struct StageLook {
+pub struct StageLook {
     pub text: StageText,
     pub next: StageNext,
+    pub color: StageColor,
 }
 
 impl StageLook {
@@ -20,7 +21,7 @@ impl StageLook {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum StageText {
+pub enum StageText {
     #[default]
     Normal,
     /// Long lines break rather than shrink.
@@ -33,7 +34,7 @@ impl StageText {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum StageNext {
+pub enum StageNext {
     #[default]
     Whole,
     First,
@@ -41,6 +42,29 @@ pub(super) enum StageNext {
 
 impl StageNext {
     pub const ALL: [(StageNext, &str, &str); 2] = [(Self::Whole, "whole", tk!("Whole slide")), (Self::First, "first", tk!("First line"))];
+}
+
+/// Of the words now alone: 20:1, 16:1 and 19:1 on black. None of them is a timer's amber or red. As in stage.css.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StageColor {
+    #[default]
+    White,
+    Warm,
+    Yellow,
+}
+
+impl StageColor {
+    pub const ALL: [(StageColor, &str, &str); 3] =
+        [(Self::White, "white", tk!("White")), (Self::Warm, "warm", tk!("Warm")), (Self::Yellow, "yellow", tk!("Yellow"))];
+
+    pub fn rgb(self) -> u32 {
+        match self {
+            Self::White => 0xffffff,
+            Self::Warm => 0xffe3b3,
+            Self::Yellow => 0xffff66,
+        }
+    }
 }
 
 /// The most letters of a first line: all of them fit the next slide's strip at about 4% of the screen's height.
@@ -103,23 +127,40 @@ pub(super) fn strip(text: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{StageLook, StageNext, StageText, letters, opening, opening_chart};
+    use super::{StageColor, StageLook, StageNext, StageText, letters, opening, opening_chart};
     use crate::output::SECONDARY;
 
     #[test]
     fn the_look_is_todays_until_one_is_chosen() {
-        let today = StageLook { text: StageText::Normal, next: StageNext::Whole };
+        let today = StageLook { text: StageText::Normal, next: StageNext::Whole, color: StageColor::White };
         assert_eq!([None, Some(""), Some("{}"), Some(r#"{"text":"huge"}"#)].map(StageLook::parse), [today; 4]);
         for (text, text_key, _) in StageText::ALL {
             for (next, next_key, _) in StageNext::ALL {
-                let look = StageLook { text, next };
-                let json = serde_json::to_string(&look).unwrap();
-                assert_eq!(json, format!(r#"{{"text":"{text_key}","next":"{next_key}"}}"#));
-                assert_eq!(StageLook::parse(Some(&json)), look);
+                for (color, color_key, _) in StageColor::ALL {
+                    let look = StageLook { text, next, color };
+                    let json = serde_json::to_string(&look).unwrap();
+                    assert_eq!(json, format!(r#"{{"text":"{text_key}","next":"{next_key}","color":"{color_key}"}}"#));
+                    assert_eq!(StageLook::parse(Some(&json)), look);
+                }
             }
         }
-        // A later version's choices don't lose these.
-        assert_eq!(StageLook::parse(Some(r#"{"next":"first","colours":"warm"}"#)).next, StageNext::First);
+        // As saved before there were colours, and by a later version with more.
+        assert_eq!(StageLook::parse(Some(r#"{"text":"large","next":"first"}"#)), StageLook { text: StageText::Large, next: StageNext::First, ..today });
+        assert_eq!(StageLook::parse(Some(r#"{"next":"first","font":"serif"}"#)).next, StageNext::First);
+    }
+
+    #[test]
+    fn the_words_are_easy_to_read_on_black() {
+        for (color, key, _) in StageColor::ALL {
+            let part = |shift: u32| {
+                let part = f64::from(color.rgb() >> shift & 255) / 255.;
+                if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+            };
+            let contrast = (0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05) / 0.05;
+            assert!(contrast > 15., "{key}: {contrast}");
+            let css = include_str!("../remote/web/stage.css");
+            assert!(key == "white" || css.contains(&format!("#page.in-{key} #now, .in-{key} .verse.on {{ color: #{:06x}; }}", color.rgb())), "{key}");
+        }
     }
 
     #[test]

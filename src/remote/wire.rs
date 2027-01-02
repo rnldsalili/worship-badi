@@ -11,9 +11,10 @@ pub struct Stage {
     /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
     /// lines sent are always both, so a device can choose for itself.
     pub language: &'static str,
-    /// `normal` or `large`, and `whole` or `first`: the `stage_look` setting's values.
+    /// `normal` or `large`, `whole` or `first`, and `white`, `warm` or `yellow`: the `stage_look` setting's values.
     pub text: &'static str,
     pub next: &'static str,
+    pub color: &'static str,
     pub title: String,
     pub practice: bool,
     /// What the audience sees instead of the words: `black`, `logo` or `cleared`.
@@ -178,6 +179,12 @@ pub struct Words {
     pub caption: String,
     pub footer: String,
     pub message: Option<String>,
+    /// For phones: the colours the church starts them with, one of `COLORS`.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub colors: &'static str,
+    /// For phones, while there are no words.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub church: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
     pub lang: String,
@@ -213,12 +220,20 @@ pub struct Style {
     pub footer_room: bool,
 }
 
+/// The words page's sets of colours (words.css), by the `remote_words_colors` setting's values; the first is for none.
+pub const COLORS: [&str; 3] = ["dark", "light", "warm"];
+
+pub fn colors(setting: Option<&str>) -> &'static str {
+    COLORS.into_iter().find(|colors| Some(*colors) == setting).unwrap_or(COLORS[0])
+}
+
 impl Words {
-    pub fn for_phones(live: &output::Live) -> Words {
+    pub fn for_phones(live: &output::Live, colors: &'static str, church: &str) -> Words {
         let words = Words::of(live);
         let footer = if words.state == "words" { live.item_footer.to_string() } else { String::new() };
         let message = live.layers.message.as_ref().filter(|_| !hidden(live)).map(|m| m.text.to_string());
-        Words { footer, message, ..words }
+        let church = if words.state == "words" { String::new() } else { church.to_string() };
+        Words { footer, message, colors, church, ..words }
     }
 
     pub fn for_stream(live: &output::Live) -> Words {
@@ -543,7 +558,7 @@ mod tests {
         use super::Words;
         let json = |words: &Words| serde_json::to_value(words).unwrap();
         let live = busy();
-        let phones = json(&Words::for_phones(&live));
+        let phones = json(&Words::for_phones(&live, "warm", "Hill Church"));
         assert_eq!(phones["state"], "words");
         assert_eq!(phones["lines"], json!([["Amazing <b>grace</b>", false], ["Sublime gracia", true]]));
         assert_eq!((&phones["caption"], &phones["footer"]), (&json!("John 3:16"), &json!("© 1779 Newton")));
@@ -562,7 +577,7 @@ mod tests {
         assert_eq!(json(&Words::for_stream(&first))["footer"], "© 1779 Newton");
         // The exact fields, since anybody on the network reads them.
         let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>().join(" ");
-        assert_eq!(keys(&phones), "state lines count prose caption footer message lang v");
+        assert_eq!(keys(&phones), "state lines count prose caption footer message colors lang v");
         assert_eq!(keys(&stream), "state lines count prose caption footer message style lang v");
         for sent in [phones, stream] {
             let sent = sent.to_string();
@@ -585,12 +600,24 @@ mod tests {
             ("picture", picture, "picture", true),
         ];
         for (name, live, state, message) in cases {
-            for words in [Words::for_phones(&live), Words::for_stream(&live)] {
+            for words in [Words::for_phones(&live, "dark", "Hill Church"), Words::for_stream(&live)] {
                 assert_eq!((words.state, words.lines.len()), (state, 0), "{name}");
                 assert_eq!((words.caption.as_str(), words.footer.as_str(), words.count), ("", "", None), "{name}");
                 assert!(!serde_json::to_string(&words).unwrap().contains("SECRET"), "{name}");
             }
-            assert_eq!(Words::for_phones(&live).message.is_some(), message, "{name}");
+            let phones = Words::for_phones(&live, "dark", "Hill Church");
+            assert_eq!((phones.message.is_some(), phones.church.as_str()), (message, "Hill Church"), "{name}");
+            assert!(Words::for_stream(&live).church.is_empty() && Words::for_stream(&live).colors.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn phones_start_with_colours_their_page_has() {
+        assert_eq!([None, Some(""), Some("sepia"), Some("warm"), Some("light")].map(super::colors), ["dark", "dark", "dark", "warm", "light"]);
+        let (js, css, html) = (include_str!("web/words.js"), include_str!("web/words.css"), include_str!("web/words.html"));
+        for colors in super::COLORS {
+            assert!(js.contains(&format!("'{colors}'")) && html.contains(&format!("id=\"{colors}\"")), "{colors}");
+            assert!(colors == "dark" || css.contains(&format!(".words.{colors} {{ --bg:")), "{colors}");
         }
     }
 
@@ -599,7 +626,7 @@ mod tests {
         use super::Words;
         use crate::output::Live;
         let end = std::time::Instant::now() + std::time::Duration::from_secs(90);
-        let at = |text: &'static str| Words::for_phones(&Live { text: text.into(), countdown: Some(end), ..Live::default() });
+        let at = |text: &'static str| Words::for_phones(&Live { text: text.into(), countdown: Some(end), ..Live::default() }, "dark", "");
         assert_eq!(at("1:30"), at("1:29"));
         assert_eq!((at("1:30").count, at("1:30").lines.len()), (Some(crate::remote::ms(end)), 0));
         assert_eq!((at("").state, at("").count), ("nothing", None));
