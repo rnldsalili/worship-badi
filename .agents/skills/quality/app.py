@@ -3805,6 +3805,46 @@ def s_media_volume(t: Run) -> None:
     app.shot('operator', out=HOME / 'shots' / 'long-video.png')
 
 
+def s_slideshow_mute(t: Run) -> None:
+    """A video muted in a slide show stays muted on every round, also when the operator steps to it, and the other one is
+    heard. Unmuted, it is heard on the next round; once the show has ended, a new showing is too."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 20, sound=20)
+    files = {name: clip.read_bytes() for name in ('a.mp4', 'b.mp4')}
+    media = [{'id': n, 'name': name, 'kind': 'video', 'file': file, 'clip': {'volume': 0.4}}
+             for n, (name, file) in enumerate(zip(('Quiet', 'Loud'), files), 1)]
+    items = [{'kind': 'media', 'ids': [1, 2], 'name': 'Show', 'advance': 4}, {'kind': 'media', 'ids': [1], 'name': 'Alone'}]
+    import_service(t, 'Round', items, files=files, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    heights = iter(range(801, 900))
+
+    def speaker(**fields) -> None:
+        # A covered window is drawn when its size changes.
+        t.do(f'resize/1280/{next(heights)}', 'quiet/200')
+        left, y, _ = app.state()['video_slider']
+        t.do(f'click/left/{left + 44}/{y + 29}', 'quiet/200', video_volume=0.4, **fields)
+
+    def comes(ix: int, heard: bool) -> None:
+        app.wait({'live_ix': ix, 'video_playing': True, 'video_heard': heard}, 8)
+        shown = t.do(f'resize/1280/{next(heights)}', 'quiet/200', live_ix=ix, video_heard=heard, video_volume=0.4)['video_speaker']
+        t.check((shown > 0.) == heard, f'slide {ix}, heard {heard}: the volume bar stands at {shown}')
+
+    t.do('item/1', 'next', wait={'live_ix': 0, 'video_heard': True})
+    speaker(video_heard=False)
+    for _ in range(2):
+        comes(1, True)
+        comes(0, False)
+    t.do('next', wait={'live_ix': 1, 'video_heard': True})
+    t.do('previous', wait={'live_ix': 0, 'video_playing': True, 'video_heard': False})
+    speaker(video_heard=True)
+    comes(1, True)
+    comes(0, True)
+    speaker(video_heard=False)
+    t.do('item/2', 'next', live_item=2, wait={'video_playing': True, 'video_heard': True}, video_volume=0.4)
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True, 'video_heard': True})
+
+
 def s_video_times(t: Run) -> None:
     """A video's start and end: refused when they can't be, shown in its row and kept; they count from its next showing,
     a cued one included, and leave the one on screen alone."""
