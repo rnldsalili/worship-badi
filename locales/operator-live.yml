@@ -1949,6 +1949,46 @@ _version: 2
   pt-BR: "Acordes"
   ko: "코드"
   id: "Akor"
+"Text size · %{name}":
+  en: "Text size · %{name}"
+  fil: "Laki ng teksto · %{name}"
+  es: "Tamaño del texto · %{name}"
+  pt-BR: "Tamanho do texto · %{name}"
+  ko: "글자 크기 · %{name}"
+  id: "Ukuran teks · %{name}"
+
+"Next slide · %{name}":
+  en: "Next slide · %{name}"
+  fil: "Susunod na slide · %{name}"
+  es: "Siguiente diapositiva · %{name}"
+  pt-BR: "Próximo slide · %{name}"
+  ko: "다음 슬라이드 · %{name}"
+  id: "Slide berikutnya · %{name}"
+
+"Whole slide":
+  en: "Whole slide"
+  fil: "Buong slide"
+  es: "Diapositiva completa"
+  pt-BR: "Slide inteiro"
+  ko: "슬라이드 전체"
+  id: "Seluruh slide"
+
+"First line":
+  en: "First line"
+  fil: "Unang linya"
+  es: "Primera línea"
+  pt-BR: "Primeira linha"
+  ko: "첫 줄"
+  id: "Baris pertama"
+
+"No effect in this layout":
+  en: "No effect in this layout"
+  fil: "Walang epekto sa layout na ito"
+  es: "Sin efecto en este diseño"
+  pt-BR: "Sem efeito neste layout"
+  ko: "이 레이아웃에서는 효과 없음"
+  id: "Tidak berpengaruh di tata letak ini"
+
 "Language · %{name}":
   en: "Language · %{name}"
   fil: "Wika · %{name}"

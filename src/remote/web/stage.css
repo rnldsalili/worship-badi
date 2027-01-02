@@ -132,7 +132,13 @@ body {
 
 #timer { display: none; }
 .large #next-bar, .large #next, .timer #next-bar, .timer #next, .timer #now, .timer #edge { display: none; }
+.breaks .text.wrap, .first #next .text.wrap { text-wrap: balance; }
 .lyrics #next, .chords #next { -webkit-box-flex: 0; -webkit-flex: none; flex: none; height: 2.4rem; }
+/* Only its first line; taller with its chords' or translation's own. The same as `strip` in stage_look.rs. */
+.first #next { height: 1rem; }
+.first #next.two { height: 1.4rem; }
+.first.captioned #next { margin-bottom: 1.4rem; }
+.first.captioned #next.two { margin-bottom: 1rem; }
 /* More room below, so the last slide can scroll as high as the others. */
 #song {
   display: none;

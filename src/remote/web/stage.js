@@ -67,16 +67,22 @@
 
   /* `layout`: how the page is laid out, Whole song with chords as without; `charts`: the layout picked has chords. */
   var stage = null, reloading = false, layout = null, charts = false;
+  /* `large`: long lines break rather than shrink. `first`: of the next slide, its first line. `captioned`: captions lie
+     over the foot of the screen, so the next slide keeps its room, or they would lie over the words now. */
+  var large = false, first = false, captioned = false, looks = '';
   var song = null;
   var drawn = { now: null, next: null, song: null, room: null, whole: false, at: null, flashed: null };
 
   /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
-     has it. `chords`: semitones this device moves the chords by. `size`: steps of Whole song's text size. */
+     has it. `chords`: semitones this device moves the chords by. `text`, `next`: the values of `stage.text` and
+     `stage.next`. `size`: steps of Whole song's text size. */
   var OWN_KEY = 'worship-badi-stage';
   var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
     ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')], ['song_chords', t('Whole song, chords')]];
   var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First language only')], ['second', t('Second language only')]];
-  var own = { layout: '', language: '', chords: 0, size: 0 };
+  var TEXTS = [['', t('Same as the computer')], ['normal', t('Normal')], ['large', t('Large')]];
+  var NEXTS = [['', t('Same as the computer')], ['whole', t('Whole slide')], ['first', t('First line')]];
+  var own = { layout: '', text: '', next: '', language: '', chords: 0, size: 0 };
   var SIZES = 5;
   function within(most, value) { return Math.max(-most, Math.min(most, Math.round(value) || 0)); }
   function known(choices, value) {
@@ -85,13 +91,14 @@
   try {
     var saved = JSON.parse(localStorage.getItem(OWN_KEY)) || {};
     own.layout = known(LAYOUTS, saved.layout);
+    own.text = known(TEXTS, saved.text);
+    own.next = known(NEXTS, saved.next);
     own.language = known(LANGUAGES, saved.language);
     own.chords = within(11, saved.chords);
     own.size = within(SIZES, saved.size);
   } catch (e) { /* no storage, or nothing usable in it */ }
 
   function draw(next) {
-    var was = layout;
     stage = next;
     layout = own.layout || next.layout;
     charts = layout === 'chords' || layout === 'song_chords';
@@ -102,10 +109,10 @@
       reloading = true;
       setTimeout(function () { location.reload(); }, Math.max(0, 5000 - (Date.now() - loadedAt)));
     }
-    if (layout !== was) {
-      page.className = layout;
-      drawn.now = drawn.next = drawn.at = null;
-    }
+    large = (own.text || next.text) === 'large';
+    first = (own.next || next.next) === 'first' && shortensNext();
+    dress();
+    if (chooserOpen()) mark();
     // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
     var title = layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
     setText($('title-name'), cut < 0 ? title : title.slice(0, cut));
@@ -120,8 +127,8 @@
     }
     show($('on-screen'), !!next.on_screen);
     if (next.on_screen) setText($('on-screen'), t('On screen: %{text}', { text: next.on_screen }));
-    var large = layout === 'large' || layout === 'timer' || layout === 'song';
-    show($('then'), large && !!next.next_item);
+    var nextless = layout === 'large' || layout === 'timer' || layout === 'song';
+    show($('then'), nextless && !!next.next_item);
     setText($('then'), t('Then: %{item}', { item: next.next_item }));
     var steps = next.transpose ? [t('Transpose %{steps}', { steps: signed(next.transpose) })] : [];
     if (own.chords) steps.push(t('My chords %{steps}', { steps: chordSteps() }));
@@ -138,6 +145,15 @@
     drawSlides();
     placeFull();
     tick();
+  }
+
+  function shortensNext() { return layout === 'lyrics' || layout === 'chords'; }
+
+  function dress() {
+    var now = layout + (large ? ' breaks' : '') + (first ? ' first' : '') + (captioned ? ' captioned' : '');
+    if (now === looks) return;
+    page.className = looks = now;
+    drawn.now = drawn.next = drawn.at = null;
   }
 
   function drawBanner(message) {
@@ -157,6 +173,8 @@
     setText($('clock'), text);
     setText($('big-clock'), text);
     if (layout === 'timer') fitWidths();
+    // It comes after the first slide, and on a phone may give the header another row.
+    else if (stage && layout !== 'song' && boxSizes() !== boxes) drawSlides();
   }
 
   /* Its own event, so no phone remote gets it. */
@@ -170,6 +188,13 @@
   function drawCaptions(captions) {
     var box = $('captions');
     show(box, !!captions);
+    if (captioned !== (!!captions && !captions.top)) {
+      captioned = !captioned;
+      if (stage) {
+        dress();
+        drawSlides();
+      }
+    }
     if (!captions) return;
     box.className = captions.top ? 'top' : '';
     var inner = $('captions-box');
@@ -250,8 +275,10 @@
       drawSong();
       return;
     }
-    var chords = layout === 'chords';
-    var nowKey = slideKey(stage.now_slide, chords), nextKey = slideKey(stage.next_slide, chords);
+    var chords = layout === 'chords', next = first ? stage.next_first : stage.next_slide;
+    // Its height first: what is left is the slide now's.
+    $('next').className = first && lineCount(next, chords) > 1 ? 'slide two' : 'slide';
+    var nowKey = slideKey(stage.now_slide, chords), nextKey = slideKey(next, chords);
     var resized = boxSizes() !== boxes;
     if (nowKey !== drawn.now || resized) {
       drawn.now = nowKey;
@@ -259,9 +286,13 @@
     }
     if (nextKey !== drawn.next || resized) {
       drawn.next = nextKey;
-      fill($('next'), stage.next_slide, chords, false);
+      fill($('next'), next, chords, false);
     }
     boxes = boxSizes();
+  }
+
+  function lineCount(slide, chords) {
+    return slide.count !== null ? 1 : (chords && slide.chords || spoken(slide.lines)).length;
   }
 
   var boxes = '';
@@ -273,7 +304,9 @@
     while (box.firstChild) box.removeChild(box.firstChild);
     if (chords && slide.chords && slide.count === null) {
       box.appendChild(chart(slide.chords, slide.flats));
-      fitChart(box, (isNow ? 0.9 : 0.6) * innerHeight / 10);
+      var max = (isNow ? 0.9 : 0.6) * innerHeight / 10;
+      if (isNow && first) max = Math.max(max, box.clientHeight * 0.15);
+      fitChart(box, max, large || first && !isNow);
       return;
     }
     var text = document.createElement('div');
@@ -290,7 +323,9 @@
      box's height. */
   function fit(box, share, prose) {
     var w = box.clientWidth * 0.94 * 0.96, h = box.clientHeight * 0.92;
-    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose ? 'Big' : 'Automatic');
+    // A first line's letters are as large as a whole next slide's may be.
+    var strip = first && box.id === 'next', max = strip ? 0.0576 * innerHeight : box.clientHeight * share;
+    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, max, prose || large || strip ? 'Big' : 'Automatic');
   }
 
   function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }
@@ -354,8 +389,8 @@
   }
 
   /* The largest size, at most `max` px, at which the chart fits its box with every line whole, as the wired display
-     sets it; lines wrap between words only when that would leave the words under half the size. */
-  function fitChart(box, max) {
+     sets it; lines wrap between words only when that would leave the words under half the size, or with `wraps`. */
+  function fitChart(box, max, wraps) {
     var el = box.firstChild;
     var w = box.clientWidth * 0.94, h = box.clientHeight;
     if (w <= 0 || h <= 0) return;
@@ -363,13 +398,14 @@
     el.style.width = '';
     el.style.fontSize = '100px';
     var whole = Math.min(max, w * 100 / Math.max(1, el.offsetWidth), h * 100 / Math.max(1, el.offsetHeight));
-    if (whole >= max / 2) {
+    if (whole >= (wraps ? max : max / 2)) {
       el.style.fontSize = whole + 'px';
       return;
     }
     el.className = 'chart';
     el.style.width = w + 'px';
-    var lo = whole, hi = max;
+    // From below `whole`: the system font sets smaller letters wider than they measured at 100px.
+    var lo = whole * 0.8, hi = max;
     for (var i = 0; i < 12; i++) {
       var mid = (lo + hi) / 2;
       el.style.fontSize = mid + 'px';
@@ -695,6 +731,8 @@
     });
     setText($('steps'), chordSteps());
     show($('size'), layout === 'song');
+    show($('text'), layout !== 'song' && layout !== 'timer');
+    show($('first'), shortensNext());
   }
 
   function choice(parent, label, does) {
@@ -727,12 +765,15 @@
       button.group = name;
       button.choice = value[0];
     });
+    return el;
   }
 
   function buildChooser() {
     mine.textContent = t('This screen');
     setText($('panel-title'), t('These choices change this screen only.'));
     oneOf(t('Layout'), 'layout', LAYOUTS);
+    oneOf(t('Text size'), 'text', TEXTS).id = 'text';
+    oneOf(t('Next slide'), 'next', NEXTS).id = 'first';
     var el = group(t('My chords')), value = document.createElement('span');
     var step = function (name, most, by) {
       return function () {

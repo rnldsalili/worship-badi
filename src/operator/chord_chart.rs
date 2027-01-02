@@ -26,6 +26,20 @@ impl Line<'_> {
             }
     }
 
+    /// Each word's width over the lyric size, or each chord's in a line of only chords: a chord can be wider than its
+    /// syllable, and a word goes to the next row whole.
+    fn widths(&self, ems: impl Fn(&str) -> f32) -> Vec<f32> {
+        let chord = |name: &str| if name.is_empty() { 0. } else { CHORD_SCALE * (ems(name) + CHORD_PAD) };
+        match self.kind {
+            Kind::Chords => self.chords().map(chord).collect(),
+            _ => self.words.iter().map(|parts| parts.iter().map(|(name, text)| chord(name).max(ems(text))).sum()).collect(),
+        }
+    }
+
+    fn gap(&self) -> f32 {
+        if self.kind == Kind::Chords { CHORD_GAP } else { WORD_GAP }
+    }
+
     fn draw(&self, lyric: f32) -> Div {
         let chord_size = lyric * CHORD_SCALE;
         // A non-breaking space keeps a row's height over a syllable without a chord, or under a chord without one.
@@ -55,10 +69,37 @@ fn fit(lines: &[Line], area: Size<Pixels>, max: f32) -> f32 {
     max.min(by_height).min(by_width)
 }
 
-pub(super) fn chord_chart(text: &str, area: Size<Pixels>, max: f32, color: u32, bold: bool) -> Div {
+/// The largest size, at most `max`, at which every word is whole and every row in sight, lines breaking between words.
+/// `ems`: a text's width over its size.
+fn fit_wrapped(lines: &[Line], area: Size<Pixels>, max: f32, ems: impl Fn(&str) -> f32) -> f32 {
+    let (width, height) = (f32::from(area.width) * 0.98, f32::from(area.height));
+    let measured: Vec<(&Line, f32, Vec<f32>)> = lines.iter().map(|line| (line, line.gap(), line.widths(&ems))).collect();
+    let fits = |size: &f32| {
+        let room = width / size;
+        let rows = measured.iter().map(|(line, gap, widths)| line.rows(wrapped(widths, *gap, room))).sum::<f32>();
+        rows * size * LINE_HEIGHT <= height && measured.iter().all(|(_, _, widths)| widths.iter().all(|&w| w <= room))
+    };
+    std::iter::successors(Some(max), |size| Some(size * 0.98)).take(200).find(fits).unwrap_or_else(|| fit(lines, area, max))
+}
+
+/// How many rows words of these widths take, `gap` between them, in rows `room` wide.
+fn wrapped(widths: &[f32], gap: f32, room: f32) -> f32 {
+    let (mut rows, mut end) = (1., 0.);
+    for width in widths {
+        let next = if end > 0. { end + gap + width } else { *width };
+        (rows, end) = if end > 0. && next > room { (rows + 1., *width) } else { (rows, next) };
+    }
+    rows
+}
+
+/// `wraps`: long lines break rather than shrink.
+pub(super) fn chord_chart(text: &str, area: Size<Pixels>, max: f32, theme: &Theme, wraps: bool, window: &Window) -> Div {
     let lines: Vec<Line> = text.lines().map(Line::parse).collect();
     let margin = f32::from(area.width) * 0.03;
-    let lyric = fit(&lines, size(area.width - px(2. * margin), area.height), max);
+    let inner = size(area.width - px(2. * margin), area.height);
+    let (font, width) = (crate::output::slide_font(theme), crate::output::line_width(window));
+    // Measured at half the size: the system font sets smaller letters wider.
+    let lyric = if wraps { fit_wrapped(&lines, inner, max, |text| width(text, &font, max / 2.) / (max / 2.)) } else { fit(&lines, inner, max) };
     v_flex()
         .flex_none()
         .w(area.width)
@@ -68,8 +109,8 @@ pub(super) fn chord_chart(text: &str, area: Size<Pixels>, max: f32, color: u32, 
         .justify_center()
         .text_size(px(lyric))
         .line_height(relative(LINE_HEIGHT))
-        .text_color(rgb(color))
-        .when(bold, |d| d.font_weight(FontWeight::BOLD))
+        .text_color(rgb(theme.text_color))
+        .when(theme.bold, |d| d.font_weight(FontWeight::BOLD))
         .children(lines.iter().map(|line| line.draw(lyric).justify_center()))
 }
 
@@ -79,22 +120,8 @@ pub(super) fn chart_rows(text: &str, lyric: f32) -> Vec<Div> {
 
 /// How tall `chart_rows` is, in rows of lyrics `letters` average letters wide.
 pub(super) fn rows(text: &str, letters: f32) -> f32 {
-    // A chord can be wider than its syllable, and a word goes to the next row whole.
-    let chord = |name: &str| if name.is_empty() { 0. } else { CHORD_SCALE * (name.chars().count() as f32 + CHORD_PAD / LETTER) };
-    let word = |parts: &Vec<(&str, &str)>| parts.iter().map(|(c, text)| chord(c).max(text.chars().count() as f32)).sum();
-    let wrapped = |line: &Line| {
-        let (gap, widths): (f32, Vec<f32>) = match line.kind {
-            Kind::Chords => (CHORD_GAP / LETTER, line.chords().map(chord).collect()),
-            _ => (WORD_GAP / LETTER, line.words.iter().map(word).collect()),
-        };
-        let (mut rows, mut end) = (1., 0.);
-        for width in widths {
-            let next = if end > 0. { end + gap + width } else { width };
-            (rows, end) = if end > 0. && next > letters { (rows + 1., width) } else { (rows, next) };
-        }
-        rows
-    };
-    text.lines().map(Line::parse).map(|line| line.rows(wrapped(&line))).sum()
+    let ems = |text: &str| text.chars().count() as f32 * LETTER;
+    text.lines().map(Line::parse).map(|line| line.rows(wrapped(&line.widths(ems), line.gap(), letters * LETTER))).sum()
 }
 
 fn chart_lines(text: &str) -> Vec<ChordLine> {
@@ -173,6 +200,25 @@ mod tests {
         near("I [G]am, I [C]am", 10., 1.6);
         near("I [Gmaj7]am, I [Csus4]am", 10., 2. * 1.6);
         near("[G] [C] [D] [G]", 4., 2. * 0.6);
+    }
+
+    #[test]
+    fn a_wrapped_chart_is_larger_and_wholly_in_view() {
+        let ems = |text: &str| text.chars().count() as f32 * 0.5;
+        let long = "[G]Early in the [C]morning our [D]song shall rise to [G]Thee";
+        let parse = |text: &'static str| text.lines().map(Line::parse).collect::<Vec<_>>();
+        for (width, height) in [(1920., 600.), (1000., 600.), (360., 500.), (1920., 110.)] {
+            let area = size(px(width), px(height));
+            for text in [long, "[G] [C] [D] [G]\n[G]Holy", "Holy"] {
+                let lines = parse(text);
+                let wrapped = super::fit_wrapped(&lines, area, 100., ems);
+                assert!(wrapped >= fit(text, area, 100.) * 0.95 && wrapped <= 100., "{text} in {area:?}: {wrapped}");
+                let rows = super::rows(text, width * 0.98 / (wrapped * 0.5));
+                assert!(rows * wrapped * super::LINE_HEIGHT <= height * 1.001, "{text} in {area:?}: {rows} rows at {wrapped}");
+            }
+        }
+        let area = size(px(1000.), px(600.));
+        assert!(super::fit_wrapped(&parse(long), area, 100., ems) > 1.5 * fit(long, area, 100.));
     }
 
     #[test]
