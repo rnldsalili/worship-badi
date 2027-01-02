@@ -752,6 +752,9 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             other => panic!("the server must check the switch first: {other:?}"),
         };
         assert!(phones.contains("\"Larger text\":\"Larger text\""));
+        // Hidden until the script finds that the browser can, and only on the phones' page.
+        assert!(phones.contains("<button id=\"full\" type=\"button\" hidden>") && phones.contains("\"Full screen\":\"Full screen\""));
+        assert!(!get("/stream").contains("<button"));
         // Whole in one answer: its style and script carry the nonce the policy names, and only the icon is asked for.
         let nonce = phones.split("script-src 'self' 'nonce-").nth(1).and_then(|rest| rest.split('\'').next()).unwrap();
         assert!(nonce.len() == 32 && phones.matches(&format!(" nonce=\"{nonce}\">")).count() == 2, "{phones}");

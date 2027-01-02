@@ -1204,7 +1204,10 @@ someone who can't see the screen, or who reads better in larger type.
   it only says that one is on the screen.
 - **It follows the output:** while the output is hidden, black, cleared or in [*Practice*](#practice), the phones
   show nothing. A church without a projector turns on *Also while the output is hidden* under the switch.
-- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
+- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too. The buttons
+  fade after a few seconds, so the words have the whole screen: tap the words to bring them back, or to hide them.
+- The last button fills the screen with the words, and leaves it again. An iPhone's browser can't do that, so it isn't
+  there on an iPhone.
 - Up to 400 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
   can only read; they can't change anything.
 - **Check your licence first.** A licence to project songs may not cover showing them on people's

@@ -148,6 +148,23 @@
   var light = saved('light') === '1';
   var wanted = saved('captions') === '1' && !stream && !$('captions-on').hasAttribute('hidden');
 
+  var root = document.documentElement;
+  var REST = 4000;        // ms the buttons stay without use
+  var resting = false, idle = null;
+  var byKeys = false;     // the last thing used was a keyboard, not a finger or a mouse
+  var focused = 0;        // when a faded button got the focus
+
+  function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+
+  function rest(on) {
+    clearTimeout(idle);
+    resting = on;
+    if (!on) idle = setTimeout(function () { rest(!!words && !(byKeys && $('bar').contains(document.activeElement))); }, REST);
+    draw();
+  }
+
+  function measureBar() { document.body.style.setProperty('--bar', $('bar').offsetHeight + 'px'); }
+
   function note(text) {
     setText($('note'), text);
     show($('note'), !!text);
@@ -155,12 +172,13 @@
 
   function drawPhone() {
     var lost = connection === 'lost' || connection === 'full';
-    document.body.className = 'words' + (light ? ' light' : '') + (lost ? ' lost' : '');
+    document.body.className = 'words' + (light ? ' light' : '') + (lost ? ' lost' : '') + (resting ? ' resting' : '');
     $('lines').style.fontSize = SIZES[size] + 'rem';
     $('smaller').disabled = size === 0;
     $('larger').disabled = size === SIZES.length - 1;
     $('light').setAttribute('aria-pressed', String(light));
     $('captions-on').setAttribute('aria-pressed', String(wanted));
+    $('full').setAttribute('aria-pressed', String(isFull()));
     var status = connection === 'lost' ? t('Reconnecting…')
       : connection === 'full' ? t('Too many people are connected. This page keeps trying.') : '';
     setText($('status'), status);
@@ -302,6 +320,38 @@
       draw();
       connect();
     };
+    $('full').setAttribute('aria-label', t('Full screen'));
+    show($('full'), document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    $('full').onclick = function () {
+      var change = isFull() ? document.exitFullscreen || document.webkitExitFullscreen : root.requestFullscreen || root.webkitRequestFullscreen;
+      var changing = change.call(isFull() ? document : root);
+      // Refused (a phone's own rules): the page stays as it is.
+      if (changing && changing['catch']) changing['catch'](function () {});
+    };
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (name) { document.addEventListener(name, draw); });
+
+    // On each part and not on the document: iPhones send no click from a plain element to there.
+    ['page', 'captions'].forEach(function (id) { $(id).addEventListener('click', function () { rest(!resting); }); });
+    // A faded button only comes back: a screen reader can press one nobody sees, and gives it the focus just before.
+    $('bar').addEventListener('click', function (event) {
+      if (resting || Date.now() - focused < 400) event.stopPropagation();
+      rest(false);
+    }, true);
+    $('bar').addEventListener('focusin', function () {
+      if (resting) focused = Date.now();
+      rest(false);
+    });
+    document.addEventListener('keydown', function (event) {
+      byKeys = true;
+      // 32 to 40 scroll the words: Space, Page Up and Down, End, Home and the arrows.
+      if (event.keyCode < 32 || event.keyCode > 40) rest(false);
+    });
+    ['touchstart', 'mousedown'].forEach(function (name) {
+      document.addEventListener(name, function () { byKeys = false; }, { passive: true });
+    });
+    measureBar();
+    window.addEventListener('resize', measureBar);
+    rest(false);
 
     /* A phone put away gives its place back after a while; looked at again, it has the words at once. The video
        stream's page never does this: a scene shown again would start with old words. */
