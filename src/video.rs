@@ -242,6 +242,13 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     Some(Progress { at: player.position(), length, paused: player.paused(), ended: player.ended() })
 }
 
+/// Whether its player is told to be heard; a closed one isn't.
+pub fn heard(path: &Path, take: u64, cx: &App) -> bool {
+    let Some(players) = cx.try_global::<Players>() else { return false };
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    players.map.get(&(path, take)).and_then(|entry| entry.player.as_ref()).is_some_and(|player| !player.muted)
+}
+
 /// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again.
 pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
     let Some(players) = cx.try_global::<Players>() else { return false };

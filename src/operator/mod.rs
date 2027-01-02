@@ -113,7 +113,7 @@ const NOT_TYPING: &str = "Operator && !Input && !PopupMenu && !Editor";
 /// back.
 const SLIDE_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside";
 /// Those the video's position bar takes once Tab has reached it.
-const STEP_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside && !Position";
+const STEP_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Aside && !Bar";
 
 /// Those that press a button reached with Tab, else run the service (`Operator::pressing`).
 const PRESS_KEYS: &str = "Operator && !Input && !PopupMenu && !Editor && !Button";

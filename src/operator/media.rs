@@ -181,6 +181,9 @@ fn holds(live: &Live, held: bool, cx: &App) -> bool {
     crate::video::progress(path, take, cx).map_or(held && !crate::video::failed(path, take, cx), |video| video.paused)
 }
 
+/// Of the live video's volume bar, in points.
+const VOLUME_MIN: f32 = 70.;
+
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
     cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
 }
@@ -1122,7 +1125,7 @@ impl Operator {
             self.bin.video = shown.map(|(path, take)| {
                 let position = cx.new(|_| SliderState::new().min(0.).max(1.));
                 let saved = self.clip_of(path).volume;
-                let volume = volume_slider(saved, cx);
+                let volume = volume_slider(if crate::output::muted(take, cx) { 0. } else { saved }, cx);
                 let audible = if saved > 0. { saved } else { 1. };
                 let sliders = [cx.subscribe(&position, Self::video_position), cx.subscribe(&volume, Self::video_volume)];
                 Video { path: path.to_path_buf(), take, position, volume, audible, seeking: false, _sliders: sliders }
@@ -1246,19 +1249,28 @@ impl Operator {
         let speaker = if silent { IconName::VolumeX } else { IconName::Volume2 };
         let palette = crate::look::palette(cx);
         let color = if on_screen { palette.live } else { palette.primary };
-        let times = progress.map(|video| format!("{} / {}", clock(if seeking { to } else { video.at }), clock(video.length)));
-        // As long as its end will be: 9:59 becomes 10:00.
-        let times_w = progress.map_or(0., |video| times_width(&format!("{0} / {0}", clock(video.length)), window, cx));
+        // As long as its end will be: 9:59 becomes 10:00. In large text a long video's length would leave the volume no room.
+        let width = |times: String| times_width(&times, window, cx);
+        let both_w = progress.map_or(0., |video| width(format!("{0} / {0}", clock(video.length))));
+        let beside = f32::from(scaled_px(2. * parts::NORMAL + 2. * 8. + 3. * 4., cx)) - 8. + VOLUME_MIN;
+        let both = beside + both_w <= Frame::of(window).preview_w();
+        let times_w = if both { both_w } else { progress.map_or(0., |video| width(clock(video.length))) };
+        let times = progress.map(|video| {
+            let at = clock(if seeking { to } else { video.at });
+            if both { format!("{at} / {}", clock(video.length)) } else { at }
+        });
+        // Only Tab gives a bar the keys: a press with any button leaves them with the slides.
+        let bar = || {
+            div().key_context("Bar").capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.prevent_default();
+                this.rest_focus(window, cx);
+            }))
+        };
+        let volume = Slider::new(&volume).accessibility_label(t!("Video volume"));
         Some(
             v_flex()
                 .child(
-                    div()
-                        .key_context("Position")
-                        // Only Tab gives it the keys: a press with any button leaves them with the slides.
-                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                            window.prevent_default();
-                            this.rest_focus(window, cx);
-                        }))
+                    bar()
                         .relative()
                         .child(
                             Slider::new(&slider)
@@ -1287,7 +1299,7 @@ impl Operator {
                             parts::icon_button("video-mute", speaker, if silent { t!("Unmute") } else { t!("Mute") })
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_mute(window, cx))),
                         )
-                        .child(div().flex_1().mx_2().child(Slider::new(&volume).accessibility_label(t!("Video volume"))))
+                        .child(bar().flex_1().min_w(px(VOLUME_MIN)).mx_2().child(volume))
                         .children(times.map(|times| {
                             div()
                                 .flex_none()
@@ -1313,11 +1325,15 @@ impl Operator {
         {
             state.video_at = Some((video.at * 10.).round() / 10.);
             state.video_playing = video.plays();
-            state.video_muted = crate::output::muted(take, cx);
+            state.video_heard = crate::video::heard(path, take, cx);
         }
         if let Some(video) = &self.bin.video {
-            let bar = video.position.read(cx).bounds();
-            state.video_slider = Some([bar.left(), bar.center().y, bar.size.width].map(|at| f32::from(at).round() as u16));
+            state.video_speaker = Some(video.volume.read(cx).value().start());
+            let place = |slider: &Entity<SliderState>| {
+                let bar = slider.read(cx).bounds();
+                Some([bar.left(), bar.center().y, bar.size.width].map(|at| f32::from(at).round() as u16))
+            };
+            (state.video_slider, state.video_volume_slider) = (place(&video.position), place(&video.volume));
         }
         state.media_details = self.bin.files.iter().map(detail).collect();
         state.media_times = self.media_times(cx).join(" · ");

@@ -63,6 +63,10 @@ pub fn progress(_path: &Path, _take: u64, _cx: &App) -> Option<Progress> {
     None
 }
 
+pub fn heard(_path: &Path, _take: u64, _cx: &App) -> bool {
+    false
+}
+
 pub fn failed(_path: &Path, _take: u64, _cx: &App) -> bool {
     true
 }
