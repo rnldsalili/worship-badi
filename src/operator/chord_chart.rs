@@ -140,20 +140,27 @@ pub(super) enum Fit {
     Broken(f32),
 }
 
-/// The size of a chart's lyrics, at most `max` by a guess, and whether its chord-only lines may break too. `full`: how
-/// wide the window is; `dot`: as in `snapped`.
-fn sized(lines: &[Line], area: Size<Pixels>, max: f32, how: Fit, (full, dot): (f32, f32), width: impl Fn(&str, f32) -> f32) -> (f32, bool) {
-    let guess = fit(lines, area, max);
+/// The size of a chart's lyrics, at most `guessed` by a guess, and whether its chord-only lines may break too. `usual`: the
+/// area's height for `Guessed`, whose size no other is smaller than; `full`: how wide the window is; `dot`: as in `snapped`.
+fn sized(
+    lines: &[Line],
+    area: Size<Pixels>,
+    usual: Pixels,
+    guessed: f32,
+    how: Fit,
+    (full, dot): (f32, f32),
+    width: &impl Fn(&str, f32) -> f32,
+) -> (f32, bool) {
+    let guess = fit(lines, area, guessed);
     match how {
-        // Never smaller than what `Guessed` shows all of.
         Fit::Larger(max) | Fit::Broken(max) => {
             let breaks = matches!(how, Fit::Broken(_));
-            let size = fit_measured(lines, area, max, breaks, &width).max(fit_measured(lines, area, guess, true, &width));
-            // `cut` lets a line into the margins, where its chord-only lines must not break.
-            let whole = guess > size && !cut(lines, area, guess, (full, dot), &width);
-            if whole { (guess, false) } else { (size, true) }
+            let larger = fit_measured(lines, area, max, breaks, width).max(fit_measured(lines, area, guess, true, width));
+            // What fits at the usual height fits here too: the area is as wide and no lower.
+            let usual = sized(lines, size(area.width, usual), usual, guessed, Fit::Guessed, (full, dot), width);
+            if usual.0 > larger { usual } else { (larger, true) }
         }
-        Fit::Guessed => match cut(lines, area, guess, (full, dot), &width) {
+        Fit::Guessed => match cut(lines, area, guess, (full, dot), width) {
             true => (fit_measured(lines, area, guess, true, width), true),
             false => (guess, false),
         },
@@ -181,14 +188,14 @@ fn cut(lines: &[Line], area: Size<Pixels>, size: f32, (full, dot): (f32, f32), w
     over > size * room || widest - full > 2. * size * SIDE_ROOM
 }
 
-pub(super) fn chord_chart(text: &str, area: Size<Pixels>, max: f32, theme: &Theme, how: Fit, window: &Window) -> Div {
+pub(super) fn chord_chart(text: &str, area: Size<Pixels>, usual: Pixels, max: f32, theme: &Theme, how: Fit, window: &Window) -> Div {
     let lines: Vec<Line> = text.lines().map(Line::parse).collect();
     let margin = f32::from(area.width) * 0.03;
     let inner = size(area.width - px(2. * margin), area.height);
     let (font, width) = (crate::output::slide_font(theme), crate::output::line_width(window));
     // GPUI lays a text out in whole points.
     let screen = (area.width.into(), 1. / window.scale_factor());
-    let (lyric, breaks) = sized(&lines, inner, max, how, screen, |text, size| width(text, &font, size).ceil());
+    let (lyric, breaks) = sized(&lines, inner, usual, max, how, screen, &|text: &str, size| width(text, &font, size).ceil());
     v_flex()
         .flex_none()
         .w(area.width)
@@ -329,7 +336,7 @@ mod tests {
             let area = size(px(w), px(h));
             for text in [long, CAPITALS, NINE, &NINE.replace("[G]\n", &"[Gmaj7] ".repeat(9)), "[G]圣哉圣哉圣哉 [C]全能的主神", "[G]Holy"] {
                 let lines: Vec<_> = text.lines().map(Line::parse).collect();
-                let sized = |how| super::sized(&lines, area, h * 0.15, how, (w * 1.06, 0.), width);
+                let sized = |how| super::sized(&lines, area, area.height, h * 0.15, how, (w * 1.06, 0.), &width);
                 let (larger, broken) = (sized(Fit::Larger(h * 0.2)), sized(Fit::Broken(h * 0.2)));
                 let cut = |at| super::cut(&lines, area, at, (w * 1.06, 0.), &width);
                 let guess = fit(text, area, h * 0.15);
@@ -343,16 +350,42 @@ mod tests {
         }
         let area = size(px(1000.), px(600.));
         let lines: Vec<_> = long.lines().map(Line::parse).collect();
-        let sized = |how| super::sized(&lines, area, 100., how, (1060., 0.), width).0;
+        let sized = |how| super::sized(&lines, area, area.height, 100., how, (1060., 0.), &width).0;
         assert!(sized(Fit::Broken(100.)) > 1.5 * sized(Fit::Larger(100.)));
         assert_eq!(rows_at(long, area, sized(Fit::Larger(100.))).0, [1]);
+    }
+
+    #[test]
+    fn a_first_line_or_large_is_never_smaller_than_the_usual_chart() {
+        // Four lines a little wider than `fit` guesses: as large as it shows them lower down, they are cut at the sides.
+        let grace = "[G]AMAZING Grace HOW [C]Sweet THE [G]Sound\nThat [G]Saved A Wretch Like [D]Me\n[G]I Once Was Lost But [C]Now Am [G]Found\nWas [Em]Blind But [D]Now I [G]See";
+        let nine = NINE.replace("[G]\n", &"[Gmaj7] ".repeat(9));
+        let windows = (40..200).step_by(4).flat_map(|w| [0.45, 0.5625, 0.615, 0.628, 0.65, 0.69, 0.75, 1.33].map(|h| (w as f32 * 10., w as f32 * 10. * h)));
+        for (w, h) in windows {
+            for text in [grace, CAPITALS, NINE, &nine, "[G]圣哉圣哉圣哉 [C]全能的主神"] {
+                let lines: Vec<_> = text.lines().map(Line::parse).collect();
+                let area = |share: f32| size(px(w * 0.94), px(h * share));
+                let sized = |share, how| super::sized(&lines, area(share), px(h * 0.6), h * 0.09, how, (w, 0.), &width);
+                let usual = sized(0.6, Fit::Guessed).0;
+                // Whole slide, then First line over one line and over two.
+                for share in [0.6, 0.7, 0.74] {
+                    let larger = h * (share * 0.15f32).max(0.09);
+                    for how in [Fit::Larger(larger), Fit::Broken(larger)] {
+                        let (at, breaks) = sized(share, how);
+                        assert!(at >= usual, "{text:?} in {w}x{h}, {share}: {at} < {usual}");
+                        let in_view = if breaks { rows_at(text, area(share), at).1 } else { !super::cut(&lines, area(share), at, (w, 0.), &width) };
+                        assert!(in_view, "{text:?} in {w}x{h}, {share}: {at}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
     fn the_guessed_size_changes_only_for_a_chart_out_of_sight() {
         let sized = |text: &str, area: Size<Pixels>| {
             let lines: Vec<_> = text.lines().map(Line::parse).collect();
-            super::sized(&lines, area, f32::from(area.height) * 0.15, Fit::Guessed, (f32::from(area.width) / 0.94, 0.), width)
+            super::sized(&lines, area, area.height, f32::from(area.height) * 0.15, Fit::Guessed, (f32::from(area.width) / 0.94, 0.), &width)
         };
         let wide = size(px(900.), px(300.));
         let long = |letters| format!("[G]{}", "圣".repeat(letters));

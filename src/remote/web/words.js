@@ -176,10 +176,9 @@
   }
 
   function rested() {
-    if (!words || byKeys && $('bar').contains(document.activeElement)) return rest(false);
+    if (!words || picking || byKeys && $('bar').contains(document.activeElement)) return rest(false);
     if (hinted) return rest(true);
     hinted = hinting = true;
-    picking = false;
     idle = setTimeout(function () { rest(true); }, REST);
     draw();
   }

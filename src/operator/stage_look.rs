@@ -44,7 +44,7 @@ impl StageNext {
     pub const ALL: [(StageNext, &str, &str); 2] = [(Self::Whole, "whole", tk!("Whole slide")), (Self::First, "first", tk!("First line"))];
 }
 
-/// Of the words now alone: 20:1, 16:1 and 19:1 on black. None of them is a timer's amber or red. As in stage.css.
+/// Of the words now alone: 21:1, 16.9:1 and 19.7:1 on black. None of them is a timer's amber or red. As in stage.css.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StageColor {

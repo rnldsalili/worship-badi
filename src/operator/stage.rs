@@ -1321,7 +1321,8 @@ const EXAMPLE: [&str; 2] = [
 ];
 
 impl StagePreview {
-    pub fn new(StageChoices { layout, look, .. }: StageChoices) -> Self {
+    pub fn new(StageChoices { layout, look, sermon_minutes, .. }: StageChoices) -> Self {
+        let (sermon, pace) = sermon_text(Duration::from_secs(754), sermon_minutes);
         let words = |ix: usize| SharedString::from(EXAMPLE[ix].lines().map(crate::chords::strip).collect::<Vec<_>>().join("\n"));
         let live = |ix| Live { text: words(ix), ..Live::default() };
         let label = |ix| SharedString::from(format!("Verse {}", ix + 1));
@@ -1341,7 +1342,7 @@ impl StagePreview {
             next_chords: EXAMPLE[1].into(),
             next_section: label(1),
             next_item: "Amazing Grace".into(),
-            sermon_timer: Some((elapsed_text(Duration::from_secs(754)).into(), Pace::OnTime)),
+            sermon_timer: Some((sermon.into(), pace)),
             song,
             ..StageInfo::default()
         };
@@ -1529,7 +1530,8 @@ impl Slides {
                         false if info.first => Fit::Larger(larger),
                         false => Fit::Guessed,
                     };
-                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max, theme, how, window)
+                    let usual = if info.first && now { 60. - taken } else { height };
+                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), px(usual * vh), max, theme, how, window)
                 };
                 let chorded = crate::chords::has_chords(&info.next_chords);
                 let (now, next) = info.heights(if chorded { &info.next_chords } else { &info.next.text });
@@ -1643,7 +1645,7 @@ fn first_shown(rows: &[f32], at: usize, above: f32, seen: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, Slides, SongSlide, StageInfo, StageLanguage, StageLayout, StageLook, StageNext, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, song_scale, first_shown, song_rows,
+        Pace, Slides, SongSlide, StageChoices, StageInfo, StagePreview, StageLanguage, StageLayout, StageLook, StageNext, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, song_scale, first_shown, song_rows,
         tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
@@ -1698,6 +1700,11 @@ mod tests {
         assert_eq!(sermon_text(secs(33 * 60 + 12), 30), ("+3:12".into(), Pace::Over));
         assert_eq!(sermon_text(secs(90 * 60), 20), ("+1:10:00".into(), Pace::Over));
         assert_eq!(sermon_text(secs(0), 3).1, Pace::Closing);
+        let preview = |sermon_minutes| {
+            let choices = StageChoices { layout: StageLayout::Timer, language: StageLanguage::Both, look: StageLook::default(), sermon_minutes };
+            StagePreview::new(choices).info.sermon_timer.unwrap()
+        };
+        assert_eq!([10, 15, 30].map(preview), [("+2:34".into(), Pace::Over), ("12:34".into(), Pace::Closing), ("12:34".into(), Pace::OnTime)]);
     }
 
     #[test]

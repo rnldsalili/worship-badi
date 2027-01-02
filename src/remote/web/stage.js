@@ -416,6 +416,10 @@
       else hi = mid;
     }
     el.style.fontSize = lo + 'px';
+    if (lo >= whole) return;
+    el.className = 'chart whole';
+    el.style.width = '';
+    el.style.fontSize = whole + 'px';
   }
 
   var ticker = null;

@@ -6783,10 +6783,11 @@ def s_stage_look(t: Run) -> None:
 
 def s_settings_stage(t: Run) -> None:
     """Settings' *Stage display* page: what an older version saved still counts, each click reaches a stage screen and is
-    saved, and the preview draws every layout."""
+    saved, and the preview shows it: each layout unlike the others, the words in their colour, blue chords only where the
+    layout has them, and its 12:34 over in red for a sermon of 10 minutes."""
     app = t.start('service,remote')
     app.stop()
-    app.settings(stage_look='{"text":"large","next":"first"}')
+    app.settings(stage_look='{"text":"large","next":"first"}', stage_sermon_minutes='10')
     app.launch()
     address, kept = remote_address(t), []
     stream = stage_events(address, kept)
@@ -6801,8 +6802,25 @@ def s_settings_stage(t: Run) -> None:
         until(t, stream, 'stage', lambda s: look(s) == want)
     saved = json.loads(query(app.library, "select value from settings where key = 'stage_look'"))
     t.check(saved == {'text': 'normal', 'next': 'whole', 'color': 'warm'}, f'saved: {saved}')
+    if not PIXELS:
+        return
+    warm = lambda p: p[2] > 200 and p[2] - p[0] > 50 and p[1] > 180
+    chord = lambda p: p[0] > 150 and p[0] - p[2] > 70
+    red = lambda p: p[2] > 170 and p[2] - p[1] > 70 and p[2] - p[0] > 70
+
+    def preview(name: str) -> tuple[list, dict]:
+        # A covered window on a Mac shows what it drew last, which a new size makes it draw.
+        t.do('window/settings', 'resize/970/680', 'quiet/200', 'resize/960/680', 'quiet/200', settings_page='stage')
+        rows = grab(t.app, f'preview-{name}', window='settings', size=(960, 680))[82:286]
+        pixels = [list(zip(row[::3], row[1::3], row[2::3]))[276:644] for row in rows]
+        return pixels, {kind: sum(map(seen, sum(pixels, []))) > 8 for kind, seen in (('warm', warm), ('chord', chord), ('red', red))}
+
+    drawn = []
     for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
-        t.do(f'stage_menu/layout/{layout}', 'window/settings', 'resize/960/681', 'resize/960/680', settings_page='stage')
+        t.do(f'stage_menu/layout/{layout}')
+        want = {'warm': layout != 'timer', 'chord': layout in ('chords', 'song_chords'), 'red': True}
+        t.eventually(lambda: (shown := preview(layout))[1] == want and shown[0] not in drawn and not drawn.append(shown[0]),
+                     f'the preview of {layout} is not {want}, or looks as another')
 
 
 def s_stage_chart_in_view(t: Run) -> None:
@@ -7713,6 +7731,93 @@ def s_words_start(t: Run) -> None:
         t.check('church' not in stream and 'colors' not in stream, f'the video stream got {stream}')
         t.do('clear')
         until(t, phones, 'words', lambda w: w.get('church') == 'Grace Chapel')
+
+
+# The least of a browser that words.js needs, with a clock of its own. `say` sends the page an event, `press` is a tap.
+WORDS_PAGE = """
+var now = 1e6, due = [], made = {}, heard = {}, results = [];
+Date.now = function () { return now; };
+function setTimeout(does, ms) { due.push({ at: now + (ms || 0), does: does }); return due.length; }
+function clearTimeout(id) { if (id) due[id - 1].does = null; }
+function setInterval() {}
+function pass(ms) {
+  for (var end = now + ms; ;) {
+    var next = due.filter(function (d) { return d.does && d.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+    if (!next) break;
+    var does = next.does;
+    now = next.at; next.does = null; does();
+  }
+  now = end;
+}
+function El(id) { this.id = id; this.has = {}; this.on = {}; this.style = { setProperty: function () {} }; this.textContent = ''; }
+El.prototype = {
+  setAttribute: function (name, value) { this.has[name] = value; }, removeAttribute: function (name) { delete this.has[name]; },
+  hasAttribute: function (name) { return name in this.has; }, getAttribute: function (name) { return this.has[name]; },
+  addEventListener: function (name, does) { (this.on[name] = this.on[name] || []).push(does); },
+  fire: function (name, event) { (this.on[name] || []).forEach(function (does) { does(event); }); },
+  appendChild: function () {}, querySelector: function () { return new El(); }, contains: function () { return true; },
+  focus: function () { document.activeElement = this; made.bar.fire('focusin', {}); }
+};
+var document = new El('document'), window = new El('window'), stored = {};
+document.documentElement = new El(); document.createElement = function () { return new El(); };
+document.getElementById = function (id) { return made[id] = made[id] || new El(id); };
+window.EventSource = EventSource;
+function EventSource() { this.addEventListener = function (name, does) { heard[name] = does; }; this.close = function () {}; }
+var localStorage = {
+  getItem: function (key) { return key in stored ? stored[key] : null; }, removeItem: function (key) { delete stored[key]; },
+  setItem: function (key, value) { stored[key] = String(value); }
+};
+function say(name, data) { heard[name]({ data: JSON.stringify(data) }); }
+function press(id) {
+  var stopped = false;
+  if (made[id].onclick) {
+    made.bar.fire('click', { stopPropagation: function () { stopped = true; } });
+    if (!stopped) made[id].onclick();
+  } else made[id].fire('click', {});
+}
+function church(colors) { say('words', { state: 'words', lines: [['Holy', false]], count: null, colors: colors, v: CONFIG.v, lang: CONFIG.lang }); }
+function open(keep, colors) {
+  made = {}; stored = keep; document.on = {}; document.body = new El('body'); document.body.className = 'words';
+  document.getElementById('config').textContent = JSON.stringify(CONFIG);
+  page();
+  church(colors);
+}
+function colours() { return (/light|warm/.exec(document.body.className) || ['dark'])[0]; }
+function picking() { return !made.sets.hasAttribute('hidden') && !/resting/.test(document.body.className); }
+function expect(what, is, want) { if (is !== want) results.push(what + ': ' + is + ', not ' + want); }
+"""
+WORDS_STEPS = """
+open({}, 'warm'); expect('the church starts in warm', colours(), 'warm');
+church('light'); expect('the church changes to light', colours(), 'light');
+open({ 'words.light': '1' }, 'warm'); expect('Light was on before the update', colours(), 'light');
+open({ 'words.light': '0' }, 'warm'); expect('Light was turned off before the update', colours(), 'dark');
+press('colors'); press('reset'); expect('Reset', colours(), 'warm');
+open(stored, 'warm'); expect('Reset, opened again', colours(), 'warm');
+press('colors'); press('dark'); expect('dark picked', colours(), 'dark'); expect('closed by the choice', picking(), false);
+church('light'); expect('dark picked, the church changes', colours(), 'dark');
+open(stored, 'warm'); expect('dark picked, opened again', colours(), 'dark');
+press('colors'); pass(60000); expect('open after a minute', picking(), true);
+press('page'); expect('closed by a tap on the words', picking(), false);
+press('page'); press('colors'); press('reset'); open(stored, 'warm'); expect('dark picked, then Reset, opened again', colours(), 'warm');
+"""
+
+
+def s_words_own_colours(t: Run) -> None:
+    """On a phone a person's own colours win over the church's, one picked before an update too, and are kept until Reset;
+    the choice of colours stays open until it is made. The page's own script runs in the Mac's JavaScript."""
+    if sys.platform != 'darwin':
+        return
+    t.start('remote,words')
+    connection = http.client.HTTPConnection(*remote_address(t), timeout=10)
+    connection.request('GET', '/words')
+    page = connection.getresponse().read().decode()
+    connection.close()
+    config = re.search(r'<script type="application/json" id="config">(.*?)</script>', page, re.S).group(1)
+    script = re.search(r'<script nonce="[^"]*">(.*?)</script>', page, re.S).group(1)
+    source = t.app.dir / 'words_page.js'
+    source.write_text(f'var CONFIG = {config};\n{WORDS_PAGE}\nfunction page() {{\n{script}\n}}\n{WORDS_STEPS}\nresults.join("; ");', encoding='utf-8')
+    wrong = run(['osascript', '-l', 'JavaScript', str(source)]).strip()
+    t.check(not wrong, wrong)
 
 
 SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}
