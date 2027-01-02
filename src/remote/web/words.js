@@ -151,6 +151,7 @@
   var root = document.documentElement;
   var REST = 4000;        // ms the buttons stay without use
   var resting = false, idle = null;
+  var hinted = false, hinting = false;
   var byKeys = false;     // the last thing used was a keyboard, not a finger or a mouse
   var focused = 0;        // when a faded button got the focus
 
@@ -159,7 +160,16 @@
   function rest(on) {
     clearTimeout(idle);
     resting = on;
-    if (!on) idle = setTimeout(function () { rest(!!words && !(byKeys && $('bar').contains(document.activeElement))); }, REST);
+    hinting = false;
+    if (!on) idle = setTimeout(rested, REST);
+    draw();
+  }
+
+  function rested() {
+    if (!words || byKeys && $('bar').contains(document.activeElement)) return rest(false);
+    if (hinted) return rest(true);
+    hinted = hinting = true;
+    idle = setTimeout(function () { rest(true); }, REST);
     draw();
   }
 
@@ -172,7 +182,7 @@
 
   function drawPhone() {
     var lost = connection === 'lost' || connection === 'full';
-    document.body.className = 'words' + (light ? ' light' : '') + (lost ? ' lost' : '') + (resting ? ' resting' : '');
+    document.body.className = 'words' + (light ? ' light' : '') + (lost ? ' lost' : '') + (resting ? ' resting' : '') + (hinting ? ' hinting' : '');
     $('lines').style.fontSize = SIZES[size] + 'rem';
     $('smaller').disabled = size === 0;
     $('larger').disabled = size === SIZES.length - 1;
@@ -331,14 +341,14 @@
     ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (name) { document.addEventListener(name, draw); });
 
     // On each part and not on the document: iPhones send no click from a plain element to there.
-    ['page', 'captions'].forEach(function (id) { $(id).addEventListener('click', function () { rest(!resting); }); });
+    ['page', 'captions'].forEach(function (id) { $(id).addEventListener('click', function () { rest(!resting && !hinting); }); });
     // A faded button only comes back: a screen reader can press one nobody sees, and gives it the focus just before.
     $('bar').addEventListener('click', function (event) {
-      if (resting || Date.now() - focused < 400) event.stopPropagation();
+      if (resting || hinting || Date.now() - focused < 400) event.stopPropagation();
       rest(false);
     }, true);
     $('bar').addEventListener('focusin', function () {
-      if (resting) focused = Date.now();
+      if (resting || hinting) focused = Date.now();
       rest(false);
     });
     document.addEventListener('keydown', function (event) {
@@ -349,6 +359,7 @@
     ['touchstart', 'mousedown'].forEach(function (name) {
       document.addEventListener(name, function () { byKeys = false; }, { passive: true });
     });
+    setText($('hint'), t('Tap the words to show the buttons'));
     measureBar();
     window.addEventListener('resize', measureBar);
     rest(false);

@@ -624,6 +624,13 @@ _version: 2
   pt-BR: "Este navegador não consegue mostrar a letra. Tente outro."
   ko: "이 브라우저에서는 가사를 볼 수 없습니다. 다른 브라우저를 사용해 보세요."
   id: "Browser ini tidak bisa menampilkan teks. Coba yang lain."
+"Tap the words to show the buttons":
+  en: "Tap the words to show the buttons"
+  fil: "I-tap ang mga salita para lumabas ang mga button"
+  es: "Toca la letra para mostrar los botones"
+  pt-BR: "Toque na letra para mostrar os botões"
+  ko: "가사를 누르면 버튼이 나옵니다"
+  id: "Ketuk teks untuk menampilkan tombol"
 "Smaller text":
   en: "Smaller text"
   fil: "Mas maliit na text"
