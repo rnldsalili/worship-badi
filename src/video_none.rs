@@ -63,6 +63,10 @@ pub fn progress(_path: &Path, _take: u64, _cx: &App) -> Option<Progress> {
     None
 }
 
+pub fn failed(_path: &Path, _take: u64, _cx: &App) -> bool {
+    true
+}
+
 pub fn seek(_path: &Path, _take: u64, _to: f64, _cx: &mut App) {}
 
 pub fn set_paused(_path: &Path, _take: u64, _paused: bool, _cx: &mut App) {}

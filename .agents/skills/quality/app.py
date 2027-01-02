@@ -3809,6 +3809,13 @@ def s_video_position(t: Run) -> None:
     time.sleep(5.)
     t.expect(live_ix=0, media_times=times)
     near(click(0.5), 30, 'paused in a slide show', 0.7)
+    # Drawn nowhere for a while (the operator window is covered), its player is closed: the show waits all the same.
+    t.do('output', wait={'outputs_open': 0})
+    time.sleep(10.)
+    t.expect(live_ix=0)
+    t.do('output', wait={'outputs_open': 2})
+    time.sleep(6.)
+    t.expect(live_ix=0, video_playing=False)
     pause(video_playing=True)
     app.wait({'live_ix': 1}, 6)
 

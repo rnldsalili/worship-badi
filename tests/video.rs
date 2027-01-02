@@ -271,6 +271,101 @@ fn parts(dir: &Path) {
 /// The position bar: a video played once to its end goes on from where a seek sends it then, more than once; paused, a
 /// seek shows the picture there and stays paused. The clip is red, green and blue, a second each; its parts start and
 /// end inside a colour.
+/// Sends a paused player on to `to` seconds, `between` after it was sent to `first`: how long the picture there took.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn overtake(player: &mut Player, first: f64, between: Duration, to: f64, expected: &str, what: &str) -> Duration {
+    let what = format!("{what}: sent to {first} s, {between:?} later to {to} s");
+    player.seek(first);
+    if !between.is_zero() {
+        run(player, between, |_| true).unwrap();
+    }
+    player.seek(to);
+    let (sent, mut back) = (Instant::now(), None);
+    run(player, Duration::from_secs(20), |p| {
+        back = back.or(Some(p.position()).filter(|at| sent.elapsed() < Duration::from_millis(900) && (at - to).abs() > 0.1));
+        colour(p) != Some(expected)
+    })
+    .unwrap();
+    let took = sent.elapsed();
+    assert_eq!(colour(player), Some(expected), "{what}");
+    assert_eq!(back, None, "{what}: it said another place");
+    // Nothing of the first comes after it, nor the picture after it.
+    run(player, Duration::from_millis(50), |_| true).unwrap();
+    player.poll().unwrap();
+    assert_eq!(colour(player), Some(expected), "{what}, a moment later");
+    took
+}
+
+/// Two pictures a second, sent to just before the next one: the one to show started long before.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn long_pictures(dir: &Path) {
+    let colours = "color=c=red:size=320x180:rate=2:d=1[r];color=c=lime:size=320x180:rate=2:d=1[g];\
+                   color=c=blue:size=320x180:rate=2:d=1[b];color=c=red:size=320x180:rate=2:d=1[e];[r][g][b][e]concat=n=4:v=1";
+    let clip = make_clip(dir, "slow.mp4", colours, &["-t", "4", "-pix_fmt", "yuv420p", "-bf", "0"]).unwrap();
+    let long = Duration::from_secs(10);
+    for (start_ms, end_ms, [green, blue]) in [(0, 0, [1.9, 2.9]), (1000, 3000, [0.9, 1.9])] {
+        let what = format!("two pictures a second, {start_ms}–{end_ms} ms");
+        let mut player = Player::open_here(&clip, false).unwrap();
+        player.pause();
+        player.set_clip(Clip { volume: 0., start_ms, end_ms });
+        run(&mut player, long, |p| p.duration().is_none() || colour(p).is_none()).unwrap();
+        for between in [0, 10, 20, 40, 60, 90, 150].map(Duration::from_millis) {
+            for (first, to, expected) in [(blue, green, "green"), (green, blue, "blue")] {
+                overtake(&mut player, first, between, to, expected, &what);
+            }
+        }
+        // From the last picture of a part, the end is near.
+        player.play();
+        run(&mut player, long, |p| !p.ended() && p.position() < blue + 0.05).unwrap();
+        assert!(player.ended() || player.position() >= blue + 0.05, "{what}: it didn't play on, at {} s", player.position());
+    }
+    println!("video: with two pictures a second, it shows the one of the place it was sent to last");
+}
+
+/// A move so slow that another is sent more than a second later, before it is there.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn slow_moves(dir: &Path) {
+    let part = |colour: &str, out: &str| format!("color=c={colour}:size=3840x2160:rate=30:d=5[{out}]");
+    let colours = [part("red", "r"), part("lime", "g"), part("blue", "b"), "[r][g][b]concat=n=3:v=1".into()].join(";");
+    let args = ["-t", "15", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-g", "9999", "-sc_threshold", "0"];
+    let clip = make_clip(dir, "heavy.mp4", &colours, &args).unwrap();
+    let long = Duration::from_secs(20);
+    for (start_ms, end_ms) in [(0, 0), (300, 14_700)] {
+        let mut player = Player::open_here(&clip, false).unwrap();
+        player.pause();
+        player.set_clip(Clip { volume: 0., start_ms, end_ms });
+        run(&mut player, long, |p| p.duration().is_none() || colour(p).is_none()).unwrap();
+        player.seek(14.);
+        let sent = Instant::now();
+        run(&mut player, long, |p| colour(p) != Some("blue")).unwrap();
+        let alone = sent.elapsed();
+        assert_eq!(colour(&player), Some("blue"), "a slow move never ended");
+        player.seek(1.);
+        run(&mut player, long, |p| colour(p) != Some("red")).unwrap();
+        let between = Duration::from_millis(1100);
+        let took = overtake(&mut player, 14., between, 7., "green", &format!("4K, {start_ms}–{end_ms} ms"));
+        println!("video: 4K, {start_ms}–{end_ms} ms: a move took {alone:?}, and one sent {between:?} after another {took:?}");
+    }
+}
+
+/// Paused where the sound plays on without a picture, none is waited for long.
+#[cfg(target_os = "macos")]
+fn no_picture_there(dir: &Path) {
+    let both = "testsrc=size=320x180:rate=30:d=1[out0];anullsrc=d=4[out1]";
+    let clip = make_clip(dir, "sound-longer.mp4", both, &["-t", "4", "-pix_fmt", "yuv420p", "-c:a", "aac"]).unwrap();
+    for (start_ms, end_ms) in [(0, 0), (200, 3800)] {
+        let mut player = Player::open_here(&clip, false).unwrap();
+        player.pause();
+        player.set_clip(Clip { volume: 0., start_ms, end_ms });
+        run(&mut player, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
+        player.seek(2.5);
+        run(&mut player, Duration::from_millis(1500), |_| true).unwrap();
+        let wait = player.next_frame_in();
+        assert!(wait > Duration::from_millis(500), "{start_ms}–{end_ms} ms: paused without a picture, it looks every {wait:?}");
+    }
+    println!("video: paused where there is no picture, it soon looks only now and then");
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn sent_elsewhere(dir: &Path) {
     let colours = "color=c=red:size=320x180:rate=30:d=1[r];color=c=lime:size=320x180:rate=30:d=1[g];\
@@ -302,26 +397,9 @@ fn sent_elsewhere(dir: &Path) {
             for round in 0..2 {
                 for between in [0, 5, 10, 15, 20, 25, 30, 40, 60].map(Duration::from_millis) {
                     for (first, to, expected) in [(red, green, "green"), (blue, red, "red"), (green, blue, "blue")] {
-                        player.seek(first);
-                        if !between.is_zero() {
-                            run(&mut player, between, |_| true).unwrap();
-                        }
-                        player.seek(to);
-                        let (sent, mut back) = (Instant::now(), None);
-                        run(&mut player, long, |p| {
-                            back = back.or(Some(p.position()).filter(|at| (at - to).abs() > 0.1));
-                            colour(p) != Some(expected)
-                        })
-                        .unwrap();
-                        let what = format!("{what}, round {round}: sent to {first} s, {between:?} later to {to} s");
-                        assert_eq!(colour(&player), Some(expected), "{what}");
-                        assert_eq!(back, None, "{what}: it said another place");
+                        let took = overtake(&mut player, first, between, to, expected, &format!("{what}, round {round}"));
                         let soon = Duration::from_millis(if cfg!(target_os = "macos") { 600 } else { 10_000 });
-                        assert!(sent.elapsed() < soon, "{what}: its picture came after {:?}", sent.elapsed());
-                        // Nothing of the first comes after it.
-                        run(&mut player, Duration::from_millis(50), |_| true).unwrap();
-                        player.poll().unwrap();
-                        assert_eq!(colour(&player), Some(expected), "{what}, a moment later");
+                        assert!(took < soon, "{what}: {between:?} after another place, the picture at {to} s came after {took:?}");
                     }
                 }
             }
@@ -487,6 +565,9 @@ fn main() {
     assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
     parts(&dir);
     sent_elsewhere(&dir);
+    no_picture_there(&dir);
+    long_pictures(&dir);
+    slow_moves(&dir);
     phone_video(&dir);
     on_a_layer(&clip, mtm);
     undisturbed_on_a_layer(&dir, mtm);
@@ -993,6 +1074,8 @@ fn main() {
     drop(cued);
     parts(&dir);
     sent_elsewhere(&dir);
+    long_pictures(&dir);
+    slow_moves(&dir);
     phone_video(&dir);
     under_a_window(&dir);
     filled_to_the_edges(&dir);
@@ -1226,6 +1309,8 @@ fn main() {
     stills(&dir, &clip, &garbage);
     parts(&dir);
     sent_elsewhere(&dir);
+    long_pictures(&dir);
+    slow_moves(&dir);
     phone_video(&dir);
     loop_transport_stream(&dir);
     no_network(&dir);

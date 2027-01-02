@@ -171,10 +171,11 @@ fn starts_track(paused: Option<bool>, again: bool) -> bool {
     }
 }
 
-/// Whether a slide show waits at this slide: its video is paused.
-fn holds(live: &Live, cx: &App) -> bool {
-    let video = live.media.as_deref().and_then(Shown::sound);
-    video.and_then(|(path, take)| crate::video::progress(path, take, cx)).is_some_and(|video| video.paused)
+/// Whether a slide show waits at this slide: its video is paused. `held`: it waits there already, also while that video
+/// is closed or loading, but not once it has failed, when nothing could play it on.
+fn holds(live: &Live, held: bool, cx: &App) -> bool {
+    let Some((path, take)) = live.media.as_deref().and_then(Shown::sound) else { return false };
+    crate::video::progress(path, take, cx).map_or(held && !crate::video::failed(path, take, cx), |video| video.paused)
 }
 
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
@@ -412,12 +413,12 @@ impl Operator {
 
     /// Also with one slide, as its file may get more.
     fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
-        self.bin.slideshow = None;
+        let held = self.bin.slideshow.take().is_some_and(|show| show.left.is_some());
         if ix >= slides.len() {
             return;
         }
         let every = Duration::from_secs(secs.into());
-        let paused = holds(&slides[ix], cx);
+        let paused = holds(&slides[ix], held, cx);
         let (due, tick) = (Instant::now() + every, self.slideshow_ticks(cx));
         let (rows, left) = ((0..slides.len()).collect(), paused.then_some(every));
         self.bin.slideshow = Some(Slideshow { rows, slides, at: ix, every, due, left, _tick: tick });
@@ -469,8 +470,7 @@ impl Operator {
             return cx.notify();
         }
         if show.left.is_some() {
-            // A paused video that failed can't be played on.
-            if !holds(live, cx) {
+            if !holds(live, true, cx) {
                 self.hold_slideshow(false, cx);
             }
             return;
