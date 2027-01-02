@@ -316,12 +316,12 @@ fn sent_elsewhere(dir: &Path) {
                         let what = format!("{what}, round {round}: sent to {first} s, {between:?} later to {to} s");
                         assert_eq!(colour(&player), Some(expected), "{what}");
                         assert_eq!(back, None, "{what}: it said another place");
-                        #[cfg(target_os = "macos")]
-                        assert!(sent.elapsed() < Duration::from_millis(600), "{what}: its picture came after {:?}", sent.elapsed());
+                        let soon = Duration::from_millis(if cfg!(target_os = "macos") { 600 } else { 10_000 });
+                        assert!(sent.elapsed() < soon, "{what}: its picture came after {:?}", sent.elapsed());
                         // Nothing of the first comes after it.
                         run(&mut player, Duration::from_millis(50), |_| true).unwrap();
+                        player.poll().unwrap();
                         assert_eq!(colour(&player), Some(expected), "{what}, a moment later");
-                        _ = sent;
                     }
                 }
             }
@@ -384,7 +384,8 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
         }
         // SAFETY: reads an immutable CoreFoundation constant.
         let mode = unsafe { kCFRunLoopDefaultMode };
-        CFRunLoop::run_in_mode(mode, player.next_frame_in().as_secs_f64(), false);
+        let wait = player.next_frame_in().min(time.saturating_sub(start.elapsed()));
+        CFRunLoop::run_in_mode(mode, wait.as_secs_f64(), false);
     }
     Ok(polls)
 }
