@@ -1200,6 +1200,8 @@ struct Sought {
     wary: bool,
     /// A frame came that may have been such a one, or this place's own, which began long before it.
     unsure: bool,
+    /// Sent there again as a step from there went too far.
+    again: bool,
 }
 
 /// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
@@ -1210,6 +1212,9 @@ const SEEKS: Duration = Duration::from_millis(100);
 
 /// A frame this far from where it was sent, in seconds, is that place's.
 const NEAR: f64 = 0.1;
+
+/// How much later than where it was sent the frame of a step may be, in seconds: no more than the next of 20 a second.
+const AHEAD: f64 = 0.05;
 
 impl Player {
     /// Call it on the main thread: its engine is used there.
@@ -1300,6 +1305,9 @@ impl Player {
             }
         }
         if let Some(at) = self.new_frame() {
+            if self.too_far(at)? {
+                return Ok(());
+            }
             self.frames += 1;
             if self.arrived(at) {
                 self.sought = None;
@@ -1321,7 +1329,7 @@ impl Player {
 
     fn sent(&mut self, to: f64) {
         self.stepped = false;
-        self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false });
+        self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false });
     }
 
     /// Not for long: where a file has sound but no picture, no frame says that it is there.
@@ -1343,18 +1351,31 @@ impl Player {
     fn settle(&mut self) -> windows::core::Result<()> {
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
-            let arrived = self.engine.IsPaused().as_bool() && !self.engine.IsSeeking().as_bool();
-            if let Some(Sought { to, at, .. }) = self.sought.filter(|sought| sought.unsure) {
-                if arrived && at.elapsed() >= SEEKS {
-                    self.sought = None;
-                    return self.send(to);
-                }
-            } else if arrived && !self.stepped {
+            let waited = self.sought.is_none_or(|sought| sought.at.elapsed() >= SEEKS);
+            if !waited || !self.engine.IsPaused().as_bool() || self.engine.IsSeeking().as_bool() {
+                return Ok(());
+            }
+            if let Some(Sought { to, .. }) = self.sought.take_if(|sought| sought.unsure) {
+                self.send(to)?;
+            } else if !self.stepped {
                 self.stepped = true;
                 self.engine.cast::<IMFMediaEngineEx>()?.FrameStep(true)?;
             }
         }
         Ok(())
+    }
+
+    /// Sent to a place in the picture it has already, the engine hands over none, and the step goes on to the next, maybe
+    /// seconds later: now it has another, so it is sent there again, once.
+    fn too_far(&mut self, at: f64) -> windows::core::Result<bool> {
+        let late = |sought: &mut Sought| !sought.again && at > sought.to + AHEAD;
+        let Some(Sought { to, .. }) = self.sought.take_if(|sought| self.stepped && late(sought)) else { return Ok(false) };
+        self.send(to)?;
+        self.stepped = true;
+        if let Some(sought) = &mut self.sought {
+            sought.again = true;
+        }
+        Ok(true)
     }
 
     /// A step pauses the engine when it completes, a moment after its frame: maybe after a `Play`.
@@ -1395,6 +1416,9 @@ impl Player {
                 if starts {
                     return Ok(self.go(part.from)?);
                 }
+            }
+            if let Some(at) = new && self.too_far(at - part.from)? {
+                return Ok(());
             }
             // Sent somewhere, the engine may hand over a frame of where it was first.
             let inside = new.filter(|at| (part.from..part.to).contains(at));
