@@ -6756,7 +6756,7 @@ def s_stage_language(t: Run) -> None:
 
 
 def s_stage_look(t: Run) -> None:
-    """*Text size* and *Next slide* in the Stage menu: a stage screen is told both, and gets the whole next slide and its
+    """*Text size*, *Next slide* and the colour of the words: a stage screen is told them, and gets the whole next slide and its
     first line whatever they are, so a device can choose its own; they are saved and the audience's slide is untouched."""
     t.start('service,remote')
     import_song(t, 'Opens', '[Verse 1]\n[G]Holy [C]holy\nLord God\n\n[Verse 2]\n[G]Early [C]morning\nSong shall rise')
@@ -6764,19 +6764,45 @@ def s_stage_look(t: Run) -> None:
     stream = stage_events(address, kept)
     t.do('song/Opens', 'next', live_ix=0, text='Holy holy\nLord God')
     up = until(t, stream, 'stage', lambda s: s['title'].startswith('Opens'))
-    t.check((up['text'], up['next']) == ('normal', 'whole'), f'it starts with {up["text"]}, {up["next"]}')
+    t.check((up['text'], up['next'], up['color']) == ('normal', 'whole', 'white'), f'it starts with {up}')
     t.check(len(up['next_slide']['lines']) == 2 and up['next_first']['lines'] == [['Early morning', False]], f'next: {up}')
     t.check(up['next_first']['chords'] == [{'words': [[['G', 'Early']], [['C', 'morning']]]}], f'its chords: {up["next_first"]}')
     t.do('stage_menu/text/large', text='Holy holy\nLord God')
     until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'whole'))
     t.do('stage_menu/next/first', text='Holy holy\nLord God')
     until(t, stream, 'stage', lambda s: (s['text'], s['next']) == ('large', 'first') and len(s['next_slide']['lines']) == 2)
+    t.do('stage_menu/color/warm', text='Holy holy\nLord God')
+    until(t, stream, 'stage', lambda s: (s['text'], s['next'], s['color']) == ('large', 'first', 'warm'))
     saved = query(t.app.dir / 'library.db', "select value from settings where key = 'stage_look'")
-    t.check(json.loads(saved) == {'text': 'large', 'next': 'first'}, f'saved: {saved}')
+    t.check(json.loads(saved) == {'text': 'large', 'next': 'first', 'color': 'warm'}, f'saved: {saved}')
     t.do('item/2', 'next', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
     t.do('stage', wait={'stage_open': True})
     for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
         t.do(f'stage_menu/layout/{layout}', 'window/stage', 'draw', stage_open=True)
+
+
+def s_settings_stage(t: Run) -> None:
+    """Settings' *Stage display* page: what an older version saved still counts, each click reaches a stage screen and is
+    saved, and the preview draws every layout."""
+    app = t.start('service,remote')
+    app.stop()
+    app.settings(stage_look='{"text":"large","next":"first"}')
+    app.launch()
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    look = lambda s: (s['text'], s['next'], s['color'])
+    until(t, stream, 'stage', lambda s: look(s) == ('large', 'first', 'white'))
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/960/680', 'click/left/100/201', settings_page='stage')
+    for click, want in (('click/left/885/561', ('large', 'first', 'yellow')), ('click/left/798/561', ('large', 'first', 'warm')),
+                        ('click/left/826/427', ('normal', 'first', 'warm')), ('click/left/790/495', ('normal', 'whole', 'warm'))):
+        t.step = str(want)
+        t.do(click)
+        until(t, stream, 'stage', lambda s: look(s) == want)
+    saved = json.loads(query(app.library, "select value from settings where key = 'stage_look'"))
+    t.check(saved == {'text': 'normal', 'next': 'whole', 'color': 'warm'}, f'saved: {saved}')
+    for layout in ('lyrics', 'large', 'next', 'timer', 'chords', 'song', 'song_chords'):
+        t.do(f'stage_menu/layout/{layout}', 'window/settings', 'resize/960/681', 'resize/960/680', settings_page='stage')
 
 
 def s_stage_chart_in_view(t: Run) -> None:
@@ -7662,6 +7688,31 @@ def s_remote_words(t: Run) -> None:
         t.step = 'the room empties'
         app.wait({'remote_readers': 1})
         t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
+
+
+def s_words_start(t: Run) -> None:
+    """*Colours to start with* and *Church name* in Settings reach the phones: the name only while there are no words, never
+    the video stream, and not before it is typed out."""
+    t.start('songs,remote,words,window')
+    address = remote_address(t)
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        phones, obs = events(reader), events(video)
+        first = until(t, phones, 'words', lambda w: True)
+        t.check(first['colors'] == 'dark' and 'church' not in first, f'it starts with {first}')
+        t.do('key/secondary-,', wait={'settings_open': True})
+        t.do('window/settings', 'resize/960/1000', SETTINGS_REMOTE, 'click/left/885/708', settings_page='remote')
+        until(t, phones, 'words', lambda w: w['colors'] == 'warm')
+        t.do('click/left/807/809', 'type/Grace Chapel', 'key/enter')
+        named = until(t, phones, 'words', lambda w: 'church' in w)
+        t.check((named['church'], named['state']) == ('Grace Chapel', 'nothing'), f'the name came as {named}')
+        t.do('key/secondary-w', wait={'settings_open': False})
+        t.do('output', 'song/Amazing Grace', 'next', wait={'outputs_open': 1}, text=VERSE[0])
+        up = until(t, phones, 'words', lambda w: w['state'] == 'words')
+        t.check('church' not in up and up['colors'] == 'warm', f'with the words: {up}')
+        stream = until(t, obs, 'stream', lambda w: w['state'] == 'words')
+        t.check('church' not in stream and 'colors' not in stream, f'the video stream got {stream}')
+        t.do('clear')
+        until(t, phones, 'words', lambda w: w.get('church') == 'Grace Chapel')
 
 
 SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}

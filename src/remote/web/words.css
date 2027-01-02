@@ -83,6 +83,12 @@ body {
 .words #sets button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
 .words #bar svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .words #bar .half { fill: currentColor; stroke: none; }
+/* All five in one row on a phone 320 px wide, in every language. */
+@media (max-width: 389px) {
+  .words #bar { padding-left: .25rem; padding-right: .25rem; }
+  .words #bar button { min-width: 46px; margin-left: 2px; margin-right: 2px; padding: 0 .6rem; }
+  .words #sets button { margin-left: 4px; margin-right: 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .words #bar, .words #captions { -webkit-transition: none; transition: none; }
 }

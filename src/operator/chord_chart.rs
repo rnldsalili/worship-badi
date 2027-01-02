@@ -150,8 +150,8 @@ fn sized(lines: &[Line], area: Size<Pixels>, max: f32, how: Fit, (full, dot): (f
             let breaks = matches!(how, Fit::Broken(_));
             let size = fit_measured(lines, area, max, breaks, &width).max(fit_measured(lines, area, guess, true, &width));
             // `cut` lets a line into the margins, where its chord-only lines must not break.
-            let mut sizes = std::iter::successors(Some(guess), |size| Some(size * 0.98)).take_while(|&at| at > size);
-            sizes.find(|&at| !cut(lines, area, at, (full, dot), &width)).map_or((size, true), |at| (at, false))
+            let whole = guess > size && !cut(lines, area, guess, (full, dot), &width);
+            if whole { (guess, false) } else { (size, true) }
         }
         Fit::Guessed => match cut(lines, area, guess, (full, dot), &width) {
             true => (fit_measured(lines, area, guess, true, width), true),

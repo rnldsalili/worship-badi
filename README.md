@@ -1084,7 +1084,7 @@ changes what the audience sees.
 
 It shows:
 
-- the slide on screen now, in large white type, with its song and section (for example
+- the slide on screen now, in large type, with its song and section (for example
   *Verse 2*)
 - the slide coming next (what the *NEXT* preview shows), dimmed below it
 - the next service item, with its planned length
@@ -1127,17 +1127,20 @@ An item can have a layout of its own, such as *Timer* for the sermon: right-clic
 has it while that item is on screen, then goes back to the one chosen in the menu (*As chosen in the Stage
 menu*). A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
-In *Stage*, beside *Layout*, two more choices change how these look. Both are remembered.
+Three more choices change how these look, and are remembered. *Settings → Stage display* has them all, with a preview of
+what the band sees. *Text size* and *Next slide* are in the *Stage* menu too, beside *Layout*.
 
 - *Text size*: *Normal* keeps a long line on one row, smaller. *Large* breaks it instead, so the letters are larger. Bible
   passages break already, and *Whole song* and *Timer* have sizes of their own.
 - *Next slide*: *Whole slide*, or only its *First line*, which leaves more room for the slide now. Of a long Bible verse it
   shows the first words. It works in *Lyrics* and *Chords*.
+- *Colour of the words*: *White*, *Warm* or *Yellow*, for the slide now. Chords, timers and messages keep their own
+  colours.
 
 #### One language
 
-For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
-*First language only* or *Second language only*. The audience still sees both. A slide without the language you
+For songs and passages in two languages, *Stage → Language* (also in *Settings → Stage display*) picks what the stage
+shows: *Both*, *First language only* or *Second language only*. The audience still sees both. A slide without the language you
 picked shows what it has, and in the layouts with chords a slide that has them is always in the original words.
 
 #### Transpose for the band
@@ -1180,11 +1183,11 @@ to install. It shows the same layout, slides, timers and message as the stage di
 
 - The first time, the computer may ask whether Worship Badi may accept incoming connections:
   allow it, or screens can't connect.
-- On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Use its
-  *Full screen* button where the browser has one.
+- On a tablet or phone used as a stage display, turn off auto-lock so its screen stays on. Where the
+  browser can, the button with four corners fills the screen, and leaves it again.
 - *This screen*, the button in its corner, changes that device only and is remembered there. Pick
   its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own *Text size*,
-  *Next slide* and *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
+  *Next slide*, *Colour of the words* and *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
   band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
   chords shown. *Same as the computer* goes back. On a TV, use the remote's arrows, OK and Back.
 - In *Whole song*, with or without chords, a player can scroll ahead; the next slide brings the page back. *This screen*
@@ -1211,8 +1214,12 @@ someone who can't see the screen, or who reads better in larger type.
   it only says that one is on the screen.
 - **It follows the output:** while the output is hidden, black, cleared or in [*Practice*](#practice), the phones
   show nothing. A church without a projector turns on *Also while the output is hidden* under the switch.
-- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too. The buttons
-  fade after a few seconds, so the words have the whole screen: tap the words to bring them back, or to hide them.
+- Each person picks the text size, the colours (*Dark*, *Light* or *Warm*, under the half-filled circle), and on a Mac
+  whether to read the live captions too. The buttons fade after a few seconds, so the words have the whole screen: tap
+  the words to bring them back, or to hide them.
+- *Colours to start with*, under the switch, are the ones the page opens in. Whoever picks their own keeps them; *Reset*
+  on the phone goes back to yours.
+- Type your *Church name* there to show it on the page while there are no words. Leave it empty to show none.
 - The last button fills the screen with the words, and leaves it again. An iPhone's browser can't do that, so it isn't
   there on an iPhone.
 - Up to 400 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
@@ -1351,8 +1358,9 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *General* | Light or dark appearance, [the window's background](#window-background), [text size](#text-size), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Themes* | The theme editor. |
 | *Outputs* | Outputs and looks, the logo screen, the corner logo's image, corner, size, margin and opacity. |
+| *Stage display* | [The stage display's](#stage-display) layout, text size, next slide, colour of the words, language and sermon length, with a preview. |
 | *Library* | The library's files and backups, the song usage report. |
-| *Phones and screens* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for the phone remote, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
+| *Phones and screens* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for the phone remote, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones) with the colours they start in and the church name, and the port. |
 | *Listener and captions* | The Sermon Listener's language and microphone, and how captions look (Mac only). |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
