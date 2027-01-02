@@ -160,8 +160,11 @@
   function rest(on) {
     clearTimeout(idle);
     resting = on;
-    hinting = false;
-    if (!on) idle = setTimeout(rested, REST);
+    // Fading away it stays the hint, or the buttons would flash up in its place.
+    if (!on) {
+      hinting = false;
+      idle = setTimeout(rested, REST);
+    }
     draw();
   }
 
@@ -354,7 +357,7 @@
     document.addEventListener('keydown', function (event) {
       byKeys = true;
       // Enter's click comes after this has brought the buttons back.
-      if (resting && $('bar').contains(document.activeElement)) focused = Date.now();
+      if ((resting || hinting) && $('bar').contains(document.activeElement)) focused = Date.now();
       // 32 to 40 scroll the words: Space, Page Up and Down, End, Home and the arrows.
       if (event.keyCode < 32 || event.keyCode > 40) rest(false);
     });
