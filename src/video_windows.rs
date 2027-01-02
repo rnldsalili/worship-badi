@@ -1527,7 +1527,8 @@ impl Player {
         let from = self.part.map_or(0.0, |part| part.from);
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
-            let behind = |least: &mut f64| self.sought.is_none() && self.engine.GetCurrentTime() - from < *least - 0.5;
+            let sent = self.sought.is_some_and(|sought| sought.at.elapsed() < SEEKS) || self.engine.IsSeeking().as_bool();
+            let behind = |least: &mut f64| !sent && self.engine.GetCurrentTime() - from < *least - 0.5;
             if self.least.take_if(behind).is_none() {
                 return Ok(());
             }
