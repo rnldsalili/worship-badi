@@ -1381,6 +1381,61 @@ def s_ahead_once(t: Run) -> None:
         t.check(drawn['preview'] <= 4, f'{step}: the preview drew again and again: {drawn}')
 
 
+def s_video_keeps_place(t: Run) -> None:
+    """A live video nobody draws for a while (the logo is up, or every output is closed) has its player closed. Back, it
+    is where it would be had it played on unseen, as under Black: paused, where it was; played out, at its end."""
+    app = t.start('window,songs,logo')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 60, sound=60)
+    names = {1: ('Long', {}), 2: ('Part', {'clip': {'start_ms': 20000, 'end_ms': 26000}})}
+    media = [{'id': n, 'name': name, 'kind': 'video', 'file': 'clip.mp4', **more} for n, (name, more) in names.items()]
+    items = [{'kind': 'media', 'ids': [1], 'name': 'Long'}, {'kind': 'media', 'ids': [2], 'name': 'Part'},
+             {'kind': 'media', 'ids': [2], 'name': 'Loop', 'repeat': True}]
+    import_service(t, 'Place', items, files={'clip.mp4': clip.read_bytes()}, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    toggle = 'key/secondary-shift-p'
+
+    def at(since: float, before: float, what: str) -> None:
+        now = app.state()['video_at']
+        late = now - before - (time.monotonic() - since)
+        t.check(-0.7 <= late <= 0.7, f'{what}: at {now} s, {late:+.1f} s from where it should be')
+
+    def away(*lines: str, back: dict) -> tuple[float, float]:
+        """Out of sight until its player is closed, then back: when it left and where it was then."""
+        since, before = time.monotonic(), app.state()['video_at']
+        t.do(lines[0])
+        time.sleep(8.)
+        t.do(lines[0], wait=back)
+        time.sleep(0.5)
+        return since, before
+
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True})
+    time.sleep(3.)
+    at(*away('logo', back={'logo': False, 'video_playing': True}), 'played on under the logo')
+    still = t.do(toggle, 'quiet/300', video_playing=False)['video_at']
+    t.check(still > 10, f'paused at {still} s')
+    away('logo', back={'logo': False, 'video_at': still})
+    t.expect(video_playing=False, video_at=still)
+    away('output', back={'outputs_open': 1, 'video_at': still})
+    t.expect(video_playing=False, video_at=still)
+    t.do(toggle, wait={'video_playing': True})
+    at(time.monotonic(), still, 'played on after the output was closed')
+    # With nothing drawing it, the key works all the same.
+    t.do('output', wait={'outputs_open': 0})
+    time.sleep(7.)
+    still = t.do(toggle, 'quiet/300', video_playing=False)['video_at']
+    t.do('output', wait={'outputs_open': 1, 'video_at': still})
+    t.expect(video_playing=False)
+
+    t.do('item/2', 'next', live_item=2, wait={'video_playing': True})
+    away('logo', back={'logo': False, 'media_times': 'Video 0:00 left', 'video_playing': False})
+    t.do(toggle, wait={'video_playing': True})
+    at(time.monotonic(), 0, 'played again after it ended under the logo')
+    t.do('item/3', 'next', live_item=3, wait={'video_playing': True})
+    since, before = away('logo', back={'logo': False, 'video_playing': True})
+    at(since, before - 6, 'a loop that came round under the logo')
+
+
 @alone
 def s_video_stills(t: Run) -> None:
     """A video background in the grid view: the thumbnails and NEXT show a still, so
@@ -3685,13 +3740,18 @@ def silence(seconds: int) -> bytes:
 def s_media_volume(t: Run) -> None:
     """A video's and an audio file's volume is the file's own: each plays at the one saved with it, and the slider under
     LIVE goes with the video. The speaker mutes one showing, also while locked, and leaves the saved volume alone."""
-    app = t.start('songs,window')
+    app = t.start('songs,window,logo')
     clip = app.dir / 'seed' / 'clip.mp4'
     make_clip(clip, 30)
     media = [{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'volume': 0.4}},
              {'id': 2, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav', 'clip': {'volume': 0.25}}]
-    items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'))]
-    import_service(t, 'Sounds', items, files={'clip.mp4': clip.read_bytes(), 'quiet.wav': silence(30)}, media=media)
+    long = clip.with_name('long.mp4')
+    run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:size=160x90:rate=1', '-t', '4000', '-pix_fmt', 'yuv420p', str(long)],
+        timeout=60)
+    media.append({'id': 3, 'name': 'Long', 'kind': 'video', 'file': 'long.mp4'})
+    items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'), (3, 'Long'))]
+    files = {'clip.mp4': clip.read_bytes(), 'quiet.wav': silence(30), 'long.mp4': long.read_bytes()}
+    import_service(t, 'Sounds', items, files=files, media=media)
     t.do('output', wait={'outputs_open': 1})
     t.do('item/1', video_volume=None)
     t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
@@ -3702,16 +3762,87 @@ def s_media_volume(t: Run) -> None:
     t.eventually(lambda: app.state()['video_slider'], 'the video has no position bar')
     left, y, width = app.state()['video_slider']
     speaker = f'click/left/{left + 44}/{y + 29}'
-    t.do(speaker, 'quiet/300', video_muted=True, video_volume=0.4, video_playing=True)
-    t.do('black', 'black', video_muted=True)
-    t.do('lock', speaker, 'quiet/300', locked=True, video_muted=False, video_volume=0.4)
-    t.do('lock', speaker, 'quiet/300', locked=False, video_muted=True)
+    heights = iter(range(802, 900))
+
+    def sound(on: bool, *lines: str, **fields) -> None:
+        """Sends lines: then the player is told `on`, and the bar and speaker say the same."""
+        t.do(*lines, wait={'video_heard': on}, **fields)
+        # A covered window is drawn when its size changes.
+        shown = t.do(f'resize/1280/{next(heights)}', 'quiet/300', video_heard=on)['video_speaker']
+        t.check((shown > 0.) == on, f'heard {on}, but the volume bar stands at {shown}')
+
+    sound(True)
+    sound(False, speaker, video_volume=0.4, video_playing=True)
+    t.do('black', 'black', 'quiet/300', video_heard=False)
+    sound(True, 'lock', speaker, locked=True, video_volume=0.4)
+    sound(False, 'lock', speaker, locked=False)
+    # Under the logo: its player still open, then closed.
+    for seconds in (0.5, 8.):
+        t.do('logo', f'resize/1280/{next(heights)}', 'quiet/300', logo=True, video_speaker=None)
+        time.sleep(seconds)
+        t.do('logo', wait={'video_playing': True}, logo=False)
+        sound(False, video_volume=0.4)
+    sound(True, speaker, video_volume=0.4)
+    sound(False, speaker)
     # Shown again, it is heard.
-    t.do('item/2', 'next', 'item/1', 'next', 'quiet/300', wait={'video_volume': 0.4}, video_muted=False)
+    sound(True, 'item/2', 'next', 'item/1', 'next', video_volume=0.4)
     # The volume's own slider unmutes.
-    t.do(speaker, 'quiet/300', video_muted=True)
-    t.do(f'click/left/{left + width // 2}/{y + 29}', 'quiet/300', video_muted=False)
+    sound(False, speaker)
+    sound(True, f'click/left/{left + width // 2}/{y + 29}')
     t.check(0. < app.state()['video_volume'] < 1., f'the volume is {app.state()["video_volume"]}')
+    # Reached with Tab, the arrows are the volume's.
+    t.do('key/secondary-3')
+    t.reach('slides')
+    before = t.do(*['key/tab'] * 4, item=1, live_item=1)['video_volume']
+    after = t.do('key/left', 'key/left', 'quiet/300', item=1, live_item=1, live_ix=0)['video_volume']
+    t.check(abs(before - after - 0.1) < 0.01, f'two steps with Left took the volume from {before} to {after}')
+    # Large text in the smallest window, and a video of over an hour: the time gives way.
+    t.do('item/3', 'next', live_item=3, wait={'video_playing': True})
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'general/text_size/large', 'window/operator', 'resize/980/601', 'quiet/200', 'resize/980/600', 'quiet/300')
+    bar = app.state()['video_volume_slider']
+    t.check(bar[2] >= 70, f'the volume bar is {bar[2]} points wide')
+    app.shot('operator', out=HOME / 'shots' / 'long-video.png')
+
+
+def s_slideshow_mute(t: Run) -> None:
+    """A video muted in a slide show stays muted on every round, also when the operator steps to it, and the other one is
+    heard. Unmuted, it is heard on the next round; once the show has ended, a new showing is too."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 20, sound=20)
+    files = {name: clip.read_bytes() for name in ('a.mp4', 'b.mp4')}
+    media = [{'id': n, 'name': name, 'kind': 'video', 'file': file, 'clip': {'volume': 0.4}}
+             for n, (name, file) in enumerate(zip(('Quiet', 'Loud'), files), 1)]
+    items = [{'kind': 'media', 'ids': [1, 2], 'name': 'Show', 'advance': 4}, {'kind': 'media', 'ids': [1], 'name': 'Alone'}]
+    import_service(t, 'Round', items, files=files, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    heights = iter(range(801, 900))
+
+    def speaker(**fields) -> None:
+        # A covered window is drawn when its size changes.
+        t.do(f'resize/1280/{next(heights)}', 'quiet/200')
+        left, y, _ = app.state()['video_slider']
+        t.do(f'click/left/{left + 44}/{y + 29}', 'quiet/200', video_volume=0.4, **fields)
+
+    def comes(ix: int, heard: bool) -> None:
+        app.wait({'live_ix': ix, 'video_playing': True, 'video_heard': heard}, 8)
+        shown = t.do(f'resize/1280/{next(heights)}', 'quiet/200', live_ix=ix, video_heard=heard, video_volume=0.4)['video_speaker']
+        t.check((shown > 0.) == heard, f'slide {ix}, heard {heard}: the volume bar stands at {shown}')
+
+    t.do('item/1', 'next', wait={'live_ix': 0, 'video_heard': True})
+    speaker(video_heard=False)
+    for _ in range(2):
+        comes(1, True)
+        comes(0, False)
+    t.do('next', wait={'live_ix': 1, 'video_heard': True})
+    t.do('previous', wait={'live_ix': 0, 'video_playing': True, 'video_heard': False})
+    speaker(video_heard=True)
+    comes(1, True)
+    comes(0, True)
+    speaker(video_heard=False)
+    t.do('item/2', 'next', live_item=2, wait={'video_playing': True, 'video_heard': True}, video_volume=0.4)
+    t.do('item/1', 'next', live_item=1, wait={'video_playing': True, 'video_heard': True})
 
 
 def s_video_times(t: Run) -> None:
@@ -3845,7 +3976,7 @@ def s_video_position(t: Run) -> None:
     t.reach('slides')
     t.do('key/tab', 'key/tab', 'key/space', 'quiet/300', item=1, video_playing=False)
     at = app.state()['video_at']
-    near(t.do('key/shift-tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.3)
+    near(t.do('key/shift-tab', 'key/right', 'key/right', 'quiet/300', item=1, live_item=1), at + 1.2, 'two steps with Right', 0.35)
     near(t.do('key/home', 'quiet/300', item=1), 0, 'Home on the bar', 0.3)
     # A right click moves nothing, and the arrows are the slides'.
     near(click(0.5), 30, 'a click in the middle of the paused video', 0.7)

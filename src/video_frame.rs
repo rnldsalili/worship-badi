@@ -1,5 +1,7 @@
 //! Free of OS calls, so its tests run on every system. No `crate::` paths: the backends include it with `#[path]`, and
 //! so do the tests that include them.
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// Pixels. Smaller copies (thumbnails, NEXT, small previews) refresh at most every `SMALL_EVERY`.
@@ -129,6 +131,92 @@ impl Progress {
 /// Where a seek to `to` goes: there is a picture, and something left to play, a tenth of a second before the end.
 pub fn short_of_end(to: f64, length: f64) -> f64 {
     to.min(length - 0.1).max(0.)
+}
+
+/// A media showing whose player was closed, as no view drew it: it takes no memory or processor, and goes on in time as if
+/// it played unseen, as under Black.
+#[derive(Clone, Copy, Debug)]
+pub struct Closed {
+    /// Of `since`.
+    was: Progress,
+    since: Instant,
+    repeat: bool,
+    /// What it plays of its file, though the media bin may say otherwise by now.
+    clip: Clip,
+}
+
+impl Closed {
+    pub fn new(was: Progress, repeat: bool, clip: Clip, now: Instant) -> Self {
+        Closed { was, since: now, repeat, clip }
+    }
+
+    pub fn progress(&self, now: Instant) -> Progress {
+        let Progress { at, length, .. } = self.was;
+        if !self.was.plays() {
+            return self.was;
+        }
+        let at = at + now.saturating_duration_since(self.since).as_secs_f64();
+        if at < length {
+            Progress { at, ..self.was }
+        } else if self.repeat {
+            Progress { at: at % length, ..self.was }
+        } else {
+            Progress { at: length, ended: true, ..self.was }
+        }
+    }
+
+    /// As the players do: played after its end, it starts over.
+    pub fn set_paused(&mut self, paused: bool, now: Instant) {
+        let was = self.progress(now);
+        let at = if was.ended && !paused { 0. } else { was.at };
+        (self.was, self.since) = (Progress { at, paused, ended: was.ended && paused, ..was }, now);
+    }
+
+    /// One that has ended plays on from there.
+    pub fn seek(&mut self, to: f64, now: Instant) {
+        let was = self.progress(now);
+        let at = short_of_end(to, was.length);
+        (self.was, self.since) = (Progress { at, paused: was.paused && !was.ended, ended: false, ..was }, now);
+    }
+
+    /// Where its next player starts, and whether it plays. One that has ended plays its last moment, and ends again.
+    pub fn opens(&self, now: Instant) -> (f64, bool) {
+        let was = self.progress(now);
+        (if was.ended { short_of_end(was.length, was.length) } else { was.at }, was.ended || !was.paused)
+    }
+
+    pub fn clip(&self, volume: f32) -> Clip {
+        Clip { volume, ..self.clip }
+    }
+}
+
+/// Those closed last, by path and take: the live one, also under the logo, and the ones cued since are among them.
+#[derive(Default)]
+pub struct ClosedPlayers(HashMap<(PathBuf, u64), Closed>);
+
+const CLOSED: usize = 32;
+
+impl ClosedPlayers {
+    pub fn insert(&mut self, key: (PathBuf, u64), closed: Closed) {
+        if self.0.len() >= CLOSED
+            && let Some(oldest) = self.0.iter().min_by_key(|(_, closed)| closed.since).map(|(key, _)| key.clone())
+        {
+            self.0.remove(&oldest);
+        }
+        self.0.insert(key, closed);
+    }
+
+    pub fn get(&self, key: &(PathBuf, u64)) -> Option<&Closed> {
+        self.0.get(key)
+    }
+
+    pub fn get_mut(&mut self, key: &(PathBuf, u64)) -> Option<&mut Closed> {
+        self.0.get_mut(key)
+    }
+
+    pub fn remove(&mut self, key: &(PathBuf, u64)) -> Option<Closed> {
+        self.0.remove(key)
+    }
 }
 
 /// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused. Longer
@@ -289,6 +377,52 @@ mod tests {
         assert_eq!(span(12_000, 12_001, 90.), (0., 90.));
         assert_eq!(span(u64::MAX, u64::MAX, 90.), (0., 90.));
         assert_eq!(span(0, 0, 0.04), (0., 0.04));
+    }
+
+    #[test]
+    fn a_closed_showing_goes_on_in_time_unless_paused() {
+        let (now, secs) = (Instant::now(), Duration::from_secs);
+        let clip = Clip { volume: 0.5, start_ms: 2000, end_ms: 12_000 };
+        let closed = |paused, repeat| Closed::new(Progress { at: 4., length: 10., paused, ended: false }, repeat, clip, now);
+        let is = |closed: &Closed, after| {
+            let Progress { at, paused, ended, .. } = closed.progress(now + secs(after));
+            (at, paused, ended)
+        };
+        assert_eq!(is(&closed(true, false), 60), (4., true, false));
+        assert_eq!(closed(true, false).opens(now + secs(60)), (4., false));
+        assert_eq!(is(&closed(false, false), 3), (7., false, false));
+        assert_eq!(closed(false, false).opens(now + secs(3)), (7., true));
+        assert_eq!(is(&closed(false, true), 28), (2., false, false));
+        assert_eq!(is(&closed(false, false), 6), (10., false, true));
+        assert_eq!(closed(false, false).opens(now + secs(60)), (9.9, true));
+        assert_eq!(closed(false, false).clip(1.), Clip { volume: 1., ..clip });
+    }
+
+    #[test]
+    fn a_closed_showing_is_paused_and_moved_as_an_open_one() {
+        let (now, secs) = (Instant::now(), Duration::from_secs);
+        let mut closed = Closed::new(Progress { at: 4., length: 10., paused: false, ended: false }, false, Clip::default(), now);
+        let mut then = |change: &dyn Fn(&mut Closed, Instant), at: u64| {
+            change(&mut closed, now + secs(at));
+            let Progress { at, paused, ended, .. } = closed.progress(now + secs(at + 1));
+            (at, paused, ended)
+        };
+        assert_eq!(then(&|c, now| c.set_paused(true, now), 2), (6., true, false));
+        assert_eq!(then(&|c, now| c.seek(3., now), 20), (3., true, false));
+        assert_eq!(then(&|c, now| c.set_paused(false, now), 30), (4., false, false));
+        assert_eq!(then(&|c, now| c.seek(5., now), 90), (6., false, false), "sent back after its end, it plays on from there");
+        assert_eq!(then(&|c, now| c.set_paused(false, now), 190), (1., false, false), "played after its end, it starts over");
+    }
+
+    #[test]
+    fn few_closed_showings_are_kept() {
+        let (now, mut closed) = (Instant::now(), ClosedPlayers::default());
+        let was = Progress { at: 1., length: 10., paused: true, ended: false };
+        for n in 0..CLOSED as u64 + 5 {
+            closed.insert((PathBuf::new(), n), Closed::new(was, false, Clip::default(), now + Duration::from_secs(n)));
+        }
+        assert!(closed.0.len() == CLOSED && closed.get(&(PathBuf::new(), 4)).is_none());
+        assert!(closed.remove(&(PathBuf::new(), 5)).is_some());
     }
 
     #[test]

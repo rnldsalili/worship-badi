@@ -638,7 +638,7 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. Under the live preview, pause it, drag the bar to another place in it (the screen jumps there when you let go), set its volume, and mute it with the speaker button. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. Under the live preview, pause it, drag the bar to another place in it (the screen jumps there when you let go), set its volume, and mute it with the speaker button. Shown again, it is heard; in a slide show it stays muted until you unmute it or the show ends. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume at the bottom of the library panel. It plays on until you stop it. |
 
 The app remembers the volume of each video and audio file, so it plays the same next time. A video
@@ -657,8 +657,8 @@ The menu in the slide header sets:
   else (a video you pause holds it)
 - *Play again at the end*, for video and audio
 
-The time left, or the time to the next slide, shows under the live preview and on the stage display, which shows
-the file's name instead of words.
+Under the live preview you see how much of a video has played and how long it is, the time an audio file has left, and
+the time to the next slide. The stage display shows the time left and the file's name instead of words.
 
 #### Backing tracks
 

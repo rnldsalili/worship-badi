@@ -7,6 +7,7 @@ use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
 use crate::video::Player;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -103,6 +104,8 @@ struct Slideshow {
     due: Instant,
     /// What was left of it when the video on screen was paused: nothing moves on until that plays.
     left: Option<Duration>,
+    /// Files of the videos muted in it: each of their showings is, as long as it runs.
+    muted: HashSet<PathBuf>,
     _tick: Task<()>,
 }
 
@@ -181,6 +184,9 @@ fn holds(live: &Live, held: bool, cx: &App) -> bool {
     crate::video::progress(path, take, cx).map_or(held && !crate::video::failed(path, take, cx), |video| video.paused)
 }
 
+/// Of the live video's volume bar, in points.
+const VOLUME_MIN: f32 = 70.;
+
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
     cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
 }
@@ -205,6 +211,14 @@ fn volume_row(volume: &Entity<SliderState>, label: impl Into<SharedString>, cx: 
 /// Opened paused on its first frame where it is drawn (NEXT), started from there by `start_video`.
 fn own_take(m: Arc<Shown>) -> Arc<Shown> {
     if m.is_video() { Arc::new(Shown { take: new_take(), ..(*m).clone() }) } else { m }
+}
+
+fn keep_muted(live: &Live, muted: &HashSet<PathBuf>, cx: &mut App) {
+    if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
+        && muted.contains(path)
+    {
+        crate::output::set_muted(take, true, cx);
+    }
 }
 
 fn start_video(live: &Live, cx: &mut App) {
@@ -369,6 +383,10 @@ impl Operator {
         if let Some(m) = self.bin.slides.get_mut(ix) {
             *m = own_take(m.clone());
         }
+        // Another slide of the same show doesn't end it.
+        let goes_on = self.live_item == self.loaded_item && self.live_ix.is_some() && !self.cleared && self.over.is_none();
+        let muted = self.bin.slideshow.take().filter(|_| goes_on).map_or_else(HashSet::new, |show| show.muted);
+        keep_muted(&live, &muted, cx);
         start_video(&live, cx);
         if let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| m.source.clone()) {
             let name = self.bin.slides[ix].name.clone();
@@ -376,11 +394,11 @@ impl Operator {
             self.play_audio(path, name, repeat, cx);
         }
         self.bin.up = live.media.clone();
-        self.restart_slideshow(ix, live.clone(), cx);
+        self.restart_slideshow(ix, live.clone(), muted, cx);
         live
     }
 
-    fn restart_slideshow(&mut self, ix: usize, live: Live, cx: &mut Context<Self>) {
+    fn restart_slideshow(&mut self, ix: usize, live: Live, muted: HashSet<PathBuf>, cx: &mut Context<Self>) {
         self.bin.slideshow = None;
         let Some(secs) = self.custom.as_ref().and_then(advances) else { return };
         let mut slides: Vec<Live> = (0..self.slides.len()).filter_map(|i| self.slide_live(i)).collect();
@@ -389,6 +407,9 @@ impl Operator {
             *slide = live;
         }
         self.run_slideshow(slides, ix, secs, cx);
+        if let Some(show) = &mut self.bin.slideshow {
+            show.muted = muted;
+        }
     }
 
     /// With `start` it starts if it isn't running.
@@ -426,7 +447,7 @@ impl Operator {
 
     /// Also with one slide, as its file may get more.
     fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
-        let held = self.bin.slideshow.take().is_some_and(|show| show.left.is_some());
+        let (held, muted) = self.bin.slideshow.take().map_or_else(Default::default, |show| (show.left.is_some(), show.muted));
         if ix >= slides.len() {
             return;
         }
@@ -434,7 +455,7 @@ impl Operator {
         let paused = holds(&slides[ix], held, cx);
         let (due, tick) = (Instant::now() + every, self.slideshow_ticks(cx));
         let (rows, left) = ((0..slides.len()).collect(), paused.then_some(every));
-        self.bin.slideshow = Some(Slideshow { rows, slides, at: ix, every, due, left, _tick: tick });
+        self.bin.slideshow = Some(Slideshow { rows, slides, at: ix, every, due, left, muted, _tick: tick });
     }
 
     fn slideshow_ticks(&self, cx: &mut Context<Self>) -> Task<()> {
@@ -501,6 +522,7 @@ impl Operator {
         let row = show.rows[at];
         let mut live = show.slides[at].clone();
         live.media = live.media.map(own_take);
+        keep_muted(&live, &show.muted, cx);
         start_video(&live, cx);
         show.slides[at] = live.clone();
         self.bin.up = live.media.clone();
@@ -1026,7 +1048,8 @@ impl Operator {
             && let Some(ix) = self.live_ix
         {
             let live = self.live.read(cx).clone();
-            self.restart_slideshow(ix, live, cx);
+            let muted = self.bin.slideshow.take().map_or_else(HashSet::new, |show| show.muted);
+            self.restart_slideshow(ix, live, muted, cx);
         }
     }
 
@@ -1122,7 +1145,7 @@ impl Operator {
             self.bin.video = shown.map(|(path, take)| {
                 let position = cx.new(|_| SliderState::new().min(0.).max(1.));
                 let saved = self.clip_of(path).volume;
-                let volume = volume_slider(saved, cx);
+                let volume = volume_slider(if crate::output::muted(take, cx) { 0. } else { saved }, cx);
                 let audible = if saved > 0. { saved } else { 1. };
                 let sliders = [cx.subscribe(&position, Self::video_position), cx.subscribe(&volume, Self::video_volume)];
                 Video { path: path.to_path_buf(), take, position, volume, audible, seeking: false, _sliders: sliders }
@@ -1137,7 +1160,7 @@ impl Operator {
             SliderEvent::Change(v) => {
                 let clip = Clip { volume: v.start(), ..self.clip_of(&path) };
                 crate::video::set_clip(&path, clip, cx);
-                crate::output::set_muted(take, false, cx);
+                self.mute(&path, take, false, cx);
             }
             SliderEvent::Release(v) => {
                 if let Some(video) = self.bin.video.as_mut().filter(|_| v.start() > 0.) {
@@ -1150,16 +1173,23 @@ impl Operator {
         self.redraw([Some(&self.panes.preview)], cx);
     }
 
+    fn mute(&mut self, path: &std::path::Path, take: u64, mute: bool, cx: &mut App) {
+        crate::output::set_muted(take, mute, cx);
+        if let Some(show) = &mut self.bin.slideshow {
+            if mute { show.muted.insert(path.to_path_buf()) } else { show.muted.remove(path) };
+        }
+    }
+
     /// Also while the output is locked, like the volume.
     fn toggle_mute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Video { path, take, volume, audible, .. }) = &self.bin.video else { return };
         let (path, take, slider, audible) = (path.clone(), *take, volume.clone(), *audible);
         let clip = self.clip_of(&path);
         let to = if crate::output::muted(take, cx) {
-            crate::output::set_muted(take, false, cx);
+            self.mute(&path, take, false, cx);
             clip.volume
         } else if clip.volume > 0. {
-            crate::output::set_muted(take, true, cx);
+            self.mute(&path, take, true, cx);
             0.
         } else {
             crate::video::set_clip(&path, Clip { volume: audible, ..clip }, cx);
@@ -1246,19 +1276,28 @@ impl Operator {
         let speaker = if silent { IconName::VolumeX } else { IconName::Volume2 };
         let palette = crate::look::palette(cx);
         let color = if on_screen { palette.live } else { palette.primary };
-        let times = progress.map(|video| format!("{} / {}", clock(if seeking { to } else { video.at }), clock(video.length)));
-        // As long as its end will be: 9:59 becomes 10:00.
-        let times_w = progress.map_or(0., |video| times_width(&format!("{0} / {0}", clock(video.length)), window, cx));
+        // As long as its end will be: 9:59 becomes 10:00. In large text a long video's length would leave the volume no room.
+        let width = |times: String| times_width(&times, window, cx);
+        let both_w = progress.map_or(0., |video| width(format!("{0} / {0}", clock(video.length))));
+        let beside = f32::from(scaled_px(2. * parts::NORMAL + 2. * 8. + 3. * 4., cx)) - 8. + VOLUME_MIN;
+        let both = beside + both_w <= Frame::of(window).preview_w();
+        let times_w = if both { both_w } else { progress.map_or(0., |video| width(clock(video.length))) };
+        let times = progress.map(|video| {
+            let at = clock(if seeking { to } else { video.at });
+            if both { format!("{at} / {}", clock(video.length)) } else { at }
+        });
+        // Only Tab gives a bar the keys: a press with any button leaves them with the slides.
+        let bar = || {
+            div().key_context("Bar").capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.prevent_default();
+                this.rest_focus(window, cx);
+            }))
+        };
+        let volume = Slider::new(&volume).accessibility_label(t!("Video volume"));
         Some(
             v_flex()
                 .child(
-                    div()
-                        .key_context("Position")
-                        // Only Tab gives it the keys: a press with any button leaves them with the slides.
-                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                            window.prevent_default();
-                            this.rest_focus(window, cx);
-                        }))
+                    bar()
                         .relative()
                         .child(
                             Slider::new(&slider)
@@ -1287,7 +1326,7 @@ impl Operator {
                             parts::icon_button("video-mute", speaker, if silent { t!("Unmute") } else { t!("Mute") })
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_mute(window, cx))),
                         )
-                        .child(div().flex_1().mx_2().child(Slider::new(&volume).accessibility_label(t!("Video volume"))))
+                        .child(bar().flex_1().min_w(px(VOLUME_MIN)).mx_2().child(volume))
                         .children(times.map(|times| {
                             div()
                                 .flex_none()
@@ -1313,11 +1352,15 @@ impl Operator {
         {
             state.video_at = Some((video.at * 10.).round() / 10.);
             state.video_playing = video.plays();
-            state.video_muted = crate::output::muted(take, cx);
+            state.video_heard = crate::video::heard(path, take, cx);
         }
         if let Some(video) = &self.bin.video {
-            let bar = video.position.read(cx).bounds();
-            state.video_slider = Some([bar.left(), bar.center().y, bar.size.width].map(|at| f32::from(at).round() as u16));
+            state.video_speaker = Some(video.volume.read(cx).value().start());
+            let place = |slider: &Entity<SliderState>| {
+                let bar = slider.read(cx).bounds();
+                Some([bar.left(), bar.center().y, bar.size.width].map(|at| f32::from(at).round() as u16))
+            };
+            (state.video_slider, state.video_volume_slider) = (place(&video.position), place(&video.volume));
         }
         state.media_details = self.bin.files.iter().map(detail).collect();
         state.media_times = self.media_times(cx).join(" · ");

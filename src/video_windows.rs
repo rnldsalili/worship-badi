@@ -62,7 +62,7 @@ use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, implement,
 #[path = "video_frame.rs"]
 mod frame;
 pub use frame::{Clip, Progress};
-use frame::{Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
+use frame::{Closed, ClosedPlayers, Failed, Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Also copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
@@ -261,7 +261,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed_showings, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
     player.set_muted(!loud);
@@ -279,7 +279,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed_showings, path, key, repeat);
     let Some(player) = &mut entry.player else { return };
     player.play();
     if !std::mem::replace(&mut players.ticking, true) {
@@ -314,15 +314,25 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// None until it has loaded, or when nobody draws it.
+/// None until it has loaded, the first time.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<Progress> {
     let players = cx.try_global::<Players>()?;
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
-    let player = players.map.get(&(path, take))?.player.as_ref()?;
-    Some(Progress { at: player.position(), length: player.duration()?, paused: player.paused(), ended: player.ended() })
+    let key = (path, take);
+    let Some(entry) = players.map.get(&key) else { return players.closed_showings.get(&key).map(|closed| closed.progress(Instant::now())) };
+    let player = entry.player.as_ref()?;
+    let Some(length) = player.duration() else { return entry.from.map(|from| from.progress(Instant::now())) };
+    Some(Progress { at: player.position(), length, paused: player.paused(), ended: player.ended() })
 }
 
-/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again, paused.
+/// Whether its player is told to be heard; a closed one isn't.
+pub fn heard(path: &Path, take: u64, cx: &App) -> bool {
+    let Some(players) = cx.try_global::<Players>() else { return false };
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    players.map.get(&(path, take)).and_then(|entry| entry.player.as_ref()).is_some_and(|player| !player.muted)
+}
+
+/// Whether it can't be played. Not so for one that was closed as nobody drew it: drawn again, it opens again.
 pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
     let Some(players) = cx.try_global::<Players>() else { return false };
     let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
@@ -332,7 +342,7 @@ pub fn failed(path: &Path, take: u64, cx: &App) -> bool {
 /// Jumps to `to` seconds, for every view that draws it: a paused one stays paused, one that has ended plays on from there.
 /// The views are to be redrawn.
 pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
-    with_player(path, take, cx, |player| {
+    with_player(path, take, cx, |closed| closed.seek(to, Instant::now()), |player| {
         let Some(length) = player.duration() else { return };
         let ended = player.ended();
         player.seek(frame::short_of_end(to, length));
@@ -344,15 +354,25 @@ pub fn seek(path: &Path, take: u64, to: f64, cx: &mut App) {
 
 /// Played after its end, it starts over. The views are to be redrawn.
 pub fn set_paused(path: &Path, take: u64, paused: bool, cx: &mut App) {
-    with_player(path, take, cx, |player| if paused { player.pause() } else { player.play() });
+    let change = |player: &mut Player| if paused { player.pause() } else { player.play() };
+    with_player(path, take, cx, |closed| closed.set_paused(paused, Instant::now()), change);
 }
 
 /// Nothing without a player: one is only opened where it is drawn.
-fn with_player(path: &Path, take: u64, cx: &mut App, change: impl FnOnce(&mut Player)) {
+fn with_player(path: &Path, take: u64, cx: &mut App, closed: impl FnOnce(&mut Closed), change: impl FnOnce(&mut Player)) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    if let Some(player) = players.map.get_mut(&key).and_then(|entry| entry.player.as_mut()) {
-        change(player);
+    if let Some(entry) = players.map.get_mut(&key) {
+        let Some(player) = &mut entry.player else { return };
+        match &mut entry.from {
+            Some(from) if player.duration().is_none() => {
+                closed(from);
+                from.open(player);
+            }
+            _ => change(player),
+        }
+    } else if let Some(showing) = players.closed_showings.get_mut(&key) {
+        closed(showing);
     }
 }
 
@@ -390,14 +410,17 @@ fn canonical(path: &Path) -> PathBuf {
 fn entry<'a>(
     map: &'a mut HashMap<(PathBuf, u64), Entry>,
     clips: &HashMap<PathBuf, Clip>,
+    closed: &mut ClosedPlayers,
     path: &Path,
     key: (PathBuf, u64),
     repeat: bool,
 ) -> &'a mut Entry {
     let (take, now) = (key.1, Instant::now());
-    let entry = map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, clips.get(path), Failed::default()));
+    let entry = map.entry(key).or_insert_with_key(|key| {
+        Entry::open(path, take, repeat, clips.get(path), Failed::default(), closed.remove(key))
+    });
     if take == 0 && entry.player.is_none() && entry.failure.over(now) {
-        *entry = Entry::open(path, take, repeat, clips.get(path), entry.failure);
+        *entry = Entry::open(path, take, repeat, clips.get(path), entry.failure, None);
     }
     entry.drawn = now;
     entry
@@ -417,7 +440,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = entry(&mut players.map, &players.clips, path, key, repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed_showings, path, key, repeat);
     if entry.hold.drawn(entry.drawn)
         && let Some(player) = &mut entry.player
     {
@@ -463,7 +486,7 @@ fn put_under(path: &Path, take: u64, repeat: bool, fit: &ObjectFit, draw: bool, 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = entry(&mut players.map, &players.clips, path, key.clone(), repeat);
+    let entry = entry(&mut players.map, &players.clips, &mut players.closed_showings, path, key.clone(), repeat);
     let now = Instant::now();
     if draw
         && entry.hold.drawn(now)
@@ -814,7 +837,13 @@ fn tick(cx: &mut App) {
                 }
                 // Failed entries stay, so each bad file is logged once (`Failed`).
                 let idle = |entry: &Entry| entry.player.is_some() && entry.drawn.elapsed() >= IDLE;
-                let mut closed: Vec<Entry> = players.map.extract_if(|_, entry| idle(entry)).map(|(_, entry)| entry).collect();
+                let mut closed = vec![];
+                for (key, entry) in players.map.extract_if(|_, entry| idle(entry)) {
+                    if let Some(showing) = entry.closed(key.1) {
+                        players.closed_showings.insert(key, showing);
+                    }
+                    closed.push(entry);
+                }
                 freed.extend(closed.iter_mut().flat_map(|entry| entry.targets.drain(..)).filter_map(|t| t.image));
                 for ((path, _), entry) in &mut players.map {
                     entry.poll(path, &mut freed, &mut redraw);
@@ -899,6 +928,7 @@ struct Players {
     logged: HashSet<String>,
     /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
     clips: HashMap<PathBuf, Clip>,
+    closed_showings: ClosedPlayers,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
 }
@@ -947,6 +977,8 @@ struct Entry {
     viewers: Viewers<ViewId>,
     hold: Hold,
     failure: Failed,
+    /// What its player started from, until that has loaded.
+    from: Option<Closed>,
 }
 
 impl Default for Entry {
@@ -959,14 +991,24 @@ impl Default for Entry {
             viewers: Viewers::default(),
             hold: Hold::default(),
             failure: Failed::default(),
+            from: None,
         }
+    }
+}
+
+impl Closed {
+    /// Its next player, before that has loaded, goes to where it would be by now.
+    fn open(&self, player: &mut Player) {
+        let (at, plays) = self.opens(Instant::now());
+        player.start_at(at);
+        if plays { player.play() } else { player.pause() }
     }
 }
 
 impl Entry {
     /// The caller's spelling, not the key's: canonical paths on Windows start with \\?\. Take 0 is never heard.
-    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed) -> Self {
-        let mut entry = Entry { failure, ..Entry::default() };
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>, failure: Failed, from: Option<Closed>) -> Self {
+        let mut entry = Entry { failure, from, ..Entry::default() };
         let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         match player {
             Ok(player) => {
@@ -974,7 +1016,11 @@ impl Entry {
                 // A media take waits on its first frame (for NEXT) until `start`.
                 if take != 0 {
                     player.pause();
-                    player.set_clip(clip.copied().unwrap_or_default());
+                    let clip = clip.copied().unwrap_or_default();
+                    player.set_clip(from.map_or(clip, |from| from.clip(clip.volume)));
+                    if let Some(from) = from {
+                        from.open(player);
+                    }
                 }
             }
             Err(e) => _ = entry.fail(path, &e),
@@ -1073,6 +1119,14 @@ impl Entry {
         });
     }
 
+    /// For its next player, as this one is closed; take 0 starts over.
+    fn closed(&self, take: u64) -> Option<Closed> {
+        let player = self.player.as_ref().filter(|_| take != 0)?;
+        let Some(length) = player.duration() else { return self.from };
+        let was = Progress { at: player.position(), length, paused: player.paused(), ended: player.ended() };
+        Some(Closed::new(was, player.repeat, player.clip, Instant::now()))
+    }
+
     fn fail(&mut self, path: &Path, e: &anyhow::Error) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
         self.broken = self.player.take();
         if self.failure.failed(Instant::now(), self.broken.as_ref().is_some_and(|player| player.frames > 0)) {
@@ -1169,14 +1223,22 @@ pub(crate) struct Player {
     clip: Clip,
     /// If not the whole file, once loaded.
     part: Option<Part>,
-    /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
+    /// Where in what it plays it starts, in seconds, until it has loaded.
+    start: f64,
+    /// The engine isn't at a frame of its part, or where it starts, yet, or any more: what it has now may not be seen or heard.
     pub(crate) held: bool,
     /// The engine may have an empty picture, green when copied: no frame came where it was last sent.
     pub(crate) blank: bool,
     /// Until it is there: the engine says for a moment that it is still where it was.
     sought: Option<Sought>,
-    /// Paused here, in seconds into what it plays, where no frame came: looking for one, the engine ran to the file's end.
+    /// Paused here, in seconds into what it plays, where no frame came. Looking for one, the engine ran to the file's end,
+    /// so it was sent back to the picture that is up, for a window that takes it anew.
     rest: Option<f64>,
+    /// Where it was sent to play on without a picture. Played just as its file ends, the engine starts over by itself: behind
+    /// this it has.
+    least: Option<f64>,
+    /// Where its last frame counted is, in seconds into what it plays.
+    shown: Option<f64>,
     /// It had to step to the frame it was last sent to (`settle`).
     stepped: bool,
     length: Option<f64>,
@@ -1194,6 +1256,8 @@ struct Part {
     to: f64,
     /// The time of the file's first frame, once it is in. Until then `from` and `to` are the file's own times.
     first: Option<f64>,
+    /// Where it starts the first time, in seconds into the part.
+    start: f64,
     last: f64,
 }
 
@@ -1255,10 +1319,13 @@ impl Player {
             paused: false,
             clip: Clip::default(),
             part: None,
+            start: 0.0,
             held: false,
             blank: false,
             sought: None,
             rest: None,
+            shown: None,
+            least: None,
             stepped: false,
             length: None,
             ended: false,
@@ -1288,45 +1355,58 @@ impl Player {
                 ensure!(length.is_finite() && length > 0.0, "the file has no duration");
                 let (from, to) = self.clip.span(length);
                 self.length = Some(to - from);
+                let start = std::mem::take(&mut self.start).min(to - from);
                 if from > 0.0 || to < length {
                     let to = if to < length { to } else { f64::INFINITY };
-                    self.part = Some(Part { from, to, first: None, last: 0.0 });
+                    self.part = Some(Part { from, to, first: None, start, last: 0.0 });
                     self.sent(0.0);
+                } else if start > 0.0 {
+                    self.send(start)?;
+                    // The file's first frame may come before it.
+                    self.sought = self.sought.map(|sought| Sought { wary: true, ..sought });
                 } else if std::mem::take(&mut self.held) && !self.paused {
                     self.engine.Play()?;
                 }
                 // Opened paused (a cued media video): a seek makes sure the engine reports its first frame.
-                if (self.paused || self.held) && self.frames == 0 {
+                if (self.paused || self.held) && (start == 0.0 || self.part.is_some()) && self.frames == 0 {
                     self.engine.SetCurrentTime(0.0)?;
                 }
             }
-            // The engine can only loop a whole file: `poll_part` takes a part back to its start.
-            let looping = self.repeat && self.part.is_none() && !self.held;
-            if looping != self.looping {
-                self.engine.SetLoop(looping)?;
-                self.looping = looping;
-            }
+            self.set_loop()?;
+            self.ends_if_over()?;
             if let Some(part) = self.part {
                 return self.poll_part(part);
             }
-            // Still loading, with a part to go to.
-            if self.held {
+            // Still loading, with a place to go to.
+            if self.held && self.length.is_none() {
                 return Ok(());
             }
             // Mid-seek the engine may still report the end it is leaving.
-            let here = self.rest.is_some() || self.on_its_way();
-            if !self.repeat && !self.ended && !here && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
-                self.ended = true;
+            let here = self.held || self.rest.is_some() || self.on_its_way();
+            if !self.ended && !here && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
+                if !self.repeat {
+                    self.ended = true;
+                } else if !self.paused {
+                    self.engine.Play()?;
+                }
             }
         }
         if let Some(at) = self.new_frame() {
             if self.too_far(at)? {
                 return Ok(());
             }
-            self.frames += 1;
-            self.blank = false;
-            if self.arrived(at) {
+            let arrived = self.arrived(at);
+            if arrived || !self.held {
+                self.shown = Some(at);
+                self.frames += 1;
+                self.blank = false;
+            }
+            if arrived {
                 self.sought = None;
+                if std::mem::take(&mut self.held) && !self.paused && !self.ended {
+                    // SAFETY: plain Media Foundation call, on the thread that made the engine.
+                    unsafe { self.engine.Play()? };
+                }
             } else if let Some(sought) = &mut self.sought {
                 sought.unsure = true;
             }
@@ -1338,7 +1418,7 @@ impl Player {
     }
 
     fn sent(&mut self, to: f64) {
-        (self.stepped, self.rest) = (false, None);
+        (self.stepped, self.least) = (false, None);
         self.sought = Some(Sought { to, at: Instant::now(), wary: self.sought.is_some(), unsure: false, again: false, last: false });
     }
 
@@ -1395,16 +1475,39 @@ impl Player {
         self.stepped = true;
         self.sought = Some(Sought { to, at: Instant::now(), wary: false, unsure: false, again: true, last: true });
         if !self.paused && !self.ended {
+            self.least = Some(to);
+            self.set_loop()?;
             // SAFETY: plain Media Foundation call, on the thread that made the engine.
             unsafe { self.engine.Play()? };
         }
         Ok(())
     }
 
+    /// The engine can only loop a whole file: `poll_part` takes a part back to its start. Not on its way to a picture while
+    /// paused: a step from the last one would go on to the file's first.
+    fn set_loop(&mut self) -> windows::core::Result<()> {
+        let looks = self.paused && (self.sought.is_some() || self.rest.is_some());
+        let looping = self.repeat && self.part.is_none() && !self.held && !looks;
+        if looping != self.looping {
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            unsafe { self.engine.SetLoop(looping)? };
+            self.looping = looping;
+        }
+        Ok(())
+    }
+
     /// It is at `to`, though no frame came.
     fn land(&mut self, to: f64) -> windows::core::Result<()> {
-        self.rest = self.sought.filter(|sought| sought.last && self.paused && !self.ended).map(|_| to);
+        let gone = self.sought.is_some_and(|sought| sought.last) && self.paused && !self.ended;
         (self.sought, self.blank) = (None, true);
+        if gone && self.rest.is_none() {
+            self.rest = Some(to);
+            if let Some(shown) = self.shown {
+                self.send(shown + LATER)?;
+                self.sought = self.sought.map(|sought| Sought { wary: true, ..sought });
+                return Ok(());
+            }
+        }
         if let Some(part) = &mut self.part {
             part.last = part.from + to;
         }
@@ -1412,6 +1515,32 @@ impl Player {
             // SAFETY: plain Media Foundation calls, on the thread that made the engine.
             unsafe {
                 if self.engine.IsPaused().as_bool() && !self.engine.IsEnded().as_bool() {
+                    self.engine.Play()?;
+                }
+            }
+        }
+        self.ends_if_over()
+    }
+
+    /// The engine started over by itself (`least`): a whole file that loops may, else it has ended.
+    fn ends_if_over(&mut self) -> windows::core::Result<()> {
+        let from = self.part.map_or(0.0, |part| part.from);
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            let sent = self.sought.is_some_and(|sought| sought.at.elapsed() < SEEKS) || self.engine.IsSeeking().as_bool();
+            let behind = |least: &mut f64| !sent && self.engine.GetCurrentTime() - from < *least - 0.5;
+            if self.least.take_if(behind).is_none() {
+                return Ok(());
+            }
+            if !self.repeat {
+                self.ended = true;
+                self.engine.Pause()?;
+                // With the picture that is up, for a window that takes it anew.
+                return self.shown.map_or(Ok(()), |shown| self.send(shown + LATER));
+            }
+            if self.part.is_some() {
+                self.go(from)?;
+                if !self.paused {
                     self.engine.Play()?;
                 }
             }
@@ -1467,11 +1596,11 @@ impl Player {
                 let lost = self.sought.is_some_and(|sought| sought.at.elapsed() >= LOST);
                 let Some(first) = new.or(lost.then_some(0.0)) else { return Ok(()) };
                 self.sought = None;
-                let starts = part.from > 0.0 || new.is_none();
+                let starts = part.from + part.start > 0.0 || new.is_none();
                 part = Part { from: part.from + first, to: part.to + first, first: Some(first), ..part };
                 self.part = Some(part);
                 if starts {
-                    return Ok(self.go(part.from)?);
+                    return Ok(self.go(part.from + part.start)?);
                 }
             }
             if let Some(at) = new && self.too_far(at - part.from)? {
@@ -1481,6 +1610,7 @@ impl Player {
             let inside = new.filter(|at| (part.from..part.to).contains(at));
             if let Some(at) = inside.filter(|at| self.arrived(at - part.from)) {
                 self.part = Some(Part { last: at, ..part });
+                self.shown = Some(at - part.from);
                 self.frames += 1;
                 self.blank = false;
                 self.sought = None;
@@ -1561,6 +1691,12 @@ impl Player {
         self.set_volume(clip.volume);
     }
 
+    /// Opened, it goes there before anything of it is seen or heard.
+    pub(crate) fn start_at(&mut self, to: f64) {
+        self.start = to;
+        self.held |= to > 0.0;
+    }
+
     pub(crate) fn paused(&self) -> bool {
         self.paused
     }
@@ -1580,15 +1716,17 @@ impl Player {
         let was_paused = std::mem::take(&mut self.paused);
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
-            let ended = self.stepped && self.engine.IsEnded().as_bool();
-            let ran_on = self.sought.filter(|sought| was_paused && (sought.last || ended)).map(|sought| sought.to);
+            // A step may be on its way to the file's end, which would count as played to.
+            let steps = self.sought.filter(|_| was_paused && self.stepped).map(|sought| sought.to);
+            let from = self.rest.take().or(steps);
             if std::mem::take(&mut self.ended) {
                 check("SetCurrentTime", self.send(0.0));
-            } else if let Some(to) = self.rest.or(ran_on) {
+            } else if let Some(to) = from {
                 return check("Play", self.send_last(to));
             }
             // Held, `poll` plays it once it is where it starts.
             if !self.held {
+                check("SetLoop", self.set_loop());
                 check("Play", self.engine.Play());
             }
         }
@@ -1599,8 +1737,8 @@ impl Player {
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
-            Some(_) if let Some(Sought { to, .. }) = self.sought.filter(|_| self.on_its_way()) => to,
             Some(_) if let Some(to) = self.rest => to,
+            Some(_) if let Some(Sought { to, .. }) = self.sought.filter(|_| self.on_its_way()) => to,
             Some(length) if let Some(part) = self.part => {
                 // SAFETY: plain Media Foundation call, on the thread that made the engine.
                 (unsafe { self.engine.GetCurrentTime() } - part.from).clamp(0.0, length)
@@ -1622,6 +1760,7 @@ impl Player {
         if std::mem::take(&mut self.ended) {
             self.pause();
         }
+        self.rest = None;
         check("SetCurrentTime", self.send(to.clamp(0.0, length)));
         if let Some(sought) = &mut self.sought {
             sought.wary = true;
